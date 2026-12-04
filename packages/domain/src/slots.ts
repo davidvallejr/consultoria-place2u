@@ -5,9 +5,12 @@
  */
 import { addDaysIso } from "./dates.ts";
 
-export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal";
-export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal"];
-export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal" };
+export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento";
+export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento"];
+export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Treinamento" };
+/** Equipe: consultor atende o cliente (reunião, cota, link); especialista resolve problemas (escalação) e treina consultores. */
+export type Funcao = "consultor" | "especialista";
+export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
 
 export type DiaSemana = "dom" | "seg" | "ter" | "qua" | "qui" | "sex" | "sab";
 export const DIAS_SEMANA: DiaSemana[] = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];

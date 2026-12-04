@@ -71,8 +71,7 @@ export default function AgendaPage() {
     const m = new Map<string, Evento[]>();
     for (const e of dados.eventos) {
       if (tipos.size && !tipos.has(categoriaDe(e))) continue;
-      const k = `${e.especialista_id}|${diaDe(e.inicio)}`;
-      m.set(k, [...(m.get(k) ?? []), e]);
+      for (const pid of [e.especialista_id, ...(e.participantes ?? [])]) { const k = `${pid}|${diaDe(e.inicio)}`; m.set(k, [...(m.get(k) ?? []), e]); }
     }
     for (const l of m.values()) l.sort((a, b) => a.inicio.localeCompare(b.inicio));
     return m;
@@ -230,7 +229,7 @@ export default function AgendaPage() {
               </div>
               <div className="flex">
                 <div className="sticky left-0 z-10 flex shrink-0 items-end border-r border-line bg-white px-3 pb-2 text-xs font-semibold text-ink-muted" style={{ width: colW }}>
-                  {especialistas.length === dados.especialistas.length ? plural(especialistas.length, "especialista", "especialistas") : `${especialistas.length} de ${dados.especialistas.length}`}
+                  {especialistas.length === dados.especialistas.length ? plural(especialistas.length, "pessoa", "pessoas") : `${especialistas.length} de ${dados.especialistas.length}`}
                 </div>
                 {days.map((d) => {
                   const dt = parseDate(d), wk = dt.getDay() === 0 || dt.getDay() === 6, um = dt.getDate() === 1;
@@ -250,7 +249,7 @@ export default function AgendaPage() {
                   {!celular && <Avatar name={p.nome} src={p.foto_url} className="shrink-0" />}
                   <div className="min-w-0">
                     <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
-                    {!celular && <div className="truncate text-xs text-ink-muted">{p.email_google}</div>}
+                    {!celular && <div className="truncate text-xs text-ink-muted">{p.funcao === "especialista" ? "Especialista" : "Consultor"}{p.email_google ? ` · ${p.email_google}` : ""}</div>}
                   </div>
                 </Link>
                 {days.map((d) => {
@@ -268,8 +267,8 @@ export default function AgendaPage() {
                 })}
               </div>
             ))}
-            {dados.especialistas.length === 0 && <p className="sticky left-0 p-8 text-ink-muted" style={{ width: "min(100vw, 640px)" }}>Nenhum especialista ativo. {me.data?.isAdmin && <Link to="/especialistas" className="underline">Cadastre o primeiro</Link>}.</p>}
-            {dados.especialistas.length > 0 && especialistas.length === 0 && <p className="sticky left-0 p-8 text-ink-muted" style={{ width: "min(100vw, 640px)" }}>Nenhum especialista marcado. Use o seletor para escolher quem aparece.</p>}
+            {dados.especialistas.length === 0 && <p className="sticky left-0 p-8 text-ink-muted" style={{ width: "min(100vw, 640px)" }}>Ninguém da equipe ativo. {me.data?.isAdmin && <Link to="/especialistas" className="underline">Cadastre o primeiro</Link>}.</p>}
+            {dados.especialistas.length > 0 && especialistas.length === 0 && <p className="sticky left-0 p-8 text-ink-muted" style={{ width: "min(100vw, 640px)" }}>Ninguém marcado. Use o seletor para escolher quem aparece.</p>}
           </div>
         </div>
       )}

@@ -32,7 +32,7 @@ export default function MesPage() {
 
   const porDia = useMemo(() => {
     const m = new Map<string, Evento[]>();
-    for (const e of q.data?.eventos ?? []) { if (e.especialista_id !== eid) continue; const k = diaDe(e.inicio); m.set(k, [...(m.get(k) ?? []), e]); }
+    for (const e of q.data?.eventos ?? []) { if (e.especialista_id !== eid && !(e.participantes ?? []).includes(eid)) continue; const k = diaDe(e.inicio); m.set(k, [...(m.get(k) ?? []), e]); }
     for (const l of m.values()) l.sort((a, b) => a.inicio.localeCompare(b.inicio));
     return m;
   }, [q.data, eid]);

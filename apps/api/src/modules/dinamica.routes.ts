@@ -16,9 +16,11 @@ dinamicaRoutes.get("/", async (c) => {
   const q = query(c, z.object({ de: date.default(hoje.slice(0, 8) + "01"), ate: date.default(addDaysIso(hoje.slice(0, 8) + "01", 31)) }));
   const deIso = horaSP(q.de, "00:00"), ateIso = horaSP(addDaysIso(q.ate, 1), "00:00");
   const so = v.papel === "especialista" ? sql`AND e.id = ${v.especialistaId}` : sql``;
-  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.cor, e.janelas FROM especialistas e WHERE e.ativo ${so} ORDER BY e.ordem, e.nome`;
-  const horas = await sql<Row[]>`SELECT especialista_id, tipo, round(sum(extract(epoch FROM (fim - inicio)) / 3600)::numeric, 1)::float AS horas, count(*)::int AS n
-    FROM eventos WHERE status <> 'cancelado' AND inicio < ${ateIso} AND fim > ${deIso} GROUP BY 1, 2`;
+  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.cor, e.funcao, e.janelas FROM especialistas e WHERE e.ativo ${so} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
+  // horas por tipo: na linha do dono E na de cada participante (escalação conta para o especialista e para o consultor)
+  const horas = await sql<Row[]>`SELECT p.pessoa AS especialista_id, ev.tipo, round(sum(extract(epoch FROM (ev.fim - ev.inicio)) / 3600)::numeric, 1)::float AS horas, count(*)::int AS n
+    FROM eventos ev CROSS JOIN LATERAL (SELECT ev.especialista_id AS pessoa UNION SELECT unnest(ev.participantes)) p
+    WHERE ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} GROUP BY 1, 2`;
   const contratos = await sql<Row[]>`SELECT k.id, k.especialista_id, k.reunioes_por_mes, cl.empresa, cl.nome AS cliente_nome,
       (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso}) AS marcadas
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.status = 'ativo' ORDER BY cl.nome`;
@@ -28,7 +30,7 @@ dinamicaRoutes.get("/", async (c) => {
   return c.json({
     de: q.de, ate: q.ate, hoje,
     especialistas: especialistas.map((e) => ({
-      id: e.id, nome: e.nome, cor: e.cor,
+      id: e.id, nome: e.nome, cor: e.cor, funcao: e.funcao,
       horas: Object.fromEntries(horas.filter((h) => h.especialista_id === e.id).map((h) => [h.tipo, { horas: h.horas, n: h.n }])),
       contratos: contratos.filter((k) => k.especialista_id === e.id).map((k) => ({ id: k.id, cliente: k.empresa || k.cliente_nome, marcadas: k.marcadas, cota: k.reunioes_por_mes })),
       tarefas_atrasadas: atrasadas.filter((t) => t.especialista_id === e.id).map((t) => ({ id: t.id, titulo: t.titulo, prazo: t.prazo, responsavel: t.responsavel, cliente: t.empresa || t.cliente_nome })),

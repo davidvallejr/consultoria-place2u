@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 
 interface Dinamica {
   de: string; ate: string; hoje: string;
-  especialistas: { id: string; nome: string; cor: string; horas: Partial<Record<TipoEvento, { horas: number; n: number }>>; contratos: { id: string; cliente: string; marcadas: number; cota: number }[];
+  especialistas: { id: string; nome: string; cor: string; funcao: "consultor" | "especialista"; horas: Partial<Record<TipoEvento, { horas: number; n: number }>>; contratos: { id: string; cliente: string; marcadas: number; cota: number }[];
     tarefas_atrasadas: { id: string; titulo: string; prazo: string; responsavel: string; cliente: string }[]; dias_sem_janela: string[] }[];
 }
 
@@ -44,6 +44,7 @@ export default function DinamicaPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="h-3 w-3 rounded-full" style={{ background: e.cor }} />
                   <h2 className="text-lg font-semibold tracking-tight">{e.nome}</h2>
+                  <Badge>{e.funcao === "especialista" ? "especialista" : "consultor"}</Badge>
                   <span className="text-sm text-ink-muted">{total.toFixed(1)} h no período</span>
                   {e.tarefas_atrasadas.length > 0 && <Badge tone="bg-coral-50 text-coral-700 ring-coral-100">{e.tarefas_atrasadas.length} tarefa(s) atrasada(s)</Badge>}
                   {e.dias_sem_janela.length > 0 && <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">{e.dias_sem_janela.length} dia(s) útil(eis) sem janela nos próximos 7</Badge>}
@@ -54,8 +55,8 @@ export default function DinamicaPage() {
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-3">
                   <div>
-                    <p className="mb-1 text-xs font-semibold uppercase text-ink-soft">Reuniões × cota</p>
-                    {!e.contratos.length ? <p className="text-sm text-ink-muted">Sem contrato ativo.</p> : <ul className="space-y-1 text-sm">{e.contratos.map((k) => <li key={k.id} className="flex justify-between gap-2"><span className="truncate">{k.cliente}</span><span className={cn("tabular-nums", k.marcadas < k.cota ? "text-amber-700" : "text-emerald-700")}>{k.marcadas}/{k.cota}</span></li>)}</ul>}
+                    <p className="mb-1 text-xs font-semibold uppercase text-ink-soft">{e.funcao === "especialista" ? "Escalações × treinamentos" : "Reuniões × cota"}</p>
+                    {e.funcao === "especialista" ? <p className="text-sm">{e.horas.escalacao?.n ?? 0} escalação(ões) · {e.horas.treinamento?.n ?? 0} treinamento(s) · {e.horas.gravacao?.n ?? 0} gravação(ões)</p> : !e.contratos.length ? <p className="text-sm text-ink-muted">Sem contrato ativo.</p> : <ul className="space-y-1 text-sm">{e.contratos.map((k) => <li key={k.id} className="flex justify-between gap-2"><span className="truncate">{k.cliente}</span><span className={cn("tabular-nums", k.marcadas < k.cota ? "text-amber-700" : "text-emerald-700")}>{k.marcadas}/{k.cota}</span></li>)}</ul>}
                   </div>
                   <div>
                     <p className="mb-1 text-xs font-semibold uppercase text-ink-soft">Tarefas atrasadas</p>

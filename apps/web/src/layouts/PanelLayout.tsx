@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Navigate, useLocation } from "react-router-dom";
-import { BarChart3, Briefcase, CalendarDays, CalendarRange, LogOut, MessageCircle, UsersRound, Video } from "lucide-react";
+import { BarChart3, Briefcase, CalendarDays, CalendarRange, LifeBuoy, LogOut, MessageCircle, UsersRound, Video } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { logout, useMe } from "@/lib/session";
 import { Spinner } from "@/components/ui";
@@ -15,8 +15,9 @@ export default function PanelLayout() {
     { to: "/agenda", label: "Agenda", icon: CalendarDays, end: true },
     { to: "/agenda/mes", label: "Mês", icon: CalendarRange },
     ...(me.data.papel !== "especialista" ? [{ to: "/gravar", label: "Gravar", icon: Video }] : []),
+    ...(me.data.papel !== "marketing" ? [{ to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy }] : []),
     ...(me.data.papel !== "marketing" ? [{ to: "/contratos", label: "Contratos", icon: Briefcase }, { to: "/dinamica", label: "Dinâmica", icon: BarChart3 }] : []),
-    ...(me.data.isAdmin ? [{ to: "/clientes", label: "Clientes", icon: UsersRound }, { to: "/especialistas", label: "Especialistas", icon: UsersRound }, { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
+    ...(me.data.isAdmin ? [{ to: "/clientes", label: "Clientes", icon: UsersRound }, { to: "/especialistas", label: "Equipe", icon: UsersRound }, { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle }] : []),
   ];
   return (
     <div className="min-h-dvh bg-white">

@@ -9,12 +9,12 @@ import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { DIAS, TIPOS, type Especialista, type Faixa, type Janelas, type TipoEvento } from "@/lib/agenda";
-import { Button, Field, Input, LoadError, PageHeader, Spinner, Switch } from "@/components/ui";
+import { DIAS, TIPOS, type Especialista, type Faixa, type Funcao, type Janelas, type TipoEvento } from "@/lib/agenda";
+import { Button, Field, Input, LoadError, PageHeader, Select, Spinner, Switch } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 const NOVA: Faixa = { ini: "09:00", fim: "12:00", tipos: ["reuniao_cliente"] };
-const TIPOS_JANELA = TIPOS.filter((t) => t.value !== "pessoal");
+const TIPOS_JANELA = (funcao: Funcao) => TIPOS.filter((t) => t.value !== "pessoal" && (funcao === "especialista" ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value)));
 
 export default function EspecialistaPage() {
   const { id = "" } = useParams();
@@ -22,8 +22,8 @@ export default function EspecialistaPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["especialista", id], queryFn: () => api.get<Especialista>(`/api/especialistas/${id}`) });
   const admin = !!me.data?.isAdmin;
-  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas } | null>(null);
-  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {} }); }, [q.data, f]);
+  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; funcao: Funcao; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas } | null>(null);
+  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", funcao: q.data.funcao ?? "consultor", cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {} }); }, [q.data, f]);
   const salvar = useMutation({
     mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, email_google: f?.email_google || null, telefone: f?.telefone || null, senha: f?.senha || undefined } : { janelas: f?.janelas }),
     onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["especialista", id] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
@@ -39,6 +39,7 @@ export default function EspecialistaPage() {
       {admin && (
         <section className="card mb-6 grid gap-3 p-5 sm:grid-cols-2">
           <Field label="Nome"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
+          <Field label="Função" hint={f.funcao === "especialista" ? "Recebe escalações e dá treinamento; não atende cliente direto." : "Atende os clientes: reuniões, cota do contrato, link do cliente."}><Select value={f.funcao} onChange={(e) => setF({ ...f, funcao: e.target.value as Funcao })}><option value="consultor">Consultor</option><option value="especialista">Especialista</option></Select></Field>
           <Field label="E-mail do Google"><Input type="email" value={f.email_google} onChange={(e) => setF({ ...f, email_google: e.target.value })} /></Field>
           <Field label="WhatsApp" hint="Recebe lembretes de reunião, gravação pendente e tarefas atrasadas."><Input value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="13 99999-9999" /></Field>
           <Field label="Cor"><Input type="color" value={f.cor} onChange={(e) => setF({ ...f, cor: e.target.value })} className="h-12 p-1" /></Field>
@@ -49,7 +50,7 @@ export default function EspecialistaPage() {
       )}
       <section className="card p-5">
         <h2 className="text-lg font-semibold tracking-tight">Janelas de disponibilidade</h2>
-        <p className="mt-0.5 text-sm text-ink-muted">Os horários livres são gerados dentro destas faixas. Cada faixa diz que tipo de compromisso aceita (reunião de cliente só cai em faixa de reunião; gravação só em faixa de gravação).</p>
+        <p className="mt-0.5 text-sm text-ink-muted">Os horários livres são gerados dentro destas faixas. Cada faixa diz que tipo de compromisso aceita (consultor: reunião de cliente; especialista: escalação e treinamento; gravação só em faixa de gravação).</p>
         <div className="mt-4 divide-y divide-line">
           {DIAS.map((d) => {
             const faixas = f.janelas[d.key] ?? [];
@@ -67,7 +68,7 @@ export default function EspecialistaPage() {
                       <span className="text-ink-muted">–</span>
                       <Input type="time" value={fx.fim} onChange={(e) => setDia(d.key, faixas.map((x, j) => (j === i ? { ...x, fim: e.target.value } : x)))} className="h-9 w-28 px-2 text-sm" aria-label="Fim" />
                       <div className="flex flex-wrap gap-1">
-                        {TIPOS_JANELA.map((t) => {
+                        {TIPOS_JANELA(f.funcao).map((t) => {
                           const on = fx.tipos.includes(t.value);
                           return (
                             <button key={t.value} type="button" onClick={() => setDia(d.key, faixas.map((x, j) => (j === i ? { ...x, tipos: on ? x.tipos.filter((y) => y !== t.value) : [...x.tipos, t.value as TipoEvento] } : x)))}

@@ -1,5 +1,7 @@
 /** Tipos e rótulos compartilhados pelas telas da agenda (espelham packages/domain). */
-export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal";
+export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento";
+export type Funcao = "consultor" | "especialista";
+export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
 /** Cores da Place2u: consultoria = azul-petróleo, assessoria = laranja. */
 export const AZUL = "#0d607d", LARANJA = "#ea580c";
 export const TIPOS: { value: TipoEvento; label: string; cor: string }[] = [
@@ -7,18 +9,22 @@ export const TIPOS: { value: TipoEvento; label: string; cor: string }[] = [
   { value: "encontro_consultoria", label: "Encontro da consultoria", cor: AZUL },
   { value: "assessoria", label: "Assessoria", cor: LARANJA },
   { value: "gravacao", label: "Gravação de conteúdo", cor: "#6d28d9" },
+  { value: "escalacao", label: "Escalação (ajuda do especialista)", cor: "#dc2626" },
+  { value: "treinamento", label: "Treinamento de consultores", cor: "#0891b2" },
   { value: "interno", label: "Interno", cor: "#475569" },
   { value: "pessoal", label: "Pessoal / ocupado", cor: "#9ca3af" },
 ];
 export const TIPO = Object.fromEntries(TIPOS.map((t) => [t.value, t])) as Record<TipoEvento, (typeof TIPOS)[number]>;
 /** Categoria que pinta o chip e alimenta o filtro: o tipo do CONTRATO manda (reunião de um contrato de assessoria é laranja). */
-export type Categoria = "consultoria" | "assessoria" | "gravacao" | "interno" | "pessoal";
+export type Categoria = "consultoria" | "assessoria" | "gravacao" | "escalacao" | "treinamento" | "interno" | "pessoal";
 export const CATEGORIAS: { value: Categoria; label: string; cor: string }[] = [
   { value: "consultoria", label: "Consultoria", cor: AZUL }, { value: "assessoria", label: "Assessoria", cor: LARANJA },
-  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "interno", label: "Interno", cor: "#475569" }, { value: "pessoal", label: "Pessoal", cor: "#9ca3af" },
+  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "escalacao", label: "Escalação", cor: "#dc2626" }, { value: "treinamento", label: "Treinamento", cor: "#0891b2" },
+  { value: "interno", label: "Interno", cor: "#475569" }, { value: "pessoal", label: "Pessoal", cor: "#9ca3af" },
 ];
 export function categoriaDe(e: { tipo: TipoEvento; contrato_tipo?: string | null; origem?: string }): Categoria {
   if (e.tipo === "pessoal" || e.origem === "google_busy") return "pessoal";
+  if (e.tipo === "escalacao" || e.tipo === "treinamento") return e.tipo;
   if (e.contrato_tipo === "assessoria" || e.tipo === "assessoria") return "assessoria";
   if (e.contrato_tipo === "consultoria" || e.tipo === "reuniao_cliente" || e.tipo === "encontro_consultoria") return "consultoria";
   return e.tipo === "gravacao" ? "gravacao" : "interno";
@@ -33,12 +39,12 @@ export const DIAS: { key: DiaSemana; label: string }[] = [
 export interface Faixa { ini: string; fim: string; tipos: TipoEvento[] }
 export type Janelas = Partial<Record<DiaSemana, Faixa[]>>;
 
-export interface Especialista { id: string; nome: string; email_google: string | null; telefone: string | null; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
+export interface Especialista { id: string; nome: string; email_google: string | null; telefone: string | null; funcao: Funcao; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
 export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;
   origem: "painel" | "cliente" | "marketing" | "google_sync" | "google_busy"; status: "marcado" | "realizado" | "cancelado" | "faltou";
-  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; sala: string | null;
+  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; sala: string | null; participantes?: string[];
 }
 
 /** "HH:mm" em São Paulo */
@@ -54,5 +60,5 @@ export const somaMes = (m: string, n: number) => { const [y, mo] = m.split("-").
 export const diasNoMes = (m: string) => Math.round((Date.parse(`${somaMes(m, 1)}T00:00:00Z`) - Date.parse(`${m}T00:00:00Z`)) / 86400000);
 export const mesesEntorno = (d: string) => [-1, 0, 1, 2].map((n) => somaMes(mesDe(d), n));
 
-export interface Agenda { de: string; ate: string; especialistas: Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem">[]; eventos: Evento[] }
+export interface Agenda { de: string; ate: string; especialistas: Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao">[]; eventos: Evento[] }
 export const agendaQuery = (m: string) => ({ queryKey: ["agenda", m], queryFn: () => import("@/lib/api").then(({ api }) => api.get<Agenda>(`/api/agenda?de=${m}&dias=${diasNoMes(m)}`)), refetchInterval: 60_000, staleTime: 30_000 });

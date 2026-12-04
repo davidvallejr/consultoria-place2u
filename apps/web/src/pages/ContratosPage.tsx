@@ -36,7 +36,7 @@ export default function ContratosPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button>} />
-      {q.data && q.data.items.length > 10 && <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente, especialista ou tipo…" className="mb-3 h-10" />}
+      {q.data && q.data.items.length > 10 && <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente, consultor ou tipo…" className="mb-3 h-10" />}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
           {q.data.items.filter((k) => !busca || `${k.cliente_empresa ?? ""} ${k.cliente_nome} ${k.especialista_nome} ${k.tipo} ${k.status}`.toLowerCase().includes(busca.toLowerCase())).map((k) => (
@@ -63,7 +63,7 @@ export default function ContratosPage() {
         {novo && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Cliente"><Select value={novo.cliente_id} onChange={(e) => setNovo({ ...novo, cliente_id: e.target.value })}>{(clientes.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.empresa || c.nome}</option>)}</Select></Field>
-            <Field label="Especialista"><Select value={novo.especialista_id} onChange={(e) => setNovo({ ...novo, especialista_id: e.target.value })}>{(especialistas.data?.items ?? []).filter((e) => e.ativo).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
+            <Field label="Consultor responsável"><Select value={novo.especialista_id} onChange={(e) => setNovo({ ...novo, especialista_id: e.target.value })}>{(especialistas.data?.items ?? []).filter((e) => e.ativo && e.funcao !== "especialista").map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
             <Field label="Tipo"><Select value={novo.tipo} onChange={(e) => { const t = e.target.value as "consultoria" | "assessoria"; setNovo({ ...novo, tipo: t, pre_agendar: t === "consultoria", reunioes_por_mes: t === "consultoria" ? 2 : 1 }); }}><option value="consultoria">Consultoria</option><option value="assessoria">Assessoria</option></Select></Field>
             <Field label="Reuniões por mês (negociado)" hint="O cliente só consegue marcar essa quantidade por mês no link dele."><Input type="number" min={0} max={31} value={novo.reunioes_por_mes} onChange={(e) => setNovo({ ...novo, reunioes_por_mes: Number(e.target.value) })} /></Field>
             <Field label="Início"><Input type="date" value={novo.inicio} onChange={(e) => setNovo({ ...novo, inicio: e.target.value })} /></Field>

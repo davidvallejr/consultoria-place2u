@@ -21,7 +21,7 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, k.tipo AS contrato_tipo`;
+  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** quais especialistas este usuário enxerga (especialista: só a própria linha) */
@@ -35,7 +35,7 @@ function mascarar(v: Viewer, ev: Row) {
 
 /** Ocupados do especialista no período: eventos marcados do sistema + free/busy do Google (agenda pessoal). */
 async function ocupadosDe(esp: { id: string; email_google: string | null }, de: string, ate: string, ignorar?: string): Promise<Intervalo[]> {
-  const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${esp.id} AND status = 'marcado' AND inicio < ${ate} AND fim > ${de} ${ignorar ? sql`AND id <> ${ignorar}` : sql``}`;
+  const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE (especialista_id = ${esp.id} OR ${esp.id} = ANY(participantes)) AND status = 'marcado' AND inicio < ${ate} AND fim > ${de} ${ignorar ? sql`AND id <> ${ignorar}` : sql``}`;
   const fb = esp.email_google ? await freeBusy([esp.email_google], de, ate) : {};
   return [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(esp.email_google ? fb[esp.email_google] ?? [] : [])];
 }
@@ -46,9 +46,9 @@ agendaRoutes.get("/", async (c) => {
   const q = query(c, z.object({ de: date, dias: z.coerce.number().int().min(1).max(62).default(31) }));
   const ate = addDaysIso(q.de, q.dias);
   const deIso = horaSP(q.de, "00:00"), ateIso = horaSP(ate, "00:00");
-  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem FROM especialistas e WHERE e.ativo ${escopo(v)} ORDER BY e.ordem, e.nome`;
+  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao FROM especialistas e WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
   const ids = especialistas.map((e) => e.id);
-  const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.especialista_id = ANY(${ids}) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
+  const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE (ev.especialista_id = ANY(${ids}) OR ev.participantes && ${ids}::uuid[]) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
   // agenda pessoal do Google: só livre/ocupado, como chip cinza "Ocupado" (sem id no banco → id sintético)
   const fb = await freeBusy(especialistas.map((e) => e.email_google).filter(Boolean), deIso, ateIso);
   const busy: Row[] = especialistas.flatMap((e) => (fb[e.email_google] ?? [])
@@ -77,11 +77,13 @@ const criar = z.object({
   duracao_min: z.number().int().min(15).max(480).default(60),
   cliente_id: z.string().uuid().nullable().optional(),
   contrato_id: z.string().uuid().nullable().optional(),
+  /** outros membros da equipe (escalação: o consultor que pediu; treinamento: os consultores) */
+  participantes: z.array(z.string().uuid()).max(20).default([]),
 });
 
-function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento) {
+function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
   if (v.isAdmin) return;
-  if (v.papel === "especialista" && v.especialistaId === especialistaId) return;
+  if (v.papel === "especialista" && (v.especialistaId === especialistaId || (v.especialistaId && participantes.includes(v.especialistaId)))) return; // dono da linha ou participante (escalação que eu pedi)
   if (v.papel === "marketing" && t === "gravacao") return;
   throw new AppError(403, v.papel === "marketing" ? "Marketing só marca gravações." : "Você só mexe na sua própria agenda.");
 }
@@ -95,16 +97,23 @@ eventosRoutes.get("/:id", async (c) => {
   const v = c.get("viewer");
   const [ev] = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id) throw new AppError(403, "Reunião de outro especialista.");
+  if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id && !(ev.participantes ?? []).includes(v.especialistaId)) throw new AppError(403, "Compromisso de outra pessoa.");
   return c.json({ ...mascarar(v, ev), link_sala: linkSala(ev.sala) });
 });
 
 eventosRoutes.post("/", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, criar);
-  podeMexer(v, b.especialista_id, b.tipo);
-  const [esp] = await sql<{ id: string; nome: string; email_google: string | null }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
-  if (!esp) throw notFound("Especialista não encontrado.");
+  // escalação: o consultor que pede entra como participante; só o especialista (dono da linha) ou um participante pode marcar
+  if (b.tipo === "escalacao" && v.especialistaId && !b.participantes.includes(v.especialistaId) && v.especialistaId !== b.especialista_id) b.participantes.push(v.especialistaId);
+  podeMexer(v, b.especialista_id, b.tipo, b.participantes);
+  const [esp] = await sql<{ id: string; nome: string; email_google: string | null; funcao: string }[]>`SELECT id, nome, email_google, funcao FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
+  if (!esp) throw notFound("Pessoa não encontrada.");
+  if ((b.tipo === "escalacao" || b.tipo === "treinamento") && esp.funcao !== "especialista") throw new AppError(422, "Escalação e treinamento ficam na agenda de um especialista.");
+  const parts = b.participantes.filter((id) => id !== esp.id);
+  const nomesParts = parts.length ? await sql<{ id: string; nome: string; email_google: string | null }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ANY(${parts}) AND ativo` : [];
+  // os participantes também precisam estar livres
+  for (const pp of nomesParts) await semConflito(pp, new Date(b.inicio).toISOString(), new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString()).catch(() => { throw conflict(`${pp.nome} já tem compromisso nesse horário.`); });
   // contrato informado → cliente, duração e cota vêm dele
   const [k] = b.contrato_id ? await sql<Row[]>`SELECT * FROM contratos WHERE id = ${b.contrato_id}` : [];
   if (b.contrato_id && !k) throw notFound("Contrato não encontrado.");
@@ -116,14 +125,17 @@ eventosRoutes.post("/", async (c) => {
     const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
     if (n >= k.reunioes_por_mes && !v.isAdmin) throw conflict(`Cota do mês deste contrato já usada (${k.reunioes_por_mes}). O gestor pode marcar mesmo assim.`);
   }
-  const titulo = b.titulo || `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`;
+  const quemMais = nomesParts.map((x) => x.nome.split(" ")[0]).join(", ");
+  const titulo = b.titulo || (b.tipo === "escalacao" ? `[Place2u] Escalação — ${cli ? `${cli.empresa || cli.nome} · ` : ""}${quemMais || "consultor"} com ${esp.nome}`
+    : b.tipo === "treinamento" ? `[Place2u] Treinamento — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
+    : `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli ? "pendente" : "confirmado" })} RETURNING id, sala`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && b.tipo === "reuniao_cliente" ? "pendente" : "confirmado", participantes: parts })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso: string | null = null;
   try {
-    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, cli?.email].filter(Boolean) as string[] });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), b.tipo === "reuniao_cliente" || b.tipo === "escalacao" ? cli?.email : null].filter(Boolean) as string[] });
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
   void avisarEvento(ev.id, "marcada", origem);
@@ -136,7 +148,7 @@ eventosRoutes.patch("/:id", async (c) => {
   const [ev] = await sql<Row[]>`SELECT ev.*, e.email_google FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: altere lá.");
-  podeMexer(v, ev.especialista_id, ev.tipo);
+  podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? []);
   const campos: Record<string, unknown> = { atualizado_em: sql`now()` };
   if (b.status) campos.status = b.status;
   if (b.titulo) campos.titulo = b.titulo;
@@ -162,7 +174,7 @@ eventosRoutes.delete("/:id", async (c) => {
   const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: cancele lá.");
-  podeMexer(v, ev.especialista_id, ev.tipo);
+  podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? []);
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "cancelar" });

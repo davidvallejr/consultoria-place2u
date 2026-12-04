@@ -76,6 +76,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
             {e.origem === "google_sync" && <Badge>criado no Google</Badge>}
           </div>
           {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
+          {(e.tipo === "escalacao" || e.tipo === "treinamento") && <p className="text-ink-muted">{e.tipo === "escalacao" ? "Escalação: o consultor leva um problema do cliente para o especialista." : "Treinamento do especialista para consultores."}</p>}
           {e.cliente_nome && <p><span className="text-ink-muted">Cliente: </span><b>{e.cliente_empresa ?? e.cliente_nome}</b>{e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>}
           {!ehOcupado(e) && e.sala && e.status === "marcado" && (
             <div className="flex flex-wrap items-center gap-2">
@@ -109,15 +110,23 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
 export interface MarcarInicial { especialista_id?: string; dia?: string; tipo?: TipoEvento }
 
 /** Diálogo "Marcar": tipo, especialista, dia, duração → horas livres vindas do motor de slots → cria o evento. */
-export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aberto: boolean; inicial: MarcarInicial; especialistas: Pick<Especialista, "id" | "nome">[]; onClose: () => void }) {
+export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aberto: boolean; inicial: MarcarInicial; especialistas: Pick<Especialista, "id" | "nome" | "funcao">[]; onClose: () => void }) {
   const me = useMe();
   const qc = useQueryClient();
   const marketing = me.data?.papel === "marketing";
-  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "" });
+  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[] }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [] });
+  const dono = especialistas.find((x) => x.id === f.especialista_id);
+  const ehEsp = dono?.funcao === "especialista";
+  const consultores = especialistas.filter((x) => x.funcao !== "especialista");
   const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; especialista_id: string; cliente_empresa: string | null; cliente_nome: string; duracao_min: number; status: string; reunioes_mes: number; reunioes_por_mes: number }[] }>("/api/contratos"), enabled: aberto && !marketing });
-  const contratosDoEsp = (contratos.data?.items ?? []).filter((k) => k.status === "ativo" && k.especialista_id === f.especialista_id);
+  const donoContratos = f.tipo === "escalacao" ? f.participantes[0] : f.especialista_id;
+  const contratosDoEsp = (contratos.data?.items ?? []).filter((k) => k.status === "ativo" && k.especialista_id === donoContratos);
   useEffect(() => {
-    if (aberto) setF({ especialista_id: inicial.especialista_id ?? me.data?.especialistaId ?? especialistas[0]?.id ?? "", dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "" });
+    if (aberto) {
+      const eid = inicial.especialista_id ?? me.data?.especialistaId ?? especialistas[0]?.id ?? "";
+      const esp = especialistas.find((x) => x.id === eid)?.funcao === "especialista";
+      setF({ especialista_id: eid, dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? (esp ? "escalacao" : "reuniao_cliente"), duracao: esp ? 30 : 60, titulo: "", hora: null, contrato_id: "", participantes: [] });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto]);
   const slots = useQuery({
@@ -125,7 +134,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
     queryFn: () => api.get<{ slots: { inicio: string; fim: string }[] }>(`/api/slots?especialista=${f.especialista_id}&tipo=${f.tipo}&duracao=${f.duracao}&de=${f.dia}&ate=${f.dia}`),
   });
   const criar = useMutation({
-    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: f.tipo === "reuniao_cliente" && f.contrato_id ? f.contrato_id : undefined }),
+    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (f.tipo === "reuniao_cliente" || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes }),
     onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -135,13 +144,18 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!f.hora} onClick={() => criar.mutate()}>Marcar</Button></>}>
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Tipo"><Select value={f.tipo} disabled={marketing} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal").map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
-          <Field label="Especialista"><Select value={f.especialista_id} disabled={me.data?.papel === "especialista"} onChange={(e) => set({ especialista_id: e.target.value })}>{especialistas.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</Select></Field>
+          <Field label="Tipo"><Select value={f.tipo} disabled={marketing} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal" && (ehEsp ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value))).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
+          <Field label="Na agenda de"><Select value={f.especialista_id} disabled={me.data?.papel === "especialista" && !inicial.especialista_id} onChange={(e) => set({ especialista_id: e.target.value, participantes: [] })}>{especialistas.map((x) => <option key={x.id} value={x.id}>{x.nome} · {x.funcao === "especialista" ? "especialista" : "consultor"}</option>)}</Select></Field>
           <Field label="Dia"><Input type="date" value={f.dia} onChange={(e) => set({ dia: e.target.value })} /></Field>
           <Field label="Duração"><Select value={f.duracao} onChange={(e) => set({ duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
         </div>
-        {f.tipo === "reuniao_cliente" && !marketing && (
-          <Field label="Cliente (contrato)" hint={contratosDoEsp.length ? "A reunião conta na cota do mês e o cliente recebe o convite com Meet." : "Este especialista não tem contrato ativo."}>
+        {(f.tipo === "escalacao" || f.tipo === "treinamento") && (
+          <Field label={f.tipo === "escalacao" ? "Consultor que pediu" : "Consultores no treinamento"} hint="Aparece na agenda deles também e precisa estar livre.">
+            <div className="flex flex-wrap gap-1.5">{consultores.map((x) => { const on = f.participantes.includes(x.id); return <button key={x.id} type="button" onClick={() => setF({ ...f, participantes: f.tipo === "escalacao" ? [x.id] : on ? f.participantes.filter((y) => y !== x.id) : [...f.participantes, x.id] })} className={cn("chip h-8 px-3 text-xs", on && "chip-on")}>{x.nome.split(" ")[0]}</button>; })}</div>
+          </Field>
+        )}
+        {(f.tipo === "reuniao_cliente" || f.tipo === "escalacao") && !marketing && (
+          <Field label={f.tipo === "escalacao" ? "Contrato (cliente com problema)" : "Cliente (contrato)"} hint={f.tipo === "escalacao" ? "Contratos do consultor escolhido." : contratosDoEsp.length ? "A reunião conta na cota do mês e o cliente recebe o convite com Meet." : "Este consultor não tem contrato ativo."}>
             <Select value={f.contrato_id} onChange={(e) => { const k = contratosDoEsp.find((x) => x.id === e.target.value); setF({ ...f, contrato_id: e.target.value, duracao: k?.duracao_min ?? f.duracao, hora: null }); }}>
               <option value="">Sem cliente</option>
               {contratosDoEsp.map((k) => <option key={k.id} value={k.id}>{k.cliente_empresa || k.cliente_nome} · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</option>)}
