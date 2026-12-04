@@ -3,7 +3,7 @@
  * Resumo em números → abas (Agora · Próximas · Já aconteceram · Sem confirmação · Amanhã) → cartões.
  * Filtros numa linha só: equipe inteira, consultores, especialistas, gestão, cada squad (canal) e uma pessoa.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Sparkles, Video } from "lucide-react";
@@ -48,6 +48,9 @@ export default function HojePage() {
     sem_confirmacao: eventos.filter((e) => e.cliente_id && e.confirmacao === "pendente" && e.status === "marcado"),
     amanha: eventos.filter((e) => diaDe(e.inicio) === addDays(today, 1)),
   };
+  // abre na primeira aba com conteúdo (de madrugada "Agora" está vazia)
+  const [abaAuto, setAbaAuto] = useState(false);
+  useEffect(() => { if (q.data && !abaAuto) { setAbaAuto(true); if (!listas.agora.length) setAba(listas.proximas.length ? "proximas" : listas.amanha.length ? "amanha" : "feitas"); } }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const resumo = CATEGORIAS.filter((c) => c.value !== "pessoal").map((c) => ({ ...c, n: hoje.filter((e) => categoriaDe(e) === c.value).length })).filter((c) => c.n);
   const dt = parseDate(today);
   const saudacao = new Date().getHours() < 12 ? "Bom dia" : new Date().getHours() < 18 ? "Boa tarde" : "Boa noite";
