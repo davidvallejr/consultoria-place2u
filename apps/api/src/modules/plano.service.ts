@@ -13,30 +13,33 @@ import { guiaDaReuniao, guiaEmTexto } from "./guia.service.ts";
 
 type Row = Record<string, any>;
 export type Responsavel = "especialista" | "cliente" | "equipe" | "sistema";
-export interface Passo { titulo: string; responsavel: Responsavel; prazo_dias?: number }
+export interface Passo { titulo: string; responsavel: Responsavel; prazo_dias?: number; frente?: string | null; passos?: string[] }
+export interface Licao { titulo: string; frente?: string | null; passos?: string[] }
 export interface Termometro { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] }
-export interface PlanoIA { resumo: string; decisoes: string[]; proximos_passos: Passo[]; termometro: Termometro; licao_de_casa: string[]; onde_paramos: string; pontos_positivos: string[]; pontos_atencao: string[]; temas_abordados: string[]; temas_proxima: { id: string; motivo: string }[] }
+export interface PlanoIA { resumo: string; decisoes: string[]; proximos_passos: Passo[]; termometro: Termometro; licao_de_casa: Licao[]; onde_paramos: string; pontos_positivos: string[]; pontos_atencao: string[]; temas_abordados: string[]; temas_proxima: { id: string; motivo: string }[] }
 const RESP: Responsavel[] = ["especialista", "cliente", "equipe", "sistema"];
 
 // ponytail: a spec pedia claude-sonnet-4-5, que foi aposentado em 30/11/2026; o Sonnet atual é o claude-sonnet-5-5. Troque por env se precisar.
 const MODELO = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
-const SYSTEM = `Você é o assistente da Place2u, consultoria e assessoria de marketplaces (Mercado Livre, Shopee, Amazon, TikTok). Recebe a transcrição (ou o resumo) de uma reunião entre um consultor da Place2u e um cliente e devolve o registro da reunião em português do Brasil.
+const SYSTEM = () => `Você é o assistente da Place2u, consultoria e assessoria de marketplaces (Mercado Livre, Shopee, Amazon, TikTok). Recebe a transcrição (ou o resumo) de uma reunião entre um consultor da Place2u e um cliente e devolve o registro da reunião em português do Brasil.
 Responda SOMENTE com JSON válido neste formato, sem markdown:
 {"resumo": "3 a 6 linhas, cada uma começando com '• ', uma por assunto, frases curtas e completas — é o que o consultor relê antes da próxima reunião",
  "decisoes": ["..."],
- "licao_de_casa": ["tarefa que o CLIENTE ficou de fazer até a próxima reunião, curta e acionável"],
- "proximos_passos": [{"titulo": "...", "responsavel": "especialista"|"cliente"|"equipe"|"sistema", "prazo_dias": 7}],
+ "licao_de_casa": [{"titulo": "tarefa que o CLIENTE ficou de fazer até a próxima reunião, curta e acionável", "frente": "frente de trabalho", "passos": ["passo 1 bem concreto", "passo 2"]}],
+ "proximos_passos": [{"titulo": "...", "responsavel": "especialista"|"cliente"|"equipe"|"sistema", "prazo_dias": 7, "frente": "frente de trabalho", "passos": ["até 5 passos concretos de como fazer"]}],
  "onde_paramos": "1 a 2 frases: em que ponto da consultoria o cliente está agora",
  "pontos_positivos": ["o que o cliente está fazendo bem: execução, resultados, engajamento, conhecimento"],
  "pontos_atencao": ["o que preocupa ou precisa melhorar, escrito para o consultor agir na próxima reunião"],
  "temas_abordados": ["ids do catálogo realmente trabalhados nesta reunião"],
  "temas_proxima": [{"id": "id do catálogo", "motivo": "frase curta"}],
  "termometro": {"nota": 0-100, "leitura": "vendendo"|"neutro"|"perdendo", "sinais": ["sinal positivo observado"], "riscos": ["sinal de que estamos perdendo o cliente"], "objecoes": ["objeção dita pelo cliente"]}}
+Frentes de trabalho possíveis: ${T.FRENTES.join(" | ")}. Cada tarefa é um "treino": os passos dizem exatamente o que clicar/fazer, em ordem, como num tutorial.
 Responsáveis dos próximos passos: "especialista" = o consultor da Place2u; "cliente" = o cliente faz; "equipe" = o time de operação da Place2u executa (assessoria: cadastro, anúncios, campanhas); "sistema" = automação da Place2u aplica.
 Termômetro: avalie pelo que o cliente DISSE (engajamento, perguntas sobre próximos passos, elogios, compromisso com tarefas = vendendo; silêncio, reclamações de resultado, menção a preço/cancelamento/concorrente, adiamentos = perdendo). Nota 0 = vai cancelar, 100 = renovaria hoje. Cite trechos curtos.
 temas_proxima: até 4, priorizando o que ficou combinado, os pontos de atenção e a evolução natural do que foi visto; evite os marcados como já abordados, salvo se precisarem de continuação.
 Regras: no máximo 8 próximos passos e 8 lições de casa, títulos de até 80 caracteres, verbos no infinitivo; não repita tarefas já abertas; use os entregáveis padrão do contrato como referência; se algo não aparecer no texto, devolva lista vazia.`;
 
+const frenteOk = (f: unknown) => (typeof f === "string" && T.FRENTES.includes(f) ? f : null);
 function extrairJson(texto: string, ids: string[]): PlanoIA {
   const m = texto.match(/\{[\s\S]*\}/);
   if (!m) throw new AppError(500, "A IA não devolveu um plano válido. Tente de novo.");
@@ -47,16 +50,17 @@ function extrairJson(texto: string, ids: string[]): PlanoIA {
     termometro: { nota: Math.max(0, Math.min(100, Math.round(Number(t.nota ?? 50)))), leitura: t.leitura === "vendendo" || t.leitura === "perdendo" ? t.leitura : "neutro", sinais: lista(t.sinais), riscos: lista(t.riscos), objecoes: lista(t.objecoes) },
     resumo: String(j.resumo ?? "").trim(),
     decisoes: lista(j.decisoes, 20),
-    licao_de_casa: lista(j.licao_de_casa, 8).map((x) => x.slice(0, 120)),
+    licao_de_casa: ((j.licao_de_casa ?? []) as (string | Licao)[]).map((x) => (typeof x === "string" ? { titulo: x } : x)).filter((x) => x && x.titulo).slice(0, 8)
+      .map((x) => ({ titulo: String(x.titulo).slice(0, 120), frente: frenteOk(x.frente), passos: lista(x.passos, 5).map((p) => p.slice(0, 200)) })),
     proximos_passos: (j.proximos_passos ?? []).filter((p) => p && p.titulo).slice(0, 8)
-      .map((p) => ({ titulo: String(p.titulo).slice(0, 120), responsavel: RESP.includes(p.responsavel as Responsavel) ? (p.responsavel as Responsavel) : "especialista", prazo_dias: Number.isFinite(p.prazo_dias) ? Math.max(1, Math.min(90, Math.round(p.prazo_dias!))) : 7 })),
+      .map((p) => ({ titulo: String(p.titulo).slice(0, 120), responsavel: RESP.includes(p.responsavel as Responsavel) ? (p.responsavel as Responsavel) : "especialista", prazo_dias: Number.isFinite(p.prazo_dias) ? Math.max(1, Math.min(90, Math.round(p.prazo_dias!))) : 7, frente: frenteOk(p.frente), passos: lista(p.passos, 5).map((x) => x.slice(0, 200)) })),
     onde_paramos: String(j.onde_paramos ?? "").trim().slice(0, 400),
     pontos_positivos: lista(j.pontos_positivos, 8), pontos_atencao: lista(j.pontos_atencao, 8),
     temas_abordados: lista(j.temas_abordados, 12).filter((id) => ids.includes(id)),
     temas_proxima: (j.temas_proxima ?? []).filter((x) => x && ids.includes(String(x.id))).slice(0, 4).map((x) => ({ id: String(x.id), motivo: String(x.motivo ?? "").slice(0, 160) })),
   };
 }
-const COLS_PLANO = (p: PlanoIA) => ({ resumo: p.resumo, decisoes: sql.json(p.decisoes), proximos_passos: sql.json(p.proximos_passos as never), termometro: sql.json(p.termometro as never), licao_de_casa: sql.json(p.licao_de_casa), onde_paramos: p.onde_paramos || null, pontos_positivos: sql.json(p.pontos_positivos), pontos_atencao: sql.json(p.pontos_atencao), temas_abordados: p.temas_abordados, temas_proxima: sql.json(p.temas_proxima as never) });
+const COLS_PLANO = (p: PlanoIA) => ({ resumo: p.resumo, decisoes: sql.json(p.decisoes), proximos_passos: sql.json(p.proximos_passos as never), termometro: sql.json(p.termometro as never), licao_de_casa: sql.json(p.licao_de_casa as never), onde_paramos: p.onde_paramos || null, pontos_positivos: sql.json(p.pontos_positivos), pontos_atencao: sql.json(p.pontos_atencao), temas_abordados: p.temas_abordados, temas_proxima: sql.json(p.temas_proxima as never) });
 
 /** Gera (ou regenera, versão+1) o plano do evento a partir da gravação pronta. Sem ANTHROPIC_API_KEY: síntese por palavras-chave (como a agenda do Matheus sem chave). */
 export async function gerarPlano(eventoId: string): Promise<Row> {
@@ -72,14 +76,14 @@ export async function gerarPlano(eventoId: string): Promise<Row> {
     const abertas = await sql<{ titulo: string }[]>`SELECT titulo FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status = 'aberta'`;
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
     const r = await client.messages.create({
-      model: MODELO, max_tokens: 6000, system: SYSTEM,
+      model: MODELO, max_tokens: 8000, system: SYSTEM(),
       messages: [{ role: "user", content: `Cliente: ${ev.empresa || ev.cliente_nome} · nível ${ev.nivel ?? "não informado"} · canais ${canais.join(", ") || "—"}\nEntregáveis padrão do contrato: ${JSON.stringify(ev.entregaveis_padrao ?? [])}\nTarefas já abertas: ${JSON.stringify(abertas.map((t) => t.titulo))}\n\nCatálogo de temas (id | nível | título):\n${catalogo.map((t) => `${t.id} | ${t.nivel} | ${t.titulo}${feitos[t.id] ? " (já abordado)" : ""}`).join("\n")}\n\nTranscrição:\n${String(ev.transcricao).slice(0, 120_000)}` }],
     });
     plano = extrairJson(r.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n"), catalogo.map((t) => t.id));
   } else {
     // ponytail: sem chave, a extração por palavras-chave da agenda do Matheus; o termômetro fica neutro
     const h = T.sintetizarHeuristico(String(ev.transcricao), ev.nivel, canais, feitos);
-    plano = { resumo: h.resumo, decisoes: [], licao_de_casa: h.licao_de_casa, proximos_passos: h.proximos_passos.map((titulo) => ({ titulo: titulo.slice(0, 120), responsavel: "especialista" as Responsavel, prazo_dias: 7 })), onde_paramos: h.onde_paramos,
+    plano = { resumo: h.resumo, decisoes: [], licao_de_casa: h.licao_de_casa.map((titulo) => ({ titulo: titulo.slice(0, 120), frente: T.frenteDe(titulo, ev.nivel, canais), passos: [] })), proximos_passos: h.proximos_passos.map((titulo) => ({ titulo: titulo.slice(0, 120), responsavel: "especialista" as Responsavel, prazo_dias: 7, frente: T.frenteDe(titulo, ev.nivel, canais), passos: [] })), onde_paramos: h.onde_paramos,
       pontos_positivos: h.pontos_positivos, pontos_atencao: h.pontos_atencao, temas_abordados: h.temas_abordados, temas_proxima: h.temas_proxima,
       termometro: { nota: 50, leitura: "neutro", sinais: h.pontos_positivos.slice(0, 3), riscos: h.pontos_atencao.slice(0, 3), objecoes: [] } };
   }
@@ -98,9 +102,9 @@ export async function aprovarPlano(planoId: string, usuarioId: string) {
   if (!p) throw new AppError(404, "Plano não encontrado.");
   if (p.aprovado_em) throw new AppError(409, "Plano já aprovado.");
   const hoje = todaySP();
-  const passos: Passo[] = [...(p.proximos_passos as Passo[]), ...((p.licao_de_casa ?? []) as string[]).map((titulo) => ({ titulo, responsavel: "cliente" as Responsavel, prazo_dias: 7 }))];
+  const passos: Passo[] = [...(p.proximos_passos as Passo[]), ...((p.licao_de_casa ?? []) as (string | Licao)[]).map((x) => (typeof x === "string" ? { titulo: x } : x)).map((x) => ({ titulo: x.titulo, responsavel: "cliente" as Responsavel, prazo_dias: 7, frente: x.frente ?? null, passos: x.passos ?? [] }))];
   await sql.begin(async (tx) => {
-    for (const passo of passos) await tx`INSERT INTO tarefas (contrato_id, plano_id, titulo, responsavel, prazo) VALUES (${p.contrato_id}, ${p.id}, ${passo.titulo}, ${passo.responsavel}, ${addDaysIso(hoje, passo.prazo_dias ?? 7)})`;
+    for (const passo of passos) await tx`INSERT INTO tarefas (contrato_id, plano_id, titulo, responsavel, prazo, frente, passos) VALUES (${p.contrato_id}, ${p.id}, ${passo.titulo}, ${passo.responsavel}, ${addDaysIso(hoje, passo.prazo_dias ?? 7)}, ${passo.frente ?? null}, ${tx.json((passo.passos ?? []).map((texto) => ({ texto, feito: false })))})`;
     await tx`UPDATE planos SET aprovado_em = now(), aprovado_por = ${usuarioId} WHERE id = ${p.id}`;
     if (p.cliente_id) {
       const dia = String(p.inicio instanceof Date ? p.inicio.toISOString() : p.inicio).slice(0, 10);

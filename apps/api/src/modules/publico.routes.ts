@@ -58,7 +58,9 @@ publicoRoutes.get("/c/:token", async (c) => {
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
     WHERE ev.contrato_id = ${k.id} AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
-  const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST`;
+  const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status, passos, frente, prioridade FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prioridade, prazo NULLS LAST`;
+  const midias = tarefas.length ? await sql<Row[]>`SELECT tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
+  for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   // evolução da conta por canal (diagnóstico registrado a cada reunião) — o cliente vê a própria "avaliação física"
   const diagnosticos = await sql<Row[]>`SELECT canal, vendas, reputacao, anuncios, acos, nota, observacao, registrado_em FROM diagnosticos WHERE contrato_id IN (SELECT id FROM contratos WHERE cliente_id = ${cliente.id}) ORDER BY registrado_em, criado_em`; // todos os contratos do cliente (assessoria + consultoria)
   return c.json({
@@ -69,6 +71,27 @@ publicoRoutes.get("/c/:token", async (c) => {
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
     planos, tarefas, hoje: todaySP(),
   });
+});
+
+/** O cliente marca um passo do checklist ou conclui a tarefa dele (só tarefas com responsável cliente). */
+publicoRoutes.post("/c/:token/tarefa/:id/passo", async (c) => {
+  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const b = await body(c, z.object({ i: z.number().int().min(0).max(19), feito: z.boolean() }));
+  const [t] = await sql<Row[]>`SELECT id, passos FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente'`;
+  if (!t) throw notFound("Tarefa não encontrada.");
+  const passos = (t.passos as { texto: string; feito: boolean }[]).map((p, i) => (i === b.i ? { ...p, feito: b.feito } : p));
+  const todos = passos.length > 0 && passos.every((p) => p.feito);
+  await sql`UPDATE tarefas SET passos = ${sql.json(passos)}, status = CASE WHEN ${todos} THEN 'feita' ELSE 'aberta' END, concluida_em = CASE WHEN ${todos} THEN now() ELSE NULL END WHERE id = ${t.id}`;
+  return c.json({ ok: true, feita: todos });
+});
+publicoRoutes.post("/c/:token/tarefa/:id/concluir", async (c) => {
+  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const b = await body(c, z.object({ feita: z.boolean() }));
+  const [t] = await sql<Row[]>`UPDATE tarefas SET status = ${b.feita ? "feita" : "aberta"}, concluida_em = ${b.feita ? sql`now()` : null} WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente' RETURNING id`;
+  if (!t) throw notFound("Tarefa não encontrada.");
+  return c.json({ ok: true });
 });
 
 publicoRoutes.get("/c/:token/slots", async (c) => {

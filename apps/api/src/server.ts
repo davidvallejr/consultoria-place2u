@@ -20,6 +20,7 @@ import { publicoRoutes } from "./modules/publico.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
+import { tarefasMfitRoutes } from "./modules/tarefas-mfit.routes.ts";
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
@@ -70,6 +71,7 @@ panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
 panel.route("/hoje", hojeRoutes); // pendências do dia
+panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em mídia (MFIT)
 panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 
@@ -81,6 +83,7 @@ app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.jso
 app.route("/api", panel);
 
 // gravações enviadas à mão (só quem está logado)
+app.use("/files/tarefas/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // passo a passo das tarefas: o cliente abre sem login (nome aleatório)
 app.use("/files/gravacoes/*", requireAuth, serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
 
 // ── Front (produção): arquivos estáticos + fallback do SPA

@@ -96,6 +96,10 @@ export const TEMAS: Tema[] = [
   { id: "a24", nivel: "avancado", canal: null, categoria: "Gestão", titulo: "Planejamento anual de crescimento", resumo: "Metas por trimestre, orçamento de ads e estoque, calendário de lançamentos e campanhas, revisado a cada mês com o seller." },
 ];
 export const temaPorId = (id: string) => TEMAS.find((t) => t.id === id);
+/** frentes de trabalho do plano de ação = categorias do catálogo */
+export const FRENTES: string[] = [...new Set(TEMAS.map((t) => t.categoria))];
+/** frente de um texto (tarefa): categoria do primeiro tema detectado */
+export const frenteDe = (texto: string, nivel?: Nivel | null, canais: string[] = []) => detectarTemas(texto, nivel, canais)[0]?.categoria ?? null;
 
 /** palavras-chave na fala → temas candidatos (do básico ao avançado); o melhor é o mais perto do nível do cliente */
 const CHAVES: [RegExp, string[]][] = [

@@ -68,10 +68,10 @@ posReuniaoRoutes.post("/:id/copiloto", async (c) => {
 });
 
 const RESP = ["especialista", "cliente", "equipe", "sistema"] as const;
-const passo = z.object({ titulo: z.string().trim().min(1).max(120), responsavel: z.enum(RESP), prazo_dias: z.number().int().min(1).max(90).default(7) });
+const passo = z.object({ titulo: z.string().trim().min(1).max(120), responsavel: z.enum(RESP), prazo_dias: z.number().int().min(1).max(90).default(7), frente: z.string().max(40).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(5).optional() });
 planosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
-  const b = await body(c, z.object({ resumo: z.string().trim().min(1).max(4000).optional(), decisoes: z.array(z.string().trim().min(1).max(300)).max(20).optional(), proximos_passos: z.array(passo).max(12).optional(), licao_de_casa: z.array(z.string().trim().min(1).max(160)).max(12).optional(), onde_paramos: z.string().trim().max(600).nullable().optional(), pontos_positivos: z.array(z.string().trim().min(1).max(300)).max(12).optional(), pontos_atencao: z.array(z.string().trim().min(1).max(300)).max(12).optional() }));
+  const b = await body(c, z.object({ resumo: z.string().trim().min(1).max(4000).optional(), decisoes: z.array(z.string().trim().min(1).max(300)).max(20).optional(), proximos_passos: z.array(passo).max(12).optional(), licao_de_casa: z.array(z.union([z.string().trim().min(1).max(160), z.object({ titulo: z.string().trim().min(1).max(160), frente: z.string().max(40).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(5).optional() })])).max(12).optional(), onde_paramos: z.string().trim().max(600).nullable().optional(), pontos_positivos: z.array(z.string().trim().min(1).max(300)).max(12).optional(), pontos_atencao: z.array(z.string().trim().min(1).max(300)).max(12).optional() }));
   const [p] = await sql<Row[]>`SELECT p.*, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
   if (!p) throw notFound("Plano não encontrado.");
   if (v.papel === "especialista" && v.especialistaId !== p.especialista_id) throw new AppError(403, "Plano de outro especialista.");
@@ -80,7 +80,7 @@ planosRoutes.patch("/:id", async (c) => {
   if (b.resumo) campos.resumo = b.resumo;
   if (b.decisoes) campos.decisoes = sql.json(b.decisoes);
   if (b.proximos_passos) campos.proximos_passos = sql.json(b.proximos_passos as never);
-  if (b.licao_de_casa) campos.licao_de_casa = sql.json(b.licao_de_casa);
+  if (b.licao_de_casa) campos.licao_de_casa = sql.json(b.licao_de_casa.map((x) => (typeof x === "string" ? { titulo: x } : x)) as never);
   if (b.onde_paramos !== undefined) campos.onde_paramos = b.onde_paramos || null;
   if (b.pontos_positivos) campos.pontos_positivos = sql.json(b.pontos_positivos);
   if (b.pontos_atencao) campos.pontos_atencao = sql.json(b.pontos_atencao);

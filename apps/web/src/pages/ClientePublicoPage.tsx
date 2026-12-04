@@ -16,6 +16,7 @@ import { EscolherHorario } from "@/components/EscolherHorario";
 import { cn } from "@/lib/cn";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { Logo } from "@/components/Logo";
+import { Checklist, MidiaView, RESP_TXT, progresso as pctTreino, type Tarefa } from "@/components/PlanoAcao";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -23,7 +24,7 @@ interface Dados {
   mes: string; usadas_no_mes: number; hoje: string;
   reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
-  tarefas: { id: string; titulo: string; descricao: string | null; responsavel: "especialista" | "cliente"; prazo: string | null; status: string }[];
+  tarefas: Tarefa[];
   diagnosticos: Diag[]; progresso: number | null;
 }
 
@@ -45,6 +46,9 @@ export default function ClientePublicoPage() {
     onSuccess: () => { toast.success("Presença confirmada. Até lá!"); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); },
     onError: (e) => toast.error((e as Error).message),
   });
+  const passo = useMutation({ mutationFn: (x: { id: string; i: number; feito: boolean }) => api.post<{ feita: boolean }>(`${base}/tarefa/${x.id}/passo`, { i: x.i, feito: x.feito }), onSuccess: (r) => { if (r.feita) toast.success("Treino concluído! 🎉"); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); }, onError: (e) => toast.error((e as Error).message) });
+  const concluir = useMutation({ mutationFn: (x: { id: string; feita: boolean }) => api.post(`${base}/tarefa/${x.id}/concluir`, { feita: x.feita }), onSuccess: () => qc.invalidateQueries({ queryKey: ["cliente-publico", token] }), onError: (e) => toast.error((e as Error).message) });
+  const [treino, setTreino] = useState<string | null>(null);
   const cancelar = useMutation({
     mutationFn: (id: string) => api.del(`${base}/reuniao/${id}`),
     onSuccess: () => { toast.success("Reunião cancelada."); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); qc.invalidateQueries({ queryKey: ["escolher-horario"] }); },
@@ -131,17 +135,33 @@ export default function ClientePublicoPage() {
 
         {k && d.tarefas.length > 0 && (
           <section className="card p-6">
-            <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold tracking-tight">Plano de ação</h2>{d.progresso != null && <><span className="text-sm text-ink-muted">{d.progresso}% concluído</span><div className="h-2 w-32 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div></>}</div>
-            <ul className="mt-3 divide-y divide-line">
-              {d.tarefas.map((t) => (
-                <li key={t.id} className="flex items-center gap-3 py-2.5 text-sm">
-                  <CheckCircle2 className={cn("h-4 w-4 shrink-0", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} />
-                  <span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
-                  <Badge>{t.responsavel === "cliente" ? "sua" : k.especialista.nome.split(" ")[0]}</Badge>
-                  {t.prazo && <span className="text-xs text-ink-muted">{dayMonth(t.prazo)}</span>}
-                </li>
-              ))}
-            </ul>
+            <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold tracking-tight">Seu plano de ação</h2>{d.progresso != null && <><span className="text-sm text-ink-muted">{d.progresso}% concluído</span><div className="h-2 w-32 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div></>}</div>
+            <p className="mt-1 text-sm text-ink-muted">Cada treino tem o passo a passo. Marque o que fez — {k.especialista.nome.split(" ")[0]} acompanha daqui.</p>
+            {[...new Set(d.tarefas.map((t) => t.frente ?? "Geral"))].map((f) => (
+              <div key={f} className="mt-4">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">{f}</p>
+                <div className="space-y-2">
+                  {d.tarefas.filter((t) => (t.frente ?? "Geral") === f).map((t) => { const minha = t.responsavel === "cliente", abertoT = treino === t.id, pct = pctTreino(t); return (
+                    <article key={t.id} className={cn("rounded-2xl border p-3", t.status === "feita" ? "border-emerald-200 bg-emerald-50/50" : "border-line bg-white")}>
+                      <button type="button" onClick={() => setTreino(abertoT ? null : t.id)} className="flex w-full items-start gap-3 text-left">
+                        <CheckCircle2 className={cn("mt-0.5 h-5 w-5 shrink-0", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} />
+                        <span className="min-w-0 flex-1"><span className={cn("block font-semibold", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted"><Badge>{minha ? "sua tarefa" : RESP_TXT[t.responsavel] === "consultor" ? k.especialista.nome.split(" ")[0] : RESP_TXT[t.responsavel]}</Badge>{t.prazo && <span>até {dayMonth(String(t.prazo).slice(0, 10))}</span>}{t.passos?.length > 0 && <span>{t.passos.filter((p) => p.feito).length}/{t.passos.length} passos</span>}{t.midias?.length > 0 && <span>🎬 {t.midias.length} passo a passo</span>}</span></span>
+                        <span className="text-xs text-ink-soft">{abertoT ? "fechar" : "abrir"}</span>
+                      </button>
+                      {t.passos?.length > 0 && <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div>}
+                      {abertoT && (
+                        <div className="mt-3 space-y-3 border-t border-line pt-3">
+                          {t.descricao && <p className="text-sm">{t.descricao}</p>}
+                          {t.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{t.midias.map((m, i) => <MidiaView key={i} m={m} />)}</div>}
+                          <Checklist passos={t.passos ?? []} onToggle={minha && t.status !== "feita" ? (i, feito) => passo.mutate({ id: t.id, i, feito }) : undefined} />
+                          {minha && <Button size="sm" variant={t.status === "feita" ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate({ id: t.id, feita: t.status !== "feita" })}>{t.status === "feita" ? "Reabrir" : "Concluí este treino"}</Button>}
+                        </div>
+                      )}
+                    </article>); })}
+                </div>
+              </div>
+            ))}
           </section>
         )}
       </main>

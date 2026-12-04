@@ -15,11 +15,11 @@ import { RegistrarDiagnostico } from "@/components/Diagnostico";
 
 type Resp = "especialista" | "cliente" | "equipe" | "sistema";
 const RESP_TXT: Record<Resp, string> = { especialista: "consultor", cliente: "cliente", equipe: "equipe Place2u", sistema: "sistema" };
-interface Passo { titulo: string; responsavel: Resp; prazo_dias?: number }
+interface Passo { titulo: string; responsavel: Resp; prazo_dias?: number; frente?: string | null; passos?: string[] }
 interface Pos {
   contrato_id: string | null;
   gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; drive_link: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
-  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; licao_de_casa: string[]; onde_paramos: string | null; pontos_positivos: string[]; pontos_atencao: string[]; temas_abordados: string[]; temas_proxima: { id: string; motivo: string }[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
+  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; licao_de_casa: (string | { titulo: string; frente?: string | null; passos?: string[] })[]; onde_paramos: string | null; pontos_positivos: string[]; pontos_atencao: string[]; temas_abordados: string[]; temas_proxima: { id: string; motivo: string }[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
   tarefas: { id: string; titulo: string; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
 }
 const GRAV_TXT = { aguardando: "Aguardando gravação", transcrevendo: "Transcrevendo…", pronta: "Transcrição pronta", falhou: "Falhou" };
@@ -96,15 +96,15 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
             <p className="whitespace-pre-wrap">{p.resumo}</p>
             {p.onde_paramos && <p className="rounded-xl bg-amber-50 px-2 py-1 text-xs"><b>📍 Onde paramos:</b> {p.onde_paramos}</p>}
             {p.decisoes.length > 0 && <ul className="list-disc pl-5 text-xs">{p.decisoes.map((d, i) => <li key={i}>{d}</li>)}</ul>}
-            {(p.licao_de_casa ?? []).length > 0 && <div><p className="text-xs font-semibold">✅ Lição de casa do cliente</p><ul className="list-disc pl-5 text-xs">{p.licao_de_casa.map((d, i) => <li key={i}>{d}</li>)}</ul></div>}
+            {(p.licao_de_casa ?? []).length > 0 && <div><p className="text-xs font-semibold">✅ Lição de casa do cliente</p><ul className="list-disc pl-5 text-xs">{p.licao_de_casa.map((d, i) => { const x = typeof d === "string" ? { titulo: d } : d; return <li key={i}>{x.titulo}{x.frente ? <span className="text-ink-soft"> · {x.frente}</span> : ""}{x.passos?.length ? <span className="text-ink-soft"> · {x.passos.length} passos</span> : ""}</li>; })}</ul></div>}
             {p.proximos_passos.length > 0 && <p className="text-xs font-semibold">➡ Próximos passos</p>}
-            <ul className="space-y-1">{p.proximos_passos.map((x, i) => <li key={i} className="flex items-center gap-2 text-xs"><Badge>{RESP_TXT[x.responsavel] ?? x.responsavel}</Badge><span className="flex-1">{x.titulo}</span><span className="text-ink-soft">{x.prazo_dias ?? 7} d</span></li>)}</ul>
+            <ul className="space-y-1">{p.proximos_passos.map((x, i) => <li key={i} className="flex items-center gap-2 text-xs"><Badge>{RESP_TXT[x.responsavel] ?? x.responsavel}</Badge><span className="flex-1">{x.titulo}{x.frente ? <span className="text-ink-soft"> · {x.frente}</span> : ""}{x.passos?.length ? <span className="text-ink-soft"> · {x.passos.length} passos</span> : ""}</span><span className="text-ink-soft">{x.prazo_dias ?? 7} d</span></li>)}</ul>
             {((p.pontos_positivos ?? []).length > 0 || (p.pontos_atencao ?? []).length > 0) && <div className="grid gap-2 text-xs sm:grid-cols-2"><div className="rounded-xl bg-emerald-50 p-2"><b className="text-emerald-800">👍 Pontos positivos</b><ul className="list-disc pl-4">{(p.pontos_positivos ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div><div className="rounded-xl bg-coral-50 p-2"><b className="text-coral-700">⚠ Pontos de atenção</b><ul className="list-disc pl-4">{(p.pontos_atencao ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div></div>}
             {(p.temas_abordados ?? []).length > 0 && <p className="text-xs"><b>🏷 Temas abordados:</b> {p.temas_abordados.map((id) => T.temaPorId(id)?.titulo ?? id).join(" · ")}</p>}
             {(p.temas_proxima ?? []).length > 0 && <p className="text-xs"><b>💡 Para a próxima:</b> {p.temas_proxima.map((x) => `${T.temaPorId(x.id)?.titulo ?? x.id} (${x.motivo})`).join(" · ")}</p>}
             {podeEditar && !p.aprovado_em && (
               <div className="flex gap-2 pt-1">
-                <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ resumo: p.resumo, decisoes: p.decisoes.join("\n"), passos: p.proximos_passos.map((x) => ({ ...x })), licao: (p.licao_de_casa ?? []).join("\n"), onde: p.onde_paramos ?? "" })}>Editar</Button>
+                <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ resumo: p.resumo, decisoes: p.decisoes.join("\n"), passos: p.proximos_passos.map((x) => ({ ...x })), licao: (p.licao_de_casa ?? []).map((d) => (typeof d === "string" ? d : d.titulo)).join("\n"), onde: p.onde_paramos ?? "" })}>Editar</Button>
                 <Button size="sm" className="h-8" loading={aprovar.isPending} onClick={() => aprovar.mutate()}><CheckCircle2 className="h-3.5 w-3.5" />Aprovar → vira tarefas</Button>
               </div>
             )}

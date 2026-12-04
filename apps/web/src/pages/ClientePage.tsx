@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, CheckCircle2, ClipboardList, Copy, FileSignature, LineChart, Mail, Phone, Video } from "lucide-react";
+import { ArrowLeft, Copy, FileSignature, LineChart, Mail, Phone, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
@@ -16,13 +16,13 @@ import { temas as T } from "@place2u/domain";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { ContratoAssinatura } from "@/components/ContratoAssinatura";
-import { cn } from "@/lib/cn";
+import { PlanoAcao, TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string> };
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
   reunioes: { id: string; contrato_id: string; titulo: string; inicio: string; fim: string; status: string; confirmacao: string; tipo: string; meet_link: string | null; link_sala: string | null; gravacao_status: string | null; arquivo_url: string | null; drive_link: string | null; plano_id: string | null; plano_aprovado_em: string | null; termometro: { nota: number; leitura: string } | null }[];
-  tarefas: { id: string; contrato_id: string; titulo: string; responsavel: string; prazo: string | null; status: string }[];
+  tarefas: (Tarefa & { contrato_id: string })[];
   diagnosticos: Diag[];
 }
 const STATUS: Record<string, string> = { ativo: "bg-emerald-50 text-emerald-800 ring-emerald-200", pendente: "bg-amber-50 text-amber-800 ring-amber-200", pausado: "bg-slate-100 text-slate-700 ring-slate-200", encerrado: "bg-slate-100 text-slate-500 ring-slate-200", cancelado: "bg-coral-50 text-coral-700 ring-coral-100" };
@@ -33,7 +33,7 @@ export default function ClientePage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["ficha-cliente", id], queryFn: () => api.get<Ficha>(`/api/clientes/${id}/ficha`) });
   const [aberto, setAberto] = useState<Evento | null>(null);
-  const tarefa = useMutation({ mutationFn: (x: { id: string; status: "aberta" | "feita" }) => api.patch(`/api/tarefas/${x.id}`, { status: x.status }), onSuccess: () => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }), onError: (e) => toast.error((e as Error).message) });
+  const [tarefaAberta, setTarefaAberta] = useState<string | null>(null);
   const [onde, setOnde] = useState<string | null>(null);
   const mfit = useMutation({ mutationFn: (b: { nivel?: T.Nivel | null; onde_paramos?: string | null }) => api.patch(`/api/clientes/${id}/mfit`, b), onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }, onError: (e) => toast.error((e as Error).message) });
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
@@ -96,19 +96,7 @@ export default function ClientePage() {
             )}
           </Card>
           <Card className="p-5">
-            <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="flex items-center gap-2 font-semibold"><ClipboardList className="h-[18px] w-[18px] text-ink-muted" />Plano de ação</h2>{progresso != null && <span className="text-sm text-ink-muted">{progresso}% concluído</span>}
-              {progresso != null && <div className="ml-auto h-2 w-40 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${progresso}%` }} /></div>}</div>
-            {tarefas.length === 0 ? <p className="text-sm text-ink-muted">Sem tarefas. Elas nascem dos entregáveis do contrato e do plano aprovado depois de cada reunião.</p> : (
-              <ul className="divide-y divide-line">
-                {tarefas.map((t) => { const atrasada = t.status === "aberta" && !!t.prazo && t.prazo < diaDe(agora); return (
-                  <li key={t.id} className="flex items-center gap-2 py-2 text-sm">
-                    <button type="button" disabled={me.data?.papel === "marketing"} onClick={() => tarefa.mutate({ id: t.id, status: t.status === "feita" ? "aberta" : "feita" })} aria-label={t.status === "feita" ? "Reabrir" : "Concluir"}><CheckCircle2 className={cn("h-4 w-4", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} /></button>
-                    <span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
-                    <Badge>{t.responsavel === "cliente" ? "cliente" : "consultor"}</Badge>
-                    {t.prazo && <span className={cn("text-xs", atrasada ? "font-semibold text-coral-700" : "text-ink-soft")}>{dayMonth(t.prazo)}</span>}
-                  </li>); })}
-              </ul>
-            )}
+            <PlanoAcao tarefas={tarefas} onAbrir={(t) => setTarefaAberta(t.id)} />
           </Card>
         </div>
         <div className="space-y-4">
@@ -134,6 +122,7 @@ export default function ClientePage() {
         </div>
       </div>
       <DetalheEvento e={aberto} onClose={() => { setAberto(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />
+      <TarefaDialog tarefaId={tarefaAberta} onClose={() => { setTarefaAberta(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} podeEditar={me.data?.papel !== "marketing"} />
     </div>
   );
 }

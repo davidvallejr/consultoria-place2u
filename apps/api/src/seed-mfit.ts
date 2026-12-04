@@ -4,7 +4,7 @@
  * (parte feita, parte atrasada), tarefas para equipe/sistema e anotações na próxima reunião. Roda sozinho (`npm run seed:mfit`)
  * ou no fim do seed-demo.
  */
-import { addDaysIso, todaySP } from "@place2u/domain";
+import { addDaysIso, todaySP, temas as T } from "@place2u/domain";
 import { sql } from "./db.ts";
 
 type Row = Record<string, any>;
@@ -63,6 +63,28 @@ for (const [empresa, d] of Object.entries(DEMO)) {
     // anotação na próxima reunião marcada
     await sql`UPDATE eventos SET anotacoes = ${d.anot} WHERE id = (SELECT id FROM eventos WHERE contrato_id = ${k.id} AND status = 'marcado' AND inicio > now() AND anotacoes IS NULL ORDER BY inicio LIMIT 1)`;
   }
+}
+// estilo MFIT: frente de trabalho e checklist de passos em toda tarefa dos clientes de demonstração (idempotente: só onde falta)
+const PASSOS_POR_TITULO: Record<string, string[]> = {
+  "Subir fotos novas dos 10 anúncios principais": ["Abrir Vendas → Anúncios e ordenar por visitas", "Baixar as fotos novas da pasta compartilhada", "Trocar a foto principal (fundo branco, sem texto)", "Conferir no celular como o anúncio ficou"],
+  "Cadastrar o kit com 3 unidades": ["Criar anúncio novo a partir do produto", "Título: produto + 'kit 3 unidades'", "Preço = 3× custo + margem de kit (planilha)", "Estoque do kit = estoque ÷ 3"],
+  "Responder as perguntas pendentes em até 2 h": ["Ativar a notificação de perguntas no app", "Usar as respostas prontas da Place2u", "Checar perguntas às 9h, 13h e 17h"],
+  "Enviar a planilha de custos por produto": ["Baixar o modelo da planilha", "Preencher custo, frete e imposto por SKU", "Mandar pelo link do cliente ou WhatsApp"],
+  "Ativar o frete grátis nos produtos acima de R$ 79": ["Central do Vendedor → Marketing → Frete grátis", "Selecionar os produtos acima de R$ 79", "Conferir a margem depois da taxa"],
+  "Montar a campanha de Mercado Ads por curva": ["Separar os anúncios da curva A", "Criar campanha com orçamento diário de teste", "Definir ACOS alvo por produto", "Revisar em 7 dias"],
+  "Cadastrar os 20 anúncios do catálogo novo": ["Receber planilha do cliente", "Cadastrar com ficha técnica completa", "Subir fotos no padrão", "Enviar lista de links ao cliente"],
+  "Aplicar os preços da planilha nos anúncios": ["Validar a planilha", "Aplicar via integrador", "Conferir 5 anúncios por amostragem"],
+  "Diagnóstico da conta": ["Reputação, métricas e reclamações", "Top 10 anúncios: visitas × conversão", "Entregar o relatório na reunião"],
+  "Plano de 90 dias": ["Metas por mês", "Frentes prioritárias", "Validar com o cliente"],
+  "Otimização de 10 anúncios": ["Escolher os 10 pela curva ABC", "Título, fotos, ficha técnica", "Medir conversão depois de 14 dias"],
+  "Relatório mensal": ["Vendas × meta", "O que foi feito", "Próximos passos"],
+};
+const demoIds = (await sql<Row[]>`SELECT k.id FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE cl.empresa = ANY(${Object.keys(DEMO)})`).map((r) => r.id);
+const pendentes = await sql<Row[]>`SELECT t.id, t.titulo, t.status, cl.nivel, k.canais FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id WHERE t.contrato_id = ANY(${demoIds}) AND (t.frente IS NULL OR t.passos = '[]'::jsonb)`;
+for (const t of pendentes) {
+  const frente = T.frenteDe(t.titulo, t.nivel, t.canais ?? []) ?? "Gestão";
+  const passos = (PASSOS_POR_TITULO[t.titulo] ?? []).map((texto) => ({ texto, feito: t.status === "feita" }));
+  await sql`UPDATE tarefas SET frente = coalesce(frente, ${frente}), passos = CASE WHEN passos = '[]'::jsonb THEN ${sql.json(passos)} ELSE passos END, prioridade = CASE WHEN titulo ILIKE '%fotos%' OR titulo ILIKE '%Ads%' THEN 1 ELSE prioridade END WHERE id = ${t.id}`;
 }
 console.log(`seed MFIT: ${n} plano(s) aprovado(s) criados; nível, onde paramos, diagnósticos e anotações nos clientes de demonstração.`);
 if (import.meta.url === `file://${process.argv[1]}`) await sql.end();

@@ -52,7 +52,9 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   const ids = contratos.map((k) => k.id);
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.contrato_id, ev.titulo, ev.inicio, ev.fim, ev.status, ev.confirmacao, ev.meet_link, ev.sala, ev.tipo, g.status AS gravacao_status, g.arquivo_url, g.drive_link, g.drive_file_id, p.id AS plano_id, p.aprovado_em AS plano_aprovado_em, p.termometro
     FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id WHERE ev.contrato_id = ANY(${ids}) AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 100`;
-  const tarefas = await sql<Row[]>`SELECT id, contrato_id, titulo, responsavel, prazo, status FROM tarefas WHERE contrato_id = ANY(${ids}) AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST, criado_em`;
+  const tarefas = await sql<Row[]>`SELECT id, contrato_id, titulo, descricao, responsavel, prazo, status, passos, frente, prioridade, tema_id FROM tarefas WHERE contrato_id = ANY(${ids}) AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prioridade, prazo NULLS LAST, criado_em`;
+  const midias = tarefas.length ? await sql<Row[]>`SELECT id, tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
+  for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   const diagnosticos = await sql<Row[]>`SELECT * FROM diagnosticos WHERE contrato_id = ANY(${ids}) ORDER BY registrado_em, criado_em`;
   return c.json({
     cliente: { ...cl, link: linkPublico(cl.token_publico) },
