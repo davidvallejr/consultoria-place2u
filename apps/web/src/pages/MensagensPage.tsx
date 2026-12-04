@@ -29,7 +29,7 @@ export default function MensagensPage() {
   const lista = (q.data?.items ?? []).filter((c) => !busca || `${c.nome} ${c.empresa ?? ""} ${c.telefone}`.toLowerCase().includes(busca.toLowerCase()));
   const atual = thread.data?.conversa;
   return (
-    <div className="mx-auto grid h-[calc(100dvh-96px)] w-full max-w-7xl grid-cols-1 md:grid-cols-[340px_1fr]">
+    <div className="mx-auto grid h-[calc(100dvh-112px)] w-full max-w-7xl grid-cols-1 md:grid-cols-[340px_1fr]">
       <aside className={cn("flex flex-col border-r border-line", sel && "hidden md:flex")}>
         <div className="space-y-2 border-b border-line p-3">
           <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conversa…" className="h-10" />

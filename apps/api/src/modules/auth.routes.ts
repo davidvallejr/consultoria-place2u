@@ -23,6 +23,20 @@ authRoutes.post("/login", rateLimit("login", 10, 10 * 60_000), sameOriginWrites,
   return c.json({ ok: true });
 });
 
+/** Login sem senha: código de 6 dígitos no WhatsApp cadastrado (layout e regra do fork). */
+authRoutes.post("/codigo", rateLimit("login-codigo", 6, 10 * 60_000), sameOriginWrites, async (c) => {
+  const b = await body(c, z.object({ email: z.string().trim().toLowerCase().email("E-mail inválido.") }));
+  const { pedirCodigoLogin } = await import("./login-codigo.service.ts");
+  await pedirCodigoLogin(b.email);
+  return c.json({ ok: true });
+});
+authRoutes.post("/codigo/entrar", rateLimit("login-codigo-entrar", 15, 10 * 60_000), sameOriginWrites, async (c) => {
+  const b = await body(c, z.object({ email: z.string().trim().toLowerCase().email("E-mail inválido."), codigo: z.string().trim().min(6).max(12) }));
+  const { conferirCodigoLogin } = await import("./login-codigo.service.ts");
+  await createSession(c, await conferirCodigoLogin(b.email, b.codigo));
+  return c.json({ ok: true });
+});
+
 authRoutes.post("/logout", sameOriginWrites, async (c) => {
   await destroySession(c);
   return c.json({ ok: true });

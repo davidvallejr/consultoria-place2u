@@ -54,7 +54,10 @@ agendaRoutes.get("/", async (c) => {
   const busy: Row[] = especialistas.flatMap((e) => (fb[e.email_google] ?? [])
     .filter((b) => !eventos.some((x) => x.especialista_id === e.id && new Date(x.inicio).toISOString() === b.inicio && new Date(x.fim).toISOString() === b.fim))
     .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null, contrato_canais: [] })));
-  return c.json({ de: q.de, ate, especialistas, eventos: [...eventos, ...busy].map((e) => mascarar(v, e)) });
+  // contratos como barras no multicalendário (layout do fork): os que cruzam o período; Marketing não vê clientes
+  const contratos = v.papel === "marketing" ? [] : await sql<Row[]>`SELECT k.id, k.especialista_id, k.cliente_id, k.tipo, k.inicio, k.fim, k.status, k.reunioes_por_mes, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa
+    FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.especialista_id = ANY(${ids}) AND k.status <> 'encerrado' AND k.inicio <= ${ate} AND k.fim >= ${q.de} ORDER BY k.inicio`;
+  return c.json({ de: q.de, ate, especialistas, contratos, eventos: [...eventos, ...busy].map((e) => mascarar(v, e)) });
 });
 
 // ── GET /api/slots?especialista=&tipo=&duracao=&de=&ate=

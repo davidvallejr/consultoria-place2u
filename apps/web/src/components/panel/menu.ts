@@ -1,0 +1,70 @@
+/**
+ * O menu do painel numa estrutura só (layout do fork place2u-consultoria): 5 grupos, cada um com suas abas.
+ *   Hoje · Agenda · Clientes · Equipe · Mensagens
+ * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
+ * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
+ */
+import { Bot, CalendarDays, Clapperboard, FileSignature, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import type { Me } from "@/lib/session";
+
+export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** palavras extras para a busca do menu */ busca?: string }
+export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
+
+const todos = () => true;
+const admin = (me: Me) => me.isAdmin;
+const naoMkt = (me: Me) => me.papel !== "marketing";
+const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "marketing";
+
+export const GRUPOS: Grupo[] = [
+  { id: "hoje", label: "Hoje", icon: Home, abas: [
+    { to: "/hoje", label: "Hoje", icon: Home, ve: todos, end: true, busca: "início resumo do dia reuniões de hoje" },
+  ] },
+  { id: "agenda", label: "Agenda", icon: CalendarDays, abas: [
+    { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: todos, end: true, busca: "equipe horas livre ocupado squad canal" },
+    { to: "/agenda/mes", label: "Grade mensal", icon: LayoutGrid, ve: todos, busca: "mês de uma pessoa" },
+    { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: naoMkt, busca: "escalação especialista problema do cliente" },
+    { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, busca: "gravação marketing reels pauta" },
+    { to: "/rituais", label: "Rituais", icon: Repeat, ve: admin, busca: "recorrentes 1:1 reunião de time treinamento" },
+  ] },
+  { id: "clientes", label: "Clientes", icon: Users, abas: [
+    { to: "/contratos", label: "Contratos", icon: FileSignature, ve: naoMkt, busca: "cota do mês link do cliente consultoria assessoria" },
+    { to: "/clientes", label: "Clientes", icon: Users, ve: admin, busca: "cadastro empresa telefone notion" },
+  ] },
+  { id: "equipe", label: "Equipe", icon: UserRound, soDesktop: true, abas: [
+    { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, busca: "consultor especialista escalação treinamento carteira" },
+    { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: admin, busca: "janelas horários função canais telefone" },
+  ] },
+  { id: "mensagens", label: "Mensagens", icon: Inbox, abas: [
+    { to: "/mensagens", label: "Caixa de entrada", icon: Inbox, ve: naoMkt, end: true, busca: "whatsapp conversas respostas" },
+    { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, busca: "lembretes fila fluxos simulação envio real" },
+  ] },
+];
+
+/** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
+export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
+  { to: "/whatsapp", label: "WhatsApp da Place2u", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número" },
+] };
+
+const TODOS = [...GRUPOS, CONFIGURACOES];
+
+/** Abas que este usuário vê no grupo. */
+export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me));
+/** Grupos com pelo menos uma aba visível; `to` = primeira aba visível. */
+export function gruposDo(me: Me): (Grupo & { to: string; end?: boolean })[] {
+  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me); return abas.length ? [{ ...g, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
+}
+/** A aba e o grupo da página atual (prefixo mais longo que casa, p/ /especialistas/<id>). */
+export function ondeEstou(caminho: string): { grupo: Grupo; aba: Aba } | null {
+  let melhor: { grupo: Grupo; aba: Aba } | null = null;
+  for (const g of TODOS) for (const a of g.abas) {
+    const casa = a.end ? caminho === a.to : caminho === a.to || caminho.startsWith(a.to + "/");
+    if (casa && (!melhor || a.to.length > melhor.aba.to.length)) melhor = { grupo: g, aba: a };
+  }
+  return melhor;
+}
+/** Busca do menu lateral: grupos e abas que casam com o texto (sem acento), já filtrados pelo papel. */
+export function buscarNoMenu(me: Me, busca: string): { grupo: Grupo; abas: Aba[] }[] {
+  const q = semAcento(busca.trim());
+  return TODOS.map((g) => ({ grupo: g, abas: abasDo(g, me).filter((a) => !q || semAcento(`${a.label} ${a.busca ?? ""} ${g.label}`).includes(q)) })).filter((x) => x.abas.length);
+}
+const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

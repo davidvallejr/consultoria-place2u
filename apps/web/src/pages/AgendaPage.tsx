@@ -12,7 +12,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
 import { ChevronDown, ChevronLeft, ChevronRight, Layers, LayoutGrid, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useMe } from "@/lib/session";
-import { CANAIS, CATEGORIAS, agendaQuery, categoriaDe, corDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Canal, type Categoria, type Evento } from "@/lib/agenda";
+import { AZUL, CANAIS, CATEGORIAS, LARANJA, agendaQuery, categoriaDe, corDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Canal, type Categoria, type ContratoBarra, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
@@ -27,14 +27,26 @@ type Visao = "dia" | "semana" | "mes";
 
 /** Tamanho adaptável: quanto menos pessoas visíveis, maior a linha e mais chips cabem. */
 function medidas(n: number, celular: boolean) {
-  const t = n <= 3 ? { linha: 118, foto: 44, col: 220, nome: "text-[15px]", chips: 4 } : n <= 6 ? { linha: 96, foto: 36, col: 200, nome: "text-sm", chips: 3 } : { linha: 78, foto: 28, col: 180, nome: "text-[13px]", chips: 2 };
-  return celular ? { ...t, col: 72, foto: 0, nome: "text-[11px]" } : t;
+  // foto grande como na coluna da pessoa do fork: 56 / 44 / 36 px
+  const t = n <= 3 ? { linha: 118, foto: "h-14 w-14 text-lg", col: 240, nome: "text-[15px]", sub: "text-sm", chips: 4 } : n <= 6 ? { linha: 96, foto: "h-11 w-11 text-sm", col: 220, nome: "text-sm", sub: "text-xs", chips: 3 } : { linha: 78, foto: "h-9 w-9 text-xs", col: 200, nome: "text-[13px]", sub: "text-[11px]", chips: 2 };
+  return celular ? { ...t, col: 72, foto: "", nome: "text-[11px]" } : t;
 }
 /** Pessoas escondidas (as novas aparecem sozinhas), lembradas no navegador. */
 function useOcultos(): [Set<string>, (s: Set<string>) => void] {
   const [s, setS] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(OCULTOS) ?? "[]")); } catch { return new Set(); } });
   return [s, (n) => { localStorage.setItem(OCULTOS, JSON.stringify([...n])); setS(new Set(n)); }];
 }
+/** Faixas (lanes) para contratos que se sobrepõem na mesma pessoa (do CalendarPage do fork). */
+function faixas(cs: ContratoBarra[]): Map<string, number> {
+  const out = new Map<string, number>(); const fim: string[] = [];
+  for (const c of [...cs].sort((a, b) => a.inicio.localeCompare(b.inicio))) {
+    let k = fim.findIndex((f) => f < c.inicio);
+    if (k < 0) { k = fim.length; fim.push(c.fim); } else fim[k] = c.fim;
+    out.set(c.id, k);
+  }
+  return out;
+}
+const MAX_FAIXAS = 3, ALTO_BARRA = 18; // ponytail: até 3 faixas de contrato por linha; o resto vira "+N contratos"
 const minSP = (iso: string) => { const [h, m] = hora(iso).split(":").map(Number); return h * 60 + m; };
 
 export default function AgendaPage() {
@@ -59,6 +71,10 @@ export default function AgendaPage() {
   const [busca, setBusca] = useState("");
   const [livreAs, setLivreAs] = useState("");       // "14:00" → marca quem está livre/ocupado nesse horário do dia escolhido
   const [soLivres, setSoLivres] = useState(false);
+  const [mostrarContratos, setMostrarContratosRaw] = useState(() => localStorage.getItem("agenda-contratos") !== "0");
+  const setMostrarContratos = (v: boolean) => { localStorage.setItem("agenda-contratos", v ? "1" : "0"); setMostrarContratosRaw(v); };
+  const [contrato, setContrato] = useState<ContratoBarra | null>(null);
+  const [listaContratos, setListaContratos] = useState<string | null>(null); // id da pessoa
 
   // ── meses carregados (um por chamada; a visão dia usa os mesmos dados)
   const [meses, setMeses] = useState<string[]>(() => mesesEntorno(alvoInicial));
@@ -73,7 +89,7 @@ export default function AgendaPage() {
   const carregando = cal.some((x) => x.isFetching);
   const dados = useMemo(() => {
     const prontos = cal.map((x) => x.data).filter(Boolean) as Agenda[];
-    return { especialistas: primeiro?.especialistas ?? [], eventos: [...new Map(prontos.flatMap((d) => d.eventos).map((x) => [x.id, x])).values()] };
+    return { especialistas: primeiro?.especialistas ?? [], eventos: [...new Map(prontos.flatMap((d) => d.eventos).map((x) => [x.id, x])).values()], contratos: [...new Map(prontos.flatMap((d) => d.contratos ?? []).map((x) => [x.id, x])).values()] };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cal.map((x) => x.dataUpdatedAt).join(",")]);
 
@@ -86,6 +102,7 @@ export default function AgendaPage() {
     if (diasSemana.size && !diasSemana.has(new Date(`${diaDe(e.inicio)}T12:00:00Z`).getUTCDay())) return false;
     return true;
   }), [dados.eventos, tipos, horario, diasSemana]);
+  const contratosDe = useMemo(() => { const m = new Map<string, ContratoBarra[]>(); for (const k of dados.contratos) m.set(k.especialista_id, [...(m.get(k.especialista_id) ?? []), k]); return m; }, [dados.contratos]);
   const porCelula = useMemo(() => {
     const m = new Map<string, Evento[]>();
     for (const e of eventosFiltrados) for (const pid of [e.especialista_id, ...(e.participantes ?? [])]) { const k = `${pid}|${diaDe(e.inicio)}`; m.set(k, [...(m.get(k) ?? []), e]); }
@@ -189,6 +206,7 @@ export default function AgendaPage() {
             <Secao titulo="O que mostrar">
               <div className="flex flex-wrap gap-1">{CATEGORIAS.map((t) => { const on = tipos.has(t.value); return <button key={t.value} type="button" onClick={() => { const n = new Set(tipos); on ? n.delete(t.value) : n.add(t.value); setTipos(n); }} className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold", on ? "text-white" : "border-line bg-white text-ink-muted")} style={on ? { background: t.cor, borderColor: t.cor } : undefined}><span className="h-2 w-2 rounded-full" style={{ background: on ? "#fff" : t.cor }} />{t.label}</button>; })}</div>
               <p className="mt-1 text-[11px] text-ink-soft">Nada marcado = tudo.</p>
+              {visao !== "dia" && <button type="button" onClick={() => setMostrarContratos(!mostrarContratos)} className={cn("mt-2 chip h-8 px-3 text-xs", mostrarContratos && "chip-on")}>Contratos como barras</button>}
             </Secao>
           </PopoverContent>
         </Popover>
@@ -235,10 +253,10 @@ export default function AgendaPage() {
     const oc = ocupadoAs(p.id);
     return (
       <Link to={me.data?.isAdmin || me.data?.especialistaId === p.id ? `/especialistas/${p.id}` : "#"} className="sticky left-0 z-10 flex shrink-0 items-center gap-2.5 border-r border-line bg-white px-3 hover:bg-canvas" style={{ width: colW, boxShadow: `inset 4px 0 0 ${p.cor}` }}>
-        {!celular && <Avatar name={p.nome} src={p.foto_url} className="shrink-0" />}
+        {!celular && <Avatar name={p.nome} src={p.foto_url} className={cn("shrink-0", M.foto)} />}
         <div className="min-w-0">
           <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
-          {!celular && <div className="truncate text-xs text-ink-muted">{p.funcao === "especialista" ? "Especialista" : "Consultor"}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}</div>}
+          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.funcao === "especialista" ? <span className="mr-1 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-amber-900">Especialista</span> : "Consultor"}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
           {oc != null && <span className={cn("mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold", oc ? "bg-coral-50 text-coral-700" : "bg-emerald-50 text-emerald-800")}>{oc ? `ocupado às ${livreAs}` : `livre às ${livreAs}`}</span>}
         </div>
       </Link>
@@ -315,30 +333,51 @@ export default function AgendaPage() {
               </button>); })}
           </div>
         </div>
-        {pessoas.map((p) => (
-          <div key={p.id} className="relative flex border-b border-line" style={{ height: M.linha }}>
+        {pessoas.map((p) => {
+          const cs = mostrarContratos ? (contratosDe.get(p.id) ?? []) : [], lanes = faixas(cs);
+          const nLanes = Math.min(MAX_FAIXAS, Math.max(0, ...[...lanes.values()].map((x) => x + 1)));
+          const escondidos = cs.filter((c) => (lanes.get(c.id) ?? 0) >= MAX_FAIXAS).length;
+          const topoBarras = 3, altoBarras = nLanes ? nLanes * ALTO_BARRA + 2 : 0;
+          return (
+          <div key={p.id} className="relative flex border-b border-line" style={{ height: M.linha + altoBarras }}>
             {colunaPessoa(p)}
+            {/* contratos como barras (CalendarPage do fork): o nome fica grudado na borda visível enquanto a barra passa por baixo da coluna da pessoa */}
+            {cs.map((c) => {
+              const lane = lanes.get(c.id) ?? 0; if (lane >= MAX_FAIXAS) return null;
+              const i0 = c.inicio < inicio ? 0 : diffDays(inicio, c.inicio), iFim = c.fim >= fim ? days.length : diffDays(inicio, c.fim) + 1;
+              if (iFim <= 0 || i0 >= days.length) return null;
+              const cor = c.tipo === "consultoria" ? AZUL : LARANJA, pend = c.status !== "ativo";
+              return <button key={c.id} type="button" onClick={() => setContrato(c)} title={`${c.cliente_empresa ?? c.cliente_nome} · ${c.tipo} · ${c.inicio.slice(8, 10)}/${c.inicio.slice(5, 7)} → ${c.fim.slice(8, 10)}/${c.fim.slice(5, 7)} · ${c.reunioes_por_mes}/mês`}
+                className={cn("absolute z-[3] flex items-center rounded-md text-left text-white shadow-sm hover:brightness-110", pend && "border border-dashed border-white/70 opacity-70")}
+                style={{ left: colW + i0 * cellW + 2, width: (iFim - i0) * cellW - 4, top: topoBarras + lane * ALTO_BARRA, height: ALTO_BARRA - 2, background: cor }}>
+                <span className="sticky flex min-w-0 max-w-full items-center overflow-hidden px-2" style={{ left: colW }}>
+                  <span className="truncate text-[11px] font-semibold leading-tight">{c.cliente_empresa ?? c.cliente_nome}</span><span className="ml-2 hidden truncate text-[10px] opacity-80 sm:inline">{c.tipo} · {c.reunioes_por_mes}/mês</span>
+                </span>
+              </button>;
+            })}
+            {escondidos > 0 && <button type="button" onClick={() => setListaContratos(p.id)} className="absolute z-[4] rounded-md bg-ink/80 px-1.5 text-[10px] font-bold text-white" style={{ left: colW + 4, top: topoBarras + MAX_FAIXAS * ALTO_BARRA - ALTO_BARRA + 2, height: ALTO_BARRA - 4, lineHeight: `${ALTO_BARRA - 4}px` }}>+{escondidos} contratos</button>}
             {days.map((d) => {
               const wk = [0, 6].includes(parseDate(d).getDay());
               const evs = porCelula.get(`${p.id}|${d}`) ?? [];
               const extra = evs.length - M.chips;
               return (
                 <div key={d} role={podeMarcar && d >= today ? "button" : undefined} onClick={() => podeMarcar && d >= today && setMarcar({ especialista_id: p.id, dia: d })}
-                  className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1 transition", wk && "bg-canvas/70", d < today && "bg-slate-50/80", podeMarcar && d >= today && "cursor-pointer hover:bg-brand-50", parseDate(d).getDate() === 1 && "border-l-2 border-l-line", d === today && "bg-brand-50/40")} style={{ width: cellW }}>
+                  className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1 transition", wk && "bg-canvas/70", d < today && "bg-slate-50/80", podeMarcar && d >= today && "cursor-pointer hover:bg-brand-50", parseDate(d).getDate() === 1 && "border-l-2 border-l-line", d === today && "bg-brand-50/40")} style={{ width: cellW, paddingTop: altoBarras + 4 }}>
                   {evs.slice(0, extra > 0 ? M.chips - 1 : M.chips).map((e) => <Chip key={e.id} e={e} onClick={() => setAberto(e)} compacto={cellW < 90} />)}
                   {extra > 0 && <button type="button" onClick={(ev) => { ev.stopPropagation(); setLista({ eid: p.id, d }); }} className="h-[18px] rounded-md bg-canvas px-1 text-left text-[10px] font-semibold text-ink-muted hover:bg-slate-200">+{extra + 1} mais</button>}
                 </div>
               );
             })}
           </div>
-        ))}
+          );
+        })}
         {vazio}
       </div>
     </div>
   );
 
   return (
-    <div className="flex h-[calc(100dvh-96px)] flex-col">
+    <div className="flex h-[calc(100dvh-112px)] flex-col">
       {barra}
       {erro && !pronto ? <div className="p-6"><LoadError error={erro} retry={() => cal.forEach((x) => x.refetch())} /></div> : !pronto ? <div className="flex flex-1 items-center justify-center"><Spinner className="h-7 w-7" /></div> : visao === "dia" ? visaoDia : visaoColunas}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />
@@ -346,6 +385,12 @@ export default function AgendaPage() {
         <div className="space-y-1.5">{lista && (porCelula.get(`${lista.eid}|${lista.d}`) ?? []).map((e) => <div key={e.id} className="[&>button]:h-9 [&>button]:text-sm"><Chip e={e} onClick={() => { setLista(null); setAberto(e); }} /></div>)}</div>
       </Dialog>
       <MarcarDialog aberto={!!marcar} inicial={marcar ?? {}} especialistas={dados.especialistas} onClose={() => setMarcar(null)} />
+      <Dialog open={!!contrato} onOpenChange={(v) => !v && setContrato(null)} size="sm" title={contrato ? (contrato.cliente_empresa ?? contrato.cliente_nome) : ""} description={contrato ? `${contrato.tipo === "consultoria" ? "Consultoria" : "Assessoria"} · ${contrato.inicio.slice(8, 10)}/${contrato.inicio.slice(5, 7)}/${contrato.inicio.slice(0, 4)} → ${contrato.fim.slice(8, 10)}/${contrato.fim.slice(5, 7)}/${contrato.fim.slice(0, 4)} · ${contrato.reunioes_por_mes} reunião(ões)/mês · ${contrato.status}` : undefined}>
+        {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-white">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}
+      </Dialog>
+      <Dialog open={!!listaContratos} onOpenChange={(v) => !v && setListaContratos(null)} size="sm" title={listaContratos ? `Contratos · ${dados.especialistas.find((p) => p.id === listaContratos)?.nome}` : ""}>
+        <ul className="divide-y divide-line text-sm">{listaContratos && (contratosDe.get(listaContratos) ?? []).map((c) => <li key={c.id}><button type="button" onClick={() => { setListaContratos(null); setContrato(c); }} className="flex w-full items-center gap-2 py-2 text-left hover:underline"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c.tipo === "consultoria" ? AZUL : LARANJA }} /><span className="min-w-0 flex-1 truncate font-semibold">{c.cliente_empresa ?? c.cliente_nome}</span><span className="text-xs text-ink-muted">até {c.fim.slice(8, 10)}/{c.fim.slice(5, 7)}</span></button></li>)}</ul>
+      </Dialog>
     </div>
   );
 }

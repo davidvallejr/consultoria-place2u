@@ -1,75 +1,99 @@
 /**
- * Cabeçalho como o painel de anfitrião do Airbnb: poucos itens no topo (Agenda · Clientes · Equipe) e, ao entrar num deles,
- * uma segunda linha com as abas daquele assunto. O que não é do dia a dia (WhatsApp, sair) fica no menu do avatar.
+ * Cabeçalho no layout do fork place2u-consultoria: botão "Menu" lateral com busca, marca, grupos em pílula
+ * (Hoje · Agenda · Clientes · Equipe · Mensagens), menu do avatar; segunda linha com as abas do grupo atual;
+ * no celular, barra inferior com até 5 grupos. A estrutura vem de `components/panel/menu.ts`.
  */
 import { NavLink, Outlet, Navigate, useLocation, Link } from "react-router-dom";
-import { ChevronDown, LogOut, MessageCircle } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { logout, useMe, type Me } from "@/lib/session";
-import { Avatar, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
+import { api } from "@/lib/api";
+import { logout, useMe } from "@/lib/session";
+import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
+import { Logo } from "@/components/Logo";
+import { MenuLateral } from "@/components/panel/MenuLateral";
+import { CONFIGURACOES, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
 
 const PAPEL_TXT = { admin: "Gestor", especialista: "Equipe", marketing: "Marketing" } as const;
-interface Aba { to: string; label: string; end?: boolean }
-interface Grupo { id: string; label: string; to: string; abas: Aba[] }
-
-/** Grupos e abas por papel. A primeira aba de cada grupo é o destino do item do topo. */
-function gruposDe(me: Me): Grupo[] {
-  const admin = me.isAdmin, mkt = me.papel === "marketing";
-  const agenda: Aba[] = [{ to: "/agenda", label: "Multicalendário", end: true }, { to: "/agenda/mes", label: "Grade mensal" }];
-  if (!mkt) agenda.push({ to: "/escalar", label: "Pedir ajuda" });
-  if (admin || mkt) agenda.push({ to: "/gravar", label: "Gravar conteúdo" });
-  if (admin) agenda.push({ to: "/rituais", label: "Rituais" });
-  const clientes: Aba[] = [{ to: "/contratos", label: "Contratos" }];
-  if (admin) clientes.push({ to: "/clientes", label: "Clientes" });
-  const equipe: Aba[] = [];
-  if (!mkt) equipe.push({ to: "/dinamica", label: "Dinâmica" });
-  if (admin) equipe.push({ to: "/especialistas", label: "Pessoas" });
-  const g: Grupo[] = [{ id: "hoje", label: "Hoje", to: "/hoje", abas: [{ to: "/hoje", label: "Hoje", end: true }] }, { id: "agenda", label: "Agenda", to: "/agenda", abas: agenda }];
-  if (!mkt) g.push({ id: "clientes", label: "Clientes", to: clientes[0].to, abas: clientes });
-  if (equipe.length) g.push({ id: "equipe", label: "Equipe", to: equipe[0].to, abas: equipe });
-  if (!mkt) { const m: Aba[] = [{ to: "/mensagens", label: "Caixa de entrada" }]; if (admin) m.push({ to: "/automacoes", label: "Automações" }); g.push({ id: "mensagens", label: "Mensagens", to: "/mensagens", abas: m }); }
-  return g;
-}
 
 export default function PanelLayout() {
   const me = useMe();
   const loc = useLocation();
+  const naoLidas = useQuery({
+    queryKey: ["conversas", "badge"], enabled: !!me.data && me.data.papel !== "marketing", refetchInterval: 60_000,
+    queryFn: () => api.get<{ items: { nao_lidas: number }[] }>("/api/conversas").then((r) => r.items.reduce((s, c) => s + (c.nao_lidas ?? 0), 0)),
+  });
   if (me.isLoading) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
-  const grupos = gruposDe(me.data);
-  const ativo = grupos.find((g) => g.abas.some((a) => (a.end ? loc.pathname === a.to : loc.pathname.startsWith(a.to)))) ?? grupos.find((g) => loc.pathname.startsWith("/especialistas") && g.id === "equipe") ?? grupos[0];
-  const nome = me.data.nome;
+  const grupos = gruposDo(me.data);
+  const aqui = ondeEstou(loc.pathname);
+  const abas = aqui ? abasDo(aqui.grupo, me.data) : [];
+  const grupoAtivo = aqui?.grupo.id ?? (loc.pathname.startsWith("/copiloto") ? "agenda" : undefined);
+  const badge = naoLidas.data ?? 0;
+  const config = abasDo(CONFIGURACOES, me.data);
+
   return (
     <div className="min-h-dvh bg-white">
-      <header className="sticky top-0 z-30 border-b border-line bg-white">
-        <div className="flex h-14 items-center gap-6 px-4 sm:px-6">
-          <Link to="/hoje" className="text-[17px] font-bold tracking-tight">Place2u<span className="font-medium text-brand-600"> Agenda</span></Link>
-          <nav className="flex flex-1 items-center justify-center gap-1 sm:gap-2">
-            {grupos.map((g) => (
-              <Link key={g.id} to={g.to} className={cn("relative rounded-full px-3 py-1.5 text-sm font-semibold transition hover:bg-canvas", ativo.id === g.id ? "text-ink after:absolute after:-bottom-[13px] after:left-3 after:right-3 after:h-0.5 after:rounded-full after:bg-ink" : "text-ink-muted")}>{g.label}</Link>
-            ))}
+      <header className="sticky top-0 z-40 border-b border-line bg-white/90 backdrop-blur-md">
+        <div className="flex h-[68px] items-center gap-3 px-4 sm:gap-6 sm:px-6">
+          <MenuLateral me={me.data} naoLidas={badge} />
+          <Link to="/hoje" className="flex shrink-0 items-center"><Logo /></Link>
+          <nav className="hidden min-w-0 flex-1 items-center justify-center md:flex">
+            <div className="sem-barra flex max-w-full items-center gap-1 rounded-full border border-line bg-canvas/70 p-1">
+              {grupos.map((g) => (
+                <NavLink key={g.id} to={g.to} end={g.end}
+                  className={({ isActive }) => cn("relative flex items-center gap-2 rounded-full px-3 py-2 text-[14.5px] font-semibold text-ink-muted transition hover:text-ink xl:px-4", (isActive || g.id === grupoAtivo) && "bg-white text-ink shadow-card")} title={g.label}>
+                  <g.icon className="h-4 w-4" strokeWidth={2} />
+                  <span className="hidden xl:inline">{g.label}</span>
+                  {g.id === "mensagens" && badge > 0 && <span className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{badge}</span>}
+                </NavLink>
+              ))}
+            </div>
           </nav>
-          <Menu>
-            <MenuTrigger className="flex items-center gap-2 rounded-full border border-line py-1 pl-1 pr-2 hover:shadow-card">
-              <Avatar name={nome} className="h-8 w-8 text-xs" /><ChevronDown className="h-4 w-4 text-ink-muted" />
-            </MenuTrigger>
-            <MenuContent className="w-64">
-              <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{nome}</div><div className="text-xs text-ink-muted">{PAPEL_TXT[me.data.papel]}</div></div>
-              <MenuSeparator />
-              {me.data.isAdmin && <Link to="/whatsapp"><MenuItem icon={MessageCircle}>WhatsApp dos avisos</MenuItem></Link>}
-              <MenuItem icon={LogOut} onSelect={logout}>Sair</MenuItem>
-            </MenuContent>
-          </Menu>
-        </div>
-        {ativo.abas.length > 1 && (
-          <div className="sem-barra flex items-center gap-1 px-4 pb-2 sm:px-6">
-            {ativo.abas.map((a) => (
-              <NavLink key={a.to} to={a.to} end={a.end} className={({ isActive }) => cn("whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-semibold", isActive ? "bg-ink text-white" : "text-ink-muted hover:bg-canvas hover:text-ink")}>{a.label}</NavLink>
-            ))}
+          <div className="ml-auto flex items-center gap-2 md:ml-0">
+            <Menu>
+              <MenuTrigger className="flex items-center gap-2 rounded-full border border-line bg-white py-1.5 pl-1.5 pr-3 transition hover:shadow-soft">
+                <Avatar name={me.data.nome} className="h-8 w-8 text-xs" /><ChevronDown className="h-4 w-4 text-ink-muted" />
+              </MenuTrigger>
+              <MenuContent className="w-72">
+                <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.email} · {PAPEL_TXT[me.data.papel]}</div></div>
+                {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
+                <MenuSeparator />
+                <MenuItem icon={LogOut} danger onSelect={logout}>Sair</MenuItem>
+              </MenuContent>
+            </Menu>
           </div>
+        </div>
+        {abas.length > 1 && (
+          <nav aria-label={`Abas de ${aqui!.grupo.label}`} className="border-t border-line/60 bg-white/80">
+            <div className="scroll-x sem-barra flex gap-1 px-3 py-1.5 sm:px-5">
+              {abas.map((a) => (
+                <NavLink key={a.to} to={a.to} end={a.end} className={({ isActive }) => cn("flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-semibold transition", isActive ? "bg-brand-50 text-brand-900" : "text-ink-muted hover:bg-canvas hover:text-ink")}>
+                  {a.label}
+                  {a.to === "/mensagens" && badge > 0 && <span className="rounded-full bg-coral-600 px-1.5 text-[11px] font-bold text-white">{badge}</span>}
+                </NavLink>
+              ))}
+            </div>
+          </nav>
         )}
       </header>
-      <Outlet />
+      <main className="pb-20 md:pb-0"><Outlet /></main>
+
+      {/* barra inferior no celular */}
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur-md md:hidden">
+        <div className="grid grid-cols-5 px-1 pt-1.5">
+          {grupos.filter((g) => !g.soDesktop).slice(0, 5).map((g) => {
+            const ativo = g.id === grupoAtivo;
+            return (
+              <NavLink key={g.id} to={g.to} end={g.end} className={cn("relative flex flex-col items-center gap-1 pb-2 text-[11px] font-semibold text-ink-soft", ativo && "text-brand-800")}>
+                <span className={cn("flex h-8 w-14 items-center justify-center rounded-full transition", ativo && "bg-brand-100")}><g.icon className="h-[22px] w-[22px]" strokeWidth={ativo ? 2.2 : 1.8} /></span>
+                {g.label}
+                {g.id === "mensagens" && badge > 0 && <span className="absolute right-[24%] top-0.5 h-2.5 w-2.5 rounded-full bg-coral-600 ring-2 ring-white" />}
+              </NavLink>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

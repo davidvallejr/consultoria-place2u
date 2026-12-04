@@ -62,5 +62,6 @@ export const somaMes = (m: string, n: number) => { const [y, mo] = m.split("-").
 export const diasNoMes = (m: string) => Math.round((Date.parse(`${somaMes(m, 1)}T00:00:00Z`) - Date.parse(`${m}T00:00:00Z`)) / 86400000);
 export const mesesEntorno = (d: string) => [-1, 0, 1, 2].map((n) => somaMes(mesDe(d), n));
 
-export interface Agenda { de: string; ate: string; especialistas: (Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao" | "canais"> & { gestor?: boolean })[]; eventos: Evento[] }
+export interface ContratoBarra { id: string; especialista_id: string; cliente_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; cliente_nome: string; cliente_empresa: string | null }
+export interface Agenda { de: string; ate: string; contratos?: ContratoBarra[]; especialistas: (Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao" | "canais"> & { gestor?: boolean })[]; eventos: Evento[] }
 export const agendaQuery = (m: string) => ({ queryKey: ["agenda", m], queryFn: () => import("@/lib/api").then(({ api }) => api.get<Agenda>(`/api/agenda?de=${m}&dias=${diasNoMes(m)}`)), refetchInterval: 60_000, staleTime: 30_000 });
