@@ -19,7 +19,7 @@ interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
   contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string } } | null;
   mes: string; usadas_no_mes: number; hoje: string;
-  reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
+  reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: { id: string; titulo: string; descricao: string | null; responsavel: "especialista" | "cliente"; prazo: string | null; status: string }[];
 }
@@ -98,7 +98,8 @@ export default function ClientePublicoPage() {
                 ))}
               </ul>
             )}
-            {passadas.length > 0 && <p className="mt-3 text-xs text-ink-soft">{passadas.length} reunião(ões) anterior(es).</p>}
+            {passadas.length > 0 && <p className="mt-3 text-xs text-ink-soft">{passadas.length} reunião(ões) anterior(es).
+              {passadas.filter((r) => r.drive_link).map((r) => <a key={r.id} href={r.drive_link!} target="_blank" rel="noreferrer" className="ml-2 underline">Gravação de {dayMonth(diaDe(r.inicio))}: abrir no Drive</a>)}</p>}
           </section>
         )}
 

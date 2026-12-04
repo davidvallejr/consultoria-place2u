@@ -5,11 +5,12 @@
  * Sem GOOGLE_SA_JSON o sistema roda em MODO LOCAL: free/busy vazio, evento só no banco, meet_link nulo — e avisa no log.
  */
 import { readFileSync } from "node:fs";
-import { google, type calendar_v3 } from "googleapis";
+import type { Readable } from "node:stream";
+import { google, type calendar_v3, type drive_v3 } from "googleapis";
 import { env } from "../env.ts";
 import type { Intervalo } from "@place2u/domain";
 
-const ESCOPOS = ["https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"];
+const ESCOPOS = ["https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/drive"];
 
 let credenciais: { client_email: string; private_key: string } | null | undefined;
 function sa() {
@@ -141,4 +142,56 @@ export async function gravacaoDoMeet(meetLink: string, organizador: string): Pro
   }
   if (!arquivo && !texto) return { encontrou: false };
   return { encontrou: true, drive_file_id: arquivo?.driveDestination?.file ?? null, transcricao: texto };
+}
+
+// ── Google Drive: gravações na pasta do cliente (Drive compartilhado "Clientes" = GOOGLE_DRIVE_RAIZ). Sem SA ou sem raiz → null, segue só local.
+const DRIVE_OPTS = { supportsAllDrives: true, includeItemsFromAllDrives: true } as const;
+let driveAvisou = false;
+function drive(): drive_v3.Drive | null {
+  const c = sa();
+  if (!c || !env.GOOGLE_DRIVE_RAIZ) {
+    if (c && !driveAvisou) { driveAvisou = true; console.warn("[google] GOOGLE_DRIVE_RAIZ não configurado: gravações ficam só no disco."); }
+    return null;
+  }
+  const auth = new google.auth.JWT({ email: c.client_email, key: c.private_key, scopes: ESCOPOS, subject: env.GOOGLE_AGENDA_HUB });
+  return google.drive({ version: "v3", auth });
+}
+export const driveAtivo = () => !!drive();
+
+/** Nome da subpasta do cliente: "<empresa ou nome> · <8 primeiros do id>" (o id curto evita colisão entre homônimos). */
+export function nomePastaCliente(cl: { id: string; nome: string; empresa?: string | null }) {
+  return `${(cl.empresa || cl.nome).trim().replace(/[\\/'"]/g, " ")} · ${cl.id.slice(0, 8)}`;
+}
+
+/** Acha (pelo nome, dentro da raiz) ou cria a pasta do cliente. Idempotente: nunca cria uma segunda. */
+export async function acharOuCriarPasta(d: Pick<drive_v3.Drive, "files">, raiz: string, nome: string): Promise<string> {
+  const q = `'${raiz}' in parents and mimeType = 'application/vnd.google-apps.folder' and name = '${nome.replace(/'/g, "\\'")}' and trashed = false`;
+  const r = await d.files.list({ q, fields: "files(id)", pageSize: 1, ...DRIVE_OPTS });
+  const achou = r.data.files?.[0]?.id;
+  if (achou) return achou;
+  const nova = await d.files.create({ requestBody: { name: nome, mimeType: "application/vnd.google-apps.folder", parents: [raiz] }, fields: "id", supportsAllDrives: true });
+  return nova.data.id!;
+}
+
+/** Pasta do cliente dentro de GOOGLE_DRIVE_RAIZ (acha ou cria). Drive desligado → null. Quem chama guarda em clientes.drive_folder_id. */
+export async function pastaDoCliente(cl: { id: string; nome: string; empresa?: string | null }): Promise<string | null> {
+  const d = drive();
+  return d ? acharOuCriarPasta(d, env.GOOGLE_DRIVE_RAIZ!, nomePastaCliente(cl)) : null;
+}
+
+export type ArquivoDrive = { drive_file_id: string; drive_link: string | null };
+/** Sobe o arquivo (resumable) para a pasta. */
+export async function subirParaDrive(folderId: string, nome: string, mime: string, stream: Readable): Promise<ArquivoDrive | null> {
+  const d = drive();
+  if (!d) return null;
+  const r = await d.files.create({ requestBody: { name: nome, parents: [folderId] }, media: { mimeType: mime, body: stream }, fields: "id,webViewLink", supportsAllDrives: true, uploadType: "resumable" } as drive_v3.Params$Resource$Files$Create);
+  return { drive_file_id: r.data.id!, drive_link: r.data.webViewLink ?? null };
+}
+
+/** Copia a gravação que a Meet API devolveu (fica no Drive do organizador) para a pasta do cliente. */
+export async function copiarParaDrive(fileId: string, folderId: string, nome?: string): Promise<ArquivoDrive | null> {
+  const d = drive();
+  if (!d) return null;
+  const r = await d.files.copy({ fileId, requestBody: { parents: [folderId], ...(nome ? { name: nome } : {}) }, fields: "id,webViewLink", supportsAllDrives: true });
+  return { drive_file_id: r.data.id!, drive_link: r.data.webViewLink ?? null };
 }
