@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 interface Passo { titulo: string; responsavel: "especialista" | "cliente"; prazo_dias?: number }
 interface Pos {
   gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
-  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; versao: number; aprovado_em: string | null } | null;
+  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
   tarefas: { id: string; titulo: string; responsavel: "especialista" | "cliente"; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
 }
 const GRAV_TXT = { aguardando: "Aguardando gravação", transcrevendo: "Transcrevendo…", pronta: "Transcrição pronta", falhou: "Falhou" };
@@ -76,6 +76,16 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
           {p ? <Badge tone={p.aprovado_em ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : undefined}>{p.aprovado_em ? "aprovado" : `rascunho v${p.versao}`}</Badge> : <Badge>ainda não gerado</Badge>}
           {podeEditar && g?.status === "pronta" && !p?.aprovado_em && <Button size="sm" variant="outline" className="ml-auto h-8" loading={gerar.isPending} onClick={() => gerar.mutate()}><Sparkles className="h-3.5 w-3.5 text-brand-600" />{p ? "Gerar de novo" : "Gerar com IA"}</Button>}
         </div>
+        {p?.termometro && (() => { const t = p.termometro; const cor = t.leitura === "vendendo" ? "#047857" : t.leitura === "perdendo" ? "#dd3c20" : "#b45309"; return (
+          <div className="mt-2 rounded-xl border border-line bg-white p-3">
+            <div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase text-ink-soft">Termômetro da call</span><span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ background: cor }}>{t.leitura} · {t.nota}/100</span></div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full" style={{ width: `${t.nota}%`, background: cor }} /></div>
+            <div className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
+              <div><p className="font-semibold text-emerald-700">Sinais</p><ul className="list-disc pl-4">{t.sinais.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              <div><p className="font-semibold text-coral-700">Riscos</p><ul className="list-disc pl-4">{t.riscos.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              <div><p className="font-semibold text-amber-700">Objeções</p><ul className="list-disc pl-4">{t.objecoes.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+            </div>
+          </div>); })()}
         {p && !edit && (
           <div className="mt-2 space-y-2">
             <p>{p.resumo}</p>

@@ -7,6 +7,7 @@ import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { requireAdmin } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
+import { preAgendarEncontros } from "./pre-agenda.service.ts";
 
 export const clientesRoutes = new Hono();
 export const contratosRoutes = new Hono();
@@ -55,6 +56,8 @@ const contratoSchema = z.object({
   reunioes_por_mes: z.number().int().min(0).max(31).default(2),
   duracao_min: z.number().int().min(15).max(480).default(60),
   entregaveis_padrao: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
+  /** já marcar os encontros do período com o cliente convidado (padrão: sim na consultoria) */
+  pre_agendar: z.boolean().optional(),
 }).refine((k) => k.fim >= k.inicio, "o fim precisa ser depois do início");
 
 const CONTRATO = sql`k.*, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, cl.token_publico, e.nome AS especialista_nome, e.cor AS especialista_cor,
@@ -73,15 +76,17 @@ contratosRoutes.get("/", async (c) => {
 contratosRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
   const b = await body(c, contratoSchema);
+  const { pre_agendar, ...dados } = b;
   const id = await sql.begin(async (tx) => {
-    const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...b, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING id`;
+    const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING id`;
     // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
     for (const t of b.entregaveis_padrao) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${b.fim})`;
     await audit(tx, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: b });
     return k.id as string;
   });
   const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${b.cliente_id}`;
-  return c.json({ id, link: linkPublico(cl.token_publico) }, 201);
+  const pre = (pre_agendar ?? b.tipo === "consultoria") ? await preAgendarEncontros(id, v.userId) : null;
+  return c.json({ id, link: linkPublico(cl.token_publico), pre_agenda: pre }, 201);
 });
 
 contratosRoutes.patch("/:id", async (c) => {

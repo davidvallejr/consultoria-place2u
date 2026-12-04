@@ -8,23 +8,30 @@ import { addDaysIso, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { AppError } from "../lib/http.ts";
+import { avisar } from "./avisos.service.ts";
 
 type Row = Record<string, any>;
 export interface Passo { titulo: string; responsavel: "especialista" | "cliente"; prazo_dias?: number }
-export interface PlanoIA { resumo: string; decisoes: string[]; proximos_passos: Passo[] }
+export interface Termometro { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] }
+export interface PlanoIA { resumo: string; decisoes: string[]; proximos_passos: Passo[]; termometro: Termometro }
 
 // ponytail: a spec pedia claude-sonnet-4-5, que foi aposentado em 30/11/2026; o Sonnet atual é o claude-sonnet-5-5. Troque por env se precisar.
 const MODELO = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 const SYSTEM = `Você é o assistente da Place2u, assessoria de marketplaces (Mercado Livre, Shopee, Amazon). Recebe a transcrição de uma reunião entre um especialista da Place2u e um cliente e devolve um plano de ação curto, em português do Brasil.
 Responda SOMENTE com JSON válido neste formato, sem markdown:
-{"resumo": "2 a 4 frases", "decisoes": ["..."], "proximos_passos": [{"titulo": "...", "responsavel": "especialista"|"cliente", "prazo_dias": 7}]}
+{"resumo": "2 a 4 frases", "decisoes": ["..."], "proximos_passos": [{"titulo": "...", "responsavel": "especialista"|"cliente", "prazo_dias": 7}],
+ "termometro": {"nota": 0-100, "leitura": "vendendo"|"neutro"|"perdendo", "sinais": ["sinal positivo observado"], "riscos": ["sinal de que estamos perdendo o cliente"], "objecoes": ["objeção dita pelo cliente"]}}
+Termômetro: avalie pelo que o cliente DISSE (engajamento, perguntas sobre próximos passos, elogios, compromisso com tarefas = vendendo; silêncio, reclamações de resultado, menção a preço/cancelamento/concorrente, adiamentos = perdendo). Nota 0 = vai cancelar, 100 = renovaria hoje. Cite trechos curtos.
 Regras: no máximo 8 próximos passos, títulos de até 80 caracteres, verbos no infinitivo; não repita tarefas que já estão abertas; use os entregáveis padrão do contrato como referência do que a Place2u entrega.`;
 
 function extrairJson(texto: string): PlanoIA {
   const m = texto.match(/\{[\s\S]*\}/);
   if (!m) throw new AppError(500, "A IA não devolveu um plano válido. Tente de novo.");
   const j = JSON.parse(m[0]) as Partial<PlanoIA>;
+  const t = (j.termometro ?? {}) as Partial<Termometro>;
+  const lista = (x: unknown) => (Array.isArray(x) ? x.map(String).filter(Boolean).slice(0, 10) : []);
   return {
+    termometro: { nota: Math.max(0, Math.min(100, Math.round(Number(t.nota ?? 50)))), leitura: t.leitura === "vendendo" || t.leitura === "perdendo" ? t.leitura : "neutro", sinais: lista(t.sinais), riscos: lista(t.riscos), objecoes: lista(t.objecoes) },
     resumo: String(j.resumo ?? "").trim(),
     decisoes: (j.decisoes ?? []).map(String).filter(Boolean).slice(0, 20),
     proximos_passos: (j.proximos_passos ?? []).filter((p) => p && p.titulo).slice(0, 8)
@@ -51,8 +58,9 @@ export async function gerarPlano(eventoId: string): Promise<Row> {
   const [existente] = await sql<Row[]>`SELECT id, versao, aprovado_em FROM planos WHERE evento_id = ${eventoId}`;
   if (existente?.aprovado_em) throw new AppError(409, "Este plano já foi aprovado; edite as tarefas diretamente.");
   const [p] = existente
-    ? await sql<Row[]>`UPDATE planos SET resumo = ${plano.resumo}, decisoes = ${sql.json(plano.decisoes)}, proximos_passos = ${sql.json(plano.proximos_passos as never)}, gerado_em = now(), versao = versao + 1 WHERE id = ${existente.id} RETURNING *`
-    : await sql<Row[]>`INSERT INTO planos (evento_id, contrato_id, resumo, decisoes, proximos_passos) VALUES (${eventoId}, ${ev.contrato_id}, ${plano.resumo}, ${sql.json(plano.decisoes)}, ${sql.json(plano.proximos_passos as never)}) RETURNING *`;
+    ? await sql<Row[]>`UPDATE planos SET resumo = ${plano.resumo}, decisoes = ${sql.json(plano.decisoes)}, proximos_passos = ${sql.json(plano.proximos_passos as never)}, termometro = ${sql.json(plano.termometro as never)}, gerado_em = now(), versao = versao + 1 WHERE id = ${existente.id} RETURNING *`
+    : await sql<Row[]>`INSERT INTO planos (evento_id, contrato_id, resumo, decisoes, proximos_passos, termometro) VALUES (${eventoId}, ${ev.contrato_id}, ${plano.resumo}, ${sql.json(plano.decisoes)}, ${sql.json(plano.proximos_passos as never)}, ${sql.json(plano.termometro as never)}) RETURNING *`;
+  if (plano.termometro.leitura === "perdendo") void avisar(`perdendo:${eventoId}:${p.versao}`, `🚨 Termômetro ${plano.termometro.nota}/100 — risco de perder ${ev.empresa || ev.cliente_nome}: ${plano.termometro.riscos.slice(0, 3).join("; ")}`, { discord: true });
   return p;
 }
 

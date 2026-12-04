@@ -8,7 +8,7 @@ import { useMe } from "@/lib/session";
 import type { Especialista } from "@/lib/agenda";
 import type { Cliente } from "@/pages/ClientesPage";
 import { dayMonth, todayISO, addDays } from "@/lib/format";
-import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Textarea } from "@/components/ui";
 
 export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; status: "ativo" | "pausado" | "encerrado";
   cliente_nome: string; cliente_empresa: string | null; especialista_nome: string; especialista_cor: string; reunioes_mes: number; tarefas_abertas: number; link: string }
@@ -21,17 +21,17 @@ export default function ContratosPage() {
   const q = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: Contrato[] }>("/api/contratos") });
   const clientes = useQuery({ queryKey: ["clientes"], queryFn: () => api.get<{ items: Cliente[] }>("/api/clientes"), enabled: !!me.data?.isAdmin });
   const especialistas = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas"), enabled: !!me.data?.isAdmin });
-  const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string } | null>(null);
+  const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string; pre_agendar: boolean } | null>(null);
   const criar = useMutation({
-    mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string }>("/api/contratos", { ...f, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
-    onSuccess: () => { toast.success("Contrato criado: entregáveis viraram tarefas e o link do cliente está pronto."); setNovo(null); qc.invalidateQueries({ queryKey: ["contratos"] }); },
+    mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string; pre_agenda: { marcados: number; sem_horario: string[] } | null }>("/api/contratos", { ...f, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
+    onSuccess: (r) => { toast.success(r.pre_agenda ? `Contrato criado: ${r.pre_agenda.marcados} encontro(s) já marcados com o cliente convidado${r.pre_agenda.sem_horario.length ? ` (${r.pre_agenda.sem_horario.length} sem horário livre)` : ""}.` : "Contrato criado: entregáveis viraram tarefas e o link do cliente está pronto."); setNovo(null); qc.invalidateQueries({ queryKey: ["contratos"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
   const mudar = useMutation({
     mutationFn: (x: { id: string; status: Contrato["status"] }) => api.patch(`/api/contratos/${x.id}`, { status: x.status }),
     onSuccess: () => { toast.success("Atualizado."); qc.invalidateQueries({ queryKey: ["contratos"] }); }, onError: (e) => toast.error((e as Error).message),
   });
-  const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 2, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO });
+  const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 2, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO, pre_agendar: false });
   return (
     <div className="page py-6">
       <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button>} />
@@ -62,11 +62,12 @@ export default function ContratosPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Cliente"><Select value={novo.cliente_id} onChange={(e) => setNovo({ ...novo, cliente_id: e.target.value })}>{(clientes.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.empresa || c.nome}</option>)}</Select></Field>
             <Field label="Especialista"><Select value={novo.especialista_id} onChange={(e) => setNovo({ ...novo, especialista_id: e.target.value })}>{(especialistas.data?.items ?? []).filter((e) => e.ativo).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
-            <Field label="Tipo"><Select value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value as "consultoria" | "assessoria" })}><option value="consultoria">Consultoria</option><option value="assessoria">Assessoria</option></Select></Field>
+            <Field label="Tipo"><Select value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value as "consultoria" | "assessoria", pre_agendar: e.target.value === "consultoria" })}><option value="consultoria">Consultoria</option><option value="assessoria">Assessoria</option></Select></Field>
             <Field label="Reuniões por mês"><Input type="number" min={0} max={31} value={novo.reunioes_por_mes} onChange={(e) => setNovo({ ...novo, reunioes_por_mes: Number(e.target.value) })} /></Field>
             <Field label="Início"><Input type="date" value={novo.inicio} onChange={(e) => setNovo({ ...novo, inicio: e.target.value })} /></Field>
             <Field label="Fim"><Input type="date" value={novo.fim} onChange={(e) => setNovo({ ...novo, fim: e.target.value })} /></Field>
             <Field label="Duração da reunião"><Select value={novo.duracao_min} onChange={(e) => setNovo({ ...novo, duracao_min: Number(e.target.value) })}>{[30, 45, 60, 90].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
+            <div className="sm:col-span-2"><Switch checked={novo.pre_agendar} onChange={(v) => setNovo({ ...novo, pre_agendar: v })} label="Já marcar os encontros do período" description="Distribui as reuniões por mês nos horários livres do especialista e convida o e-mail do cliente (com Meet). Ele pode remarcar pelo link." /></div>
             <Field label="Entregáveis padrão (um por linha)" hint="Viram tarefas do especialista quando o contrato nasce." className="sm:col-span-2"><Textarea value={novo.entregaveis} onChange={(e) => setNovo({ ...novo, entregaveis: e.target.value })} /></Field>
           </div>
         )}
