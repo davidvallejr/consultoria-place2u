@@ -94,5 +94,5 @@ if (passadas[0]) {
 }
 
 console.log(`demo criada: ${E.length} especialistas, ${C.length} clientes, ${K.length} contratos, ${EV.length} eventos.`);
-console.log(`login: david@place2u.com.br · marcos.oliveira@place2u.com.br · marketing@place2u.com.br — senha ${SENHA}`);
+console.log(`logins (todos com senha ${SENHA}): ${[...(equipe?.usuarios ?? []).map((u) => u.email), ...especialistas.map((e) => e.email)].join(" · ") || "david@place2u.com.br · marketing@place2u.com.br + especialistas"}`);
 await sql.end();
