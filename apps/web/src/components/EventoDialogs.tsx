@@ -1,0 +1,137 @@
+/**
+ * Peças compartilhadas pelo multicalendário e pela visão mensal: o chip do evento, o painel lateral de detalhes
+ * (Meet, status, mover, cancelar) e o diálogo "Marcar" que usa o motor de slots (/api/slots) para oferecer as horas livres.
+ */
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Video } from "lucide-react";
+import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
+import { TIPO, TIPOS, diaDe, hora, isoSP, type Especialista, type Evento, type TipoEvento } from "@/lib/agenda";
+import { fullDate } from "@/lib/format";
+import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
+import { cn } from "@/lib/cn";
+
+const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
+export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
+
+/** Chip empilhado dentro da célula do dia: "09:00 Reunião · Acme" na cor do tipo; pessoal/Google = cinza "Ocupado". */
+export function Chip({ e, onClick, compacto }: { e: Evento; onClick?: () => void; compacto?: boolean }) {
+  const t = TIPO[e.tipo] ?? TIPO.interno;
+  const ocupado = ehOcupado(e);
+  const texto = ocupado ? "Ocupado" : e.cliente_nome && e.tipo === "reuniao_cliente" ? (e.cliente_empresa ?? e.cliente_nome) : e.titulo.replace(/^\[Place2u\]\s*/, "").replace(/^(Reunião|Gravação|Encontro|Assessoria|Interno) [—·] /, "");
+  return (
+    <button type="button" onClick={(ev) => { ev.stopPropagation(); onClick?.(); }} disabled={!onClick} title={`${hora(e.inicio)}–${hora(e.fim)} · ${e.titulo}`}
+      className={cn("flex h-[18px] w-full items-center gap-1 overflow-hidden rounded-md border-l-[3px] px-1 text-left text-[10px] font-semibold leading-none",
+        ocupado ? "bg-slate-100 text-slate-500" : "text-ink", e.status === "realizado" && "opacity-60", e.status === "faltou" && "line-through opacity-60", onClick && "hover:brightness-95")}
+      style={ocupado ? { borderColor: "#cbd5e1" } : { borderColor: t.cor, background: `${t.cor}1f` }}>
+      <span className="shrink-0 tabular-nums">{hora(e.inicio)}</span>
+      {!compacto && <span className="truncate">{texto}</span>}
+    </button>
+  );
+}
+
+/** Painel lateral com os detalhes do evento. Gravação e plano de ação entram no passo 7. */
+export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const me = useMe();
+  const [mover, setMover] = useState<{ dia: string; hora: string } | null>(null);
+  useEffect(() => { setMover(null); }, [e?.id]);
+  const invalidar = () => { qc.invalidateQueries({ queryKey: ["agenda"] }); };
+  const patch = useMutation({
+    mutationFn: (b: Record<string, unknown>) => api.patch(`/api/eventos/${e!.id}`, b),
+    onSuccess: () => { toast.success("Atualizado."); invalidar(); onClose(); }, onError: (x) => toast.error((x as Error).message),
+  });
+  const cancelar = useMutation({
+    mutationFn: () => api.del(`/api/eventos/${e!.id}`),
+    onSuccess: () => { toast.success("Compromisso cancelado."); invalidar(); onClose(); }, onError: (x) => toast.error((x as Error).message),
+  });
+  const podeEditar = !!e && !ehOcupado(e) && e.origem !== "google_sync" && e.status === "marcado" &&
+    (me.data?.isAdmin || me.data?.especialistaId === e.especialista_id || (me.data?.papel === "marketing" && e.tipo === "gravacao"));
+  const t = e ? TIPO[e.tipo] ?? TIPO.interno : null;
+  return (
+    <Dialog open={!!e} onOpenChange={(v) => !v && onClose()} side size="sm" title={e ? (ehOcupado(e) ? "Ocupado" : e.titulo.replace(/^\[Place2u\]\s*/, "")) : ""}
+      description={e ? `${fullDate(diaDe(e.inicio))} · ${hora(e.inicio)}–${hora(e.fim)}` : undefined}
+      footer={podeEditar ? (
+        <>
+          <Button variant="ghost" className="text-coral-600" loading={cancelar.isPending} onClick={() => { if (confirm("Cancelar este compromisso? O convite do Google também é cancelado.")) cancelar.mutate(); }}>Cancelar compromisso</Button>
+          <Button variant="outline" onClick={() => patch.mutate({ status: "faltou" })}>Faltou</Button>
+          <Button onClick={() => patch.mutate({ status: "realizado" })} loading={patch.isPending}>Realizado</Button>
+        </>
+      ) : undefined}>
+      {e && (
+        <div className="space-y-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: t!.cor }}>{ehOcupado(e) ? "Agenda pessoal (Google)" : t!.label}</span>
+            <Badge>{STATUS_TXT[e.status]}</Badge>
+            {e.origem === "google_sync" && <Badge>criado no Google</Badge>}
+          </div>
+          {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
+          {e.cliente_nome && <p><span className="text-ink-muted">Cliente: </span><b>{e.cliente_empresa ?? e.cliente_nome}</b>{e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>}
+          {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>
+            : !ehOcupado(e) && e.tipo !== "pessoal" && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
+          {podeEditar && (
+            <div className="rounded-2xl border border-line p-3">
+              {!mover ? <button type="button" className="text-sm font-semibold text-brand-700 hover:underline" onClick={() => setMover({ dia: diaDe(e.inicio), hora: hora(e.inicio) })}>Remarcar (mudar dia/hora)</button> : (
+                <div className="flex flex-wrap items-end gap-2">
+                  <Field label="Dia"><Input type="date" value={mover.dia} onChange={(x) => setMover({ ...mover, dia: x.target.value })} className="h-10" /></Field>
+                  <Field label="Hora"><Input type="time" step={1800} value={mover.hora} onChange={(x) => setMover({ ...mover, hora: x.target.value })} className="h-10" /></Field>
+                  <Button size="sm" loading={patch.isPending} onClick={() => patch.mutate({ inicio: isoSP(mover.dia, mover.hora) })}>Mover</Button>
+                </div>
+              )}
+            </div>
+          )}
+          {!ehOcupado(e) && e.tipo === "reuniao_cliente" && <p className="text-xs text-ink-soft">Gravação, transcrição e plano de ação aparecem aqui depois da reunião (passo 7).</p>}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+export interface MarcarInicial { especialista_id?: string; dia?: string; tipo?: TipoEvento }
+
+/** Diálogo "Marcar": tipo, especialista, dia, duração → horas livres vindas do motor de slots → cria o evento. */
+export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aberto: boolean; inicial: MarcarInicial; especialistas: Pick<Especialista, "id" | "nome">[]; onClose: () => void }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const marketing = me.data?.papel === "marketing";
+  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null });
+  useEffect(() => {
+    if (aberto) setF({ especialista_id: inicial.especialista_id ?? me.data?.especialistaId ?? especialistas[0]?.id ?? "", dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? "reuniao_cliente", duracao: 60, titulo: "", hora: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberto]);
+  const slots = useQuery({
+    queryKey: ["slots", f.especialista_id, f.tipo, f.duracao, f.dia], enabled: aberto && !!f.especialista_id && !!f.dia,
+    queryFn: () => api.get<{ slots: { inicio: string; fim: string }[] }>(`/api/slots?especialista=${f.especialista_id}&tipo=${f.tipo}&duracao=${f.duracao}&de=${f.dia}&ate=${f.dia}`),
+  });
+  const criar = useMutation({
+    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined }),
+    onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const set = (p: Partial<typeof f>) => setF({ ...f, ...p, hora: null });
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Marcar compromisso" description="As horas livres saem das janelas do especialista menos o que já está ocupado (inclusive no Google)."
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!f.hora} onClick={() => criar.mutate()}>Marcar</Button></>}>
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Tipo"><Select value={f.tipo} disabled={marketing} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal").map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
+          <Field label="Especialista"><Select value={f.especialista_id} disabled={me.data?.papel === "especialista"} onChange={(e) => set({ especialista_id: e.target.value })}>{especialistas.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</Select></Field>
+          <Field label="Dia"><Input type="date" value={f.dia} onChange={(e) => set({ dia: e.target.value })} /></Field>
+          <Field label="Duração"><Select value={f.duracao} onChange={(e) => set({ duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
+        </div>
+        <Field label="Título" hint={f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — especialista”. Ligar a um cliente/contrato entra no passo 5." : "Ex.: Reels “3 erros no Mercado Livre”."}>
+          <Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
+        <div>
+          <p className="label">Horários livres</p>
+          {slots.isLoading ? <Spinner /> : !slots.data?.slots.length ? <p className="rounded-xl bg-canvas px-3 py-2 text-sm text-ink-muted">Nenhum horário livre neste dia para este tipo. Confira as janelas do especialista.</p> : (
+            <div className="flex flex-wrap gap-1.5">
+              {slots.data.slots.map((s) => <button key={s.inicio} type="button" onClick={() => setF({ ...f, hora: s.inicio })} className={cn("chip h-9 px-3 text-sm", f.hora === s.inicio && "chip-on")}>{hora(s.inicio)}</button>)}
+            </div>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}

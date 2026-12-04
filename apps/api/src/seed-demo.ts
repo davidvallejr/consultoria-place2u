@@ -57,7 +57,7 @@ const EV: string[] = [];
 for (let dia = addDaysIso(hoje, -30); n < 30 && dia <= addDaysIso(hoje, 40); dia = addDaysIso(dia, 1)) {
   if (!ehUtil(dia)) continue;
   idx++;
-  if (idx % 4 === 3) continue; // alguns dias úteis ficam sem nada
+  if (idx % 3 === 2) continue; // alguns dias úteis ficam sem nada
   const ei = n % 3, ci = n % 4, hora = HORAS[(n * 2) % HORAS.length];
   const tipo = n % 5 === 4 ? "gravacao" : n % 7 === 6 ? "encontro_consultoria" : n % 11 === 10 ? "interno" : "reuniao_cliente";
   const contrato = tipo === "reuniao_cliente" ? contratos.findIndex(([c, e]) => c === ci && e === ei) : -1;
@@ -68,7 +68,7 @@ for (let dia = addDaysIso(hoje, -30); n < 30 && dia <= addDaysIso(hoje, 40); dia
   EV.push(r.id);
   n++;
   // dois no mesmo dia de vez em quando (especialistas diferentes)
-  if (n % 3 === 0 && n < 30) {
+  if (idx % 6 === 0 && n < 30) {
     const ej = (ei + 1) % 3, hj = HORAS[(n * 2 + 3) % HORAS.length];
     const [r2] = await sql`INSERT INTO eventos ${sql({ especialista_id: E[ej], tipo: "reuniao_cliente", titulo: `Reunião · ${clientes[(ci + 1) % 4][0]}`, inicio: horaSP(dia, hj), fim: new Date(new Date(horaSP(dia, hj)).getTime() + 3600_000).toISOString(),
       cliente_id: C[(ci + 1) % 4], contrato_id: K[contratos.findIndex(([c, e]) => c === (ci + 1) % 4 && e === ej)] ?? null, origem: "painel", status: dia < hoje ? "realizado" : "marcado" })} RETURNING id`;

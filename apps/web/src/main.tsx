@@ -15,6 +15,8 @@ const qc = new QueryClient({
 
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
+const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
+const MesPage = lazy(() => import("@/pages/MesPage"));
 const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
 
@@ -29,7 +31,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="entrar" element={<LoginPage />} />
             <Route element={<PanelLayout />}>
               <Route index element={<Navigate to="/agenda" replace />} />
-              <Route path="agenda" element={<div className="page py-8 text-ink-muted">Multicalendário entra no passo 4.</div>} />
+              <Route path="agenda" element={<AgendaPage />} />
+              <Route path="agenda/mes" element={<MesPage />} />
               <Route path="especialistas" element={<EspecialistasPage />} />
               <Route path="especialistas/:id" element={<EspecialistaPage />} />
             </Route>
