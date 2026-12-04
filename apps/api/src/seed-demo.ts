@@ -12,18 +12,22 @@ const SENHA = "place2u2026"; // ponytail: senha única de demonstração, impres
 const senha_hash = await hashPassword(SENHA);
 const usuario = async (email: string, nome: string, papel: string) =>
   (await sql`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${email}, ${nome}, ${senha_hash}, ${papel}) RETURNING id`)[0].id as string;
-await usuario("david@place2u.com.br", "David Valle", "admin");
-await usuario("marketing@place2u.com.br", "Marketing", "marketing");
+// Equipe real em data/equipe.json (fora do git: dados pessoais). Sem o arquivo, nomes fictícios.
+// { "usuarios": [{ "nome", "email", "papel": "admin"|"marketing" }], "especialistas": [{ "nome", "email", "cor"? }] }
+import { existsSync, readFileSync } from "node:fs";
+interface Equipe { usuarios: { nome: string; email: string; papel: string }[]; especialistas: { nome: string; email: string; cor?: string }[] }
+const equipe: Equipe | null = existsSync("../../data/equipe.json") ? JSON.parse(readFileSync("../../data/equipe.json", "utf8")) : null;
+for (const u of equipe?.usuarios ?? [{ nome: "David Valle", email: "david@place2u.com.br", papel: "admin" }, { nome: "Marketing", email: "marketing@place2u.com.br", papel: "marketing" }]) await usuario(u.email, u.nome, u.papel);
 
 const manha = (tipos: string[]) => ({ ini: "09:00", fim: "12:00", tipos });
 const tarde = (tipos: string[]) => ({ ini: "14:00", fim: "18:00", tipos });
 const R = ["reuniao_cliente"], RG = ["reuniao_cliente", "gravacao"], RA = ["reuniao_cliente", "assessoria", "encontro_consultoria"];
 const semana = (m: unknown, t: unknown): Janelas => ({ seg: [m, t], ter: [m, t], qua: [m, t], qui: [m, t], sex: [m] } as Janelas);
-const especialistas = [
-  { nome: "Marcos Oliveira", email: "marcos.oliveira@place2u.com.br", cor: "#0d607d", janelas: semana(manha(R), tarde(RG)) },
-  { nome: "Ricardo", email: "ricardo@place2u.com.br", cor: "#6d28d9", janelas: semana(manha(RA), tarde(R)) },
-  { nome: "Luis Fernando", email: "luis.fernando@place2u.com.br", cor: "#047857", janelas: semana(manha(RG), tarde(RA)) },
-];
+const JANELAS = [semana(manha(R), tarde(RG)), semana(manha(RA), tarde(R)), semana(manha(RG), tarde(RA))];
+const CORES = ["#0d607d", "#6d28d9", "#047857", "#b45309", "#be185d"];
+const especialistas = (equipe?.especialistas ?? [
+  { nome: "Marcos Oliveira", email: "marcos.oliveira@place2u.com.br" }, { nome: "Ricardo", email: "ricardo@place2u.com.br" }, { nome: "Luis Fernando", email: "luis.fernando@place2u.com.br" },
+]).map((e, i) => ({ nome: e.nome, email: e.email, cor: e.cor ?? CORES[i % CORES.length], janelas: JANELAS[i % JANELAS.length] }));
 const E: string[] = [];
 for (const [i, e] of especialistas.entries()) {
   const uid = await usuario(e.email, e.nome, "especialista");
@@ -40,7 +44,7 @@ for (const [empresa, nome] of clientes) {
 
 const hoje = todaySP();
 const entregaveis = ["Diagnóstico da conta", "Plano de 90 dias", "Otimização de 10 anúncios", "Relatório mensal"];
-const contratos = [[0, 0, "consultoria", 2], [1, 0, "assessoria", 4], [2, 1, "assessoria", 4], [3, 1, "consultoria", 2], [0, 2, "assessoria", 4]] as const;
+const contratos = ([[0, 0, "consultoria", 2], [1, 0, "assessoria", 4], [2, 1, "assessoria", 4], [3, 1, "consultoria", 2], [0, 2, "assessoria", 4]] as const).map(([c, e, t, r]) => [c, e % E.length, t, r] as const);
 const K: string[] = [];
 for (const [ci, ei, tipo, rpm] of contratos) {
   const [r] = await sql`INSERT INTO contratos (cliente_id, especialista_id, tipo, inicio, fim, reunioes_por_mes, entregaveis_padrao)
@@ -58,7 +62,7 @@ for (let dia = addDaysIso(hoje, -30); n < 30 && dia <= addDaysIso(hoje, 40); dia
   if (!ehUtil(dia)) continue;
   idx++;
   if (idx % 3 === 2) continue; // alguns dias úteis ficam sem nada
-  const ei = n % 3, ci = n % 4, hora = HORAS[(n * 2) % HORAS.length];
+  const ei = n % E.length, ci = n % 4, hora = HORAS[(n * 2) % HORAS.length];
   const tipo = n % 5 === 4 ? "gravacao" : n % 7 === 6 ? "encontro_consultoria" : n % 11 === 10 ? "interno" : "reuniao_cliente";
   const contrato = tipo === "reuniao_cliente" ? contratos.findIndex(([c, e]) => c === ci && e === ei) : -1;
   const titulo = tipo === "gravacao" ? `Gravação · Reels "3 erros no Mercado Livre"` : tipo === "encontro_consultoria" ? "Encontro da consultoria" : tipo === "interno" ? "Alinhamento interno" : `Reunião · ${clientes[ci][0]}`;
@@ -69,7 +73,7 @@ for (let dia = addDaysIso(hoje, -30); n < 30 && dia <= addDaysIso(hoje, 40); dia
   n++;
   // dois no mesmo dia de vez em quando (especialistas diferentes)
   if (idx % 6 === 0 && n < 30) {
-    const ej = (ei + 1) % 3, hj = HORAS[(n * 2 + 3) % HORAS.length];
+    const ej = (ei + 1) % E.length, hj = HORAS[(n * 2 + 3) % HORAS.length];
     const [r2] = await sql`INSERT INTO eventos ${sql({ especialista_id: E[ej], tipo: "reuniao_cliente", titulo: `Reunião · ${clientes[(ci + 1) % 4][0]}`, inicio: horaSP(dia, hj), fim: new Date(new Date(horaSP(dia, hj)).getTime() + 3600_000).toISOString(),
       cliente_id: C[(ci + 1) % 4], contrato_id: K[contratos.findIndex(([c, e]) => c === (ci + 1) % 4 && e === ej)] ?? null, origem: "painel", status: dia < hoje ? "realizado" : "marcado" })} RETURNING id`;
     EV.push(r2.id); n++;
