@@ -17,6 +17,8 @@ const schema = z.object({
   GOOGLE_SA_JSON: z.string().optional().or(z.literal("")),
   /** agenda compartilhada onde as reuniões são criadas (com Meet) */
   GOOGLE_AGENDA_HUB: z.string().default("especialistas@place2u.com.br"),
+  /** id da pasta-raiz "Clientes" num Drive compartilhado: gravações vão para a subpasta de cada cliente (vazio = só local) */
+  GOOGLE_DRIVE_RAIZ: z.string().optional().or(z.literal("")),
   /** avisos: webhook de um canal do Discord (o WhatsApp é pareado por QR em /whatsapp, credenciais em data/whatsapp) */
   DISCORD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")),
   /** PlaceMeet: servidor LiveKit (Cloud ou próprio). Sem as três variáveis a sala mostra "não configurada" (o link continua existindo). */

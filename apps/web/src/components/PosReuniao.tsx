@@ -13,7 +13,7 @@ import { cn } from "@/lib/cn";
 
 interface Passo { titulo: string; responsavel: "especialista" | "cliente"; prazo_dias?: number }
 interface Pos {
-  gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
+  gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; drive_link: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
   plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
   tarefas: { id: string; titulo: string; responsavel: "especialista" | "cliente"; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
 }
@@ -51,7 +51,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
           <Badge tone={g?.status === "pronta" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : g?.status === "falhou" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{g ? GRAV_TXT[g.status] : "Nenhuma ainda"}</Badge>
           {g?.fonte === "meet" && <Badge>Google Meet</Badge>}
           {g?.arquivo_url && <a className="text-xs underline" href={g.arquivo_url} target="_blank" rel="noreferrer">arquivo</a>}
-          {g?.drive_file_id && <a className="text-xs underline" href={`https://drive.google.com/file/d/${g.drive_file_id}/view`} target="_blank" rel="noreferrer">no Drive</a>}
+          {(g?.drive_link || g?.drive_file_id) && <a className="text-xs underline" href={g.drive_link ?? `https://drive.google.com/file/d/${g.drive_file_id}/view`} target="_blank" rel="noreferrer">Abrir no Drive</a>}
         </div>
         {g?.erro && <p className="mt-1 text-xs text-coral-700">{g.erro}</p>}
         {g?.transcricao && (

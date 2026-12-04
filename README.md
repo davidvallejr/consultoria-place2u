@@ -19,8 +19,14 @@ npm run dev:web             # http://localhost:5183
 ## Google
 
 Sem `GOOGLE_SA_JSON` o sistema roda em modo local (free/busy vazio, evento só no banco, sem Meet). Para ligar: Service Account com
-delegação em todo o domínio (escopos calendar, calendar.events, meetings.space.readonly, drive.readonly), `GOOGLE_AGENDA_HUB` = agenda
+delegação em todo o domínio (escopos calendar, calendar.events, meetings.space.readonly, drive.readonly, drive), `GOOGLE_AGENDA_HUB` = agenda
 onde as reuniões nascem (precisa existir e aceitar a conta impersonada). Plano por IA: `ANTHROPIC_API_KEY` (modelo em `ANTHROPIC_MODEL`).
+
+**Gravações no Drive do cliente.** Com `GOOGLE_DRIVE_RAIZ` (ID da pasta "Clientes" num Drive compartilhado), toda gravação — áudio da
+sala PlaceMeet, upload manual ou a gravação do Meet — vai para a subpasta `"<empresa> · <id curto>"` do cliente (criada na primeira
+vez, guardada em `clientes.drive_folder_id`) e o link aparece na ficha e em `/c/:token`. Para ligar: Admin Google → Segurança →
+Controles de API → Delegação em todo o domínio → adicionar `https://www.googleapis.com/auth/drive` ao client ID da Service Account;
+e a conta `GOOGLE_AGENDA_HUB` precisa ser membro (Gerente de conteúdo) do Drive compartilhado. Sem a variável: só local, como antes.
 
 ## Avisos (WhatsApp + Discord)
 
