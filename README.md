@@ -28,3 +28,9 @@ Job `avisos` (5 min): lembrete 24 h e 1 h antes de cada compromisso, gravação 
 reunião no mês (dia 20+), job com erro. Na hora: reunião marcada/remarcada/cancelada (cliente, painel ou Marketing). Discord =
 `DISCORD_WEBHOOK_URL` do canal; WhatsApp = número da Place2u pareado por QR em `/whatsapp` (Baileys, como no Litoral; credenciais em
 `data/whatsapp`, religa sozinho no boot). Telefone do especialista fica na ficha dele; do cliente, no cadastro.
+
+## PlaceMeet (sala de vídeo própria)
+
+Toda reunião nasce com `/sala/<codigo>` (vai no convite do Google, nos lembretes e no link do cliente). Vídeo via LiveKit: crie um projeto em
+cloud.livekit.io (ou suba o LiveKit no VPS) e preencha `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Na sala, a equipe tem o
+copiloto ao vivo e o botão Gravar (áudio de todos → gravação do evento → transcrição → plano). Gravação de vídeo composto: Egress do LiveKit + S3 (não ligado).

@@ -38,7 +38,7 @@ export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;
   origem: "painel" | "cliente" | "marketing" | "google_sync" | "google_busy"; status: "marcado" | "realizado" | "cancelado" | "faltou";
-  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null;
+  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; sala: string | null;
 }
 
 /** "HH:mm" em São Paulo */

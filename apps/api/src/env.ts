@@ -19,6 +19,10 @@ const schema = z.object({
   GOOGLE_AGENDA_HUB: z.string().default("especialistas@place2u.com.br"),
   /** avisos: webhook de um canal do Discord (o WhatsApp é pareado por QR em /whatsapp, credenciais em data/whatsapp) */
   DISCORD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")),
+  /** PlaceMeet: servidor LiveKit (Cloud ou próprio). Sem as três variáveis a sala mostra "não configurada" (o link continua existindo). */
+  LIVEKIT_URL: z.string().optional().or(z.literal("")),
+  LIVEKIT_API_KEY: z.string().optional().or(z.literal("")),
+  LIVEKIT_API_SECRET: z.string().optional().or(z.literal("")),
   /** plano de ação por IA (passo 7) */
   ANTHROPIC_API_KEY: z.string().optional().or(z.literal("")),
 });

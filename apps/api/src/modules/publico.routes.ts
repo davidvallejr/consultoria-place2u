@@ -12,6 +12,7 @@ import { rateLimit } from "../lib/ratelimit.ts";
 import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
 import { avisarEvento } from "./avisos.service.ts";
+import { linkSala } from "./sala.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -54,14 +55,14 @@ publicoRoutes.get("/c/:token", async (c) => {
   const { cliente, contrato: k } = await contratoDoToken(c.req.param("token"));
   if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
   const mes = todaySP().slice(0, 7);
-  const reunioes = await sql<Row[]>`SELECT id, titulo, inicio, fim, meet_link, status, confirmacao FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' ORDER BY inicio DESC LIMIT 20`;
+  const reunioes = await sql<Row[]>`SELECT id, titulo, inicio, fim, meet_link, sala, status, confirmacao FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' ORDER BY inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
   const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST`;
   return c.json({
     cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email },
     contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor } },
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),
-    reunioes: reunioes.map((r) => ({ ...r, pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
+    reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
     planos, tarefas, hoje: todaySP(),
   });
 });
@@ -92,15 +93,15 @@ publicoRoutes.post("/c/:token/marcar", rateLimit("publico-marcar", 10, 10 * 60_0
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
   await confirmarSlot(k, inicio);
   const titulo = `[Place2u] Reunião — ${cliente.empresa || cliente.nome} × ${k.especialista_nome}`;
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio, fim, cliente_id: cliente.id, contrato_id: k.id, origem: "cliente", confirmacao: "confirmado" })} RETURNING id`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio, fim, cliente_id: cliente.id, contrato_id: k.id, origem: "cliente", confirmacao: "confirmado" })} RETURNING id, sala`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { inicio, fim, contrato_id: k.id } });
   let meet_link: string | null = null;
   try {
-    const g = await criarEventoHub({ titulo, inicio, fim, convidados: [k.email_google, cliente.email].filter(Boolean) });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [k.email_google, cliente.email].filter(Boolean) });
     if (g) { meet_link = g.meet_link; await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`; }
   } catch (e) { console.error("[google] marcar (cliente):", (e as Error).message); }
   void avisarEvento(ev.id, "marcada", "cliente");
-  return c.json({ id: ev.id, inicio, fim, meet_link }, 201);
+  return c.json({ id: ev.id, inicio, fim, meet_link, link_sala: linkSala(ev.sala) }, 201);
 });
 
 publicoRoutes.post("/c/:token/remarcar/:eventoId", rateLimit("publico-remarcar", 10, 10 * 60_000), async (c) => {

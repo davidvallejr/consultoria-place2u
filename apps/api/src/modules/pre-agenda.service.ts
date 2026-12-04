@@ -8,6 +8,7 @@ import { addDaysIso, slotsLivres, todaySP, type Intervalo, type Janelas } from "
 import { sql } from "../db.ts";
 import { criarEventoHub, freeBusy } from "./google.service.ts";
 import { avisarEvento } from "./avisos.service.ts";
+import { linkSala } from "./sala.service.ts";
 
 type Row = Record<string, any>;
 const TETO = 24; // ponytail: no máximo 24 encontros pré-marcados por contrato
@@ -41,10 +42,10 @@ export async function preAgendarEncontros(contratoId: string, criadoPor: string 
     // ponytail: pega o primeiro horário livre da manhã ou da tarde mais próximo das 10h (bom para cliente) — primeiro slot já serve
     const s = slots.find((x) => x.inicio.slice(0, 7) === alvo.slice(0, 7)) ?? slots[0];
     if (!s) { sem.push(alvo); continue; }
-    const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio: s.inicio, fim: s.fim, cliente_id: k.cliente_id, contrato_id: k.id, origem: "painel", criado_por: criadoPor, confirmacao: "pendente" })} RETURNING id`;
+    const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio: s.inicio, fim: s.fim, cliente_id: k.cliente_id, contrato_id: k.id, origem: "painel", criado_por: criadoPor, confirmacao: "pendente" })} RETURNING id, sala`;
     ocupadosExtra.push(s); marcados++;
     try {
-      const g = await criarEventoHub({ titulo, inicio: s.inicio, fim: s.fim, convidados: [k.email_google, k.cliente_email].filter(Boolean) });
+      const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio: s.inicio, fim: s.fim, convidados: [k.email_google, k.cliente_email].filter(Boolean) });
       if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
     } catch (e) { console.error("[google] pré-agenda:", (e as Error).message); }
     void avisarEvento(ev.id, "marcada", "painel");

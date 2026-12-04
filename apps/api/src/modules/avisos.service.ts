@@ -9,6 +9,7 @@ import { TIPO_TXT, addDaysIso, todaySP, type TipoEvento } from "@place2u/domain"
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { enviarWhatsApp } from "./whatsapp.service.ts";
+import { linkSala } from "./sala.service.ts";
 
 type Row = Record<string, any>;
 const fmt = (iso: string | Date) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -44,13 +45,14 @@ export async function avisar(chave: string, texto: string, destinos: { discord?:
 }
 
 // ── textos
-const EV = sql`ev.id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.status, e.nome AS especialista, e.telefone AS especialista_fone, cl.nome AS cliente, cl.empresa, cl.telefone AS cliente_fone`;
+const EV = sql`ev.id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, e.nome AS especialista, e.telefone AS especialista_fone, cl.nome AS cliente, cl.empresa, cl.telefone AS cliente_fone`;
 const FROM = sql`eventos ev JOIN especialistas e ON e.id = ev.especialista_id LEFT JOIN clientes cl ON cl.id = ev.cliente_id`;
 const quem = (ev: Row) => (ev.cliente ? `${ev.empresa || ev.cliente} × ${ev.especialista}` : ev.especialista);
 export function textoEvento(acao: "marcada" | "remarcada" | "cancelada" | "lembrete 24h" | "lembrete 1h", ev: Row) {
   const t = TIPO_TXT[ev.tipo as TipoEvento] ?? ev.tipo;
   const cab = acao.startsWith("lembrete") ? `⏰ ${t} ${acao === "lembrete 1h" ? "em 1 hora" : "amanhã"}` : `📅 ${t} ${acao}`;
-  return `${cab}: ${quem(ev)}\n${fmt(ev.inicio)}${ev.meet_link ? `\nMeet: ${ev.meet_link}` : ""}`;
+  const link = linkSala(ev.sala) ?? ev.meet_link;
+  return `${cab}: ${quem(ev)}\n${fmt(ev.inicio)}${link ? `\nEntrar: ${link}` : ""}`;
 }
 
 /** Aviso imediato quando um evento muda (chamado pelas rotas). */

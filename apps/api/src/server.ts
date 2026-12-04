@@ -21,6 +21,7 @@ import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reu
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
+import { salaPublicRoutes } from "./modules/sala.routes.ts";
 
 export const app = new Hono();
 
@@ -56,6 +57,7 @@ panel.route("/contratos", contratosRoutes);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
+app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, isAdmin: v.isAdmin }); });
 app.route("/api", panel);
 

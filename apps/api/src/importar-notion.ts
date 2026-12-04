@@ -72,6 +72,34 @@ for (const r of linhas) {
   }
 }
 console.log(`importados: ${clientes} clientes, ${contratos} contratos.`);
+
+// ── Consultoria: páginas "Consultoria - Clientes / Ativos" (data/notion-consultoria-ativos.json, extraído página a página).
+// Sem consultor na página → cliente entra sem contrato (o gestor liga ao especialista em /contratos). Com consultor → contrato de consultoria, 2 reuniões/mês.
+import { existsSync } from "node:fs";
+const arqCons = "../../data/notion-consultoria-ativos.json";
+if (existsSync(arqCons)) {
+  const paginas: Row[] = JSON.parse(readFileSync(arqCons, "utf8")).results;
+  let nCli = 0, nK = 0, repetidos = 0; const semCons: string[] = [];
+  for (const pg of paginas) {
+    const empresa = (pg.titulo || pg.razao_social || "").replace(/^🔵\s*/, "").trim();
+    if (!empresa || /^modelo/i.test(empresa)) continue;
+    const nome = (pg.responsavel || empresa).trim();
+    const email = (pg.email || "").trim().toLowerCase() || null, telefone = (pg.telefone || "").trim() || null;
+    // mesmo cliente já veio da base de assessoria (mesmo e-mail)? não duplica
+    const [jaExiste] = email ? await sql<Row[]>`SELECT id FROM clientes WHERE email = ${email} AND notion_url IS DISTINCT FROM ${pg.url} LIMIT 1` : [];
+    if (jaExiste) { repetidos++; continue; }
+    const [cl] = await sql<Row[]>`INSERT INTO clientes (nome, empresa, email, telefone, notion_url) VALUES (${nome}, ${empresa}, ${email}, ${telefone}, ${pg.url})
+      ON CONFLICT (notion_url) DO UPDATE SET nome = EXCLUDED.nome, empresa = EXCLUDED.empresa, email = coalesce(EXCLUDED.email, clientes.email), telefone = coalesce(EXCLUDED.telefone, clientes.telefone) RETURNING id`;
+    nCli++;
+    if (!pg.consultor) { semCons.push(empresa); continue; }
+    const espId = await especialistaPorNome(pg.consultor);
+    await sql`INSERT INTO contratos (cliente_id, especialista_id, tipo, inicio, fim, reunioes_por_mes, duracao_min, entregaveis_padrao, status, notion_url, canais)
+      VALUES (${cl.id}, ${espId}, 'consultoria', ${hoje}, ${addDaysIso(hoje, 180)}, 2, 60, '[]', 'ativo', ${pg.url}, '{}')
+      ON CONFLICT (notion_url, especialista_id) WHERE notion_url IS NOT NULL DO NOTHING`;
+    nK++;
+  }
+  console.log(`consultoria: ${nCli} clientes novos (${repetidos} já existiam pela base de assessoria), ${nK} contratos; sem consultor na página (sem contrato): ${semCons.length}`);
+}
 if (criados.length) console.log(`pessoas novas na equipe (sem e-mail do Google — preencher em /especialistas): ${[...new Set(criados)].join(", ")}`);
 if (vencidos.length) console.log(`contratos sem vencimento ou vencidos no Notion (fim = hoje + 6 meses): ${vencidos.length}\n  ${vencidos.join("\n  ")}`);
 if (semConsultor.length) console.log(`clientes sem consultor (ficaram sem contrato): ${semConsultor.length}\n  ${semConsultor.join(", ")}`);

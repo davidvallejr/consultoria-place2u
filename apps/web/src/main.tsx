@@ -23,6 +23,7 @@ const ClientePublicoPage = lazy(() => import("@/pages/ClientePublicoPage"));
 const DinamicaPage = lazy(() => import("@/pages/DinamicaPage"));
 const WhatsAppPage = lazy(() => import("@/pages/WhatsAppPage"));
 const CopilotoPage = lazy(() => import("@/pages/CopilotoPage"));
+const SalaPage = lazy(() => import("@/pages/SalaPage"));
 const GravarPage = lazy(() => import("@/pages/GravarPage"));
 const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
@@ -37,6 +38,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
             <Route path="c/:token" element={<ClientePublicoPage />} />
+            <Route path="sala/:codigo" element={<SalaPage />} />
             <Route element={<PanelLayout />}>
               <Route index element={<Navigate to="/agenda" replace />} />
               <Route path="agenda" element={<AgendaPage />} />

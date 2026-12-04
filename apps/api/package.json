@@ -25,6 +25,7 @@
     "bcryptjs": "^2.4.3",
     "googleapis": "^191.0.0",
     "hono": "^4.13.19",
+    "livekit-server-sdk": "^2.20.1",
     "postgres": "^3.4.9",
     "qrcode": "^1.5.4",
     "zod": "^3.25.76"

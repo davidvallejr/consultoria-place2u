@@ -11,6 +11,7 @@ import type { Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
 import { avisarEvento } from "./avisos.service.ts";
+import { linkSala } from "./sala.service.ts";
 
 export const agendaRoutes = new Hono();
 export const eventosRoutes = new Hono();
@@ -20,7 +21,7 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, k.tipo AS contrato_tipo`;
+  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, k.tipo AS contrato_tipo`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** quais especialistas este usuário enxerga (especialista: só a própria linha) */
@@ -95,7 +96,7 @@ eventosRoutes.get("/:id", async (c) => {
   const [ev] = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id) throw new AppError(403, "Reunião de outro especialista.");
-  return c.json(mascarar(v, ev));
+  return c.json({ ...mascarar(v, ev), link_sala: linkSala(ev.sala) });
 });
 
 eventosRoutes.post("/", async (c) => {
@@ -117,16 +118,16 @@ eventosRoutes.post("/", async (c) => {
   }
   const titulo = b.titulo || `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`;
   const origem = v.papel === "marketing" ? "marketing" : "painel";
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli ? "pendente" : "confirmado" })} RETURNING id`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli ? "pendente" : "confirmado" })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso: string | null = null;
   try {
-    const g = await criarEventoHub({ titulo, inicio, fim, convidados: [esp.email_google, cli?.email].filter(Boolean) as string[] });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, cli?.email].filter(Boolean) as string[] });
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
   void avisarEvento(ev.id, "marcada", origem);
-  return c.json({ id: ev.id, aviso }, 201);
+  return c.json({ id: ev.id, sala: ev.sala, link: linkSala(ev.sala), aviso }, 201);
 });
 
 eventosRoutes.patch("/:id", async (c) => {

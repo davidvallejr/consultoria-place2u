@@ -18,9 +18,9 @@ interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; s
 const COR = { vendendo: "#047857", neutro: "#b45309", perdendo: "#dd3c20" };
 const INTERVALO_MS = 120_000, MIN_NOVOS = 300;
 
-export default function CopilotoPage() {
-  const { id = "" } = useParams();
-  const ev = useQuery({ queryKey: ["evento", id], queryFn: () => api.get<Evento>(`/api/eventos/${id}`) });
+/** O copiloto em si (transcrição + termômetro). `compacto` = dentro da sala PlaceMeet (sem cabeçalho e sem link do Meet). */
+export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
+  const ev = useQuery({ queryKey: ["evento", id], queryFn: () => api.get<Evento>(`/api/eventos/${id}`), enabled: !compacto });
   const suportado = typeof window !== "undefined" && ("webkitSpeechRecognition" in window || "SpeechRecognition" in window);
   const rec = useRef<any>(null);
   const [gravando, setGravando] = useState(false);
@@ -65,22 +65,22 @@ export default function CopilotoPage() {
 
   const e = ev.data;
   return (
-    <div className="page py-5">
+    <div className={compacto ? "space-y-3" : "page py-5"}>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
+        {!compacto && <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-bold tracking-tight">Copiloto ao vivo</h1>
           <p className="truncate text-sm text-ink-muted">{e ? `${e.titulo.replace(/^\[Place2u\]\s*/, "")} · ${hora(e.inicio)}–${hora(e.fim)}` : ev.isLoading ? "…" : "Reunião não encontrada."}</p>
-        </div>
-        {e?.meet_link && <a href={e.meet_link} target="_blank" rel="noreferrer" className="chip h-9">Abrir Meet</a>}
+        </div>}
+        {!compacto && e?.meet_link && <a href={e.meet_link} target="_blank" rel="noreferrer" className="chip h-9">Abrir Meet</a>}
         {!gravando ? <Button onClick={iniciar} disabled={!suportado}><Mic className="h-4 w-4" />Começar a ouvir</Button> : <Button variant="outline" onClick={parar}><MicOff className="h-4 w-4" />Pausar</Button>}
         <Button variant="dark" disabled={texto.trim().length < 40} loading={encerrar.isPending} onClick={() => { parar(); if (confirm("Encerrar e salvar a transcrição como gravação desta reunião?")) encerrar.mutate(); }}><Square className="h-4 w-4" />Encerrar e gerar plano</Button>
       </div>
       {!suportado && <p className="mb-4 rounded-2xl bg-coral-50 px-4 py-3 text-sm text-coral-700">Este navegador não transcreve áudio. Use o Chrome ou o Edge.</p>}
-      <p className="mb-4 text-xs text-ink-muted">Capta pelo microfone: sem fone de ouvido, o som do cliente sai no alto-falante e entra também. Avise o cliente que a reunião está sendo transcrita.</p>
-      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+      {!compacto && <p className="mb-4 text-xs text-ink-muted">Capta pelo microfone: sem fone de ouvido, o som do cliente sai no alto-falante e entra também. Avise o cliente que a reunião está sendo transcrita.</p>}
+      <div className={compacto ? "space-y-3" : "grid gap-4 lg:grid-cols-[1fr_380px]"}>
         <section className="card p-5">
           <div className="mb-2 flex items-center gap-2 text-sm font-semibold">{gravando && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-coral-500" />}Transcrição {gravando ? "(ouvindo…)" : ""}<span className="ml-auto text-xs font-normal text-ink-soft">{texto.length} caracteres</span></div>
-          <div className="max-h-[60vh] min-h-[240px] overflow-y-auto whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm leading-relaxed">{texto}<span className="text-ink-soft">{parcial}</span>{!texto && !parcial && <span className="text-ink-soft">Clique em “Começar a ouvir”. A primeira leitura da IA vem depois de ~2 minutos de conversa.</span>}</div>
+          <div className={cn("overflow-y-auto whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm leading-relaxed", compacto ? "max-h-[28vh] min-h-[120px]" : "max-h-[60vh] min-h-[240px]")}>{texto}<span className="text-ink-soft">{parcial}</span>{!texto && !parcial && <span className="text-ink-soft">Clique em “Começar a ouvir”. A primeira leitura da IA vem depois de ~2 minutos de conversa.</span>}</div>
           <div className="mt-2"><Button size="sm" variant="outline" loading={ler.isPending} disabled={texto.length < 40} onClick={() => { ultimoLido.current = texto.length; ler.mutate(texto); }}><Sparkles className="h-3.5 w-3.5 text-brand-600" />Ler agora</Button></div>
         </section>
         <aside className="space-y-3">
@@ -106,9 +106,14 @@ export default function CopilotoPage() {
               ))}
             </>
           )}
-          <p className="text-xs text-ink-soft">Nada fica salvo até você clicar em “Encerrar”. <Link to="/agenda" className="underline">Voltar à agenda</Link></p>
+          <p className="text-xs text-ink-soft">Nada fica salvo até você clicar em “Encerrar”.{!compacto && <> <Link to="/agenda" className="underline">Voltar à agenda</Link></>}</p>
         </aside>
       </div>
     </div>
   );
+}
+
+export default function CopilotoPage() {
+  const { id = "" } = useParams();
+  return <Copiloto id={id} />;
 }
