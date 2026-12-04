@@ -1,0 +1,76 @@
+/** Contratos (gestor cria; especialista vê os seus): cliente × especialista, tipo, período, cota mensal, entregáveis padrão → tarefas. */
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Copy, Plus } from "lucide-react";
+import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
+import type { Especialista } from "@/lib/agenda";
+import type { Cliente } from "@/pages/ClientesPage";
+import { dayMonth, todayISO, addDays } from "@/lib/format";
+import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+
+export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; status: "ativo" | "pausado" | "encerrado";
+  cliente_nome: string; cliente_empresa: string | null; especialista_nome: string; especialista_cor: string; reunioes_mes: number; tarefas_abertas: number; link: string }
+const STATUS_TONE = { ativo: "bg-emerald-50 text-emerald-800 ring-emerald-200", pausado: "bg-amber-50 text-amber-800 ring-amber-200", encerrado: "bg-slate-100 text-slate-600 ring-slate-200" };
+const ENTREGAVEIS_PADRAO = "Diagnóstico da conta\nPlano de 90 dias\nOtimização dos 10 anúncios principais\nRelatório mensal";
+
+export default function ContratosPage() {
+  const me = useMe();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: Contrato[] }>("/api/contratos") });
+  const clientes = useQuery({ queryKey: ["clientes"], queryFn: () => api.get<{ items: Cliente[] }>("/api/clientes"), enabled: !!me.data?.isAdmin });
+  const especialistas = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas"), enabled: !!me.data?.isAdmin });
+  const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string } | null>(null);
+  const criar = useMutation({
+    mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string }>("/api/contratos", { ...f, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
+    onSuccess: () => { toast.success("Contrato criado: entregáveis viraram tarefas e o link do cliente está pronto."); setNovo(null); qc.invalidateQueries({ queryKey: ["contratos"] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const mudar = useMutation({
+    mutationFn: (x: { id: string; status: Contrato["status"] }) => api.patch(`/api/contratos/${x.id}`, { status: x.status }),
+    onSuccess: () => { toast.success("Atualizado."); qc.invalidateQueries({ queryKey: ["contratos"] }); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 2, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO });
+  return (
+    <div className="page py-6">
+      <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button>} />
+      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
+        <ul className="card divide-y divide-line">
+          {q.data.items.map((k) => (
+            <li key={k.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+              <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: k.especialista_cor }} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{k.cliente_empresa || k.cliente_nome} <span className="font-normal text-ink-muted">· {k.tipo} · {k.especialista_nome}</span></div>
+                <div className="text-xs text-ink-muted">{dayMonth(k.inicio)} → {dayMonth(k.fim)} · {k.reunioes_mes}/{k.reunioes_por_mes} reuniões neste mês · {k.duracao_min} min · {k.tarefas_abertas} tarefa(s) aberta(s)</div>
+              </div>
+              <Badge tone={STATUS_TONE[k.status]}>{k.status}</Badge>
+              {me.data?.isAdmin && (
+                <Select value={k.status} onChange={(e) => mudar.mutate({ id: k.id, status: e.target.value as Contrato["status"] })} className="h-9 w-32 py-0 text-sm">
+                  <option value="ativo">ativo</option><option value="pausado">pausado</option><option value="encerrado">encerrado</option>
+                </Select>
+              )}
+              <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(k.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Link</Button>
+            </li>
+          ))}
+          {!q.data.items.length && <li className="p-8 text-center text-sm text-ink-muted">Nenhum contrato ainda.</li>}
+        </ul>
+      )}
+      <Dialog open={!!novo} onOpenChange={(v) => !v && setNovo(null)} title="Novo contrato"
+        footer={<><Button variant="ghost" onClick={() => setNovo(null)}>Cancelar</Button><Button loading={criar.isPending} disabled={!novo?.cliente_id || !novo?.especialista_id} onClick={() => novo && criar.mutate(novo)}>Criar contrato</Button></>}>
+        {novo && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Cliente"><Select value={novo.cliente_id} onChange={(e) => setNovo({ ...novo, cliente_id: e.target.value })}>{(clientes.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.empresa || c.nome}</option>)}</Select></Field>
+            <Field label="Especialista"><Select value={novo.especialista_id} onChange={(e) => setNovo({ ...novo, especialista_id: e.target.value })}>{(especialistas.data?.items ?? []).filter((e) => e.ativo).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
+            <Field label="Tipo"><Select value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value as "consultoria" | "assessoria" })}><option value="consultoria">Consultoria</option><option value="assessoria">Assessoria</option></Select></Field>
+            <Field label="Reuniões por mês"><Input type="number" min={0} max={31} value={novo.reunioes_por_mes} onChange={(e) => setNovo({ ...novo, reunioes_por_mes: Number(e.target.value) })} /></Field>
+            <Field label="Início"><Input type="date" value={novo.inicio} onChange={(e) => setNovo({ ...novo, inicio: e.target.value })} /></Field>
+            <Field label="Fim"><Input type="date" value={novo.fim} onChange={(e) => setNovo({ ...novo, fim: e.target.value })} /></Field>
+            <Field label="Duração da reunião"><Select value={novo.duracao_min} onChange={(e) => setNovo({ ...novo, duracao_min: Number(e.target.value) })}>{[30, 45, 60, 90].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
+            <Field label="Entregáveis padrão (um por linha)" hint="Viram tarefas do especialista quando o contrato nasce." className="sm:col-span-2"><Textarea value={novo.entregaveis} onChange={(e) => setNovo({ ...novo, entregaveis: e.target.value })} /></Field>
+          </div>
+        )}
+      </Dialog>
+    </div>
+  );
+}

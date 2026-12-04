@@ -1,0 +1,95 @@
+/** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
+import { Hono } from "hono";
+import { z } from "zod";
+import { isIsoDate } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { env } from "../env.ts";
+import { body, notFound, AppError } from "../lib/http.ts";
+import { requireAdmin } from "../lib/auth.ts";
+import { audit } from "../lib/audit.ts";
+
+export const clientesRoutes = new Hono();
+export const contratosRoutes = new Hono();
+type Row = Record<string, any>;
+const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
+
+export const linkPublico = (token: string) => `${env.PUBLIC_URL}/c/${token}`;
+
+// ── clientes
+const clienteSchema = z.object({
+  nome: z.string().trim().min(2).max(120),
+  empresa: z.string().trim().max(120).nullable().optional(),
+  email: z.string().trim().toLowerCase().email("E-mail inválido.").nullable().optional(),
+  telefone: z.string().trim().max(30).nullable().optional(),
+});
+
+clientesRoutes.get("/", async (c) => {
+  const rows = await sql<Row[]>`SELECT cl.*, (SELECT count(*)::int FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo') AS contratos_ativos FROM clientes cl ORDER BY cl.nome`;
+  return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });
+});
+
+clientesRoutes.post("/", async (c) => {
+  const v = c.get("viewer"); requireAdmin(v);
+  const b = await body(c, clienteSchema);
+  const [r] = await sql<Row[]>`INSERT INTO clientes ${sql(b as Row)} RETURNING id, token_publico`;
+  await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: r.id, acao: "criar", depois: b });
+  return c.json({ id: r.id, link: linkPublico(r.token_publico) }, 201);
+});
+
+clientesRoutes.patch("/:id", async (c) => {
+  const v = c.get("viewer"); requireAdmin(v);
+  const b = await body(c, clienteSchema.partial());
+  if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
+  const [r] = await sql`UPDATE clientes SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
+  if (!r) throw notFound("Cliente não encontrado.");
+  await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: r.id, acao: "editar", depois: b });
+  return c.json({ ok: true });
+});
+
+// ── contratos
+const contratoSchema = z.object({
+  cliente_id: z.string().uuid(),
+  especialista_id: z.string().uuid(),
+  tipo: z.enum(["consultoria", "assessoria"]),
+  inicio: date, fim: date,
+  reunioes_por_mes: z.number().int().min(0).max(31).default(2),
+  duracao_min: z.number().int().min(15).max(480).default(60),
+  entregaveis_padrao: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
+}).refine((k) => k.fim >= k.inicio, "o fim precisa ser depois do início");
+
+const CONTRATO = sql`k.*, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, cl.token_publico, e.nome AS especialista_nome, e.cor AS especialista_cor,
+  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado'
+     AND date_trunc('month', ev.inicio AT TIME ZONE 'America/Sao_Paulo') = date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo')) AS reunioes_mes,
+  (SELECT count(*)::int FROM tarefas t WHERE t.contrato_id = k.id AND t.status = 'aberta') AS tarefas_abertas`;
+const FROM = sql`contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id`;
+
+contratosRoutes.get("/", async (c) => {
+  const v = c.get("viewer");
+  const so = v.papel === "especialista" ? sql`WHERE k.especialista_id = ${v.especialistaId}` : sql``;
+  const rows = await sql<Row[]>`SELECT ${CONTRATO} FROM ${FROM} ${so} ORDER BY k.status = 'ativo' DESC, cl.nome`;
+  return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });
+});
+
+contratosRoutes.post("/", async (c) => {
+  const v = c.get("viewer"); requireAdmin(v);
+  const b = await body(c, contratoSchema);
+  const id = await sql.begin(async (tx) => {
+    const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...b, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING id`;
+    // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
+    for (const t of b.entregaveis_padrao) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${b.fim})`;
+    await audit(tx, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: b });
+    return k.id as string;
+  });
+  const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${b.cliente_id}`;
+  return c.json({ id, link: linkPublico(cl.token_publico) }, 201);
+});
+
+contratosRoutes.patch("/:id", async (c) => {
+  const v = c.get("viewer"); requireAdmin(v);
+  const b = await body(c, z.object({ status: z.enum(["ativo", "pausado", "encerrado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional() }));
+  if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
+  const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
+  if (!r) throw notFound("Contrato não encontrado.");
+  await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "editar", depois: b });
+  return c.json({ ok: true });
+});

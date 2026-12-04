@@ -96,9 +96,11 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
   const me = useMe();
   const qc = useQueryClient();
   const marketing = me.data?.papel === "marketing";
-  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null });
+  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "" });
+  const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; especialista_id: string; cliente_empresa: string | null; cliente_nome: string; duracao_min: number; status: string; reunioes_mes: number; reunioes_por_mes: number }[] }>("/api/contratos"), enabled: aberto && !marketing });
+  const contratosDoEsp = (contratos.data?.items ?? []).filter((k) => k.status === "ativo" && k.especialista_id === f.especialista_id);
   useEffect(() => {
-    if (aberto) setF({ especialista_id: inicial.especialista_id ?? me.data?.especialistaId ?? especialistas[0]?.id ?? "", dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? "reuniao_cliente", duracao: 60, titulo: "", hora: null });
+    if (aberto) setF({ especialista_id: inicial.especialista_id ?? me.data?.especialistaId ?? especialistas[0]?.id ?? "", dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto]);
   const slots = useQuery({
@@ -106,7 +108,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
     queryFn: () => api.get<{ slots: { inicio: string; fim: string }[] }>(`/api/slots?especialista=${f.especialista_id}&tipo=${f.tipo}&duracao=${f.duracao}&de=${f.dia}&ate=${f.dia}`),
   });
   const criar = useMutation({
-    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined }),
+    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: f.tipo === "reuniao_cliente" && f.contrato_id ? f.contrato_id : undefined }),
     onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -121,7 +123,15 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
           <Field label="Dia"><Input type="date" value={f.dia} onChange={(e) => set({ dia: e.target.value })} /></Field>
           <Field label="Duração"><Select value={f.duracao} onChange={(e) => set({ duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
         </div>
-        <Field label="Título" hint={f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — especialista”. Ligar a um cliente/contrato entra no passo 5." : "Ex.: Reels “3 erros no Mercado Livre”."}>
+        {f.tipo === "reuniao_cliente" && !marketing && (
+          <Field label="Cliente (contrato)" hint={contratosDoEsp.length ? "A reunião conta na cota do mês e o cliente recebe o convite com Meet." : "Este especialista não tem contrato ativo."}>
+            <Select value={f.contrato_id} onChange={(e) => { const k = contratosDoEsp.find((x) => x.id === e.target.value); setF({ ...f, contrato_id: e.target.value, duracao: k?.duracao_min ?? f.duracao, hora: null }); }}>
+              <option value="">Sem cliente</option>
+              {contratosDoEsp.map((k) => <option key={k.id} value={k.id}>{k.cliente_empresa || k.cliente_nome} · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</option>)}
+            </Select>
+          </Field>
+        )}
+        <Field label="Título" hint={f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — cliente × especialista”." : "Ex.: Reels “3 erros no Mercado Livre”."}>
           <Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
         <div>
           <p className="label">Horários livres</p>

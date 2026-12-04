@@ -1,0 +1,130 @@
+/**
+ * Link público do cliente (/api/public/c/:token, sem senha): quantas reuniões ainda tem no mês, horários livres do seu
+ * especialista (14 dias por vez, antecedência de 24 h, cota mensal, até o fim do contrato), marcar, remarcar (até 24 h antes),
+ * próximas reuniões, planos aprovados e tarefas dele.
+ */
+import { Hono } from "hono";
+import { z } from "zod";
+import { addDaysIso, diaSP, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
+import { rateLimit } from "../lib/ratelimit.ts";
+import { audit } from "../lib/audit.ts";
+import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
+
+export const publicoRoutes = new Hono();
+type Row = Record<string, any>;
+const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
+const ANTECEDENCIA_H = 24;
+
+/** cliente + contrato ativo pelo token (ponytail: um contrato ativo por cliente; vários = o mais recente) */
+async function contratoDoToken(token: string) {
+  const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email FROM clientes WHERE token_publico = ${token}`;
+  if (!cl) throw notFound("Link inválido.");
+  const [k] = await sql<Row[]>`SELECT k.*, e.nome AS especialista_nome, e.email_google, e.janelas, e.cor FROM contratos k JOIN especialistas e ON e.id = k.especialista_id
+    WHERE k.cliente_id = ${cl.id} AND k.status = 'ativo' AND e.ativo ORDER BY k.criado_em DESC LIMIT 1`;
+  return { cliente: cl, contrato: k ?? null };
+}
+
+/** reuniões já usadas no mês (AAAA-MM) deste contrato */
+async function usadasNoMes(contratoId: string, mes: string) {
+  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${contratoId} AND tipo = 'reuniao_cliente' AND status <> 'cancelado'
+    AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
+  return r.n;
+}
+
+async function slotsDoContrato(k: Row, de: string, ate: string, ignorar?: string): Promise<{ slots: Intervalo[]; meses_esgotados: string[] }> {
+  const deIso = horaSP(de, "00:00"), ateIso = horaSP(addDaysIso(ate, 1), "00:00");
+  const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${k.especialista_id} AND status = 'marcado' AND inicio < ${ateIso} AND fim > ${deIso} ${ignorar ? sql`AND id <> ${ignorar}` : sql``}`;
+  const fb = await freeBusy([k.email_google], deIso, ateIso);
+  const ocupados = [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(fb[k.email_google] ?? [])];
+  let slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: ANTECEDENCIA_H });
+  // cota mensal: mês com reunioes_por_mes usadas some da lista
+  const meses = [...new Set(slots.map((s) => diaSP(s.inicio).slice(0, 7)))];
+  const esgotados: string[] = [];
+  for (const m of meses) if ((await usadasNoMes(k.id, m)) >= k.reunioes_por_mes) esgotados.push(m);
+  if (esgotados.length) slots = slots.filter((s) => !esgotados.includes(diaSP(s.inicio).slice(0, 7)));
+  return { slots, meses_esgotados: esgotados };
+}
+
+publicoRoutes.use("/c/*", rateLimit("publico-cliente", 120, 60_000));
+
+publicoRoutes.get("/c/:token", async (c) => {
+  const { cliente, contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
+  const mes = todaySP().slice(0, 7);
+  const reunioes = await sql<Row[]>`SELECT id, titulo, inicio, fim, meet_link, status FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' ORDER BY inicio DESC LIMIT 20`;
+  const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
+  const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST`;
+  return c.json({
+    cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email },
+    contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor } },
+    mes, usadas_no_mes: await usadasNoMes(k.id, mes),
+    reunioes: reunioes.map((r) => ({ ...r, pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
+    planos, tarefas, hoje: todaySP(),
+  });
+});
+
+publicoRoutes.get("/c/:token/slots", async (c) => {
+  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const q = query(c, z.object({ de: date.optional(), ignorar: z.string().uuid().optional() }));
+  const hoje = todaySP();
+  const de = q.de && q.de > hoje ? q.de : hoje;
+  const ate = addDaysIso(de, 13) <= k.fim ? addDaysIso(de, 13) : k.fim;
+  if (ate < de) return c.json({ de, ate: de, slots: [], meses_esgotados: [], encerrado: true });
+  return c.json({ de, ate, ...(await slotsDoContrato(k, de, ate, q.ignorar)) });
+});
+
+async function confirmarSlot(k: Row, inicio: string, ignorar?: string) {
+  const dia = diaSP(inicio);
+  if (dia > k.fim) throw new AppError(422, "Esta data está fora do período do contrato.");
+  const { slots, meses_esgotados } = await slotsDoContrato(k, dia, dia, ignorar);
+  if (meses_esgotados.length) throw conflict(`Cota do mês usada (${k.reunioes_por_mes} reuniões). O próximo mês abre dia 01.`);
+  if (!slots.some((s) => s.inicio === inicio)) throw conflict("Este horário não está mais livre. Escolha outro.");
+}
+
+publicoRoutes.post("/c/:token/marcar", rateLimit("publico-marcar", 10, 10 * 60_000), async (c) => {
+  const { cliente, contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
+  const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
+  await confirmarSlot(k, inicio);
+  const titulo = `[Place2u] Reunião — ${cliente.empresa || cliente.nome} × ${k.especialista_nome}`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio, fim, cliente_id: cliente.id, contrato_id: k.id, origem: "cliente" })} RETURNING id`;
+  await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { inicio, fim, contrato_id: k.id } });
+  let meet_link: string | null = null;
+  try {
+    const g = await criarEventoHub({ titulo, inicio, fim, convidados: [k.email_google, cliente.email].filter(Boolean) });
+    if (g) { meet_link = g.meet_link; await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`; }
+  } catch (e) { console.error("[google] marcar (cliente):", (e as Error).message); }
+  return c.json({ id: ev.id, inicio, fim, meet_link }, 201);
+});
+
+publicoRoutes.post("/c/:token/remarcar/:eventoId", rateLimit("publico-remarcar", 10, 10 * 60_000), async (c) => {
+  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
+  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado'`;
+  if (!ev) throw notFound("Reunião não encontrada.");
+  if (new Date(ev.inicio).getTime() - Date.now() < ANTECEDENCIA_H * 3600_000) throw new AppError(422, "Remarcação só até 24 h antes. Fale com o seu especialista.");
+  const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
+  // a reunião movida continua contando na cota do mês de origem? Não: conta no mês novo (ignorar = ela mesma)
+  await confirmarSlot(k, inicio, ev.id);
+  if (ev.google_event_id) { try { await moverEventoHub(ev.google_event_id, inicio, fim); } catch (e) { console.error("[google] remarcar:", (e as Error).message); } }
+  await sql`UPDATE eventos SET inicio = ${inicio}, fim = ${fim}, atualizado_em = now() WHERE id = ${ev.id}`;
+  await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "remarcar", antes: { inicio: ev.inicio }, depois: { inicio } });
+  return c.json({ ok: true, inicio, fim });
+});
+
+publicoRoutes.delete("/c/:token/reuniao/:eventoId", async (c) => {
+  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado'`;
+  if (!ev) throw notFound("Reunião não encontrada.");
+  if (new Date(ev.inicio).getTime() - Date.now() < ANTECEDENCIA_H * 3600_000) throw new AppError(422, "Cancelamento só até 24 h antes. Fale com o seu especialista.");
+  if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id).catch((e) => console.error("[google] cancelar:", (e as Error).message));
+  await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
+  await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
+  return c.json({ ok: true });
+});

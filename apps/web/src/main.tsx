@@ -17,6 +17,9 @@ const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const MesPage = lazy(() => import("@/pages/MesPage"));
+const ClientesPage = lazy(() => import("@/pages/ClientesPage"));
+const ContratosPage = lazy(() => import("@/pages/ContratosPage"));
+const ClientePublicoPage = lazy(() => import("@/pages/ClientePublicoPage"));
 const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
 
@@ -29,10 +32,13 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
+            <Route path="c/:token" element={<ClientePublicoPage />} />
             <Route element={<PanelLayout />}>
               <Route index element={<Navigate to="/agenda" replace />} />
               <Route path="agenda" element={<AgendaPage />} />
               <Route path="agenda/mes" element={<MesPage />} />
+              <Route path="clientes" element={<ClientesPage />} />
+              <Route path="contratos" element={<ContratosPage />} />
               <Route path="especialistas" element={<EspecialistasPage />} />
               <Route path="especialistas/:id" element={<EspecialistaPage />} />
             </Route>

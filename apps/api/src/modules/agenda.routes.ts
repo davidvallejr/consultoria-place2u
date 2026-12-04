@@ -95,9 +95,17 @@ eventosRoutes.post("/", async (c) => {
   podeMexer(v, b.especialista_id, b.tipo);
   const [esp] = await sql<{ id: string; nome: string; email_google: string }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
   if (!esp) throw notFound("Especialista não encontrado.");
-  const [cli] = b.cliente_id ? await sql<Row[]>`SELECT id, nome, empresa, email FROM clientes WHERE id = ${b.cliente_id}` : [];
+  // contrato informado → cliente, duração e cota vêm dele
+  const [k] = b.contrato_id ? await sql<Row[]>`SELECT * FROM contratos WHERE id = ${b.contrato_id}` : [];
+  if (b.contrato_id && !k) throw notFound("Contrato não encontrado.");
+  const [cli] = (k?.cliente_id ?? b.cliente_id) ? await sql<Row[]>`SELECT id, nome, empresa, email FROM clientes WHERE id = ${k?.cliente_id ?? b.cliente_id}` : [];
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString();
   await semConflito(esp, inicio, fim);
+  if (k && b.tipo === "reuniao_cliente") {
+    const mes = new Date(new Date(inicio).getTime() - 3 * 3600_000).toISOString().slice(0, 7);
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
+    if (n >= k.reunioes_por_mes && !v.isAdmin) throw conflict(`Cota do mês deste contrato já usada (${k.reunioes_por_mes}). O gestor pode marcar mesmo assim.`);
+  }
   const titulo = b.titulo || `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`;
   const origem = v.papel === "marketing" ? "marketing" : "painel";
   const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId })} RETURNING id`;
