@@ -131,6 +131,7 @@ if (passadas[0]) {
   await sql`INSERT INTO tarefas (contrato_id, plano_id, titulo, responsavel, prazo) VALUES (${passadas[0].contrato_id}, ${p.id}, 'Enviar catálogo atualizado', 'cliente', ${addDaysIso(hoje, 3)}), (${passadas[0].contrato_id}, ${p.id}, 'Subir fotos novas', 'especialista', ${addDaysIso(hoje, 7)})`;
 }
 
+await import("./seed-mfit.ts"); // nível, onde paramos, diagnósticos, planos completos e lição de casa
 console.log(`demo criada: ${E.length} especialistas, ${C.length} clientes, ${K.length} contratos, ${EV.length} eventos.`);
 console.log(`logins (todos com senha ${SENHA}): ${[...(equipe?.usuarios ?? []).map((u) => u.email), ...especialistas.map((e) => e.email)].join(" · ") || "david@place2u.com.br · marketing@place2u.com.br + especialistas"}`);
 await sql.end();

@@ -14,6 +14,7 @@
     "typecheck": "tsc -p packages/domain && tsc -p apps/api && tsc -p apps/web",
     "migrate": "npm run migrate -w @place2u/api",
     "seed:demo": "npm run seed:demo -w @place2u/api",
+    "seed:mfit": "npm run seed:mfit -w @place2u/api",
     "db:local": "node --env-file=.env tools/pg-local.mjs",
     "importar:notion": "npm run importar:notion -w @place2u/api"
   },
