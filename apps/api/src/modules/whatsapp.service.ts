@@ -1,0 +1,86 @@
+/**
+ * WhatsApp "como no Litoral": sessão igual ao WhatsApp Web (biblioteca Baileys), pareada por QR Code no painel (/whatsapp).
+ * Uma sessão só (o número da Place2u), credenciais em data/whatsapp. Reconecta sozinha em queda de rede; logout no celular
+ * apaga as credenciais e volta a pedir QR. Só envia texto (é o que os avisos precisam).
+ */
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { existsSync } from "node:fs";
+import QRCode from "qrcode";
+import { env } from "../env.ts";
+
+interface Sessao { sock: any; status: "conectando" | "qr" | "conectado" | "desconectado"; qr: string | null; numero: string | null; erro: string | null }
+let sessao: Sessao | null = null;
+let desligandoDeProposito = false;
+const PASTA = join(env.UPLOAD_DIR, "..", "whatsapp");
+
+export function statusWhatsApp() {
+  return { status: sessao?.status ?? "desconectado", qr: sessao?.status === "qr" ? sessao.qr : null, numero: sessao?.numero ?? null, erro: sessao?.erro ?? null };
+}
+export const whatsappConectado = () => sessao?.status === "conectado";
+
+/** Versão do WhatsApp Web para o pareamento: a viva (site do WhatsApp) → a do pacote → a embutida. */
+async function versaoWhatsWeb(...fontes: (() => Promise<{ version?: number[] }>)[]): Promise<number[] | undefined> {
+  for (const f of fontes) {
+    const r = await Promise.race([f().catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 8_000).unref())]);
+    if (r?.version?.length) return r.version;
+  }
+  return undefined;
+}
+
+export async function conectarWhatsApp(): Promise<void> {
+  if (sessao && sessao.status !== "desconectado") return;
+  const baileys: any = await import("@whiskeysockets/baileys");
+  const makeWASocket = baileys.default?.default ?? baileys.default ?? baileys.makeWASocket;
+  const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = baileys;
+  await mkdir(PASTA, { recursive: true });
+  const { state, saveCreds } = await useMultiFileAuthState(PASTA);
+  // número já pareado usa a versão de sempre (trocar a versão numa sessão viva quebra a criptografia); pareamento novo precisa da versão viva
+  const version = state.creds?.me?.id ? await versaoWhatsWeb(fetchLatestBaileysVersion) : await versaoWhatsWeb(fetchLatestWaWebVersion, fetchLatestBaileysVersion);
+  const silencioso: any = { level: "silent", child: () => silencioso, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
+  const sock = makeWASocket({ auth: state, version, printQRInTerminal: false, browser: ["Agenda Place2u", "Chrome", "1.0"], logger: silencioso, markOnlineOnConnect: false, syncFullHistory: false });
+  const s: Sessao = { sock, status: "conectando", qr: null, numero: null, erro: null };
+  let jaConectou = false;
+  sessao = s;
+  sock.ev.on("creds.update", saveCreds);
+  sock.ev.on("connection.update", async (u: any) => {
+    if (u.qr) { s.status = "qr"; s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }); }
+    if (u.connection === "open") {
+      jaConectou = true;
+      s.status = "conectado"; s.qr = null; s.erro = null; s.numero = String(sock.user?.id ?? "").split(":")[0].split("@")[0] || null;
+      console.log(`[whatsapp] conectado como ${s.numero}`);
+    }
+    if (u.connection === "close") {
+      const saiu = u.lastDisconnect?.error?.output?.statusCode === DisconnectReason?.loggedOut;
+      s.status = "desconectado"; s.qr = null; s.erro = saiu ? "O número foi desconectado no celular. Conecte de novo." : null;
+      sessao = null;
+      const proposital = desligandoDeProposito; desligandoDeProposito = false;
+      // logout ou QR nunca lido: esquece as credenciais (senão fica em laço gerando código); queda de rede: reconecta em 5 s
+      if (saiu || !jaConectou) await rm(PASTA, { recursive: true, force: true }).catch(() => {});
+      else if (!proposital) setTimeout(() => void conectarWhatsApp().catch((e) => console.error("[whatsapp] reconectar:", (e as Error).message)), 5_000);
+    }
+  });
+}
+
+export async function desconectarWhatsApp() {
+  if (!sessao) return;
+  desligandoDeProposito = true;
+  try { await sessao.sock.logout(); } catch { /* já caiu */ }
+  sessao = null;
+  await rm(PASTA, { recursive: true, force: true }).catch(() => {});
+}
+
+/** No boot: se há credenciais salvas, religa sem pedir QR. */
+export function religarWhatsApp() {
+  if (existsSync(join(PASTA, "creds.json"))) void conectarWhatsApp().catch((e) => console.error("[whatsapp] religar:", (e as Error).message));
+}
+
+/** Envia texto para um número (E.164 sem "+"). Lança se desconectado ou se o número não tem WhatsApp. */
+export async function enviarWhatsApp(destino: string, texto: string): Promise<string | null> {
+  const sock = sessao?.status === "conectado" ? sessao.sock : null;
+  if (!sock) throw new Error("canal desligado (WhatsApp sem sessão: conecte em /whatsapp)");
+  const [r] = await sock.onWhatsApp(destino);
+  if (!r?.exists) throw new Error(`O número ${destino} não tem WhatsApp.`);
+  const msg = await sock.sendMessage(r.jid, { text: texto });
+  return msg?.key?.id ?? null;
+}

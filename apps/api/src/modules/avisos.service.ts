@@ -1,13 +1,14 @@
 /**
- * Avisos por WhatsApp (API oficial da Meta) e Discord (webhook). Cada aviso tem uma `chave`; a tabela `avisos` guarda o que
+ * Avisos por WhatsApp (número pareado por QR, whatsapp.service) e Discord (webhook). Cada aviso tem uma `chave`; a tabela `avisos` guarda o que
  * já saiu (UNIQUE chave+canal+destino), então o job pode rodar quantas vezes quiser sem repetir mensagem.
  *  - avisarEvento(...): na hora (cliente marcou/remarcou/cancelou, painel marcou/cancelou).
  *  - rodadaAvisos() a cada 5 min: lembrete 24 h e 1 h antes, gravação pendente, tarefas atrasadas (9h), cota do mês parada (dia 20+), job com erro.
- * Sem DISCORD_WEBHOOK_URL / WHATSAPP_TOKEN o aviso é só registrado com erro "canal desligado" — nada quebra.
+ * Sem DISCORD_WEBHOOK_URL / número conectado o aviso é só registrado com erro "canal desligado" — nada quebra.
  */
 import { TIPO_TXT, addDaysIso, todaySP, type TipoEvento } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
+import { enviarWhatsApp } from "./whatsapp.service.ts";
 
 type Row = Record<string, any>;
 const fmt = (iso: string | Date) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -21,16 +22,7 @@ async function discord(texto: string) {
   const r = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: texto.slice(0, 1900) }) });
   if (!r.ok) throw new Error(`Discord respondeu ${r.status}`);
 }
-async function whatsapp(destino: string, texto: string) {
-  if (!env.WHATSAPP_TOKEN || !env.WHATSAPP_PHONE_ID) throw new Error("canal desligado (WHATSAPP_TOKEN/PHONE_ID)");
-  // ponytail: fora da janela de 24 h a Meta só aceita modelo aprovado; com WHATSAPP_MODELO mandamos o texto como único parâmetro
-  const body = env.WHATSAPP_MODELO
-    ? { messaging_product: "whatsapp", to: destino, type: "template", template: { name: env.WHATSAPP_MODELO, language: { code: "pt_BR" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n\s*/g, " ").slice(0, 1000) }] }] } }
-    : { messaging_product: "whatsapp", to: destino, type: "text", text: { body: texto, preview_url: true } };
-  const r = await fetch(`https://graph.facebook.com/v21.0/${env.WHATSAPP_PHONE_ID}/messages`, { method: "POST", headers: { Authorization: `Bearer ${env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const j: Row = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.error?.message ?? `Meta respondeu ${r.status}`);
-}
+const whatsapp = (destino: string, texto: string) => enviarWhatsApp(destino, texto);
 
 /** Registra e envia (uma vez por chave+canal+destino). Nunca lança: erro fica em avisos.erro e no log. */
 export async function avisar(chave: string, texto: string, destinos: { discord?: boolean; whatsapp?: (string | null | undefined)[] }) {

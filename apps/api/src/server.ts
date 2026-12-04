@@ -19,6 +19,8 @@ import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { publicoRoutes } from "./modules/publico.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
+import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
+import { religarWhatsApp } from "./modules/whatsapp.service.ts";
 
 export const app = new Hono();
 
@@ -47,6 +49,7 @@ panel.route("/eventos", eventosRoutes);
 panel.route("/planos", planosRoutes);
 panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
+panel.route("/whatsapp", whatsappRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
@@ -73,7 +76,7 @@ app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
 if (process.env.VITEST !== "true") {
   await migrate();
   serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST ?? (isProd ? "0.0.0.0" : "127.0.0.1") }, (i) => console.log(`API Agenda Place2u em http://${i.address}:${i.port}`));
-  if (env.JOBS_ENABLED === "true") startScheduler();
+  if (env.JOBS_ENABLED === "true") { startScheduler(); religarWhatsApp(); }
   const stop = async () => { await sql.end({ timeout: 5 }); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
 }
