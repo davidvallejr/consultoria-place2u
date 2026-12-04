@@ -10,6 +10,7 @@ import { Circle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, Vide
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { LeituraExpressao } from "@/components/LeituraExpressao";
 
 interface Par { id: string; nome: string; equipe: boolean; pc: RTCPeerConnection; stream: MediaStream }
 interface Props { codigo: string; nome: string | null; ice: RTCIceServer[]; eventoId: string; equipe: boolean; onSair: () => void }
@@ -98,6 +99,7 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
         {lista.map((p) => <Tile key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} semCam={!p.stream.getVideoTracks().some((t) => t.enabled)} />)}
         {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-white/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
       </div>
+      {equipe && lista.filter((p) => !p.equipe).slice(0, 1).map((p) => <div key={p.id} className="px-2 pb-1"><LeituraExpressao stream={p.stream} nome={p.nome} /></div>)}
       <div className="flex items-center justify-center gap-2 border-t border-white/10 p-3">
         <Botao on={mic} onClick={alternarMic} Icon={Mic} IconOff={MicOff} label="Microfone" />
         <Botao on={cam} onClick={alternarCam} Icon={Video} IconOff={VideoOff} label="Câmera" />

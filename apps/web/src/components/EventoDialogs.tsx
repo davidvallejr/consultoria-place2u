@@ -14,6 +14,7 @@ import { fullDate } from "@/lib/format";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { PosReuniao } from "@/components/PosReuniao";
+import { GuiaReuniao } from "@/components/GuiaReuniao";
 
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
 export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
@@ -83,6 +84,9 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
               <a href={`/sala/${e.sala}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Entrar na sala PlaceMeet</a>
               <button type="button" className="text-xs underline" onClick={() => navigator.clipboard.writeText(`${location.origin}/sala/${e.sala}`).then(() => toast.success("Link da sala copiado."))}>copiar link</button>
             </div>
+          )}
+          {!ehOcupado(e) && e.cliente_id && ["reuniao_cliente", "encontro_consultoria", "assessoria"].includes(e.tipo) && me.data?.papel !== "marketing" && (
+            <details open={e.status === "marcado"} className="rounded-2xl border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">📋 Guia da reunião</summary><div className="mt-3"><GuiaReuniao eventoId={e.id} compacto podeEditar={!!(me.data?.isAdmin || me.data?.especialistaId === e.especialista_id)} /></div></details>
           )}
           {!ehOcupado(e) && e.tipo === "reuniao_cliente" && e.status === "marcado" && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />Copiloto ao vivo</Link>}
           {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>

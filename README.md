@@ -43,3 +43,10 @@ ao vivo e o botão Gravar (áudio de todos → gravação do evento → transcri
   corporativas fechadas, ligue um TURN (coturn no VPS) em `TURN_URL`, `TURN_USER`, `TURN_PASS`.
 - **Escala / gravação de vídeo composto:** LiveKit (cloud.livekit.io ou no VPS): preencha `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`
   e a sala passa a usar o servidor de mídia (Egress + S3 para gravar vídeo).
+
+
+## Guia da reunião, temas e RAD (da agenda do Matheus)
+- **Guia** (`/api/eventos/:id/guia`): onde paramos, anotações, o que ficou da última reunião, lição de casa a cobrar, temas sugeridos pelo nível do cliente (catálogo em `packages/domain/src/temas.ts`), último diagnóstico. Aparece no painel do evento e no copiloto ao vivo (marca os temas já falados).
+- **Plano** após a transcrição: resumo breve, lição de casa (cliente), próximos passos (consultor / cliente / equipe Place2u / sistema), onde paramos, pontos positivos e de atenção, temas abordados e para a próxima. Sem `ANTHROPIC_API_KEY` a síntese é por palavras-chave.
+- **RAD**: ao aprovar um plano, `POST` JSON em `RAD_WEBHOOK_URL` (vazio = desligado) para alimentar o Health Score.
+- **Leitura de expressão** na sala PlaceMeet (equipe): MediaPipe no navegador sobre o vídeo do cliente; heurística de rosto, nada é enviado.

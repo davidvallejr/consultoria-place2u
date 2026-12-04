@@ -1,0 +1,79 @@
+/**
+ * Guia da reunião (o "briefing" da agenda do Matheus): onde paramos, anotações do consultor, o que ficou da última reunião
+ * (resumo, lição de casa a cobrar, próximos passos, pontos de atenção), quanto o cliente entregou, temas sugeridos para hoje
+ * e último diagnóstico. Ao vivo (`texto` da transcrição) marca os temas já falados.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { CheckCircle2, ClipboardList, Lightbulb, MapPin, StickyNote } from "lucide-react";
+import { temas as T } from "@place2u/domain";
+import { api } from "@/lib/api";
+import { dayMonth } from "@/lib/format";
+import { diaDe } from "@/lib/agenda";
+import { Badge, Select, Spinner, Textarea } from "@/components/ui";
+import { cn } from "@/lib/cn";
+
+export interface Guia {
+  evento: { id: string; titulo: string; inicio: string; anotacoes: string | null; contrato_id: string | null };
+  cliente: { id: string; nome: string; empresa: string | null; nivel: T.Nivel | null; canais: string[]; onde_paramos: string | null; contrato_tipo: string } | null;
+  anterior: { evento_id: string; inicio: string; resumo: string; termometro: { nota: number; leitura: string } | null; licao_de_casa: string[]; proximos_passos: { titulo: string; responsavel: string }[]; pontos_positivos: string[]; pontos_atencao: string[]; aprovado: boolean } | null;
+  tarefas: { id: string; titulo: string; responsavel: string; prazo: string | null; status: string }[];
+  entregou: { feitas: number; total: number; atrasadas: number };
+  temas_sugeridos: { id: string; motivo: string; tema: T.Tema }[];
+  temas_feitos: Record<string, string>; ultimo_diagnostico: { canal: string; vendas: number | null; reputacao: number | null; nota: number | null; registrado_em: string } | null;
+}
+export const guiaQuery = (eventoId: string) => ({ queryKey: ["guia", eventoId], queryFn: () => api.get<Guia>(`/api/eventos/${eventoId}/guia`) });
+
+export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true }: { eventoId: string; texto?: string; compacto?: boolean; podeEditar?: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery(guiaQuery(eventoId));
+  const g = q.data;
+  const [anot, setAnot] = useState<string | null>(null);
+  const [onde, setOnde] = useState<string | null>(null);
+  useEffect(() => { setAnot(null); setOnde(null); }, [eventoId]);
+  const inval = () => { qc.invalidateQueries({ queryKey: ["guia", eventoId] }); qc.invalidateQueries({ queryKey: ["ficha-cliente"] }); };
+  const salvar = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/eventos/${eventoId}/guia`, b), onSuccess: () => { inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const tarefa = useMutation({ mutationFn: (x: { id: string; status: "aberta" | "feita" }) => api.patch(`/api/tarefas/${x.id}`, { status: x.status }), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
+  // ao vivo: temas detectados na fala
+  const falados = useMemo(() => (texto.length > 40 && g?.cliente ? new Set(T.detectarTemas(texto, g.cliente.nivel, g.cliente.canais).map((t) => t.id)) : new Set<string>()), [texto, g?.cliente]);
+  if (q.error) return null;
+  if (!g) return <Spinner />;
+  const hoje = new Date().toISOString().slice(0, 10);
+  const licao = g.tarefas.filter((t) => t.responsavel === "cliente");
+  const Bloco = ({ icon: I, titulo, children, cor }: { icon: typeof MapPin; titulo: React.ReactNode; children: React.ReactNode; cor?: string }) => <section className={cn("rounded-2xl p-3", cor ?? "bg-canvas")}><p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase text-ink-soft"><I className="h-3.5 w-3.5" />{titulo}</p>{children}</section>;
+  return (
+    <div className={cn("space-y-3 text-sm", compacto && "text-[13px]")}>
+      {g.cliente && (
+        <Bloco icon={MapPin} titulo={<>Onde paramos {podeEditar && <Select value={g.cliente.nivel ?? ""} onChange={(e) => salvar.mutate({ nivel: e.target.value || null })} className="ml-auto h-6 w-auto px-1 py-0 text-[11px] normal-case"><option value="">nível?</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{T.NIVEL_TXT[n].split(" ·")[0]}</option>)}</Select>}</>} cor="bg-amber-50/70">
+          {podeEditar ? <Textarea value={onde ?? g.cliente.onde_paramos ?? ""} onChange={(e) => setOnde(e.target.value)} onBlur={() => { if (onde != null && onde !== (g.cliente!.onde_paramos ?? "")) salvar.mutate({ onde_paramos: onde }); }} placeholder="Em que ponto da consultoria o cliente está. Ex.: anúncios revisados; falta Mercado Ads e precificação." className="min-h-[52px] bg-white text-[13px]" />
+            : <p>{g.cliente.onde_paramos || <span className="text-ink-soft">Ainda não anotado.</span>}</p>}
+        </Bloco>
+      )}
+      <Bloco icon={StickyNote} titulo="Anotações para esta reunião">
+        {podeEditar ? <Textarea value={anot ?? g.evento.anotacoes ?? ""} onChange={(e) => setAnot(e.target.value)} onBlur={() => { if (anot != null && anot !== (g.evento.anotacoes ?? "")) salvar.mutate({ anotacoes: anot }); }} placeholder="Ex.: vi que ainda não usa a Central de Promoções — ensinar hoje." className="min-h-[44px] bg-white text-[13px]" />
+          : <p>{g.evento.anotacoes || <span className="text-ink-soft">—</span>}</p>}
+      </Bloco>
+      {g.anterior ? (
+        <Bloco icon={ClipboardList} titulo={<>Última reunião · {dayMonth(diaDe(g.anterior.inicio))}{g.anterior.termometro && <Badge tone={g.anterior.termometro.leitura === "vendendo" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : g.anterior.termometro.leitura === "perdendo" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{g.anterior.termometro.leitura} {g.anterior.termometro.nota}</Badge>}</>}>
+          {g.anterior.resumo && <p className="whitespace-pre-wrap text-ink">{g.anterior.resumo}</p>}
+          {g.anterior.pontos_atencao.length > 0 && <ul className="mt-2 space-y-0.5">{g.anterior.pontos_atencao.map((x, i) => <li key={i} className="text-coral-700">⚠ {x}</li>)}</ul>}
+          {g.anterior.pontos_positivos.length > 0 && <ul className="mt-1 space-y-0.5">{g.anterior.pontos_positivos.slice(0, 3).map((x, i) => <li key={i} className="text-emerald-800">👍 {x}</li>)}</ul>}
+        </Bloco>
+      ) : g.cliente && <p className="rounded-2xl border border-dashed border-line px-3 py-2 text-center text-ink-muted">Primeira reunião registrada com este cliente.</p>}
+      {licao.length > 0 && (
+        <Bloco icon={CheckCircle2} titulo={<>Lição de casa — cobrar <span className="ml-auto normal-case">{g.entregou.feitas} de {g.entregou.total} entregues{g.entregou.atrasadas ? ` · ${g.entregou.atrasadas} atrasada(s)` : ""}</span></>}>
+          <ul className="space-y-1">{licao.map((t) => { const atr = t.status === "aberta" && !!t.prazo && String(t.prazo).slice(0, 10) < hoje; return (
+            <li key={t.id} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-emerald-600" disabled={!podeEditar} checked={t.status === "feita"} onChange={(e) => tarefa.mutate({ id: t.id, status: e.target.checked ? "feita" : "aberta" })} /><span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>{t.prazo && <span className={cn("text-[11px]", atr ? "font-semibold text-coral-700" : "text-ink-soft")}>{dayMonth(String(t.prazo).slice(0, 10))}</span>}</li>); })}</ul>
+        </Bloco>
+      )}
+      {g.temas_sugeridos.length > 0 && (
+        <Bloco icon={Lightbulb} titulo={<>Temas para hoje{falados.size > 0 && <span className="ml-auto normal-case text-emerald-700">{[...falados].filter((id) => g.temas_sugeridos.some((s) => s.id === id)).length} já falados</span>}</>}>
+          <ul className="space-y-1.5">{g.temas_sugeridos.map((s) => <li key={s.id} className={cn("rounded-xl border px-2.5 py-1.5", falados.has(s.id) ? "border-emerald-200 bg-emerald-50" : "border-line bg-white")}><span className="font-semibold">{falados.has(s.id) ? "✓ " : ""}{s.tema.titulo}</span><span className="text-ink-muted"> — {s.motivo}</span>{!compacto && <p className="mt-0.5 text-[12px] text-ink-muted">{s.tema.resumo}</p>}</li>)}</ul>
+          {falados.size > 0 && [...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).length > 0 && <p className="mt-1.5 text-[11px] text-ink-muted">Também falado: {[...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).map((id) => T.temaPorId(id)?.titulo).filter(Boolean).join(" · ")}</p>}
+        </Bloco>
+      )}
+      {g.ultimo_diagnostico && <p className="text-[12px] text-ink-muted">📈 Último diagnóstico ({g.ultimo_diagnostico.canal}, {dayMonth(String(g.ultimo_diagnostico.registrado_em).slice(0, 10))}): vendas {g.ultimo_diagnostico.vendas != null ? `R$ ${Number(g.ultimo_diagnostico.vendas).toLocaleString("pt-BR")}` : "—"} · reputação {g.ultimo_diagnostico.reputacao ?? "—"} · nota {g.ultimo_diagnostico.nota ?? "—"}</p>}
+    </div>
+  );
+}

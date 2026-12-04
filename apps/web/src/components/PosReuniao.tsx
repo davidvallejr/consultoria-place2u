@@ -10,14 +10,17 @@ import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Field, Input, Spinner, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { temas as T } from "@place2u/domain";
 import { RegistrarDiagnostico } from "@/components/Diagnostico";
 
-interface Passo { titulo: string; responsavel: "especialista" | "cliente"; prazo_dias?: number }
+type Resp = "especialista" | "cliente" | "equipe" | "sistema";
+const RESP_TXT: Record<Resp, string> = { especialista: "consultor", cliente: "cliente", equipe: "equipe Place2u", sistema: "sistema" };
+interface Passo { titulo: string; responsavel: Resp; prazo_dias?: number }
 interface Pos {
   contrato_id: string | null;
   gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; drive_link: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
-  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
-  tarefas: { id: string; titulo: string; responsavel: "especialista" | "cliente"; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
+  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; licao_de_casa: string[]; onde_paramos: string | null; pontos_positivos: string[]; pontos_atencao: string[]; temas_abordados: string[]; temas_proxima: { id: string; motivo: string }[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
+  tarefas: { id: string; titulo: string; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
 }
 const GRAV_TXT = { aguardando: "Aguardando gravação", transcrevendo: "Transcrevendo…", pronta: "Transcrição pronta", falhou: "Falhou" };
 
@@ -28,7 +31,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [colada, setColada] = useState("");
   const [verTrans, setVerTrans] = useState(false);
-  const [edit, setEdit] = useState<{ resumo: string; decisoes: string; passos: Passo[] } | null>(null);
+  const [edit, setEdit] = useState<{ resumo: string; decisoes: string; passos: Passo[]; licao: string; onde: string } | null>(null);
   const subir = useMutation({
     mutationFn: () => { const fd = new FormData(); if (arquivo) fd.append("arquivo", arquivo); if (colada.trim()) fd.append("transcricao", colada.trim()); return api.post<{ status: string; erro?: string | null }>(`/api/eventos/${eventoId}/gravacao`, fd); },
     onSuccess: (r) => { toast[r.erro ? "warning" : "success"](r.erro ?? (r.status === "pronta" ? "Transcrição salva. Gerando o plano…" : "Gravação enviada. Transcrevendo…")); setArquivo(null); setColada(""); setTimeout(inval, 1500); inval(); },
@@ -36,7 +39,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
   });
   const gerar = useMutation({ mutationFn: () => api.post(`/api/eventos/${eventoId}/plano`), onSuccess: () => { toast.success("Plano gerado."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const salvar = useMutation({
-    mutationFn: () => api.patch(`/api/planos/${q.data!.plano!.id}`, { resumo: edit!.resumo, decisoes: edit!.decisoes.split("\n").map((s) => s.trim()).filter(Boolean), proximos_passos: edit!.passos.filter((p) => p.titulo.trim()) }),
+    mutationFn: () => api.patch(`/api/planos/${q.data!.plano!.id}`, { resumo: edit!.resumo, decisoes: edit!.decisoes.split("\n").map((s) => s.trim()).filter(Boolean), proximos_passos: edit!.passos.filter((p) => p.titulo.trim()), licao_de_casa: edit!.licao.split("\n").map((s) => s.trim()).filter(Boolean), onde_paramos: edit!.onde.trim() || null }),
     onSuccess: () => { toast.success("Plano salvo."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message),
   });
   const aprovar = useMutation({ mutationFn: () => api.post<{ tarefas: number }>(`/api/planos/${q.data!.plano!.id}/aprovar`), onSuccess: (r) => { toast.success(`Plano aprovado: ${r.tarefas} tarefa(s) criada(s). O cliente já vê no link dele.`); inval(); }, onError: (e) => toast.error((e as Error).message) });
@@ -90,12 +93,18 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
           </div>); })()}
         {p && !edit && (
           <div className="mt-2 space-y-2">
-            <p>{p.resumo}</p>
+            <p className="whitespace-pre-wrap">{p.resumo}</p>
+            {p.onde_paramos && <p className="rounded-xl bg-amber-50 px-2 py-1 text-xs"><b>📍 Onde paramos:</b> {p.onde_paramos}</p>}
             {p.decisoes.length > 0 && <ul className="list-disc pl-5 text-xs">{p.decisoes.map((d, i) => <li key={i}>{d}</li>)}</ul>}
-            <ul className="space-y-1">{p.proximos_passos.map((x, i) => <li key={i} className="flex items-center gap-2 text-xs"><Badge>{x.responsavel === "cliente" ? "cliente" : "especialista"}</Badge><span className="flex-1">{x.titulo}</span><span className="text-ink-soft">{x.prazo_dias ?? 7} d</span></li>)}</ul>
+            {(p.licao_de_casa ?? []).length > 0 && <div><p className="text-xs font-semibold">✅ Lição de casa do cliente</p><ul className="list-disc pl-5 text-xs">{p.licao_de_casa.map((d, i) => <li key={i}>{d}</li>)}</ul></div>}
+            {p.proximos_passos.length > 0 && <p className="text-xs font-semibold">➡ Próximos passos</p>}
+            <ul className="space-y-1">{p.proximos_passos.map((x, i) => <li key={i} className="flex items-center gap-2 text-xs"><Badge>{RESP_TXT[x.responsavel] ?? x.responsavel}</Badge><span className="flex-1">{x.titulo}</span><span className="text-ink-soft">{x.prazo_dias ?? 7} d</span></li>)}</ul>
+            {((p.pontos_positivos ?? []).length > 0 || (p.pontos_atencao ?? []).length > 0) && <div className="grid gap-2 text-xs sm:grid-cols-2"><div className="rounded-xl bg-emerald-50 p-2"><b className="text-emerald-800">👍 Pontos positivos</b><ul className="list-disc pl-4">{(p.pontos_positivos ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div><div className="rounded-xl bg-coral-50 p-2"><b className="text-coral-700">⚠ Pontos de atenção</b><ul className="list-disc pl-4">{(p.pontos_atencao ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div></div>}
+            {(p.temas_abordados ?? []).length > 0 && <p className="text-xs"><b>🏷 Temas abordados:</b> {p.temas_abordados.map((id) => T.temaPorId(id)?.titulo ?? id).join(" · ")}</p>}
+            {(p.temas_proxima ?? []).length > 0 && <p className="text-xs"><b>💡 Para a próxima:</b> {p.temas_proxima.map((x) => `${T.temaPorId(x.id)?.titulo ?? x.id} (${x.motivo})`).join(" · ")}</p>}
             {podeEditar && !p.aprovado_em && (
               <div className="flex gap-2 pt-1">
-                <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ resumo: p.resumo, decisoes: p.decisoes.join("\n"), passos: p.proximos_passos.map((x) => ({ ...x })) })}>Editar</Button>
+                <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ resumo: p.resumo, decisoes: p.decisoes.join("\n"), passos: p.proximos_passos.map((x) => ({ ...x })), licao: (p.licao_de_casa ?? []).join("\n"), onde: p.onde_paramos ?? "" })}>Editar</Button>
                 <Button size="sm" className="h-8" loading={aprovar.isPending} onClick={() => aprovar.mutate()}><CheckCircle2 className="h-3.5 w-3.5" />Aprovar → vira tarefas</Button>
               </div>
             )}
@@ -105,11 +114,13 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
           <div className="mt-2 space-y-2">
             <Field label="Resumo"><Textarea value={edit.resumo} onChange={(e) => setEdit({ ...edit, resumo: e.target.value })} className="min-h-[70px]" /></Field>
             <Field label="Decisões (uma por linha)"><Textarea value={edit.decisoes} onChange={(e) => setEdit({ ...edit, decisoes: e.target.value })} className="min-h-[60px]" /></Field>
+            <Field label="Lição de casa do cliente (uma por linha)"><Textarea value={edit.licao} onChange={(e) => setEdit({ ...edit, licao: e.target.value })} className="min-h-[60px]" /></Field>
+            <Field label="Onde paramos"><Textarea value={edit.onde} onChange={(e) => setEdit({ ...edit, onde: e.target.value })} className="min-h-[44px]" /></Field>
             <p className="label">Próximos passos</p>
             {edit.passos.map((x, i) => (
               <div key={i} className="flex gap-1">
                 <Input value={x.titulo} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, titulo: e.target.value } : y)) })} className="h-9 flex-1 text-xs" />
-                <select value={x.responsavel} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, responsavel: e.target.value as Passo["responsavel"] } : y)) })} className="rounded-xl border border-line px-1 text-xs"><option value="especialista">especialista</option><option value="cliente">cliente</option></select>
+                <select value={x.responsavel} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, responsavel: e.target.value as Passo["responsavel"] } : y)) })} className="rounded-xl border border-line px-1 text-xs"><option value="especialista">consultor</option><option value="cliente">cliente</option><option value="equipe">equipe Place2u</option><option value="sistema">sistema</option></select>
                 <Input type="number" min={1} max={90} value={x.prazo_dias ?? 7} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, prazo_dias: Number(e.target.value) } : y)) })} className="h-9 w-16 px-2 text-xs" aria-label="prazo em dias" />
               </div>
             ))}
@@ -131,7 +142,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
                   <CheckCircle2 className={cn("h-4 w-4", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} />
                 </button>
                 <span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
-                <Badge>{t.responsavel}</Badge>
+                <Badge>{RESP_TXT[t.responsavel] ?? t.responsavel}</Badge>
                 {t.prazo && <span className="text-ink-soft">{dayMonth(t.prazo)}</span>}
               </li>
             ))}

@@ -61,6 +61,18 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   });
 });
 
+/** Nível e "onde paramos" do cliente (o consultor do contrato também edita). */
+fichaClientesRoutes.patch("/:id/mfit", async (c) => {
+  const v = c.get("viewer");
+  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${c.req.param("id")} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
+  const b = await body(c, z.object({ nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), onde_paramos: z.string().trim().max(600).nullable().optional() }));
+  const campos: Row = {}; if (b.nivel !== undefined) campos.nivel = b.nivel; if (b.onde_paramos !== undefined) campos.onde_paramos = b.onde_paramos || null;
+  if (!Object.keys(campos).length) throw new AppError(400, "Nada para alterar.");
+  await sql`UPDATE clientes SET ${sql(campos)} WHERE id = ${c.req.param("id")}`;
+  return c.json({ ok: true });
+});
+
 // ── diagnóstico por canal
 diagnosticosContratoRoutes.get("/:id/diagnosticos", async (c) => {
   const v = c.get("viewer");

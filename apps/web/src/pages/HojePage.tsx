@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Sparkles, Video } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Sparkles, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { CANAIS, CATEGORIAS, categoriaDe, corDe, diaDe, hora, type Agenda, type Canal, type Evento } from "@/lib/agenda";
@@ -26,6 +26,10 @@ export default function HojePage() {
   const [aba, setAba] = useState<Aba>("agora");
   const [grupo, setGrupo] = useState<Grupo>("todos");
   const [aberto, setAberto] = useState<Evento | null>(null);
+  // pendências do dia (o que o assistente da agenda do Matheus apontava)
+  const pend = useQuery({ queryKey: ["hoje", "pendencias"], enabled: me.data?.papel !== "marketing", refetchInterval: 300_000, queryFn: () => api.get<{ sem_transcricao: { id: string; titulo: string; inicio: string; empresa: string | null; cliente_nome: string }[]; sem_contato: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; consultor: string; ultima: string | null }[]; licao_atrasada: { id: string; titulo: string; prazo: string; cliente_id: string; empresa: string | null; cliente_nome: string }[]; diagnostico_velho: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; ultimo: string | null }[] }>("/api/hoje/pendencias") });
+  const [verPend, setVerPend] = useState(false);
+  const totalPend = pend.data ? pend.data.sem_transcricao.length + pend.data.sem_contato.length + pend.data.licao_atrasada.length + pend.data.diagnostico_velho.length : 0;
   const agora = new Date().toISOString();
   const pessoas = q.data?.especialistas ?? [];
   const porId = useMemo(() => new Map(pessoas.map((p) => [p.id, p])), [pessoas]);
@@ -76,6 +80,19 @@ export default function HojePage() {
               </MenuContent>
             </Menu>
           </div>
+          {totalPend > 0 && (
+            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60">
+              <button type="button" onClick={() => setVerPend(!verPend)} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-amber-700" />{totalPend} pendência(s) que pedem sua atenção<ChevronDown className={cn("ml-auto h-4 w-4 text-ink-muted transition", verPend && "rotate-180")} /></button>
+              {verPend && pend.data && (
+                <div className="grid gap-3 px-4 pb-4 text-sm sm:grid-cols-2">
+                  {pend.data.sem_transcricao.length > 0 && <div><p className="mb-1 text-xs font-semibold uppercase text-ink-soft">📝 Reunião sem transcrição/plano</p><ul className="space-y-1">{pend.data.sem_transcricao.map((x) => <li key={x.id}><Link to={`/copiloto/${x.id}`} className="underline">{x.empresa || x.cliente_nome}</Link> <span className="text-ink-muted">· {new Date(x.inicio).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}</span></li>)}</ul></div>}
+                  {pend.data.sem_contato.length > 0 && <div><p className="mb-1 text-xs font-semibold uppercase text-ink-soft">🗓️ Sem reunião há 10+ dias e nada marcado</p><ul className="space-y-1">{pend.data.sem_contato.slice(0, 8).map((x) => <li key={x.contrato_id}><Link to={`/clientes/${x.cliente_id}`} className="underline">{x.empresa || x.cliente_nome}</Link> <span className="text-ink-muted">· {x.consultor.split(" ")[0]}{x.ultima ? ` · última ${new Date(x.ultima).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : " · nunca"}</span></li>)}{pend.data.sem_contato.length > 8 && <li className="text-ink-muted">+{pend.data.sem_contato.length - 8}</li>}</ul></div>}
+                  {pend.data.licao_atrasada.length > 0 && <div><p className="mb-1 text-xs font-semibold uppercase text-ink-soft">⚠ Lição de casa do cliente atrasada</p><ul className="space-y-1">{pend.data.licao_atrasada.slice(0, 8).map((x) => <li key={x.id}><Link to={`/clientes/${x.cliente_id}`} className="underline">{x.empresa || x.cliente_nome}</Link> <span className="text-ink-muted">· {x.titulo}</span></li>)}</ul></div>}
+                  {pend.data.diagnostico_velho.length > 0 && <div><p className="mb-1 text-xs font-semibold uppercase text-ink-soft">📈 Sem diagnóstico há 30+ dias</p><ul className="space-y-1">{pend.data.diagnostico_velho.slice(0, 8).map((x) => <li key={x.contrato_id}><Link to={`/clientes/${x.cliente_id}`} className="underline">{x.empresa || x.cliente_nome}</Link></li>)}{pend.data.diagnostico_velho.length > 8 && <li className="text-ink-muted">+{pend.data.diagnostico_velho.length - 8}</li>}</ul></div>}
+                </div>
+              )}
+            </div>
+          )}
           {/* abas como no Hoje do Airbnb */}
           <div className="mt-4 flex gap-6 overflow-x-auto border-b border-line text-sm font-semibold">
             {ABAS.map((a) => <button key={a.k} type="button" onClick={() => setAba(a.k)} className={cn("-mb-px flex items-center gap-1.5 border-b-2 pb-3 pt-1", aba === a.k ? "border-ink text-ink" : "border-transparent text-ink-muted hover:text-ink")}>{a.label}<span className={cn("rounded-full px-1.5 text-[11px]", aba === a.k ? "bg-ink text-white" : "bg-canvas text-ink-muted")}>{listas[a.k].length}</span></button>)}

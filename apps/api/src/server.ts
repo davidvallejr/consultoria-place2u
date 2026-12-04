@@ -19,6 +19,7 @@ import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { publicoRoutes } from "./modules/publico.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
+import { hojeRoutes } from "./modules/hoje.routes.ts";
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
@@ -68,6 +69,7 @@ panel.route("/contratos", contratosRoutes);
 panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
+panel.route("/hoje", hojeRoutes); // pendências do dia
 panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 

@@ -13,8 +13,9 @@ import { api } from "@/lib/api";
 import { hora, type Evento } from "@/lib/agenda";
 import { Button, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { GuiaReuniao } from "@/components/GuiaReuniao";
 
-interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string }
+interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[] }
 const COR = { vendendo: "#047857", neutro: "#b45309", perdendo: "#dd3c20" };
 const INTERVALO_MS = 120_000, MIN_NOVOS = 300;
 
@@ -100,12 +101,14 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
                 <p className="text-xs font-semibold uppercase text-brand-800">Fale agora</p>
                 <p className="mt-1 text-sm font-medium">{leitura.sugestao || "—"}</p>
                 <p className="mt-2 text-xs text-ink-muted"><b>Para fechar:</b> {leitura.proximo_passo || "—"}</p>
+                {leitura.cumprindo_objetivo != null && <p className={cn("mt-2 text-xs font-semibold", leitura.cumprindo_objetivo ? "text-emerald-700" : "text-coral-700")}>{leitura.cumprindo_objetivo ? "✓ No caminho do objetivo da reunião" : "✗ Saindo do objetivo"}{leitura.falta?.length ? ` · falta: ${leitura.falta.join("; ")}` : ""}</p>}
               </section>
               {([["Objeções", leitura.objecoes, "text-amber-700"], ["Riscos", leitura.riscos, "text-coral-700"], ["Sinais positivos", leitura.sinais, "text-emerald-700"]] as const).map(([t, l, c]) => l.length > 0 && (
                 <section key={t} className="card p-4"><p className={cn("text-xs font-semibold uppercase", c)}>{t}</p><ul className="mt-1 list-disc pl-4 text-sm">{l.map((x, i) => <li key={i}>{x}</li>)}</ul></section>
               ))}
             </>
           )}
+          <section className="card p-4"><p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Guia da reunião</p><GuiaReuniao eventoId={id} texto={texto} compacto /></section>
           <p className="text-xs text-ink-soft">Nada fica salvo até você clicar em “Encerrar”.{!compacto && <> <Link to="/agenda" className="underline">Voltar à agenda</Link></>}</p>
         </aside>
       </div>

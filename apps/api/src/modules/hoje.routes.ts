@@ -1,0 +1,26 @@
+/** Pendências do dia (o que o "Chico" da agenda do Matheus apontava): reunião hoje → preparar, reunião sem transcrição, cliente sem contato, lição de casa atrasada, diagnóstico velho. */
+import { Hono } from "hono";
+import { sql } from "../db.ts";
+import { AppError } from "../lib/http.ts";
+
+export const hojeRoutes = new Hono();
+type Row = Record<string, any>;
+
+hojeRoutes.get("/pendencias", async (c) => {
+  const v = c.get("viewer");
+  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  const so = v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``;
+  const soEv = v.papel === "especialista" ? sql`AND ev.especialista_id = ${v.especialistaId}` : sql``;
+  const sem_transcricao = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.especialista_id, cl.empresa, cl.nome AS cliente_nome FROM eventos ev JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id
+    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.id IS NULL AND coalesce(g.status, '') <> 'pronta' ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
+  const sem_contato = await sql<Row[]>`SELECT k.id AS contrato_id, k.cliente_id, k.especialista_id, cl.empresa, cl.nome AS cliente_nome, e.nome AS consultor,
+      (SELECT max(ev.inicio) FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status IN ('marcado','realizado') AND ev.inicio <= now()) AS ultima
+    FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
+    WHERE k.status = 'ativo' AND k.reunioes_por_mes > 0 ${so} AND NOT EXISTS (SELECT 1 FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status = 'marcado' AND ev.inicio > now())
+      AND NOT EXISTS (SELECT 1 FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status IN ('marcado','realizado') AND ev.inicio > now() - interval '10 days') ORDER BY ultima NULLS FIRST LIMIT 30`;
+  const licao_atrasada = await sql<Row[]>`SELECT t.id, t.titulo, t.prazo, k.cliente_id, cl.empresa, cl.nome AS cliente_nome FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id
+    WHERE t.responsavel = 'cliente' AND t.status = 'aberta' AND t.prazo < (now() AT TIME ZONE 'America/Sao_Paulo')::date ${so} ORDER BY t.prazo LIMIT 30`;
+  const diagnostico_velho = await sql<Row[]>`SELECT k.id AS contrato_id, k.cliente_id, cl.empresa, cl.nome AS cliente_nome, (SELECT max(d.registrado_em) FROM diagnosticos d WHERE d.contrato_id = k.id) AS ultimo
+    FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.status = 'ativo' ${so} AND NOT EXISTS (SELECT 1 FROM diagnosticos d WHERE d.contrato_id = k.id AND d.registrado_em > (now() AT TIME ZONE 'America/Sao_Paulo')::date - 30) ORDER BY ultimo NULLS FIRST LIMIT 30`;
+  return c.json({ sem_transcricao, sem_contato, licao_atrasada, diagnostico_velho });
+});

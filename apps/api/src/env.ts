@@ -27,6 +27,7 @@ const schema = z.object({
   LIVEKIT_API_SECRET: z.string().optional().or(z.literal("")),
   /** plano de ação por IA (passo 7) */
   ANTHROPIC_API_KEY: z.string().optional().or(z.literal("")),
+  RAD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")), // plano aprovado → RAD (Health Score)
 });
 
 export const env = schema.parse(process.env);

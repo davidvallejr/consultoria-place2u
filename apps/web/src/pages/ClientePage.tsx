@@ -11,14 +11,15 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
-import { Avatar, Badge, Button, Card, LoadError, PageHeader, Spinner } from "@/components/ui";
+import { Avatar, Badge, Button, Card, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+import { temas as T } from "@place2u/domain";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { ContratoAssinatura } from "@/components/ContratoAssinatura";
 import { cn } from "@/lib/cn";
 
 interface Ficha {
-  cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null };
+  cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string> };
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
   reunioes: { id: string; contrato_id: string; titulo: string; inicio: string; fim: string; status: string; confirmacao: string; tipo: string; meet_link: string | null; link_sala: string | null; gravacao_status: string | null; arquivo_url: string | null; drive_link: string | null; plano_id: string | null; plano_aprovado_em: string | null; termometro: { nota: number; leitura: string } | null }[];
   tarefas: { id: string; contrato_id: string; titulo: string; responsavel: string; prazo: string | null; status: string }[];
@@ -33,6 +34,8 @@ export default function ClientePage() {
   const q = useQuery({ queryKey: ["ficha-cliente", id], queryFn: () => api.get<Ficha>(`/api/clientes/${id}/ficha`) });
   const [aberto, setAberto] = useState<Evento | null>(null);
   const tarefa = useMutation({ mutationFn: (x: { id: string; status: "aberta" | "feita" }) => api.patch(`/api/tarefas/${x.id}`, { status: x.status }), onSuccess: () => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }), onError: (e) => toast.error((e as Error).message) });
+  const [onde, setOnde] = useState<string | null>(null);
+  const mfit = useMutation({ mutationFn: (b: { nivel?: T.Nivel | null; onde_paramos?: string | null }) => api.patch(`/api/clientes/${id}/mfit`, b), onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }, onError: (e) => toast.error((e as Error).message) });
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   const { cliente: cl, contratos, reunioes, tarefas, diagnosticos } = q.data;
@@ -61,6 +64,13 @@ export default function ClientePage() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          <Card className="border-amber-200 bg-amber-50/50 p-5">
+            <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="font-semibold">📍 Onde paramos</h2><span className="text-xs text-ink-muted">o fio da meada da consultoria</span>
+              <Select value={cl.nivel ?? ""} onChange={(e) => mfit.mutate({ nivel: (e.target.value || null) as T.Nivel | null })} className="ml-auto h-8 w-auto py-0 text-xs"><option value="">Nível do cliente?</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{T.NIVEL_TXT[n]}</option>)}</Select></div>
+            <Textarea value={onde ?? cl.onde_paramos ?? ""} onChange={(e) => setOnde(e.target.value)} onBlur={() => { if (onde != null && onde !== (cl.onde_paramos ?? "")) mfit.mutate({ onde_paramos: onde }); }} placeholder="Em que ponto da consultoria o cliente está. Atualizado sozinho quando um plano é aprovado." className="min-h-[56px] bg-white text-sm" />
+            {Object.keys(cl.temas_feitos ?? {}).length > 0 && <p className="mt-2 text-xs text-ink-muted">🏷 {Object.keys(cl.temas_feitos).length} tema(s) já abordados: {Object.keys(cl.temas_feitos).slice(0, 8).map((k) => T.temaPorId(k)?.titulo ?? k).join(" · ")}{Object.keys(cl.temas_feitos).length > 8 ? " …" : ""}</p>}
+            <p className="mt-1 text-xs text-ink-muted">💡 Próximos temas pelo nível: {T.sugerirTemas(cl.nivel, ativo?.canais ?? [], cl.temas_feitos ?? {}, 3).map((t) => t.titulo).join(" · ") || "—"}</p>
+          </Card>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
             <Evolucao itens={diagnosticos} />
