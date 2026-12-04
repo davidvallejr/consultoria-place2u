@@ -10,6 +10,7 @@ import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
+import { avisarEvento } from "./avisos.service.ts";
 
 export const agendaRoutes = new Hono();
 export const eventosRoutes = new Hono();
@@ -116,6 +117,7 @@ eventosRoutes.post("/", async (c) => {
     const g = await criarEventoHub({ titulo, inicio, fim, convidados: [esp.email_google, cli?.email].filter(Boolean) as string[] });
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
+  void avisarEvento(ev.id, "marcada", origem);
   return c.json({ id: ev.id, aviso }, 201);
 });
 
@@ -140,6 +142,8 @@ eventosRoutes.patch("/:id", async (c) => {
   if (b.status === "cancelado" && ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET ${sql(campos)} WHERE id = ${ev.id}`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "editar", antes: { inicio: ev.inicio, fim: ev.fim, status: ev.status }, depois: b });
+  if (b.status === "cancelado") void avisarEvento(ev.id, "cancelada", "painel");
+  else if (campos.inicio) void avisarEvento(ev.id, "remarcada", "painel");
   return c.json({ ok: true });
 });
 
@@ -152,5 +156,6 @@ eventosRoutes.delete("/:id", async (c) => {
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
+  void avisarEvento(ev.id, "cancelada", v.papel === "marketing" ? "marketing" : "painel");
   return c.json({ ok: true });
 });

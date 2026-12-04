@@ -22,10 +22,10 @@ export default function EspecialistaPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["especialista", id], queryFn: () => api.get<Especialista>(`/api/especialistas/${id}`) });
   const admin = !!me.data?.isAdmin;
-  const [f, setF] = useState<{ nome: string; email_google: string; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas } | null>(null);
-  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google, cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {} }); }, [q.data, f]);
+  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas } | null>(null);
+  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google, telefone: q.data.telefone ?? "", cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {} }); }, [q.data, f]);
   const salvar = useMutation({
-    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, senha: f?.senha || undefined } : { janelas: f?.janelas }),
+    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, telefone: f?.telefone || null, senha: f?.senha || undefined } : { janelas: f?.janelas }),
     onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["especialista", id] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -40,6 +40,7 @@ export default function EspecialistaPage() {
         <section className="card mb-6 grid gap-3 p-5 sm:grid-cols-2">
           <Field label="Nome"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
           <Field label="E-mail do Google"><Input type="email" value={f.email_google} onChange={(e) => setF({ ...f, email_google: e.target.value })} /></Field>
+          <Field label="WhatsApp" hint="Recebe lembretes de reunião, gravação pendente e tarefas atrasadas."><Input value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="13 99999-9999" /></Field>
           <Field label="Cor"><Input type="color" value={f.cor} onChange={(e) => setF({ ...f, cor: e.target.value })} className="h-12 p-1" /></Field>
           <Field label="Ordem no multicalendário"><Input type="number" min={0} value={f.ordem} onChange={(e) => setF({ ...f, ordem: Number(e.target.value) })} /></Field>
           <Field label="Nova senha do painel" hint={q.data.login_email ? `Acesso ativo: ${q.data.login_email}` : "Ainda sem acesso ao painel."}><Input type="password" autoComplete="new-password" value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} /></Field>
