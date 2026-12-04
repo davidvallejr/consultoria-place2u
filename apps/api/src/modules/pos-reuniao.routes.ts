@@ -1,0 +1,107 @@
+/** Depois da reunião: gravação, plano e tarefas (GET /eventos/:id/pos, POST /eventos/:id/gravacao, POST /eventos/:id/plano, PATCH /planos/:id, POST /planos/:id/aprovar, /tarefas). */
+import { Hono } from "hono";
+import { z } from "zod";
+import { isIsoDate } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { body, query, notFound, AppError } from "../lib/http.ts";
+import type { Viewer } from "../lib/auth.ts";
+import { audit } from "../lib/audit.ts";
+import { subirGravacao } from "./gravacoes.service.ts";
+import { aprovarPlano, gerarPlano } from "./plano.service.ts";
+
+export const posReuniaoRoutes = new Hono();
+export const planosRoutes = new Hono();
+export const tarefasRoutes = new Hono();
+type Row = Record<string, any>;
+
+async function eventoDe(v: Viewer, id: string) {
+  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${id}`;
+  if (!ev) throw notFound("Evento não encontrado.");
+  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id) throw new AppError(403, "Reunião de outro especialista.");
+  return ev;
+}
+
+posReuniaoRoutes.get("/:id/pos", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  const [gravacao] = await sql<Row[]>`SELECT id, fonte, arquivo_url, drive_file_id, status, erro, transcricao_em, left(transcricao, 4000) AS transcricao, length(transcricao) AS transcricao_len FROM gravacoes WHERE evento_id = ${ev.id}`;
+  const [plano] = await sql<Row[]>`SELECT * FROM planos WHERE evento_id = ${ev.id}`;
+  const tarefas = ev.contrato_id ? await sql<Row[]>`SELECT * FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST, criado_em` : [];
+  return c.json({ gravacao: gravacao ?? null, plano: plano ?? null, tarefas });
+});
+
+/** Upload multipart: campo `arquivo` (áudio/vídeo) e/ou `transcricao` (texto colado). */
+posReuniaoRoutes.post("/:id/gravacao", async (c) => {
+  const v = c.get("viewer");
+  const ev = await eventoDe(v, c.req.param("id"));
+  const form = await c.req.formData().catch(() => { throw new AppError(400, "Envie como multipart/form-data."); });
+  const arquivo = form.get("arquivo");
+  const texto = String(form.get("transcricao") ?? "").trim();
+  const f = arquivo instanceof File && arquivo.size > 0 ? arquivo : null;
+  if (f && f.size > 2 * 1024 * 1024 * 1024) throw new AppError(422, "Arquivo acima de 2 GB.");
+  const r = await subirGravacao(ev.id, f, texto || null);
+  await audit(sql, { userId: v.userId, entidade: "gravacao", entidadeId: ev.id, acao: "subir", depois: { arquivo: f?.name ?? null, colada: !!texto } });
+  return c.json(r, 201);
+});
+
+posReuniaoRoutes.post("/:id/plano", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  return c.json(await gerarPlano(ev.id), 201);
+});
+
+const passo = z.object({ titulo: z.string().trim().min(1).max(120), responsavel: z.enum(["especialista", "cliente"]), prazo_dias: z.number().int().min(1).max(90).default(7) });
+planosRoutes.patch("/:id", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ resumo: z.string().trim().min(1).max(4000).optional(), decisoes: z.array(z.string().trim().min(1).max(300)).max(20).optional(), proximos_passos: z.array(passo).max(12).optional() }));
+  const [p] = await sql<Row[]>`SELECT p.*, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
+  if (!p) throw notFound("Plano não encontrado.");
+  if (v.papel === "especialista" && v.especialistaId !== p.especialista_id) throw new AppError(403, "Plano de outro especialista.");
+  if (p.aprovado_em) throw new AppError(409, "Plano já aprovado; edite as tarefas.");
+  const campos: Row = {};
+  if (b.resumo) campos.resumo = b.resumo;
+  if (b.decisoes) campos.decisoes = sql.json(b.decisoes);
+  if (b.proximos_passos) campos.proximos_passos = sql.json(b.proximos_passos as never);
+  if (!Object.keys(campos).length) throw new AppError(400, "Nada para alterar.");
+  await sql`UPDATE planos SET ${sql(campos)}, versao = versao + 1 WHERE id = ${p.id}`;
+  return c.json({ ok: true });
+});
+
+planosRoutes.post("/:id/aprovar", async (c) => {
+  const v = c.get("viewer");
+  const [p] = await sql<Row[]>`SELECT p.id, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
+  if (!p) throw notFound("Plano não encontrado.");
+  if (v.papel === "especialista" && v.especialistaId !== p.especialista_id) throw new AppError(403, "Plano de outro especialista.");
+  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  const n = await aprovarPlano(p.id, v.userId);
+  await audit(sql, { userId: v.userId, entidade: "plano", entidadeId: p.id, acao: "aprovar", depois: { tarefas: n } });
+  return c.json({ ok: true, tarefas: n });
+});
+
+// ── tarefas (cópia simplificada do plano-acao.routes do Litoral)
+const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
+tarefasRoutes.get("/", async (c) => {
+  const v = c.get("viewer");
+  const q = query(c, z.object({ contrato: z.string().uuid().optional(), status: z.enum(["aberta", "feita", "cancelada"]).optional() }));
+  const rows = await sql<Row[]>`SELECT t.*, k.especialista_id, cl.empresa AS cliente_empresa, cl.nome AS cliente_nome FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id
+    WHERE true ${q.contrato ? sql`AND t.contrato_id = ${q.contrato}` : sql``} ${q.status ? sql`AND t.status = ${q.status}` : sql``} ${v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``}
+    ORDER BY t.status = 'aberta' DESC, t.prazo NULLS LAST, t.criado_em`;
+  return c.json({ items: rows });
+});
+tarefasRoutes.post("/", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ contrato_id: z.string().uuid(), titulo: z.string().trim().min(1).max(200), descricao: z.string().trim().max(2000).nullable().optional(), responsavel: z.enum(["especialista", "cliente"]).default("especialista"), prazo: date.nullable().optional() }));
+  if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE id = ${b.contrato_id} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Contrato de outro especialista."); }
+  const [t] = await sql<Row[]>`INSERT INTO tarefas ${sql(b as Row)} RETURNING id`;
+  return c.json({ id: t.id }, 201);
+});
+tarefasRoutes.patch("/:id", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ status: z.enum(["aberta", "feita", "cancelada"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), prazo: date.nullable().optional(), responsavel: z.enum(["especialista", "cliente"]).optional() }));
+  const [t] = await sql<Row[]>`SELECT t.id, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")}`;
+  if (!t) throw notFound("Tarefa não encontrada.");
+  if (v.papel === "especialista" && v.especialistaId !== t.especialista_id) throw new AppError(403, "Tarefa de outro especialista.");
+  const campos: Row = { ...b };
+  if (b.status) campos.concluida_em = b.status === "feita" ? sql`now()` : null;
+  await sql`UPDATE tarefas SET ${sql(campos)} WHERE id = ${t.id}`;
+  return c.json({ ok: true });
+});

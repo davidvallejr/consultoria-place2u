@@ -1,0 +1,129 @@
+/**
+ * "Depois da reunião" dentro do painel lateral do evento: gravação (Meet ou upload/transcrição colada), transcrição,
+ * plano de ação gerado pela IA (editável até aprovar), botão Aprovar → tarefas; lista das tarefas do contrato.
+ */
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { CheckCircle2, Sparkles, Upload } from "lucide-react";
+import { api } from "@/lib/api";
+import { dayMonth } from "@/lib/format";
+import { Badge, Button, Field, Input, Spinner, Textarea } from "@/components/ui";
+import { cn } from "@/lib/cn";
+
+interface Passo { titulo: string; responsavel: "especialista" | "cliente"; prazo_dias?: number }
+interface Pos {
+  gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
+  plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; versao: number; aprovado_em: string | null } | null;
+  tarefas: { id: string; titulo: string; responsavel: "especialista" | "cliente"; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
+}
+const GRAV_TXT = { aguardando: "Aguardando gravação", transcrevendo: "Transcrevendo…", pronta: "Transcrição pronta", falhou: "Falhou" };
+
+export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEditar: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["pos", eventoId], queryFn: () => api.get<Pos>(`/api/eventos/${eventoId}/pos`), refetchInterval: (x) => (x.state.data?.gravacao?.status === "transcrevendo" ? 10_000 : false) });
+  const inval = () => { qc.invalidateQueries({ queryKey: ["pos", eventoId] }); qc.invalidateQueries({ queryKey: ["cliente-publico"] }); };
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [colada, setColada] = useState("");
+  const [verTrans, setVerTrans] = useState(false);
+  const [edit, setEdit] = useState<{ resumo: string; decisoes: string; passos: Passo[] } | null>(null);
+  const subir = useMutation({
+    mutationFn: () => { const fd = new FormData(); if (arquivo) fd.append("arquivo", arquivo); if (colada.trim()) fd.append("transcricao", colada.trim()); return api.post<{ status: string; erro?: string | null }>(`/api/eventos/${eventoId}/gravacao`, fd); },
+    onSuccess: (r) => { toast[r.erro ? "warning" : "success"](r.erro ?? (r.status === "pronta" ? "Transcrição salva. Gerando o plano…" : "Gravação enviada. Transcrevendo…")); setArquivo(null); setColada(""); setTimeout(inval, 1500); inval(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const gerar = useMutation({ mutationFn: () => api.post(`/api/eventos/${eventoId}/plano`), onSuccess: () => { toast.success("Plano gerado."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const salvar = useMutation({
+    mutationFn: () => api.patch(`/api/planos/${q.data!.plano!.id}`, { resumo: edit!.resumo, decisoes: edit!.decisoes.split("\n").map((s) => s.trim()).filter(Boolean), proximos_passos: edit!.passos.filter((p) => p.titulo.trim()) }),
+    onSuccess: () => { toast.success("Plano salvo."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const aprovar = useMutation({ mutationFn: () => api.post<{ tarefas: number }>(`/api/planos/${q.data!.plano!.id}/aprovar`), onSuccess: (r) => { toast.success(`Plano aprovado: ${r.tarefas} tarefa(s) criada(s). O cliente já vê no link dele.`); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const tarefa = useMutation({ mutationFn: (x: { id: string; status: "aberta" | "feita" }) => api.patch(`/api/tarefas/${x.id}`, { status: x.status }), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
+  if (!q.data) return <Spinner />;
+  const { gravacao: g, plano: p, tarefas } = q.data;
+  return (
+    <div className="space-y-4 border-t border-line pt-4 text-sm">
+      <h3 className="font-semibold">Depois da reunião</h3>
+      {/* gravação */}
+      <div className="rounded-2xl bg-canvas p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Gravação</span>
+          <Badge tone={g?.status === "pronta" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : g?.status === "falhou" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{g ? GRAV_TXT[g.status] : "Nenhuma ainda"}</Badge>
+          {g?.fonte === "meet" && <Badge>Google Meet</Badge>}
+          {g?.arquivo_url && <a className="text-xs underline" href={g.arquivo_url} target="_blank" rel="noreferrer">arquivo</a>}
+          {g?.drive_file_id && <a className="text-xs underline" href={`https://drive.google.com/file/d/${g.drive_file_id}/view`} target="_blank" rel="noreferrer">no Drive</a>}
+        </div>
+        {g?.erro && <p className="mt-1 text-xs text-coral-700">{g.erro}</p>}
+        {g?.transcricao && (
+          <div className="mt-2">
+            <button type="button" className="text-xs underline" onClick={() => setVerTrans(!verTrans)}>{verTrans ? "esconder" : "ver"} transcrição ({g.transcricao_len} caracteres)</button>
+            {verTrans && <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl bg-white p-2 text-xs text-ink-muted">{g.transcricao}{(g.transcricao_len ?? 0) > 4000 ? "…" : ""}</p>}
+          </div>
+        )}
+        {podeEditar && (!g || g.status !== "pronta") && g?.status !== "transcrevendo" && (
+          <div className="mt-3 space-y-2">
+            <p className="text-xs text-ink-muted">{g?.fonte === "meet" ? "A Meet API ainda não devolveu a transcrição." : "Sem gravação do Meet? Suba o arquivo (Whisper transcreve) ou cole a transcrição."}</p>
+            <Field label="Arquivo de áudio/vídeo"><Input type="file" accept="audio/*,video/*" className="h-auto py-2" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} /></Field>
+            <Field label="ou cole a transcrição"><Textarea value={colada} onChange={(e) => setColada(e.target.value)} className="min-h-[80px]" /></Field>
+            <Button size="sm" loading={subir.isPending} disabled={!arquivo && !colada.trim()} onClick={() => subir.mutate()}><Upload className="h-4 w-4" />Enviar</Button>
+          </div>
+        )}
+      </div>
+      {/* plano */}
+      <div className="rounded-2xl bg-canvas p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Plano de ação</span>
+          {p ? <Badge tone={p.aprovado_em ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : undefined}>{p.aprovado_em ? "aprovado" : `rascunho v${p.versao}`}</Badge> : <Badge>ainda não gerado</Badge>}
+          {podeEditar && g?.status === "pronta" && !p?.aprovado_em && <Button size="sm" variant="outline" className="ml-auto h-8" loading={gerar.isPending} onClick={() => gerar.mutate()}><Sparkles className="h-3.5 w-3.5 text-brand-600" />{p ? "Gerar de novo" : "Gerar com IA"}</Button>}
+        </div>
+        {p && !edit && (
+          <div className="mt-2 space-y-2">
+            <p>{p.resumo}</p>
+            {p.decisoes.length > 0 && <ul className="list-disc pl-5 text-xs">{p.decisoes.map((d, i) => <li key={i}>{d}</li>)}</ul>}
+            <ul className="space-y-1">{p.proximos_passos.map((x, i) => <li key={i} className="flex items-center gap-2 text-xs"><Badge>{x.responsavel === "cliente" ? "cliente" : "especialista"}</Badge><span className="flex-1">{x.titulo}</span><span className="text-ink-soft">{x.prazo_dias ?? 7} d</span></li>)}</ul>
+            {podeEditar && !p.aprovado_em && (
+              <div className="flex gap-2 pt-1">
+                <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ resumo: p.resumo, decisoes: p.decisoes.join("\n"), passos: p.proximos_passos.map((x) => ({ ...x })) })}>Editar</Button>
+                <Button size="sm" className="h-8" loading={aprovar.isPending} onClick={() => aprovar.mutate()}><CheckCircle2 className="h-3.5 w-3.5" />Aprovar → vira tarefas</Button>
+              </div>
+            )}
+          </div>
+        )}
+        {edit && (
+          <div className="mt-2 space-y-2">
+            <Field label="Resumo"><Textarea value={edit.resumo} onChange={(e) => setEdit({ ...edit, resumo: e.target.value })} className="min-h-[70px]" /></Field>
+            <Field label="Decisões (uma por linha)"><Textarea value={edit.decisoes} onChange={(e) => setEdit({ ...edit, decisoes: e.target.value })} className="min-h-[60px]" /></Field>
+            <p className="label">Próximos passos</p>
+            {edit.passos.map((x, i) => (
+              <div key={i} className="flex gap-1">
+                <Input value={x.titulo} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, titulo: e.target.value } : y)) })} className="h-9 flex-1 text-xs" />
+                <select value={x.responsavel} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, responsavel: e.target.value as Passo["responsavel"] } : y)) })} className="rounded-xl border border-line px-1 text-xs"><option value="especialista">especialista</option><option value="cliente">cliente</option></select>
+                <Input type="number" min={1} max={90} value={x.prazo_dias ?? 7} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((y, j) => (j === i ? { ...y, prazo_dias: Number(e.target.value) } : y)) })} className="h-9 w-16 px-2 text-xs" aria-label="prazo em dias" />
+              </div>
+            ))}
+            <button type="button" className="text-xs underline" onClick={() => setEdit({ ...edit, passos: [...edit.passos, { titulo: "", responsavel: "especialista", prazo_dias: 7 }] })}>+ passo</button>
+            <div className="flex gap-2"><Button size="sm" variant="ghost" className="h-8" onClick={() => setEdit(null)}>Cancelar</Button><Button size="sm" className="h-8" loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar versão</Button></div>
+          </div>
+        )}
+      </div>
+      {/* tarefas do contrato */}
+      {tarefas.length > 0 && (
+        <div>
+          <p className="mb-1 font-medium">Tarefas do contrato</p>
+          <ul className="divide-y divide-line rounded-2xl border border-line">
+            {tarefas.map((t) => (
+              <li key={t.id} className="flex items-center gap-2 px-3 py-2 text-xs">
+                <button type="button" disabled={!podeEditar} onClick={() => tarefa.mutate({ id: t.id, status: t.status === "feita" ? "aberta" : "feita" })} aria-label={t.status === "feita" ? "Reabrir" : "Concluir"}>
+                  <CheckCircle2 className={cn("h-4 w-4", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} />
+                </button>
+                <span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
+                <Badge>{t.responsavel}</Badge>
+                {t.prazo && <span className="text-ink-soft">{dayMonth(t.prazo)}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

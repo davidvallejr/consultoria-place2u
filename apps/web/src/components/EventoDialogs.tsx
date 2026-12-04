@@ -12,6 +12,7 @@ import { TIPO, TIPOS, diaDe, hora, isoSP, type Especialista, type Evento, type T
 import { fullDate } from "@/lib/format";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { PosReuniao } from "@/components/PosReuniao";
 
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
 export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
@@ -82,7 +83,8 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
               )}
             </div>
           )}
-          {!ehOcupado(e) && e.tipo === "reuniao_cliente" && <p className="text-xs text-ink-soft">Gravação, transcrição e plano de ação aparecem aqui depois da reunião (passo 7).</p>}
+          {!ehOcupado(e) && e.tipo === "reuniao_cliente" && e.origem !== "google_sync" && me.data?.papel !== "marketing" && (e.status !== "marcado" || e.fim < new Date().toISOString()) &&
+            <PosReuniao eventoId={e.id} podeEditar={!!(me.data?.isAdmin || me.data?.especialistaId === e.especialista_id)} />}
         </div>
       )}
     </Dialog>

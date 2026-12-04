@@ -6,12 +6,13 @@ import postgres from "postgres";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { syncGoogle } from "../modules/sync.service.ts";
+import { buscarGravacoes } from "../modules/gravacoes.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
 const JOBS: Job[] = [
   { name: "sync-google", everyMs: 5 * 60_000, run: () => syncGoogle() }, // o que foi criado/movido direto no hub do Google vira evento aqui
-  // ponytail: buscarGravacoes entra no passo 7
+  { name: "gravacoes", everyMs: 15 * 60_000, run: () => buscarGravacoes() }, // reunião passada → gravação/transcrição do Meet, ou "aguardando" (upload manual)
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; } },
 ];
 

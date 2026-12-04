@@ -17,6 +17,7 @@ import { especialistasRoutes } from "./modules/especialistas.routes.ts";
 import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.routes.ts";
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { publicoRoutes } from "./modules/publico.routes.ts";
+import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 
 export const app = new Hono();
 
@@ -40,7 +41,10 @@ const panel = new Hono();
 panel.use("*", requireAuth, sameOriginWrites);
 panel.route("/especialistas", especialistasRoutes);
 panel.route("/agenda", agendaRoutes);
+panel.route("/eventos", posReuniaoRoutes); // /eventos/:id/pos, /gravacao, /plano
 panel.route("/eventos", eventosRoutes);
+panel.route("/planos", planosRoutes);
+panel.route("/tarefas", tarefasRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
@@ -49,6 +53,9 @@ app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, isAdmin: v.isAdmin }); });
 app.route("/api", panel);
+
+// gravações enviadas à mão (só quem está logado)
+app.use("/files/gravacoes/*", requireAuth, serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
 
 // ── Front (produção): arquivos estáticos + fallback do SPA
 if (env.WEB_DIST) {

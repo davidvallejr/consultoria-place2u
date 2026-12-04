@@ -106,3 +106,36 @@ export async function listarMudancasHub(syncToken: string | null): Promise<{ ite
   }
   return { itens, proximoToken, recomecou };
 }
+
+// ── gravação e transcrição do Google Meet (job a cada 15 min). Exige a Meet API ativa e edição do Workspace com transcrição.
+const ESCOPOS_MEET = ["https://www.googleapis.com/auth/meetings.space.readonly", "https://www.googleapis.com/auth/drive.readonly"];
+export type ResultadoMeet = { encontrou: false } | { encontrou: true; drive_file_id: string | null; transcricao: string | null };
+/** Procura a gravação/transcrição da reunião pelo código do Meet (xxx-yyyy-zzz). Negado pela edição do Workspace → lança erro. */
+export async function gravacaoDoMeet(meetLink: string, organizador: string): Promise<ResultadoMeet> {
+  const c = sa();
+  const codigo = /meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/i.exec(meetLink)?.[1];
+  if (!c || !codigo) return { encontrou: false };
+  const auth = new google.auth.JWT({ email: c.client_email, key: c.private_key, scopes: ESCOPOS_MEET, subject: organizador });
+  // ponytail: tipagem solta — a Meet API v2 do googleapis é nova e o shape dos recursos é lido direto do JSON
+  const meet = google.meet({ version: "v2", auth }) as any;
+  const recs = await meet.conferenceRecords.list({ filter: `space.meeting_code = "${codigo}"` });
+  const rec = (recs.data.conferenceRecords ?? [])[0];
+  if (!rec) return { encontrou: false };
+  const grav = await meet.conferenceRecords.recordings.list({ parent: rec.name });
+  const arquivo = (grav.data.recordings ?? []).find((r: any) => r.state === "FILE_GENERATED");
+  const trans = await meet.conferenceRecords.transcripts.list({ parent: rec.name });
+  const t = (trans.data.transcripts ?? []).find((x: any) => x.state === "FILE_GENERATED");
+  let texto: string | null = null;
+  if (t) {
+    const linhas: string[] = [];
+    let pageToken: string | undefined;
+    do {
+      const e = await meet.conferenceRecords.transcripts.entries.list({ parent: t.name, pageSize: 1000, pageToken });
+      for (const x of e.data.transcriptEntries ?? []) linhas.push(String(x.text ?? ""));
+      pageToken = e.data.nextPageToken ?? undefined;
+    } while (pageToken);
+    texto = linhas.join(" ").replace(/\s+/g, " ").trim() || null;
+  }
+  if (!arquivo && !texto) return { encontrou: false };
+  return { encontrou: true, drive_file_id: arquivo?.driveDestination?.file ?? null, transcricao: texto };
+}
