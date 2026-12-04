@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckCircle2, Film, Image as ImageIcon, Link2, Plus, Trash2, Upload } from "lucide-react";
+import { BookmarkPlus, CheckCircle2, Film, Image as ImageIcon, Link2, Plus, Trash2, Upload } from "lucide-react";
 import { temas as T } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
@@ -91,10 +91,11 @@ export function TarefaDialog({ tarefaId, onClose, podeEditar }: { tarefaId: stri
   const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); if (legendaArq.trim()) fd.append("legenda", legendaArq.trim()); return api.post(`/api/tarefas/${tarefaId}/midias`, fd); }, onSuccess: () => { toast.success("Mídia adicionada."); setLegendaArq(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const colar = useMutation({ mutationFn: () => api.post(`/api/tarefas/${tarefaId}/midias`, { url: link.url.trim(), legenda: link.legenda.trim() || null }), onSuccess: () => { setLink({ url: "", legenda: "" }); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const apagar = useMutation({ mutationFn: (mid: string) => api.del(`/api/tarefas/${tarefaId}/midias/${mid}`), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
+  const salvarTreino = useMutation({ mutationFn: () => api.post(`/api/tarefas/${tarefaId}/salvar-como-treino`), onSuccess: () => { toast.success("Salvo na biblioteca de treinos."); qc.invalidateQueries({ queryKey: ["treinos"] }); }, onError: (e) => toast.error((e as Error).message) });
   const setPassos = (passos: Passo[]) => mfit.mutate({ passos });
   return (
     <Dialog open={!!tarefaId} onOpenChange={(v) => !v && onClose()} side size="md" title={t?.titulo ?? "Tarefa"} description={t ? `${RESP_TXT[t.responsavel] ?? t.responsavel}${t.prazo ? ` · até ${dayMonth(String(t.prazo).slice(0, 10))}` : ""}` : undefined}
-      footer={t && podeEditar ? <><Button variant="ghost" onClick={onClose}>Fechar</Button><Button variant={t.status === "feita" ? "outline" : "primary"} loading={geral.isPending} onClick={() => geral.mutate({ status: t.status === "feita" ? "aberta" : "feita" })}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluir treino"}</Button></> : undefined}>
+      footer={t && podeEditar ? <><Button variant="ghost" className="mr-auto" loading={salvarTreino.isPending} onClick={() => salvarTreino.mutate()} title="Guardar como modelo reaproveitável"><BookmarkPlus className="h-4 w-4" />Salvar como treino</Button><Button variant="ghost" onClick={onClose}>Fechar</Button><Button variant={t.status === "feita" ? "outline" : "primary"} loading={geral.isPending} onClick={() => geral.mutate({ status: t.status === "feita" ? "aberta" : "feita" })}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluir treino"}</Button></> : undefined}>
       {!t ? <Spinner /> : (
         <div className="space-y-4 text-sm">
           <div className="grid grid-cols-2 gap-2">

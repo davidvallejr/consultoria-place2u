@@ -20,6 +20,7 @@ const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const MesPage = lazy(() => import("@/pages/MesPage"));
 const ClientesPage = lazy(() => import("@/pages/ClientesPage"));
 const ClientePage = lazy(() => import("@/pages/ClientePage"));
+const TreinosPage = lazy(() => import("@/pages/TreinosPage"));
 const AssinarContratoPage = lazy(() => import("@/pages/AssinarContratoPage"));
 const VerificarDocumentoPage = lazy(() => import("@/pages/VerificarDocumentoPage"));
 const ContratosPage = lazy(() => import("@/pages/ContratosPage"));
@@ -65,6 +66,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />
+              <Route path="treinos" element={<TreinosPage />} />
               <Route path="contratos" element={<ContratosPage />} />
               <Route path="especialistas" element={<EspecialistasPage />} />
               <Route path="especialistas/:id" element={<EspecialistaPage />} />

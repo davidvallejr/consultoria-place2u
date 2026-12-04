@@ -21,6 +21,7 @@ import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reu
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
 import { tarefasMfitRoutes } from "./modules/tarefas-mfit.routes.ts";
+import { garantirTreinosPadrao, tarefaParaTreinoRoutes, treinosRoutes } from "./modules/treinos.routes.ts";
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
@@ -72,6 +73,8 @@ panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
 panel.route("/hoje", hojeRoutes); // pendências do dia
 panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em mídia (MFIT)
+panel.route("/tarefas", tarefaParaTreinoRoutes);
+panel.route("/treinos", treinosRoutes); // biblioteca de treinos
 panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 
@@ -83,6 +86,7 @@ app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.jso
 app.route("/api", panel);
 
 // gravações enviadas à mão (só quem está logado)
+app.use("/files/treinos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
 app.use("/files/tarefas/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // passo a passo das tarefas: o cliente abre sem login (nome aleatório)
 app.use("/files/gravacoes/*", requireAuth, serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
 
@@ -100,6 +104,7 @@ app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
 if (process.env.VITEST !== "true") {
   await migrate();
   await garantirPadrao(); // fluxos de automação padrão (editáveis em /automacoes)
+  await garantirTreinosPadrao(); // biblioteca de treinos padrão (editável em /treinos)
   const servidor = serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST ?? (isProd ? "0.0.0.0" : "127.0.0.1") }, (i) => console.log(`API Agenda Place2u em http://${i.address}:${i.port}`));
   ligarSinalizacao(servidor as unknown as HttpServer); // PlaceMeet nativo (WebRTC ponto a ponto) quando não há LiveKit
   if (env.JOBS_ENABLED === "true") { startScheduler(); religarWhatsApp(); }

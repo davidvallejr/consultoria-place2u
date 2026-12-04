@@ -1,0 +1,103 @@
+/**
+ * Biblioteca de treinos (MFIT): modelos de tarefa com frente, checklist e passo a passo em imagens/vídeos, reaproveitáveis
+ * entre clientes. 20 vêm com o sistema; a equipe edita, cria e aplica a um contrato.
+ */
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Dumbbell, Link2, Plus, Trash2, Upload } from "lucide-react";
+import { temas as T } from "@place2u/domain";
+import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
+import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+import { MidiaView, RESP_TXT, type Midia, type Resp } from "@/components/PlanoAcao";
+import { cn } from "@/lib/cn";
+
+export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number }
+const VAZIO: Omit<Treino, "id" | "padrao" | "ativo" | "usos"> = { titulo: "", frente: null, descricao: "", passos: [], responsavel: "cliente", prazo_dias: 7, tema_id: null, canal: null, nivel: null, midias: [] };
+
+/** Seletor "aplicar a um cliente" (usado aqui e na ficha do cliente) */
+export function AplicarTreinoDialog({ treino, contratos, onClose, onFeito }: { treino: Treino | null; contratos: { id: string; label: string }[]; onClose: () => void; onFeito?: () => void }) {
+  const [contrato, setContrato] = useState("");
+  const aplicar = useMutation({ mutationFn: () => api.post(`/api/treinos/${treino!.id}/aplicar`, { contrato_id: contrato || contratos[0]?.id }), onSuccess: () => { toast.success(`“${treino!.titulo}” entrou no plano do cliente.`); onFeito?.(); onClose(); }, onError: (e) => toast.error((e as Error).message) });
+  return (
+    <Dialog open={!!treino} onOpenChange={(v) => !v && onClose()} size="sm" title="Aplicar treino" description={treino?.titulo} footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={aplicar.isPending} disabled={!contratos.length} onClick={() => aplicar.mutate()}>Aplicar</Button></>}>
+      {!contratos.length ? <p className="text-sm text-ink-muted">Nenhum contrato ativo.</p> : <Field label="Contrato do cliente"><Select value={contrato || contratos[0]?.id} onChange={(e) => setContrato(e.target.value)}>{contratos.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}</Select></Field>}
+      {treino && <p className="mt-2 text-xs text-ink-muted">Vira uma tarefa com {treino.passos.length} passo(s), {treino.midias.length} mídia(s), responsável {RESP_TXT[treino.responsavel]}, prazo de {treino.prazo_dias} dias.</p>}
+    </Dialog>
+  );
+}
+
+export default function TreinosPage() {
+  const me = useMe();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["treinos"], queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
+  const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; status: string; cliente_empresa: string | null; cliente_nome: string; especialista_nome: string; tipo: string }[] }>("/api/contratos") });
+  const [busca, setBusca] = useState("");
+  const [frente, setFrente] = useState("");
+  const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
+  const [aplicar, setAplicar] = useState<Treino | null>(null);
+  const [novoPasso, setNovoPasso] = useState("");
+  const [link, setLink] = useState("");
+  const inval = () => qc.invalidateQueries({ queryKey: ["treinos"] });
+  const salvar = useMutation({
+    mutationFn: (f: typeof VAZIO & { id?: string }) => { const b = { ...f, descricao: f.descricao || null }; return f.id ? api.patch(`/api/treinos/${f.id}`, b) : api.post("/api/treinos", b); },
+    onSuccess: () => { toast.success("Treino salvo."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const desativar = useMutation({ mutationFn: (id: string) => api.patch(`/api/treinos/${id}`, { ativo: false }), onSuccess: () => { setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<Midia>(`/api/treinos/${edit!.id}/midias`, fd); }, onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const colar = useMutation({ mutationFn: () => api.post<Midia>(`/api/treinos/${edit!.id}/midias`, { url: link.trim() }), onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); setLink(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const itens = (q.data?.items ?? []).filter((t) => (!frente || t.frente === frente) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
+  const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
+  const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
+  return (
+    <div className="page py-6">
+      <PageHeader title="Biblioteca de treinos" subtitle="Modelos de tarefa com passo a passo (imagens, vídeos e checklist) para aplicar a qualquer cliente. Os padrão vêm com o sistema; edite e crie os seus." actions={me.data?.papel !== "marketing" && <Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button>} />
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar treino…" className="h-10 w-64" />
+        <div className="sem-barra flex gap-1">{["", ...frentes].map((f) => <button key={f} type="button" onClick={() => setFrente(f)} className={cn("chip h-10 px-3 text-xs", frente === f && "chip-on")}>{f || "Todas as frentes"}</button>)}</div>
+      </div>
+      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {itens.map((t) => (
+            <article key={t.id} className="card flex flex-col gap-2 p-4">
+              {t.midias.find((m) => m.tipo === "imagem") && <img src={t.midias.find((m) => m.tipo === "imagem")!.url} alt="" className="h-28 w-full rounded-xl object-cover" loading="lazy" />}
+              <div className="flex items-start gap-2"><Dumbbell className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" /><h3 className="flex-1 font-semibold leading-tight">{t.titulo}</h3></div>
+              <p className="line-clamp-2 text-xs text-ink-muted">{t.descricao}</p>
+              <div className="flex flex-wrap gap-1 text-[11px]"><Badge>{t.frente ?? "Geral"}</Badge><Badge>{RESP_TXT[t.responsavel]}</Badge>{t.nivel && <Badge>{t.nivel}</Badge>}{t.canal && <Badge>{t.canal}</Badge>}<span className="ml-auto text-ink-soft">{t.passos.length} passos · {t.midias.length} mídias{t.usos ? ` · usado ${t.usos}×` : ""}</span></div>
+              <div className="mt-auto flex gap-2 pt-1"><Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar a um cliente</Button>{me.data?.papel !== "marketing" && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
+            </article>
+          ))}
+          {!itens.length && <p className="col-span-full p-8 text-center text-sm text-ink-muted">Nenhum treino aqui.</p>}
+        </div>
+      )}
+      <AplicarTreinoDialog treino={aplicar} contratos={contratosAtivos} onClose={() => setAplicar(null)} />
+      <Dialog open={!!edit} onOpenChange={(v) => !v && setEdit(null)} size="lg" title={edit?.id ? "Editar treino" : "Novo treino"} description="Título, frente, como fazer, checklist de passos e o passo a passo em imagens/vídeos."
+        footer={edit && <>{edit.id && !(q.data?.items.find((t) => t.id === edit.id)?.padrao) && <Button variant="ghost" className="mr-auto text-coral-600" onClick={() => { if (confirm("Tirar este treino da biblioteca?")) desativar.mutate(edit.id!); }}><Trash2 className="h-4 w-4" />Remover</Button>}<Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button loading={salvar.isPending} disabled={edit.titulo.trim().length < 3} onClick={() => salvar.mutate(edit)}>Salvar</Button></>}>
+        {edit && (
+          <div className="space-y-3">
+            <Field label="Título"><Input value={edit.titulo} onChange={(e) => setEdit({ ...edit, titulo: e.target.value })} autoFocus /></Field>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field label="Frente"><Select value={edit.frente ?? ""} onChange={(e) => setEdit({ ...edit, frente: e.target.value || null })}><option value="">Geral</option>{T.FRENTES.map((f) => <option key={f} value={f}>{f}</option>)}</Select></Field>
+              <Field label="Responsável"><Select value={edit.responsavel} onChange={(e) => setEdit({ ...edit, responsavel: e.target.value as Resp })}>{(Object.keys(RESP_TXT) as Resp[]).map((r) => <option key={r} value={r}>{RESP_TXT[r]}</option>)}</Select></Field>
+              <Field label="Prazo (dias)"><Input type="number" min={1} max={90} value={edit.prazo_dias} onChange={(e) => setEdit({ ...edit, prazo_dias: Number(e.target.value) || 7 })} /></Field>
+              <Field label="Nível"><Select value={edit.nivel ?? ""} onChange={(e) => setEdit({ ...edit, nivel: e.target.value || null })}><option value="">Todos</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{n}</option>)}</Select></Field>
+            </div>
+            <Field label="Como fazer (descrição)"><Textarea value={edit.descricao ?? ""} onChange={(e) => setEdit({ ...edit, descricao: e.target.value })} className="min-h-[56px]" /></Field>
+            <Field label={`Checklist · ${edit.passos.length} passos`}>
+              <ol className="space-y-1">{edit.passos.map((p, i) => <li key={i} className="flex items-center gap-2 text-sm"><span className="w-5 text-ink-soft">{i + 1}.</span><Input value={p} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((x, j) => (j === i ? e.target.value : x)) })} className="h-8 flex-1 text-sm" /><button type="button" aria-label="Remover passo" onClick={() => setEdit({ ...edit, passos: edit.passos.filter((_, j) => j !== i) })} className="text-ink-soft hover:text-coral-600"><Trash2 className="h-3.5 w-3.5" /></button></li>)}</ol>
+              <div className="mt-2 flex gap-2"><Input value={novoPasso} onChange={(e) => setNovoPasso(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && novoPasso.trim()) { e.preventDefault(); setEdit({ ...edit, passos: [...edit.passos, novoPasso.trim()] }); setNovoPasso(""); } }} placeholder="Novo passo (Enter adiciona)" className="h-9 text-sm" /><Button size="sm" variant="outline" className="h-9" disabled={!novoPasso.trim()} onClick={() => { setEdit({ ...edit, passos: [...edit.passos, novoPasso.trim()] }); setNovoPasso(""); }}><Plus className="h-4 w-4" /></Button></div>
+            </Field>
+            <Field label={`Passo a passo em imagens e vídeos · ${edit.midias.length}`} hint={edit.id ? undefined : "Salve o treino primeiro para subir arquivos; links podem ser colados depois."}>
+              {edit.midias.length > 0 && <div className="grid grid-cols-3 gap-2">{edit.midias.map((m, i) => <div key={i} className="relative"><MidiaView m={m} compacto /><button type="button" aria-label="Remover" onClick={() => setEdit({ ...edit, midias: edit.midias.filter((_, j) => j !== i) })} className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-coral-600 shadow"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>}
+              {edit.id && <div className="mt-2 flex flex-wrap gap-2">
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-white px-3 py-2 text-xs font-semibold hover:border-brand-300"><Upload className="h-4 w-4" />{subir.isPending ? "Enviando…" : "Subir imagem ou vídeo"}<input type="file" accept="image/*,video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ""; }} /></label>
+                <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Link de vídeo (YouTube, Loom, Drive)" className="h-9 w-72 text-xs" /><Button size="sm" variant="outline" className="h-9" disabled={!/^https?:\/\//.test(link.trim())} loading={colar.isPending} onClick={() => colar.mutate()}><Link2 className="h-3.5 w-3.5" /></Button>
+              </div>}
+            </Field>
+          </div>
+        )}
+      </Dialog>
+    </div>
+  );
+}

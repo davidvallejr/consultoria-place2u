@@ -11,12 +11,14 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
-import { Avatar, Badge, Button, Card, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+import { Avatar, Badge, Button, Card, Dialog, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { temas as T } from "@place2u/domain";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { ContratoAssinatura } from "@/components/ContratoAssinatura";
 import { PlanoAcao, TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
+import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
+import { Dumbbell } from "lucide-react";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string> };
@@ -34,6 +36,10 @@ export default function ClientePage() {
   const q = useQuery({ queryKey: ["ficha-cliente", id], queryFn: () => api.get<Ficha>(`/api/clientes/${id}/ficha`) });
   const [aberto, setAberto] = useState<Evento | null>(null);
   const [tarefaAberta, setTarefaAberta] = useState<string | null>(null);
+  const [escolherTreino, setEscolherTreino] = useState(false);
+  const [treinoAplicar, setTreinoAplicar] = useState<Treino | null>(null);
+  const [buscaTreino, setBuscaTreino] = useState("");
+  const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
   const mfit = useMutation({ mutationFn: (b: { nivel?: T.Nivel | null; onde_paramos?: string | null }) => api.patch(`/api/clientes/${id}/mfit`, b), onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }, onError: (e) => toast.error((e as Error).message) });
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
@@ -96,6 +102,7 @@ export default function ClientePage() {
             )}
           </Card>
           <Card className="p-5">
+            {me.data?.papel !== "marketing" && contratos.some((k) => k.status === "ativo") && <div className="float-right"><Button size="sm" variant="outline" onClick={() => setEscolherTreino(true)}><Dumbbell className="h-4 w-4" />Treino da biblioteca</Button></div>}
             <PlanoAcao tarefas={tarefas} onAbrir={(t) => setTarefaAberta(t.id)} />
           </Card>
         </div>
@@ -122,6 +129,13 @@ export default function ClientePage() {
         </div>
       </div>
       <DetalheEvento e={aberto} onClose={() => { setAberto(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />
+      <Dialog open={escolherTreino} onOpenChange={(v) => !v && setEscolherTreino(false)} size="md" title="Treino da biblioteca" description="Escolha um modelo: vira uma tarefa no plano com checklist e passo a passo.">
+        <Input value={buscaTreino} onChange={(e) => setBuscaTreino(e.target.value)} placeholder="Buscar…" className="mb-2 h-9" autoFocus />
+        <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto">{(treinos.data?.items ?? []).filter((t) => !buscaTreino || `${t.titulo} ${t.frente ?? ""}`.toLowerCase().includes(buscaTreino.toLowerCase())).map((t) => (
+          <li key={t.id}><button type="button" onClick={() => { setEscolherTreino(false); setTreinoAplicar(t); }} className="flex w-full items-start gap-3 py-2 text-left hover:bg-canvas"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{t.titulo}</span><span className="block text-xs text-ink-muted">{t.frente ?? "Geral"} · {t.passos.length} passos · {t.midias.length} mídias</span></span></button></li>))}</ul>
+        <Link to="/treinos" className="mt-2 block text-xs underline">Abrir a biblioteca</Link>
+      </Dialog>
+      <AplicarTreinoDialog treino={treinoAplicar} contratos={contratos.filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }))} onClose={() => setTreinoAplicar(null)} onFeito={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />
       <TarefaDialog tarefaId={tarefaAberta} onClose={() => { setTarefaAberta(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} podeEditar={me.data?.papel !== "marketing"} />
     </div>
   );
