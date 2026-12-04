@@ -12,6 +12,7 @@ const VAZIO = { nome: "", empresa: "", email: "", telefone: "" };
 export default function ClientesPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["clientes"], queryFn: () => api.get<{ items: Cliente[] }>("/api/clientes") });
+  const [busca, setBusca] = useState("");
   const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
   const salvar = useMutation({
     mutationFn: (f: typeof VAZIO & { id?: string }) => { const b = { nome: f.nome, empresa: f.empresa || null, email: f.email || null, telefone: f.telefone || null }; return f.id ? api.patch(`/api/clientes/${f.id}`, b) : api.post("/api/clientes", b); },
@@ -22,9 +23,10 @@ export default function ClientesPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Clientes" subtitle="Cada cliente tem um link sem senha para marcar as reuniões do contrato." actions={<Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo cliente</Button>} />
+      {q.data && q.data.items.length > 10 && <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por empresa, nome ou e-mail…" className="mb-3 h-10" />}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
-          {q.data.items.map((c) => (
+          {q.data.items.filter((c) => !busca || `${c.empresa ?? ""} ${c.nome} ${c.email ?? ""}`.toLowerCase().includes(busca.toLowerCase())).map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
               <button type="button" onClick={() => setEdit({ id: c.id, nome: c.nome, empresa: c.empresa ?? "", email: c.email ?? "", telefone: c.telefone ?? "" })} className="min-w-0 flex-1 text-left hover:underline">
                 <span className="block truncate font-semibold">{c.empresa || c.nome}</span>

@@ -21,6 +21,7 @@ export default function ContratosPage() {
   const q = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: Contrato[] }>("/api/contratos") });
   const clientes = useQuery({ queryKey: ["clientes"], queryFn: () => api.get<{ items: Cliente[] }>("/api/clientes"), enabled: !!me.data?.isAdmin });
   const especialistas = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas"), enabled: !!me.data?.isAdmin });
+  const [busca, setBusca] = useState("");
   const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string; pre_agendar: boolean } | null>(null);
   const criar = useMutation({
     mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string; pre_agenda: { marcados: number; sem_horario: string[] } | null }>("/api/contratos", { ...f, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
@@ -35,9 +36,10 @@ export default function ContratosPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button>} />
+      {q.data && q.data.items.length > 10 && <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente, especialista ou tipo…" className="mb-3 h-10" />}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
-          {q.data.items.map((k) => (
+          {q.data.items.filter((k) => !busca || `${k.cliente_empresa ?? ""} ${k.cliente_nome} ${k.especialista_nome} ${k.tipo} ${k.status}`.toLowerCase().includes(busca.toLowerCase())).map((k) => (
             <li key={k.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
               <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: k.especialista_cor }} />
               <div className="min-w-0 flex-1">
