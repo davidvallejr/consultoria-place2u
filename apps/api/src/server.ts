@@ -18,6 +18,7 @@ import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.route
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { publicoRoutes } from "./modules/publico.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
+import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 
 export const app = new Hono();
 
@@ -45,6 +46,7 @@ panel.route("/eventos", posReuniaoRoutes); // /eventos/:id/pos, /gravacao, /plan
 panel.route("/eventos", eventosRoutes);
 panel.route("/planos", planosRoutes);
 panel.route("/tarefas", tarefasRoutes);
+panel.route("/dinamica", dinamicaRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
