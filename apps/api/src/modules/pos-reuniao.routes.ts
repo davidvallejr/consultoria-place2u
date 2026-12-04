@@ -7,7 +7,7 @@ import { body, query, notFound, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { subirGravacao } from "./gravacoes.service.ts";
-import { aprovarPlano, gerarPlano } from "./plano.service.ts";
+import { aprovarPlano, gerarPlano, lerAoVivo } from "./plano.service.ts";
 
 export const posReuniaoRoutes = new Hono();
 export const planosRoutes = new Hono();
@@ -47,6 +47,13 @@ posReuniaoRoutes.post("/:id/gravacao", async (c) => {
 posReuniaoRoutes.post("/:id/plano", async (c) => {
   const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
   return c.json(await gerarPlano(ev.id), 201);
+});
+
+/** Copiloto ao vivo: transcrição parcial → termômetro + sugestão (nada é gravado; o "Encerrar" da tela manda a transcrição inteira para /gravacao). */
+posReuniaoRoutes.post("/:id/copiloto", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  const b = await body(c, z.object({ texto: z.string().trim().min(40, "Ainda há pouca fala para ler.").max(200_000) }));
+  return c.json(await lerAoVivo(ev.id, b.texto));
 });
 
 const passo = z.object({ titulo: z.string().trim().min(1).max(120), responsavel: z.enum(["especialista", "cliente"]), prazo_dias: z.number().int().min(1).max(90).default(7) });

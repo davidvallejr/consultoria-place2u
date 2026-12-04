@@ -3,9 +3,10 @@
  * (Meet, status, mover, cancelar) e o diálogo "Marcar" que usa o motor de slots (/api/slots) para oferecer as horas livres.
  */
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Video } from "lucide-react";
+import { Sparkles, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { TIPO, TIPOS, diaDe, hora, isoSP, type Especialista, type Evento, type TipoEvento } from "@/lib/agenda";
@@ -70,6 +71,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           </div>
           {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
           {e.cliente_nome && <p><span className="text-ink-muted">Cliente: </span><b>{e.cliente_empresa ?? e.cliente_nome}</b>{e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>}
+          {!ehOcupado(e) && e.tipo === "reuniao_cliente" && e.status === "marcado" && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />Copiloto ao vivo</Link>}
           {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>
             : !ehOcupado(e) && e.tipo !== "pessoal" && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
           {podeEditar && (

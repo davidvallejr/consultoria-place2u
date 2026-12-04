@@ -90,6 +90,14 @@ async function semConflito(esp: { id: string; email_google: string }, inicio: st
   if (oc.some((o) => inicio < o.fim && fim > o.inicio)) throw conflict("Este horário já está ocupado na agenda do especialista.");
 }
 
+eventosRoutes.get("/:id", async (c) => {
+  const v = c.get("viewer");
+  const [ev] = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.id = ${c.req.param("id")}`;
+  if (!ev) throw notFound("Evento não encontrado.");
+  if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id) throw new AppError(403, "Reunião de outro especialista.");
+  return c.json(mascarar(v, ev));
+});
+
 eventosRoutes.post("/", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, criar);
