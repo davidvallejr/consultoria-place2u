@@ -14,6 +14,7 @@ import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
 import { Avatar, Badge, Button, Card, LoadError, PageHeader, Spinner } from "@/components/ui";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
+import { ContratoAssinatura } from "@/components/ContratoAssinatura";
 import { cn } from "@/lib/cn";
 
 interface Ficha {
@@ -108,6 +109,7 @@ export default function ClientePage() {
                 <div className="flex items-center gap-2"><b className="capitalize">{k.tipo}</b><Badge tone={STATUS[k.status]}>{k.status}</Badge></div>
                 <p className="mt-1 text-ink-muted">{dateRange(k.inicio, k.fim)} · {k.reunioes_por_mes} reunião(ões)/mês · {k.duracao_min} min</p>
                 <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-slate-100"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
+                <ContratoAssinatura contratoId={k.id} />
               </div>
             ))}
           </Card>

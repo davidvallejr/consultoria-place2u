@@ -18,6 +18,7 @@ import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.route
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { publicoRoutes } from "./modules/publico.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
+import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
@@ -66,12 +67,14 @@ panel.route("/contratos", contratosRoutes);
 // MFIT: ficha do cliente, diagnóstico por canal e carteira do consultor
 panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);
+panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
 panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
+app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, isAdmin: v.isAdmin }); });
 app.route("/api", panel);
 

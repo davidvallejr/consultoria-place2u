@@ -8,6 +8,7 @@ import { body, notFound, AppError } from "../lib/http.ts";
 import { requireAdmin } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
+import { configContrato } from "./contrato.service.ts";
 
 export const clientesRoutes = new Hono();
 export const contratosRoutes = new Hono();
@@ -77,7 +78,8 @@ contratosRoutes.get("/", async (c) => {
 contratosRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
   const b = await body(c, contratoSchema);
-  const { pre_agendar, ...dados } = { ...b, reunioes_por_mes: b.reunioes_por_mes ?? (b.tipo === "consultoria" ? 2 : 1) };
+  // com assinatura exigida (config do contrato), nasce "pendente" e vira ativo quando o cliente assina
+  const { pre_agendar, ...dados } = { ...b, reunioes_por_mes: b.reunioes_por_mes ?? (b.tipo === "consultoria" ? 2 : 1), status: (await configContrato()).exigir ? "pendente" : "ativo" };
   const id = await sql.begin(async (tx) => {
     const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING id`;
     // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
@@ -92,7 +94,7 @@ contratosRoutes.post("/", async (c) => {
 
 contratosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
-  const b = await body(c, z.object({ status: z.enum(["ativo", "pausado", "encerrado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional() }));
+  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
   if (!r) throw notFound("Contrato não encontrado.");

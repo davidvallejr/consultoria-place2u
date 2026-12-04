@@ -9,7 +9,8 @@ export type Evento =
   | "reuniao.sem_confirmacao"     // relativo ao início; só sai se o cliente ainda não confirmou
   | "reuniao.depois"              // relativo ao fim (+1 h): como foi, próximo passo
   | "escalacao.marcada" | "treinamento.marcado" | "gravacao.marcada"
-  | "gravacao.pendente" | "tarefa.atrasada" | "cota.parada";
+  | "gravacao.pendente" | "tarefa.atrasada" | "cota.parada"
+  | "contrato.pendente" | "contrato.assinado"; // assinatura eletrônica do contrato (portada do fork)
 
 export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }> = {
   "reuniao.marcada": { nome: "Reunião marcada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_sala", "link_cliente", "titulo"] },
@@ -24,6 +25,8 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "gravacao.pendente": { nome: "Gravação/transcrição pendente há 24 h", grupo: "Rotina", variaveis: ["consultor", "empresa", "data"] },
   "tarefa.atrasada": { nome: "Tarefas atrasadas (resumo 9h)", grupo: "Rotina", variaveis: ["consultor", "quantidade", "lista"] },
   "cota.parada": { nome: "Contrato sem reunião no mês (dia 20+)", grupo: "Rotina", variaveis: ["consultor", "empresa", "mes", "cota"] },
+  "contrato.pendente": { nome: "Contrato aguardando assinatura", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_contrato"] },
+  "contrato.assinado": { nome: "Contrato assinado", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_verificacao", "link_cliente"] },
 };
 export const DESTINOS: Record<Destino, string> = { cliente: "Cliente (WhatsApp)", consultor: "Quem conduz (WhatsApp)", participantes: "Participantes (WhatsApp)", gestor: "Gestores (WhatsApp)", discord: "Canal do Discord" };
 
@@ -92,5 +95,10 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "tarefa_atrasada", nome: "Tarefas atrasadas (quem conduz, 9h)", ativo: true, evento: "tarefa.atrasada", para: "consultor", mensagem: "⚠️ {{consultor}}: {{quantidade}} tarefa(s) atrasada(s) — {{lista}}" },
   { id: "tarefa_atrasada_discord", nome: "Tarefas atrasadas (Discord)", ativo: true, evento: "tarefa.atrasada", para: "discord", mensagem: "⚠️ {{consultor}}: {{quantidade}} tarefa(s) atrasada(s) — {{lista}}" },
   { id: "cota_parada", nome: "Contrato sem reunião no mês", ativo: true, evento: "cota.parada", para: "consultor", mensagem: "📉 {{empresa}} ainda não marcou reunião em {{mes}} ({{cota}}/mês). Mande o link do cliente." },
+  { id: "contrato_pendente_cliente", nome: "Link do contrato para assinar", ativo: true, evento: "contrato.pendente", para: "cliente",
+    mensagem: "Olá, {{cliente}}! Seu contrato de {{empresa}} com a Place2u ({{codigo}}) está pronto para assinatura: {{link_contrato}}\n\nAbra, leia e assine com o código que chega aqui no WhatsApp — ou responda *ACEITO* por aqui mesmo." },
+  { id: "contrato_assinado_cliente", nome: "Contrato assinado (cliente)", ativo: true, evento: "contrato.assinado", para: "cliente",
+    mensagem: "✅ Contrato {{codigo}} assinado, {{cliente}}! Guarde o código de verificação: {{link_verificacao}}\nSeu link para marcar reuniões e acompanhar o plano: {{link_cliente}}" },
+  { id: "contrato_assinado_consultor", nome: "Contrato assinado (consultor)", ativo: true, evento: "contrato.assinado", para: "consultor", mensagem: "✍️ {{empresa}} assinou o contrato {{codigo}}. Já está ativo na sua carteira." },
   { id: "cota_parada_discord", nome: "Contrato sem reunião no mês (Discord)", ativo: true, evento: "cota.parada", para: "discord", mensagem: "📉 {{empresa}} sem reunião em {{mes}} ({{cota}}/mês, {{consultor}})." },
 ];

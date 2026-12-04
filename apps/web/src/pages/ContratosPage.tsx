@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, Plus } from "lucide-react";
+import { Copy, FileSignature, Plus } from "lucide-react";
+import { ClausulasEditor, type Clausula } from "@/components/ClausulasEditor";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import type { Especialista } from "@/lib/agenda";
@@ -10,9 +11,11 @@ import type { Cliente } from "@/pages/ClientesPage";
 import { dayMonth, todayISO, addDays } from "@/lib/format";
 import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Textarea } from "@/components/ui";
 
-export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; status: "ativo" | "pausado" | "encerrado";
+export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; status: "pendente" | "ativo" | "pausado" | "encerrado" | "cancelado";
   cliente_nome: string; cliente_empresa: string | null; especialista_nome: string; especialista_cor: string; reunioes_mes: number; tarefas_abertas: number; link: string }
-const STATUS_TONE = { ativo: "bg-emerald-50 text-emerald-800 ring-emerald-200", pausado: "bg-amber-50 text-amber-800 ring-amber-200", encerrado: "bg-slate-100 text-slate-600 ring-slate-200" };
+const STATUS_TONE = { pendente: "bg-amber-50 text-amber-800 ring-amber-200", ativo: "bg-emerald-50 text-emerald-800 ring-emerald-200", pausado: "bg-slate-100 text-slate-700 ring-slate-200", encerrado: "bg-slate-100 text-slate-600 ring-slate-200", cancelado: "bg-coral-50 text-coral-700 ring-coral-100" };
+const STATUS_TXT: Record<string, string> = { pendente: "aguardando assinatura" };
+interface ConfigContrato { empresa: { nome: string; documento: string | null; endereco: string | null; cidade: string | null }; clausulas: Clausula[]; forma_pagamento: string | null; exigir: boolean }
 const ENTREGAVEIS_PADRAO = "Diagnóstico da conta\nPlano de 90 dias\nOtimização dos 10 anúncios principais\nRelatório mensal";
 
 export default function ContratosPage() {
@@ -22,6 +25,8 @@ export default function ContratosPage() {
   const clientes = useQuery({ queryKey: ["clientes"], queryFn: () => api.get<{ items: Cliente[] }>("/api/clientes"), enabled: !!me.data?.isAdmin });
   const especialistas = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas"), enabled: !!me.data?.isAdmin });
   const [busca, setBusca] = useState("");
+  const [modelo, setModelo] = useState<ConfigContrato | null>(null);
+  const salvarModelo = useMutation({ mutationFn: (m: ConfigContrato) => api.put("/api/contratos/config", m), onSuccess: () => { toast.success("Modelo do contrato salvo."); setModelo(null); }, onError: (e) => toast.error((e as Error).message) });
   const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string; pre_agendar: boolean } | null>(null);
   const criar = useMutation({
     mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string; pre_agenda: { marcados: number; sem_horario: string[] } | null }>("/api/contratos", { ...f, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
@@ -35,7 +40,7 @@ export default function ContratosPage() {
   const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 1, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO, pre_agendar: false });
   return (
     <div className="page py-6">
-      <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button>} />
+      <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <div className="flex gap-2"><Button variant="outline" onClick={() => api.get<ConfigContrato>("/api/contratos/config").then(setModelo).catch((e) => toast.error((e as Error).message))}><FileSignature className="h-4 w-4" />Modelo do contrato</Button><Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button></div>} />
       {q.data && q.data.items.length > 10 && <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente, consultor ou tipo…" className="mb-3 h-10" />}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
@@ -46,10 +51,10 @@ export default function ContratosPage() {
                 <div className="truncate font-semibold">{k.cliente_empresa || k.cliente_nome} <span className="font-normal text-ink-muted">· {k.tipo} · {k.especialista_nome}</span></div>
                 <div className="text-xs text-ink-muted">{dayMonth(k.inicio)} → {dayMonth(k.fim)} · {k.reunioes_mes}/{k.reunioes_por_mes} reuniões neste mês · {k.duracao_min} min · {k.tarefas_abertas} tarefa(s) aberta(s)</div>
               </div>
-              <Badge tone={STATUS_TONE[k.status]}>{k.status}</Badge>
+              <Badge tone={STATUS_TONE[k.status]}>{STATUS_TXT[k.status] ?? k.status}</Badge>
               {me.data?.isAdmin && (
                 <Select value={k.status} onChange={(e) => mudar.mutate({ id: k.id, status: e.target.value as Contrato["status"] })} className="h-9 w-32 py-0 text-sm">
-                  <option value="ativo">ativo</option><option value="pausado">pausado</option><option value="encerrado">encerrado</option>
+                  <option value="pendente">pendente</option><option value="ativo">ativo</option><option value="pausado">pausado</option><option value="encerrado">encerrado</option><option value="cancelado">cancelado</option>
                 </Select>
               )}
               <Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(k.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Link</Button>
@@ -58,6 +63,22 @@ export default function ContratosPage() {
           {!q.data.items.length && <li className="p-8 text-center text-sm text-ink-muted">Nenhum contrato ainda.</li>}
         </ul>
       )}
+      <Dialog open={!!modelo} onOpenChange={(v) => !v && setModelo(null)} title="Modelo do contrato" description="Dados da contratada e cláusulas próprias entram no contrato que o cliente assina pelo link. Modelo para revisão do advogado." size="lg"
+        footer={<><Button variant="ghost" onClick={() => setModelo(null)}>Cancelar</Button><Button loading={salvarModelo.isPending} onClick={() => modelo && salvarModelo.mutate(modelo)}>Salvar</Button></>}>
+        {modelo && (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Contratada (razão social)"><Input value={modelo.empresa.nome} onChange={(e) => setModelo({ ...modelo, empresa: { ...modelo.empresa, nome: e.target.value } })} /></Field>
+              <Field label="CNPJ"><Input value={modelo.empresa.documento ?? ""} onChange={(e) => setModelo({ ...modelo, empresa: { ...modelo.empresa, documento: e.target.value || null } })} /></Field>
+              <Field label="Endereço"><Input value={modelo.empresa.endereco ?? ""} onChange={(e) => setModelo({ ...modelo, empresa: { ...modelo.empresa, endereco: e.target.value || null } })} /></Field>
+              <Field label="Cidade (foro)"><Input value={modelo.empresa.cidade ?? ""} onChange={(e) => setModelo({ ...modelo, empresa: { ...modelo.empresa, cidade: e.target.value || null } })} /></Field>
+              <Field label="Forma de pagamento" hint="Ex.: em 6 parcelas mensais por boleto." className="sm:col-span-2"><Input value={modelo.forma_pagamento ?? ""} onChange={(e) => setModelo({ ...modelo, forma_pagamento: e.target.value || null })} /></Field>
+            </div>
+            <Switch checked={modelo.exigir} onChange={(v) => setModelo({ ...modelo, exigir: v })} label="Exigir assinatura" description="Contrato novo nasce “aguardando assinatura” e só fica ativo quando o cliente assina pelo link ou responde ACEITO no WhatsApp." />
+            <Field label="Cláusulas próprias"><ClausulasEditor value={modelo.clausulas} onChange={(c) => setModelo({ ...modelo, clausulas: c })} /></Field>
+          </div>
+        )}
+      </Dialog>
       <Dialog open={!!novo} onOpenChange={(v) => !v && setNovo(null)} title="Novo contrato"
         footer={<><Button variant="ghost" onClick={() => setNovo(null)}>Cancelar</Button><Button loading={criar.isPending} disabled={!novo?.cliente_id || !novo?.especialista_id} onClick={() => novo && criar.mutate(novo)}>Criar contrato</Button></>}>
         {novo && (

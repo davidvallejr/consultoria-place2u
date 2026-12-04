@@ -36,6 +36,10 @@ export async function aoReceber(telefone: string, texto: string, pushName: strin
   const mid = await registrarMensagem(cv.id, { direcao: "entrada", conteudo: texto, wa_id: waId });
   if (!mid) return null; // repetido
   if (!cv.cliente_id) return null; // equipe ou desconhecido: só entra na caixa, humano responde
+  // "ACEITO" / "ASSINAR CT-XXXX" do número cadastrado assina o contrato pendente (como no fork)
+  const { aceitePeloWhatsApp } = await import("./contrato.service.ts");
+  const assinatura = await aceitePeloWhatsApp(telefone, texto, waId).catch((e) => { console.error("[contrato aceite]", (e as Error).message); return null; });
+  if (assinatura) { await registrarMensagem(cv.id, { direcao: "saida", conteudo: assinatura, status: "enviada", autor_nome: "Resposta automática" }); return assinatura; }
   const acao = interpretarResposta(texto);
   if (!acao) return null;
   const [prox] = await sql<Row[]>`SELECT ev.*, e.nome AS consultor FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.cliente_id = ${cv.cliente_id} AND ev.status = 'marcado' AND ev.inicio > now() ORDER BY ev.inicio LIMIT 1`;
