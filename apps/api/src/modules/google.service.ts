@@ -1,0 +1,81 @@
+/**
+ * Google Calendar via Service Account com delegação em todo o domínio (seção 6 do PROMPT-UNICO).
+ *  - escreve impersonando GOOGLE_AGENDA_HUB (reuniões nascem no hub, com Meet);
+ *  - lê só free/busy das agendas pessoais (nunca o título).
+ * Sem GOOGLE_SA_JSON o sistema roda em MODO LOCAL: free/busy vazio, evento só no banco, meet_link nulo — e avisa no log.
+ */
+import { readFileSync } from "node:fs";
+import { google, type calendar_v3 } from "googleapis";
+import { env } from "../env.ts";
+import type { Intervalo } from "@place2u/domain";
+
+const ESCOPOS = ["https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"];
+
+let credenciais: { client_email: string; private_key: string } | null | undefined;
+function sa() {
+  if (credenciais !== undefined) return credenciais;
+  if (!env.GOOGLE_SA_JSON) { console.warn("[google] GOOGLE_SA_JSON não configurado: modo local (sem free/busy, sem Meet)."); return (credenciais = null); }
+  try { credenciais = JSON.parse(readFileSync(env.GOOGLE_SA_JSON, "utf8")); }
+  catch (e) { console.error("[google] não li o JSON da Service Account:", (e as Error).message); credenciais = null; }
+  return credenciais;
+}
+export const googleAtivo = () => !!sa();
+
+/** cliente do Calendar agindo como `usuario` (delegação em todo o domínio) */
+function calendario(usuario: string): calendar_v3.Calendar | null {
+  const c = sa();
+  if (!c) return null;
+  const auth = new google.auth.JWT({ email: c.client_email, key: c.private_key, scopes: ESCOPOS, subject: usuario });
+  return google.calendar({ version: "v3", auth });
+}
+
+// ── free/busy com cache em memória de 60 s por (email, de, ate)
+const cache = new Map<string, { em: number; v: Intervalo[] }>();
+/** Ocupados de cada e-mail (agendas pessoais + hub) entre `de` e `ate` (ISO). Falha de rede = lista vazia + log (não trava a agenda). */
+export async function freeBusy(emails: string[], de: string, ate: string): Promise<Record<string, Intervalo[]>> {
+  const out: Record<string, Intervalo[]> = Object.fromEntries(emails.map((e) => [e, []]));
+  const cal = calendario(env.GOOGLE_AGENDA_HUB);
+  if (!cal || !emails.length) return out;
+  const faltam = emails.filter((e) => { const k = `${e}|${de}|${ate}`, c = cache.get(k); if (c && Date.now() - c.em < 60_000) { out[e] = c.v; return false; } return true; });
+  if (!faltam.length) return out;
+  try {
+    const r = await cal.freebusy.query({ requestBody: { timeMin: de, timeMax: ate, timeZone: "America/Sao_Paulo", items: faltam.map((id) => ({ id })) } });
+    for (const e of faltam) {
+      const v = (r.data.calendars?.[e]?.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ inicio: b.start!, fim: b.end! }));
+      out[e] = v; cache.set(`${e}|${de}|${ate}`, { em: Date.now(), v });
+    }
+  } catch (e) { console.error("[google] freebusy:", (e as Error).message); }
+  return out;
+}
+
+export interface EventoHub { titulo: string; descricao?: string; inicio: string; fim: string; convidados: string[] }
+
+/** Cria o evento no hub com Meet e convida especialista + cliente. Modo local → null. */
+export async function criarEventoHub(ev: EventoHub): Promise<{ google_event_id: string; meet_link: string | null } | null> {
+  const cal = calendario(env.GOOGLE_AGENDA_HUB);
+  if (!cal) return null;
+  const r = await cal.events.insert({
+    calendarId: env.GOOGLE_AGENDA_HUB, conferenceDataVersion: 1, sendUpdates: "all",
+    requestBody: {
+      summary: ev.titulo, description: ev.descricao,
+      start: { dateTime: ev.inicio, timeZone: "America/Sao_Paulo" }, end: { dateTime: ev.fim, timeZone: "America/Sao_Paulo" },
+      attendees: ev.convidados.filter(Boolean).map((email) => ({ email })),
+      conferenceData: { createRequest: { requestId: `p2u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: "hangoutsMeet" } } },
+    },
+  });
+  return { google_event_id: r.data.id!, meet_link: r.data.hangoutLink ?? null };
+}
+
+export async function moverEventoHub(googleEventId: string, inicio: string, fim: string) {
+  const cal = calendario(env.GOOGLE_AGENDA_HUB);
+  if (!cal) return;
+  await cal.events.patch({ calendarId: env.GOOGLE_AGENDA_HUB, eventId: googleEventId, sendUpdates: "all",
+    requestBody: { start: { dateTime: inicio, timeZone: "America/Sao_Paulo" }, end: { dateTime: fim, timeZone: "America/Sao_Paulo" } } });
+}
+
+export async function cancelarEventoHub(googleEventId: string) {
+  const cal = calendario(env.GOOGLE_AGENDA_HUB);
+  if (!cal) return;
+  try { await cal.events.delete({ calendarId: env.GOOGLE_AGENDA_HUB, eventId: googleEventId, sendUpdates: "all" }); }
+  catch (e) { if ((e as { code?: number }).code !== 404 && (e as { code?: number }).code !== 410) throw e; } // já apagado no Google: tudo bem
+}

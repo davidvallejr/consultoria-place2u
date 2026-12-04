@@ -52,22 +52,27 @@ for (const [ci, ei, tipo, rpm] of contratos) {
 // 30 eventos espalhados de -30 a +30 dias, só em dia útil e dentro das janelas (manhã 09/10/11, tarde 14/15/16)
 const ehUtil = (d: string) => { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); return w >= 1 && w <= 5; };
 const HORAS = ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"];
-let n = 0, dia = addDaysIso(hoje, -30);
+let n = 0, idx = 0;
 const EV: string[] = [];
-while (n < 30) {
-  dia = addDaysIso(dia, 1);
+for (let dia = addDaysIso(hoje, -30); n < 30 && dia <= addDaysIso(hoje, 40); dia = addDaysIso(dia, 1)) {
   if (!ehUtil(dia)) continue;
-  for (let k = 0; k < 2 && n < 30; k++) {
-    const ei = n % 3, ci = n % 4, hora = HORAS[(n * 2 + k) % HORAS.length];
-    const tipo = n % 5 === 4 ? "gravacao" : n % 7 === 6 ? "encontro_consultoria" : n % 11 === 10 ? "interno" : "reuniao_cliente";
-    const contrato = tipo === "reuniao_cliente" ? contratos.findIndex(([c, e]) => c === ci && e === ei) : -1;
-    const titulo = tipo === "gravacao" ? `Gravação · Reels "3 erros no Mercado Livre"` : tipo === "encontro_consultoria" ? "Encontro da consultoria" : tipo === "interno" ? "Alinhamento interno" : `Reunião · ${clientes[ci][0]}`;
-    const inicio = horaSP(dia, hora), fim = new Date(new Date(inicio).getTime() + 60 * 60_000).toISOString();
-    const passado = dia < hoje;
-    const [r] = await sql`INSERT INTO eventos ${sql({ especialista_id: E[ei], tipo, titulo, inicio, fim, contrato_id: contrato >= 0 ? K[contrato] : null, cliente_id: tipo === "reuniao_cliente" ? C[ci] : null,
-      origem: tipo === "gravacao" ? "marketing" : "painel", status: passado ? "realizado" : "marcado" })} RETURNING id, contrato_id`;
-    EV.push(r.id);
-    n++;
+  idx++;
+  if (idx % 4 === 3) continue; // alguns dias úteis ficam sem nada
+  const ei = n % 3, ci = n % 4, hora = HORAS[(n * 2) % HORAS.length];
+  const tipo = n % 5 === 4 ? "gravacao" : n % 7 === 6 ? "encontro_consultoria" : n % 11 === 10 ? "interno" : "reuniao_cliente";
+  const contrato = tipo === "reuniao_cliente" ? contratos.findIndex(([c, e]) => c === ci && e === ei) : -1;
+  const titulo = tipo === "gravacao" ? `Gravação · Reels "3 erros no Mercado Livre"` : tipo === "encontro_consultoria" ? "Encontro da consultoria" : tipo === "interno" ? "Alinhamento interno" : `Reunião · ${clientes[ci][0]}`;
+  const inicio = horaSP(dia, hora), fim = new Date(new Date(inicio).getTime() + 60 * 60_000).toISOString();
+  const [r] = await sql`INSERT INTO eventos ${sql({ especialista_id: E[ei], tipo, titulo, inicio, fim, contrato_id: contrato >= 0 ? K[contrato] : null, cliente_id: tipo === "reuniao_cliente" ? C[ci] : null,
+    origem: tipo === "gravacao" ? "marketing" : "painel", status: dia < hoje ? "realizado" : "marcado" })} RETURNING id`;
+  EV.push(r.id);
+  n++;
+  // dois no mesmo dia de vez em quando (especialistas diferentes)
+  if (n % 3 === 0 && n < 30) {
+    const ej = (ei + 1) % 3, hj = HORAS[(n * 2 + 3) % HORAS.length];
+    const [r2] = await sql`INSERT INTO eventos ${sql({ especialista_id: E[ej], tipo: "reuniao_cliente", titulo: `Reunião · ${clientes[(ci + 1) % 4][0]}`, inicio: horaSP(dia, hj), fim: new Date(new Date(horaSP(dia, hj)).getTime() + 3600_000).toISOString(),
+      cliente_id: C[(ci + 1) % 4], contrato_id: K[contratos.findIndex(([c, e]) => c === (ci + 1) % 4 && e === ej)] ?? null, origem: "painel", status: dia < hoje ? "realizado" : "marcado" })} RETURNING id`;
+    EV.push(r2.id); n++;
   }
 }
 
