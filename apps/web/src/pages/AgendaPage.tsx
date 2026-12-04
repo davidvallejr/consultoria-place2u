@@ -11,7 +11,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
 import { CalendarDays, CalendarRange, Plus, Settings2, Users } from "lucide-react";
 import { useMe } from "@/lib/session";
-import { CATEGORIAS, agendaQuery, categoriaDe, diaDe, diasNoMes, mesDe, mesesEntorno, somaMes, type Agenda, type Categoria, type Evento } from "@/lib/agenda";
+import { CATEGORIAS, agendaQuery, categoriaDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Categoria, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Field, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, type MarcarInicial } from "@/components/EventoDialogs";
@@ -39,7 +39,15 @@ export default function AgendaPage() {
   const today = todayISO();
   const [celular, setCelular] = useState(() => window.innerWidth < 640);
   useEffect(() => { const f = () => setCelular(window.innerWidth < 640); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
-  const cellW = celular ? 104 : 128;
+  // ── visão e filtros: Semana (7 dias cabem na tela) × Mês (rolagem livre); horário; dias da semana; função
+  const [visao, setVisao] = useState<"semana" | "mes">(() => (localStorage.getItem("agenda-visao") as "semana" | "mes") || "mes");
+  useEffect(() => { localStorage.setItem("agenda-visao", visao); }, [visao]);
+  const [largura, setLargura] = useState(() => window.innerWidth);
+  useEffect(() => { const f = () => setLargura(window.innerWidth); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  const [horario, setHorario] = useState<{ de: string; ate: string }>({ de: "", ate: "" });
+  const [diasSemana, setDiasSemana] = useState<Set<number>>(new Set());
+  const [funcao, setFuncao] = useState<"" | "consultor" | "especialista">("");
+  const cellW = visao === "semana" ? Math.max(celular ? 44 : 96, Math.floor((largura - (celular ? 72 : 200) - 8) / 7)) : celular ? 104 : 128;
 
   // ── meses carregados (rolagem infinita)
   const alvoInicial = sp.get("de") ?? today;
@@ -64,18 +72,22 @@ export default function AgendaPage() {
   const [ocultos, setOcultos] = useOcultos();
   const [tipos, setTipos] = useState<Set<Categoria>>(new Set());
   const [ajustes, setAjustes] = useState(false);
-  const especialistas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id)), [dados.especialistas, ocultos]);
+  const especialistas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || (p as { funcao?: string }).funcao === funcao)), [dados.especialistas, ocultos, funcao]);
   const M = medidas(especialistas.length, celular);
   const colW = M.col;
   const porCelula = useMemo(() => {
     const m = new Map<string, Evento[]>();
     for (const e of dados.eventos) {
       if (tipos.size && !tipos.has(categoriaDe(e))) continue;
+      const hh = hora(e.inicio);
+      if (horario.de && hh < horario.de) continue;
+      if (horario.ate && hh >= horario.ate) continue;
+      if (diasSemana.size && !diasSemana.has(new Date(`${diaDe(e.inicio)}T12:00:00Z`).getUTCDay())) continue;
       for (const pid of [e.especialista_id, ...(e.participantes ?? [])]) { const k = `${pid}|${diaDe(e.inicio)}`; m.set(k, [...(m.get(k) ?? []), e]); }
     }
     for (const l of m.values()) l.sort((a, b) => a.inicio.localeCompare(b.inicio));
     return m;
-  }, [dados.eventos, tipos]);
+  }, [dados.eventos, tipos, horario, diasSemana]);
 
   // ── painel lateral, lista do dia e "Marcar"
   const [aberto, setAberto] = useState<Evento | null>(null);
@@ -158,6 +170,24 @@ export default function AgendaPage() {
       {tipos.size > 0 && <button type="button" className="px-2 text-xs underline" onClick={() => setTipos(new Set())}>limpar</button>}
     </div>
   );
+  const PRESETS = [["", "", "Todos"], ["06:00", "12:00", "Manhã"], ["12:00", "18:00", "Tarde"], ["18:00", "23:59", "Noite"]] as const;
+  const filtrosAtivos = (horario.de || horario.ate ? 1 : 0) + (diasSemana.size ? 1 : 0) + (funcao ? 1 : 0) + (tipos.size ? 1 : 0);
+  const filtros = (
+    <Popover>
+      <PopoverTrigger asChild><Button variant="outline" size="sm" className={cn("h-9", filtrosAtivos && "border-brand-600 text-brand-800")}><Settings2 className="h-4 w-4" />Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ""}</Button></PopoverTrigger>
+      <PopoverContent className="w-80 space-y-3 p-4 text-sm">
+        <div><p className="mb-1 text-xs font-semibold text-ink-muted">Função</p>
+          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Especialistas"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-white" : "text-ink-muted")}>{t}</button>)}</div></div>
+        <div><p className="mb-1 text-xs font-semibold text-ink-muted">Horário</p>
+          <div className="flex flex-wrap gap-1">{PRESETS.map(([de, ate, t]) => <button key={t} type="button" onClick={() => setHorario({ de, ate })} className={cn("chip h-8 px-3 text-xs", horario.de === de && horario.ate === ate && "chip-on")}>{t}</button>)}</div>
+          <div className="mt-2 flex items-center gap-2"><Input type="time" value={horario.de} onChange={(e) => setHorario({ ...horario, de: e.target.value })} className="h-9 px-2 text-xs" aria-label="De" /><span>–</span><Input type="time" value={horario.ate} onChange={(e) => setHorario({ ...horario, ate: e.target.value })} className="h-9 px-2 text-xs" aria-label="Até" /></div></div>
+        <div><p className="mb-1 text-xs font-semibold text-ink-muted">Dias da semana</p>
+          <div className="flex gap-1">{["D", "S", "T", "Q", "Q", "S", "S"].map((l, i) => { const on = diasSemana.has(i); return <button key={i} type="button" onClick={() => { const n = new Set(diasSemana); on ? n.delete(i) : n.add(i); setDiasSemana(n); }} className={cn("flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold", on ? "border-ink bg-ink text-white" : "border-line text-ink-muted")}>{l}</button>; })}</div></div>
+        <div><p className="mb-1 text-xs font-semibold text-ink-muted">Tipos</p>{filtroTipos}</div>
+        {filtrosAtivos > 0 && <button type="button" className="text-xs underline" onClick={() => { setHorario({ de: "", ate: "" }); setDiasSemana(new Set()); setFuncao(""); setTipos(new Set()); }}>limpar filtros</button>}
+      </PopoverContent>
+    </Popover>
+  );
   const seletor = dados.especialistas.length > 1 && (
     <Popover>
       <PopoverTrigger asChild><Button variant="outline" size="sm" className="h-9"><Users className="h-4 w-4" />{especialistas.length === dados.especialistas.length ? "Todos" : `${especialistas.length} de ${dados.especialistas.length}`}</Button></PopoverTrigger>
@@ -186,8 +216,8 @@ export default function AgendaPage() {
       <Dialog open={ajustes} onOpenChange={setAjustes} title="Ajustes da agenda" side>
         <div className="space-y-4 text-sm">
           <Field label="Ir para a data"><Input type="date" value="" onChange={(e) => { if (e.target.value) { irParaData(e.target.value); setAjustes(false); } }} /></Field>
-          <div>{seletor}</div>
-          <div><p className="mb-1 text-xs font-semibold text-ink-muted">Tipos</p>{filtroTipos}</div>
+          <div className="flex flex-wrap gap-2">{seletor}{filtros}</div>
+          <div className="flex rounded-full bg-canvas p-1 text-xs font-semibold">{(["semana", "mes"] as const).map((v) => <button key={v} type="button" onClick={() => setVisao(v)} className={cn("flex-1 rounded-full px-3 py-1.5", visao === v ? "bg-white shadow-card" : "text-ink-muted")}>{v === "semana" ? "Semana" : "Mês"}</button>)}</div>
           <Link to="/agenda/mes" className="block text-center font-semibold text-brand-700 underline">Visão mensal</Link>
         </div>
       </Dialog>
@@ -196,14 +226,14 @@ export default function AgendaPage() {
         <Button variant="outline" size="sm" className="h-9" onClick={goToday}><CalendarDays className="h-4 w-4" />Hoje</Button>
         <Input type="date" value="" onChange={(e) => e.target.value && irParaData(e.target.value)} className="h-9 w-40" aria-label="Ir para a data" />
         {seletor}
-        {filtroTipos}
+        {filtros}
+        <div className="flex rounded-full bg-canvas p-1 text-xs font-semibold" role="group" aria-label="Visão">
+          {(["semana", "mes"] as const).map((v) => <button key={v} type="button" onClick={() => setVisao(v)} className={cn("rounded-full px-3 py-1.5", visao === v ? "bg-white shadow-card" : "text-ink-muted hover:text-ink")}>{v === "semana" ? "Semana" : "Mês"}</button>)}
+          <Link to="/agenda/mes" className="flex items-center gap-1 rounded-full px-3 py-1.5 text-ink-muted hover:text-ink" title="Grade mensal de uma pessoa"><CalendarRange className="h-3.5 w-3.5" />Grade</Link>
+        </div>
         {carregando && <Spinner className="h-4 w-4" />}
         <div className="ml-auto flex items-center gap-2">
           {podeMarcar && <Button size="sm" className="h-9" onClick={() => setMarcar({})}><Plus className="h-4 w-4" />Marcar</Button>}
-          <div className="flex rounded-full bg-canvas p-1 text-xs font-semibold">
-            <span className="rounded-full bg-white px-3 py-1.5 shadow-card">Multi</span>
-            <Link to="/agenda/mes" className="flex items-center gap-1 rounded-full px-3 py-1.5 text-ink-muted hover:text-ink"><CalendarRange className="h-3.5 w-3.5" />Mês</Link>
-          </div>
         </div>
       </div>
 

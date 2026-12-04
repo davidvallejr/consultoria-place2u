@@ -98,6 +98,15 @@ if (ESP.length && CONS.length) {
   }
 }
 
+// rituais recorrentes (gerados pelo job/na hora)
+if (ESP.length && CONS.length) {
+  const { gerarRituais } = await import("./modules/rituais.service.ts");
+  await sql`INSERT INTO rituais (nome, tipo, dono_id, participantes, dia_semana, hora, duracao_min, periodicidade) VALUES
+    ('Formação de consultores', 'treinamento', ${E[ESP[0]]}, ${CONS.map((i) => E[i])}, 2, '09:00', 90, 'semanal'),
+    ('Reunião entre times', 'interno', ${E[ESP[0]]}, ${E.filter((_, i) => i !== ESP[0])}, 1, '08:30', 30, 'semanal')`;
+  await gerarRituais();
+}
+
 // 2 gravações com transcrição fake e 1 plano aprovado (reuniões passadas com contrato)
 const passadas = await sql<{ id: string; contrato_id: string }[]>`SELECT id, contrato_id FROM eventos WHERE status = 'realizado' AND contrato_id IS NOT NULL ORDER BY inicio DESC LIMIT 2`;
 for (const ev of passadas) {

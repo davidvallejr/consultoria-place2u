@@ -22,6 +22,7 @@ import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
 import { salaPublicRoutes } from "./modules/sala.routes.ts";
+import { rituaisRoutes } from "./modules/rituais.routes.ts";
 import { ligarSinalizacao } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
 
@@ -53,6 +54,7 @@ panel.route("/planos", planosRoutes);
 panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
 panel.route("/whatsapp", whatsappRoutes);
+panel.route("/rituais", rituaisRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
