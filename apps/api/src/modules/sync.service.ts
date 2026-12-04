@@ -70,7 +70,7 @@ async function syncAgenda(calendarId: string, especialistaFixo: string | null, p
 
 export async function syncGoogle(): Promise<{ novos: number; movidos: number; cancelados: number } | null> {
   if (!googleAtivo()) return null;
-  const especialistas = await sql<{ id: string; email_google: string }[]>`SELECT id, email_google FROM especialistas WHERE ativo`;
+  const especialistas = await sql<{ id: string; email_google: string }[]>`SELECT id, email_google FROM especialistas WHERE ativo AND email_google IS NOT NULL`;
   const porEmail = new Map(especialistas.map((e) => [e.email_google.toLowerCase(), e.id]));
   const tot = { novos: 0, movidos: 0, cancelados: 0 };
   const soma = (r: typeof tot) => { tot.novos += r.novos; tot.movidos += r.movidos; tot.cancelados += r.cancelados; };

@@ -23,9 +23,9 @@ export default function EspecialistaPage() {
   const q = useQuery({ queryKey: ["especialista", id], queryFn: () => api.get<Especialista>(`/api/especialistas/${id}`) });
   const admin = !!me.data?.isAdmin;
   const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas } | null>(null);
-  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google, telefone: q.data.telefone ?? "", cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {} }); }, [q.data, f]);
+  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {} }); }, [q.data, f]);
   const salvar = useMutation({
-    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, telefone: f?.telefone || null, senha: f?.senha || undefined } : { janelas: f?.janelas }),
+    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, email_google: f?.email_google || null, telefone: f?.telefone || null, senha: f?.senha || undefined } : { janelas: f?.janelas }),
     onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["especialista", id] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => toast.error((e as Error).message),
   });

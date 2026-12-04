@@ -28,7 +28,7 @@ especialistasRoutes.get("/:id", async (c) => {
 
 const criar = z.object({
   nome: z.string().trim().min(2).max(120),
-  email_google: z.string().trim().toLowerCase().email("E-mail inválido."),
+  email_google: z.string().trim().toLowerCase().email("E-mail inválido.").nullable(),
   /** WhatsApp para lembretes (DDD + número) */
   telefone: z.string().trim().max(30).nullable().optional(),
   cor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex (#rrggbb)").default("#0d607d"),

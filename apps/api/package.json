@@ -8,7 +8,8 @@
     "start": "node dist/server.js",
     "build": "esbuild src/server.ts src/migrate-cli.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --packages=external --sourcemap",
     "migrate": "tsx --env-file=../../.env src/migrate-cli.ts",
-    "seed:demo": "tsx --env-file=../../.env src/seed-demo.ts"
+    "seed:demo": "tsx --env-file=../../.env src/seed-demo.ts",
+    "importar:notion": "tsx --env-file=../../.env src/importar-notion.ts"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

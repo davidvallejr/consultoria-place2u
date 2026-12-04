@@ -33,7 +33,7 @@ export const DIAS: { key: DiaSemana; label: string }[] = [
 export interface Faixa { ini: string; fim: string; tipos: TipoEvento[] }
 export type Janelas = Partial<Record<DiaSemana, Faixa[]>>;
 
-export interface Especialista { id: string; nome: string; email_google: string; telefone: string | null; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
+export interface Especialista { id: string; nome: string; email_google: string | null; telefone: string | null; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
 export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;

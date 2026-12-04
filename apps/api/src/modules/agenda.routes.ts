@@ -33,10 +33,10 @@ function mascarar(v: Viewer, ev: Row) {
 }
 
 /** Ocupados do especialista no período: eventos marcados do sistema + free/busy do Google (agenda pessoal). */
-async function ocupadosDe(esp: { id: string; email_google: string }, de: string, ate: string, ignorar?: string): Promise<Intervalo[]> {
+async function ocupadosDe(esp: { id: string; email_google: string | null }, de: string, ate: string, ignorar?: string): Promise<Intervalo[]> {
   const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${esp.id} AND status = 'marcado' AND inicio < ${ate} AND fim > ${de} ${ignorar ? sql`AND id <> ${ignorar}` : sql``}`;
-  const fb = await freeBusy([esp.email_google], de, ate);
-  return [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(fb[esp.email_google] ?? [])];
+  const fb = esp.email_google ? await freeBusy([esp.email_google], de, ate) : {};
+  return [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(esp.email_google ? fb[esp.email_google] ?? [] : [])];
 }
 
 // ── GET /api/agenda?de=AAAA-MM-01&dias=31 → { especialistas, eventos }
@@ -49,7 +49,7 @@ agendaRoutes.get("/", async (c) => {
   const ids = especialistas.map((e) => e.id);
   const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.especialista_id = ANY(${ids}) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
   // agenda pessoal do Google: só livre/ocupado, como chip cinza "Ocupado" (sem id no banco → id sintético)
-  const fb = await freeBusy(especialistas.map((e) => e.email_google), deIso, ateIso);
+  const fb = await freeBusy(especialistas.map((e) => e.email_google).filter(Boolean), deIso, ateIso);
   const busy: Row[] = especialistas.flatMap((e) => (fb[e.email_google] ?? [])
     .filter((b) => !eventos.some((x) => x.especialista_id === e.id && new Date(x.inicio).toISOString() === b.inicio && new Date(x.fim).toISOString() === b.fim))
     .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null })));
@@ -85,7 +85,7 @@ function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento) {
   throw new AppError(403, v.papel === "marketing" ? "Marketing só marca gravações." : "Você só mexe na sua própria agenda.");
 }
 
-async function semConflito(esp: { id: string; email_google: string }, inicio: string, fim: string, ignorar?: string) {
+async function semConflito(esp: { id: string; email_google: string | null }, inicio: string, fim: string, ignorar?: string) {
   const oc = await ocupadosDe(esp, inicio, fim, ignorar);
   if (oc.some((o) => inicio < o.fim && fim > o.inicio)) throw conflict("Este horário já está ocupado na agenda do especialista.");
 }
@@ -102,7 +102,7 @@ eventosRoutes.post("/", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, criar);
   podeMexer(v, b.especialista_id, b.tipo);
-  const [esp] = await sql<{ id: string; nome: string; email_google: string }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
+  const [esp] = await sql<{ id: string; nome: string; email_google: string | null }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
   if (!esp) throw notFound("Especialista não encontrado.");
   // contrato informado → cliente, duração e cota vêm dele
   const [k] = b.contrato_id ? await sql<Row[]>`SELECT * FROM contratos WHERE id = ${b.contrato_id}` : [];
