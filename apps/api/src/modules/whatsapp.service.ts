@@ -43,6 +43,22 @@ export async function conectarWhatsApp(): Promise<void> {
   let jaConectou = false;
   sessao = s;
   sock.ev.on("creds.update", saveCreds);
+  // mensagens recebidas: entram na caixa (conversa pelo número de cadastro) e podem ter resposta automática
+  sock.ev.on("messages.upsert", async (ev: any) => {
+    if (ev.type !== "notify") return;
+    for (const m of ev.messages ?? []) {
+      try {
+        const jid: string = m.key?.remoteJid ?? "";
+        if (!jid || m.key?.fromMe || !jid.endsWith("@s.whatsapp.net")) continue; // grupos, status e ecos ficam de fora
+        const texto: string = m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? m.message?.imageMessage?.caption ?? "";
+        const fone = (m.key?.senderPn ?? jid).split("@")[0].split(":")[0].replace(/\D/g, "");
+        if (!fone) continue;
+        const { aoReceber } = await import("./conversas.service.ts");
+        const resposta = await aoReceber(fone, texto || "(mídia)", m.pushName ?? null, m.key?.id ?? null);
+        if (resposta) await sock.sendMessage(jid, { text: resposta });
+      } catch (e) { console.error("[whatsapp entrada]", (e as Error).message); }
+    }
+  });
   sock.ev.on("connection.update", async (u: any) => {
     if (u.qr) { s.status = "qr"; s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }); }
     if (u.connection === "open") {

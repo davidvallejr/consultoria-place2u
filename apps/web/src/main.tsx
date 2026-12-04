@@ -27,6 +27,8 @@ const CopilotoPage = lazy(() => import("@/pages/CopilotoPage"));
 const SalaPage = lazy(() => import("@/pages/SalaPage"));
 const EscalarPage = lazy(() => import("@/pages/EscalarPage"));
 const RituaisPage = lazy(() => import("@/pages/RituaisPage"));
+const AutomacoesPage = lazy(() => import("@/pages/AutomacoesPage"));
+const MensagensPage = lazy(() => import("@/pages/MensagensPage"));
 const GravarPage = lazy(() => import("@/pages/GravarPage"));
 const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
@@ -50,6 +52,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="gravar" element={<GravarPage />} />
               <Route path="escalar" element={<EscalarPage />} />
               <Route path="rituais" element={<RituaisPage />} />
+              <Route path="mensagens" element={<MensagensPage />} />
+              <Route path="automacoes" element={<AutomacoesPage />} />
               <Route path="dinamica" element={<DinamicaPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />

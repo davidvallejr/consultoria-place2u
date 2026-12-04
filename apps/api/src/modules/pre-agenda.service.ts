@@ -7,7 +7,7 @@
 import { addDaysIso, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { criarEventoHub, freeBusy } from "./google.service.ts";
-import { avisarEvento } from "./avisos.service.ts";
+import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 
 type Row = Record<string, any>;
@@ -48,7 +48,7 @@ export async function preAgendarEncontros(contratoId: string, criadoPor: string 
       const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio: s.inicio, fim: s.fim, convidados: [k.email_google, k.cliente_email].filter(Boolean) });
       if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
     } catch (e) { console.error("[google] pré-agenda:", (e as Error).message); }
-    void avisarEvento(ev.id, "marcada", "painel");
+    void emitir("reuniao.marcada", ev.id);
   }
   return { marcados, sem_horario: sem };
 }

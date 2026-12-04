@@ -11,7 +11,7 @@ import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
-import { avisarEvento } from "./avisos.service.ts";
+import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 
 export const publicoRoutes = new Hono();
@@ -100,7 +100,7 @@ publicoRoutes.post("/c/:token/marcar", rateLimit("publico-marcar", 10, 10 * 60_0
     const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [k.email_google, cliente.email].filter(Boolean) });
     if (g) { meet_link = g.meet_link; await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`; }
   } catch (e) { console.error("[google] marcar (cliente):", (e as Error).message); }
-  void avisarEvento(ev.id, "marcada", "cliente");
+  void emitir("reuniao.marcada", ev.id);
   return c.json({ id: ev.id, inicio, fim, meet_link, link_sala: linkSala(ev.sala) }, 201);
 });
 
@@ -117,7 +117,7 @@ publicoRoutes.post("/c/:token/remarcar/:eventoId", rateLimit("publico-remarcar",
   if (ev.google_event_id) { try { await moverEventoHub(ev.google_event_id, inicio, fim); } catch (e) { console.error("[google] remarcar:", (e as Error).message); } }
   await sql`UPDATE eventos SET inicio = ${inicio}, fim = ${fim}, confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "remarcar", antes: { inicio: ev.inicio }, depois: { inicio } });
-  void avisarEvento(ev.id, "remarcada", "cliente");
+  void emitir("reuniao.remarcada", ev.id);
   return c.json({ ok: true, inicio, fim });
 });
 
@@ -140,6 +140,6 @@ publicoRoutes.delete("/c/:token/reuniao/:eventoId", async (c) => {
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id).catch((e) => console.error("[google] cancelar:", (e as Error).message));
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
-  void avisarEvento(ev.id, "cancelada", "cliente");
+  void emitir("reuniao.cancelada", ev.id);
   return c.json({ ok: true });
 });

@@ -55,46 +55,30 @@ export function textoEvento(acao: "marcada" | "remarcada" | "cancelada" | "lembr
   return `${cab}: ${quem(ev)}\n${fmt(ev.inicio)}${link ? `\nEntrar: ${link}` : ""}`;
 }
 
-/** Aviso imediato quando um evento muda (chamado pelas rotas). */
-export async function avisarEvento(eventoId: string, acao: "marcada" | "remarcada" | "cancelada", porQuem: "cliente" | "painel" | "marketing") {
-  const [ev] = await sql<Row[]>`SELECT ${EV} FROM ${FROM} WHERE ev.id = ${eventoId}`;
-  if (!ev) return;
-  const texto = `${textoEvento(acao, ev)}\n(${porQuem === "cliente" ? "pelo cliente" : porQuem === "marketing" ? "pelo Marketing" : "pelo painel"})`;
-  // especialista sempre; cliente só quando não foi ele que mexeu; Discord sempre
-  await avisar(`${acao}:${ev.id}:${new Date(ev.inicio).getTime()}`, texto, { discord: true, whatsapp: [ev.especialista_fone, porQuem === "cliente" ? null : ev.cliente_fone] });
-}
-
-// ── rodada (job)
+// ── rodada (job): lembretes e marcações agora saem da fila de automações; aqui ficam as rotinas (texto editável em /automacoes) e os jobs com erro
 export async function rodadaAvisos() {
-  const agora = Date.now();
-  // lembretes: 24 h antes (janela 23–24 h) e 1 h antes (janela 0–60 min) — a chave garante um por evento
-  for (const [chave, acao, deMs, ateMs] of [["l24", "lembrete 24h", 23 * 3600_000, 24 * 3600_000], ["l1", "lembrete 1h", 0, 60 * 60_000]] as const) {
-    const evs = await sql<Row[]>`SELECT ${EV} FROM ${FROM} WHERE ev.status = 'marcado' AND ev.tipo <> 'pessoal' AND ev.inicio > ${new Date(agora + deMs)} AND ev.inicio <= ${new Date(agora + ateMs)}`;
-    for (const ev of evs) await avisar(`${chave}:${ev.id}`, textoEvento(acao, ev), { discord: true, whatsapp: [ev.especialista_fone, ev.cliente_fone] });
-  }
-  // gravação aguardando há mais de 24 h → especialista precisa subir o arquivo
+  const { emitirRotina } = await import("./automacao.service.ts");
+  // gravação aguardando há mais de 24 h → quem conduz
   const grav = await sql<Row[]>`SELECT ${EV} FROM ${FROM} JOIN gravacoes g ON g.evento_id = ev.id WHERE g.status IN ('aguardando','falhou') AND g.criado_em < now() - interval '24 hours'`;
-  for (const ev of grav) await avisar(`grav:${ev.id}`, `🎙️ Sem gravação/transcrição da reunião ${quem(ev)} (${fmt(ev.inicio)}). Suba o arquivo ou cole a transcrição no painel.`, { discord: true, whatsapp: [ev.especialista_fone] });
+  for (const ev of grav) await emitirRotina("gravacao.pendente", `grav:${ev.id}`, { consultor: ev.especialista, empresa: ev.empresa || ev.cliente || "", data: fmt(ev.inicio) }, { consultor: [{ fone: telefoneWhats(ev.especialista_fone), nome: ev.especialista }] });
   const hoje = todaySP();
   if (horaSPAgora() === 9) {
-    // 9h: tarefas atrasadas por especialista
     const atr = await sql<Row[]>`SELECT e.id, e.nome, e.telefone, count(*)::int AS n, string_agg(t.titulo || ' (' || coalesce(cl.empresa, cl.nome) || ', ' || to_char(t.prazo, 'DD/MM') || ')', '; ' ORDER BY t.prazo) AS lista
       FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
       WHERE t.status = 'aberta' AND t.responsavel = 'especialista' AND t.prazo < ${hoje} GROUP BY e.id, e.nome, e.telefone`;
-    for (const a of atr) await avisar(`atraso:${a.id}:${hoje}`, `⚠️ ${a.nome}: ${a.n} tarefa(s) atrasada(s) — ${a.lista}`, { discord: true, whatsapp: [a.telefone] });
-    // dia 20+: contrato ativo sem reunião marcada no mês
+    for (const a of atr) await emitirRotina("tarefa.atrasada", `atraso:${a.id}:${hoje}`, { consultor: a.nome, quantidade: a.n, lista: a.lista }, { consultor: [{ fone: telefoneWhats(a.telefone), nome: a.nome }] });
     if (Number(hoje.slice(8, 10)) >= 20) {
       const mes = hoje.slice(0, 7);
-      const sem = await sql<Row[]>`SELECT k.id, coalesce(cl.empresa, cl.nome) AS cliente, cl.telefone AS cliente_fone, e.nome AS especialista, e.telefone, k.reunioes_por_mes
+      const sem = await sql<Row[]>`SELECT k.id, coalesce(cl.empresa, cl.nome) AS cliente, e.nome AS especialista, e.telefone, k.reunioes_por_mes
         FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
         WHERE k.status = 'ativo' AND k.reunioes_por_mes > 0 AND k.inicio <= ${hoje} AND k.fim >= ${hoje}
           AND NOT EXISTS (SELECT 1 FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' AND to_char(ev.inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes})`;
-      for (const k of sem) await avisar(`cota:${k.id}:${mes}`, `📉 ${k.cliente} ainda não marcou reunião em ${mes.slice(5)}/${mes.slice(0, 4)} (${k.reunioes_por_mes}/mês com ${k.especialista}).`, { discord: true, whatsapp: [k.telefone] });
+      for (const k of sem) await emitirRotina("cota.parada", `cota:${k.id}:${mes}`, { consultor: k.especialista, empresa: k.cliente, mes: `${mes.slice(5)}/${mes.slice(0, 4)}`, cota: k.reunioes_por_mes }, { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.especialista }] });
     }
   }
-  // job com erro → Discord
-  const jobs = await sql<Row[]>`SELECT job, iniciado_em, erro FROM job_runs WHERE status = 'erro' AND job <> 'avisos'`;
+  // job com erro → Discord (direto, sem fluxo)
+  const jobs = await sql<Row[]>`SELECT job, iniciado_em, erro FROM job_runs WHERE status = 'erro' AND job NOT IN ('avisos','automacoes')`;
   for (const j of jobs) await avisar(`job:${j.job}:${new Date(j.iniciado_em).getTime()}`, `🛑 Job ${j.job} falhou: ${j.erro}`, { discord: true });
-  // limpeza: avisos com mais de 60 dias
   await sql`DELETE FROM avisos WHERE criado_em < ${addDaysIso(hoje, -60)}`;
+  await sql`DELETE FROM fila WHERE status <> 'agendado' AND criado_em < ${addDaysIso(hoje, -60)}`;
 }

@@ -23,6 +23,8 @@ import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
 import { salaPublicRoutes } from "./modules/sala.routes.ts";
 import { rituaisRoutes } from "./modules/rituais.routes.ts";
+import { automacoesRoutes, conversasRoutes } from "./modules/automacoes.routes.ts";
+import { garantirPadrao } from "./modules/automacao.service.ts";
 import { ligarSinalizacao } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
 
@@ -55,6 +57,8 @@ panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
 panel.route("/whatsapp", whatsappRoutes);
 panel.route("/rituais", rituaisRoutes);
+panel.route("/automacoes", automacoesRoutes);
+panel.route("/conversas", conversasRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
@@ -81,6 +85,7 @@ app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
 
 if (process.env.VITEST !== "true") {
   await migrate();
+  await garantirPadrao(); // fluxos de automação padrão (editáveis em /automacoes)
   const servidor = serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST ?? (isProd ? "0.0.0.0" : "127.0.0.1") }, (i) => console.log(`API Agenda Place2u em http://${i.address}:${i.port}`));
   ligarSinalizacao(servidor as unknown as HttpServer); // PlaceMeet nativo (WebRTC ponto a ponto) quando não há LiveKit
   if (env.JOBS_ENABLED === "true") { startScheduler(); religarWhatsApp(); }

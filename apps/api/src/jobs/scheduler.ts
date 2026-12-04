@@ -9,12 +9,14 @@ import { syncGoogle } from "../modules/sync.service.ts";
 import { buscarGravacoes } from "../modules/gravacoes.service.ts";
 import { rodadaAvisos } from "../modules/avisos.service.ts";
 import { gerarRituais } from "../modules/rituais.service.ts";
+import { processarFila } from "../modules/automacao.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
 const JOBS: Job[] = [
   { name: "sync-google", everyMs: 5 * 60_000, run: () => syncGoogle() }, // o que foi criado/movido direto no hub do Google vira evento aqui
   { name: "gravacoes", everyMs: 15 * 60_000, run: () => buscarGravacoes() }, // reunião passada → gravação/transcrição do Meet, ou "aguardando" (upload manual)
+  { name: "automacoes", everyMs: 30_000, run: () => processarFila(30) }, // fila de envios (WhatsApp/Discord) das automações
   { name: "avisos", everyMs: 5 * 60_000, run: () => rodadaAvisos() }, // WhatsApp/Discord: lembretes 24 h e 1 h, gravação pendente, atrasos (9h), cota parada, job com erro
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; } },

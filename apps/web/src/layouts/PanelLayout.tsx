@@ -27,6 +27,7 @@ function gruposDe(me: Me): Grupo[] {
   const g: Grupo[] = [{ id: "hoje", label: "Hoje", to: "/hoje", abas: [{ to: "/hoje", label: "Hoje", end: true }] }, { id: "agenda", label: "Agenda", to: "/agenda", abas: agenda }];
   if (!mkt) g.push({ id: "clientes", label: "Clientes", to: clientes[0].to, abas: clientes });
   if (equipe.length) g.push({ id: "equipe", label: "Equipe", to: equipe[0].to, abas: equipe });
+  if (!mkt) { const m: Aba[] = [{ to: "/mensagens", label: "Caixa de entrada" }]; if (admin) m.push({ to: "/automacoes", label: "Automações" }); g.push({ id: "mensagens", label: "Mensagens", to: "/mensagens", abas: m }); }
   return g;
 }
 

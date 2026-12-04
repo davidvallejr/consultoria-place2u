@@ -10,7 +10,7 @@ import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
-import { avisarEvento } from "./avisos.service.ts";
+import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 
 export const agendaRoutes = new Hono();
@@ -138,7 +138,7 @@ eventosRoutes.post("/", async (c) => {
     const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), b.tipo === "reuniao_cliente" || b.tipo === "escalacao" ? cli?.email : null].filter(Boolean) as string[] });
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
-  void avisarEvento(ev.id, "marcada", origem);
+  void emitir(b.tipo === "escalacao" ? "escalacao.marcada" : b.tipo === "treinamento" ? "treinamento.marcado" : b.tipo === "gravacao" ? "gravacao.marcada" : "reuniao.marcada", ev.id);
   return c.json({ id: ev.id, sala: ev.sala, link: linkSala(ev.sala), aviso }, 201);
 });
 
@@ -164,8 +164,8 @@ eventosRoutes.patch("/:id", async (c) => {
   if (b.status === "cancelado" && ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET ${sql(campos)} WHERE id = ${ev.id}`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "editar", antes: { inicio: ev.inicio, fim: ev.fim, status: ev.status }, depois: b });
-  if (b.status === "cancelado") void avisarEvento(ev.id, "cancelada", "painel");
-  else if (campos.inicio) void avisarEvento(ev.id, "remarcada", "painel");
+  if (b.status === "cancelado") void emitir("reuniao.cancelada", ev.id);
+  else if (campos.inicio) void emitir("reuniao.remarcada", ev.id);
   return c.json({ ok: true });
 });
 
@@ -178,6 +178,6 @@ eventosRoutes.delete("/:id", async (c) => {
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
-  void avisarEvento(ev.id, "cancelada", v.papel === "marketing" ? "marketing" : "painel");
+  void emitir("reuniao.cancelada", ev.id);
   return c.json({ ok: true });
 });
