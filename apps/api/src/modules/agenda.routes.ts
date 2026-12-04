@@ -21,7 +21,7 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo`;
+  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** quais especialistas este usuário enxerga (especialista: só a própria linha) */
@@ -46,14 +46,14 @@ agendaRoutes.get("/", async (c) => {
   const q = query(c, z.object({ de: date, dias: z.coerce.number().int().min(1).max(62).default(31) }));
   const ate = addDaysIso(q.de, q.dias);
   const deIso = horaSP(q.de, "00:00"), ateIso = horaSP(ate, "00:00");
-  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao FROM especialistas e WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
+  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao, e.canais FROM especialistas e WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
   const ids = especialistas.map((e) => e.id);
   const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE (ev.especialista_id = ANY(${ids}) OR ev.participantes && ${ids}::uuid[]) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
   // agenda pessoal do Google: só livre/ocupado, como chip cinza "Ocupado" (sem id no banco → id sintético)
   const fb = await freeBusy(especialistas.map((e) => e.email_google).filter(Boolean), deIso, ateIso);
   const busy: Row[] = especialistas.flatMap((e) => (fb[e.email_google] ?? [])
     .filter((b) => !eventos.some((x) => x.especialista_id === e.id && new Date(x.inicio).toISOString() === b.inicio && new Date(x.fim).toISOString() === b.fim))
-    .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null })));
+    .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null, contrato_canais: [] })));
   return c.json({ de: q.de, ate, especialistas, eventos: [...eventos, ...busy].map((e) => mascarar(v, e)) });
 });
 

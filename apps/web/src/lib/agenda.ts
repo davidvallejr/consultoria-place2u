@@ -39,12 +39,14 @@ export const DIAS: { key: DiaSemana; label: string }[] = [
 export interface Faixa { ini: string; fim: string; tipos: TipoEvento[] }
 export type Janelas = Partial<Record<DiaSemana, Faixa[]>>;
 
-export interface Especialista { id: string; nome: string; email_google: string | null; telefone: string | null; funcao: Funcao; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
+export type Canal = "ML" | "SHO" | "AMZ" | "TTK" | "Legacy";
+export const CANAIS: { value: Canal; label: string }[] = [{ value: "ML", label: "Mercado Livre" }, { value: "SHO", label: "Shopee" }, { value: "AMZ", label: "Amazon" }, { value: "TTK", label: "TikTok" }, { value: "Legacy", label: "Legacy" }];
+export interface Especialista { id: string; nome: string; email_google: string | null; telefone: string | null; funcao: Funcao; canais: Canal[]; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
 export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;
   origem: "painel" | "cliente" | "marketing" | "google_sync" | "google_busy"; status: "marcado" | "realizado" | "cancelado" | "faltou";
-  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; sala: string | null; participantes?: string[];
+  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; contrato_canais?: Canal[] | null; sala: string | null; participantes?: string[];
 }
 
 /** "HH:mm" em São Paulo */
@@ -60,5 +62,5 @@ export const somaMes = (m: string, n: number) => { const [y, mo] = m.split("-").
 export const diasNoMes = (m: string) => Math.round((Date.parse(`${somaMes(m, 1)}T00:00:00Z`) - Date.parse(`${m}T00:00:00Z`)) / 86400000);
 export const mesesEntorno = (d: string) => [-1, 0, 1, 2].map((n) => somaMes(mesDe(d), n));
 
-export interface Agenda { de: string; ate: string; especialistas: Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao">[]; eventos: Evento[] }
+export interface Agenda { de: string; ate: string; especialistas: Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao" | "canais">[]; eventos: Evento[] }
 export const agendaQuery = (m: string) => ({ queryKey: ["agenda", m], queryFn: () => import("@/lib/api").then(({ api }) => api.get<Agenda>(`/api/agenda?de=${m}&dias=${diasNoMes(m)}`)), refetchInterval: 60_000, staleTime: 30_000 });

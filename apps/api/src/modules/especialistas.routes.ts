@@ -13,7 +13,7 @@ const faixa = z.object({ ini: hhmm, fim: hhmm, tipos: z.array(z.enum(TIPOS_EVENT
   .refine((f) => f.ini < f.fim, "a faixa precisa terminar depois de começar");
 export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => [d, z.array(faixa).max(6).optional()])) as Record<(typeof DIAS_SEMANA)[number], z.ZodOptional<z.ZodArray<typeof faixa>>>);
 
-const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email`;
+const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email`;
 
 especialistasRoutes.get("/", async (c) => {
   const rows = await sql`SELECT ${COLS} FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
@@ -31,6 +31,8 @@ const criar = z.object({
   email_google: z.string().trim().toLowerCase().email("E-mail inválido.").nullable(),
   /** consultor atende o cliente; especialista recebe escalação e dá treinamento */
   funcao: z.enum(["consultor", "especialista"]).default("consultor"),
+  /** squads: canais que atende (ML, SHO, AMZ, TTK, Legacy) */
+  canais: z.array(z.enum(["ML", "SHO", "AMZ", "TTK", "Legacy"])).max(5).default([]),
   /** WhatsApp para lembretes (DDD + número) */
   telefone: z.string().trim().max(30).nullable().optional(),
   cor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex (#rrggbb)").default("#0d607d"),
@@ -51,7 +53,7 @@ especialistasRoutes.post("/", async (c) => {
         ON CONFLICT (email) DO UPDATE SET nome = EXCLUDED.nome, senha_hash = EXCLUDED.senha_hash RETURNING id`;
       usuario_id = u.id;
     }
-    const [e] = await tx`INSERT INTO especialistas ${tx({ nome: b.nome, email_google: b.email_google, telefone: b.telefone ?? null, funcao: b.funcao, cor: b.cor, foto_url: b.foto_url ?? null, ordem: b.ordem, janelas: tx.json(b.janelas as never), usuario_id })} RETURNING id`;
+    const [e] = await tx`INSERT INTO especialistas ${tx({ nome: b.nome, email_google: b.email_google, telefone: b.telefone ?? null, funcao: b.funcao, canais: b.canais, cor: b.cor, foto_url: b.foto_url ?? null, ordem: b.ordem, janelas: tx.json(b.janelas as never), usuario_id })} RETURNING id`;
     await audit(tx, { userId: v.userId, entidade: "especialista", entidadeId: e.id, acao: "criar", depois: b });
     return e.id as string;
   });

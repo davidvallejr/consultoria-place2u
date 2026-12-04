@@ -71,6 +71,8 @@ for (const r of linhas) {
     contratos++;
   }
 }
+// squads: quem ainda não tem canais recebe os canais dos próprios contratos
+await sql`UPDATE especialistas e SET canais = sub.c FROM (SELECT k.especialista_id, array_agg(DISTINCT x ORDER BY x) AS c FROM contratos k, unnest(k.canais) x GROUP BY 1) sub WHERE sub.especialista_id = e.id AND e.canais = '{}'`;
 console.log(`importados: ${clientes} clientes, ${contratos} contratos.`);
 
 // ── Consultoria: páginas "Consultoria - Clientes / Ativos" (data/notion-consultoria-ativos.json, extraído página a página).
