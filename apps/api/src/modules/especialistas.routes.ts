@@ -1,0 +1,79 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { DIAS_SEMANA, TIPOS_EVENTO } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { body, notFound, AppError } from "../lib/http.ts";
+import { hashPassword, requireAdmin } from "../lib/auth.ts";
+import { audit } from "../lib/audit.ts";
+
+export const especialistasRoutes = new Hono();
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora inválida (HH:mm)");
+const faixa = z.object({ ini: hhmm, fim: hhmm, tipos: z.array(z.enum(TIPOS_EVENTO as [string, ...string[]])).min(1, "escolha ao menos um tipo") })
+  .refine((f) => f.ini < f.fim, "a faixa precisa terminar depois de começar");
+export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => [d, z.array(faixa).max(6).optional()])) as Record<(typeof DIAS_SEMANA)[number], z.ZodOptional<z.ZodArray<typeof faixa>>>);
+
+const COLS = sql`e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email`;
+
+especialistasRoutes.get("/", async (c) => {
+  const rows = await sql`SELECT ${COLS} FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id ORDER BY e.ordem, e.nome`;
+  return c.json({ items: rows });
+});
+
+especialistasRoutes.get("/:id", async (c) => {
+  const [e] = await sql`SELECT ${COLS} FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.id = ${c.req.param("id")}`;
+  if (!e) throw notFound("Especialista não encontrado.");
+  return c.json(e);
+});
+
+const criar = z.object({
+  nome: z.string().trim().min(2).max(120),
+  email_google: z.string().trim().toLowerCase().email("E-mail inválido."),
+  cor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex (#rrggbb)").default("#0d607d"),
+  foto_url: z.string().url().nullable().optional(),
+  ordem: z.number().int().min(0).max(999).default(0),
+  janelas: janelasSchema.default({}),
+  /** senha de acesso ao painel (cria o usuário com papel especialista; o login é o próprio e-mail do Google) */
+  senha: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200).optional(),
+});
+
+especialistasRoutes.post("/", async (c) => {
+  const v = c.get("viewer"); requireAdmin(v);
+  const b = await body(c, criar);
+  const id = await sql.begin(async (tx) => {
+    let usuario_id: string | null = null;
+    if (b.senha) {
+      const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${b.email_google}, ${b.nome}, ${await hashPassword(b.senha)}, 'especialista')
+        ON CONFLICT (email) DO UPDATE SET nome = EXCLUDED.nome, senha_hash = EXCLUDED.senha_hash RETURNING id`;
+      usuario_id = u.id;
+    }
+    const [e] = await tx`INSERT INTO especialistas ${tx({ nome: b.nome, email_google: b.email_google, cor: b.cor, foto_url: b.foto_url ?? null, ordem: b.ordem, janelas: tx.json(b.janelas as never), usuario_id })} RETURNING id`;
+    await audit(tx, { userId: v.userId, entidade: "especialista", entidadeId: e.id, acao: "criar", depois: b });
+    return e.id as string;
+  });
+  return c.json({ id }, 201);
+});
+
+especialistasRoutes.patch("/:id", async (c) => {
+  const v = c.get("viewer");
+  const id = c.req.param("id");
+  // o especialista só mexe nas próprias janelas; o resto é do gestor
+  const souEu = v.especialistaId === id;
+  if (!v.isAdmin && !souEu) throw new AppError(403, "Você só pode editar a sua própria agenda.");
+  const b = await body(c, v.isAdmin ? criar.partial().extend({ ativo: z.boolean().optional() }) : z.object({ janelas: janelasSchema }));
+  const [antes] = await sql`SELECT * FROM especialistas WHERE id = ${id}`;
+  if (!antes) throw notFound("Especialista não encontrado.");
+  await sql.begin(async (tx) => {
+    const { senha, janelas, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
+    const campos: Record<string, unknown> = { ...resto };
+    if (janelas) campos.janelas = tx.json(janelas as never);
+    if (senha) {
+      const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${resto.email_google ?? antes.email_google}, ${resto.nome ?? antes.nome}, ${await hashPassword(senha)}, 'especialista')
+        ON CONFLICT (email) DO UPDATE SET senha_hash = EXCLUDED.senha_hash, ativo = true RETURNING id`;
+      campos.usuario_id = u.id;
+    }
+    if (Object.keys(campos).length) await tx`UPDATE especialistas SET ${tx(campos)} WHERE id = ${id}`;
+    await audit(tx, { userId: v.userId, entidade: "especialista", entidadeId: id, acao: "editar", antes: { janelas: antes.janelas }, depois: { ...resto, janelas } });
+  });
+  return c.json({ ok: true });
+});

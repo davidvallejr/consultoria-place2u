@@ -1,0 +1,89 @@
+/** Dados de demonstração (só desenvolvimento): 3 especialistas, 4 clientes, 5 contratos, 30 eventos em 2 meses, 2 gravações e 1 plano aprovado. */
+import { addDaysIso, horaSP, todaySP, type Janelas } from "@place2u/domain";
+import { sql } from "./db.ts";
+import { migrate } from "./migrate.ts";
+import { hashPassword } from "./lib/auth.ts";
+
+await migrate(() => {});
+const [existe] = await sql`SELECT 1 FROM especialistas LIMIT 1`;
+if (existe) { console.log("demo já existe"); await sql.end(); process.exit(0); }
+
+const SENHA = "place2u2026"; // ponytail: senha única de demonstração, impressa no final
+const senha_hash = await hashPassword(SENHA);
+const usuario = async (email: string, nome: string, papel: string) =>
+  (await sql`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${email}, ${nome}, ${senha_hash}, ${papel}) RETURNING id`)[0].id as string;
+await usuario("david@place2u.com.br", "David Valle", "admin");
+await usuario("marketing@place2u.com.br", "Marketing", "marketing");
+
+const manha = (tipos: string[]) => ({ ini: "09:00", fim: "12:00", tipos });
+const tarde = (tipos: string[]) => ({ ini: "14:00", fim: "18:00", tipos });
+const R = ["reuniao_cliente"], RG = ["reuniao_cliente", "gravacao"], RA = ["reuniao_cliente", "assessoria", "encontro_consultoria"];
+const semana = (m: unknown, t: unknown): Janelas => ({ seg: [m, t], ter: [m, t], qua: [m, t], qui: [m, t], sex: [m] } as Janelas);
+const especialistas = [
+  { nome: "Marcos Oliveira", email: "marcos.oliveira@place2u.com.br", cor: "#0d607d", janelas: semana(manha(R), tarde(RG)) },
+  { nome: "Ricardo", email: "ricardo@place2u.com.br", cor: "#6d28d9", janelas: semana(manha(RA), tarde(R)) },
+  { nome: "Luis Fernando", email: "luis.fernando@place2u.com.br", cor: "#047857", janelas: semana(manha(RG), tarde(RA)) },
+];
+const E: string[] = [];
+for (const [i, e] of especialistas.entries()) {
+  const uid = await usuario(e.email, e.nome, "especialista");
+  const [r] = await sql`INSERT INTO especialistas (usuario_id, nome, email_google, cor, ordem, janelas) VALUES (${uid}, ${e.nome}, ${e.email}, ${e.cor}, ${i}, ${sql.json(e.janelas as never)}) RETURNING id`;
+  E.push(r.id);
+}
+
+const clientes = [["Acme Importados", "Ana Souza"], ["Bella Casa Decor", "Bruno Lima"], ["TechShop BR", "Carla Mendes"], ["Vida Pet", "Diego Ramos"]];
+const C: string[] = [];
+for (const [empresa, nome] of clientes) {
+  const [r] = await sql`INSERT INTO clientes (nome, empresa, email, telefone) VALUES (${nome}, ${empresa}, ${`${nome.split(" ")[0].toLowerCase()}@${empresa.split(" ")[0].toLowerCase()}.com.br`}, '11999990000') RETURNING id`;
+  C.push(r.id);
+}
+
+const hoje = todaySP();
+const entregaveis = ["Diagnóstico da conta", "Plano de 90 dias", "Otimização de 10 anúncios", "Relatório mensal"];
+const contratos = [[0, 0, "consultoria", 2], [1, 0, "assessoria", 4], [2, 1, "assessoria", 4], [3, 1, "consultoria", 2], [0, 2, "assessoria", 4]] as const;
+const K: string[] = [];
+for (const [ci, ei, tipo, rpm] of contratos) {
+  const [r] = await sql`INSERT INTO contratos (cliente_id, especialista_id, tipo, inicio, fim, reunioes_por_mes, entregaveis_padrao)
+    VALUES (${C[ci]}, ${E[ei]}, ${tipo}, ${addDaysIso(hoje, -40)}, ${addDaysIso(hoje, 140)}, ${rpm}, ${sql.json(entregaveis)}) RETURNING id`;
+  K.push(r.id);
+  for (const t of entregaveis) await sql`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${r.id}, ${t}, 'especialista', ${addDaysIso(hoje, 30)})`;
+}
+
+// 30 eventos espalhados de -30 a +30 dias, só em dia útil e dentro das janelas (manhã 09/10/11, tarde 14/15/16)
+const ehUtil = (d: string) => { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); return w >= 1 && w <= 5; };
+const HORAS = ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"];
+let n = 0, dia = addDaysIso(hoje, -30);
+const EV: string[] = [];
+while (n < 30) {
+  dia = addDaysIso(dia, 1);
+  if (!ehUtil(dia)) continue;
+  for (let k = 0; k < 2 && n < 30; k++) {
+    const ei = n % 3, ci = n % 4, hora = HORAS[(n * 2 + k) % HORAS.length];
+    const tipo = n % 5 === 4 ? "gravacao" : n % 7 === 6 ? "encontro_consultoria" : n % 11 === 10 ? "interno" : "reuniao_cliente";
+    const contrato = tipo === "reuniao_cliente" ? contratos.findIndex(([c, e]) => c === ci && e === ei) : -1;
+    const titulo = tipo === "gravacao" ? `Gravação · Reels "3 erros no Mercado Livre"` : tipo === "encontro_consultoria" ? "Encontro da consultoria" : tipo === "interno" ? "Alinhamento interno" : `Reunião · ${clientes[ci][0]}`;
+    const inicio = horaSP(dia, hora), fim = new Date(new Date(inicio).getTime() + 60 * 60_000).toISOString();
+    const passado = dia < hoje;
+    const [r] = await sql`INSERT INTO eventos ${sql({ especialista_id: E[ei], tipo, titulo, inicio, fim, contrato_id: contrato >= 0 ? K[contrato] : null, cliente_id: tipo === "reuniao_cliente" ? C[ci] : null,
+      origem: tipo === "gravacao" ? "marketing" : "painel", status: passado ? "realizado" : "marcado" })} RETURNING id, contrato_id`;
+    EV.push(r.id);
+    n++;
+  }
+}
+
+// 2 gravações com transcrição fake e 1 plano aprovado (reuniões passadas com contrato)
+const passadas = await sql<{ id: string; contrato_id: string }[]>`SELECT id, contrato_id FROM eventos WHERE status = 'realizado' AND contrato_id IS NOT NULL ORDER BY inicio DESC LIMIT 2`;
+for (const ev of passadas) {
+  await sql`INSERT INTO gravacoes (evento_id, fonte, arquivo_url, transcricao, transcricao_em, status) VALUES (${ev.id}, 'upload', '/files/gravacoes/demo.mp4',
+    'Transcrição de demonstração: revisamos os anúncios com pior conversão, decidimos trocar as fotos principais e ativar o Mercado Ads com orçamento de teste. Próximo passo: cliente envia o catálogo atualizado até sexta.', now(), 'pronta')`;
+}
+if (passadas[0]) {
+  const [p] = await sql`INSERT INTO planos (evento_id, contrato_id, resumo, decisoes, proximos_passos, aprovado_em, aprovado_por)
+    VALUES (${passadas[0].id}, ${passadas[0].contrato_id}, 'Foco em conversão: fotos novas e teste de Ads.', ${sql.json(["Trocar fotos principais dos 10 anúncios top", "Ativar Mercado Ads com R$ 300 de teste"])},
+      ${sql.json([{ titulo: "Enviar catálogo atualizado", responsavel: "cliente", prazo_dias: 3 }, { titulo: "Subir fotos novas", responsavel: "especialista", prazo_dias: 7 }])}, now(), (SELECT id FROM usuarios WHERE papel = 'admin' LIMIT 1)) RETURNING id`;
+  await sql`INSERT INTO tarefas (contrato_id, plano_id, titulo, responsavel, prazo) VALUES (${passadas[0].contrato_id}, ${p.id}, 'Enviar catálogo atualizado', 'cliente', ${addDaysIso(hoje, 3)}), (${passadas[0].contrato_id}, ${p.id}, 'Subir fotos novas', 'especialista', ${addDaysIso(hoje, 7)})`;
+}
+
+console.log(`demo criada: ${E.length} especialistas, ${C.length} clientes, ${K.length} contratos, ${EV.length} eventos.`);
+console.log(`login: david@place2u.com.br · marcos.oliveira@place2u.com.br · marketing@place2u.com.br — senha ${SENHA}`);
+await sql.end();

@@ -13,6 +13,7 @@ import { toHttpError } from "./lib/http.ts";
 import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
 import { startScheduler } from "./jobs/scheduler.ts";
 import { authRoutes } from "./modules/auth.routes.ts";
+import { especialistasRoutes } from "./modules/especialistas.routes.ts";
 
 export const app = new Hono();
 
@@ -34,6 +35,7 @@ app.get("/api/health", async (c) => {
 // ── API do painel (login obrigatório)
 const panel = new Hono();
 panel.use("*", requireAuth, sameOriginWrites);
+panel.route("/especialistas", especialistasRoutes);
 
 app.route("/api/auth", authRoutes);
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, isAdmin: v.isAdmin }); });

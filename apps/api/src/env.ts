@@ -3,11 +3,11 @@ import { z } from "zod";
 const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   DATABASE_URL: z.string().url(),
-  PORT: z.coerce.number().default(3100),
+  PORT: z.coerce.number().default(3110),
   /** endereço de escuta (padrão: 127.0.0.1 em dev, 0.0.0.0 em produção) */
   HOST: z.string().optional(),
   /** URL pública do sistema (links do cliente) */
-  PUBLIC_URL: z.string().url().default("http://localhost:5173"),
+  PUBLIC_URL: z.string().url().default("http://localhost:5183"),
   UPLOAD_DIR: z.string().default("./data/uploads"),
   /** pasta do front compilado (produção: a API serve o site) */
   WEB_DIST: z.string().optional(),
