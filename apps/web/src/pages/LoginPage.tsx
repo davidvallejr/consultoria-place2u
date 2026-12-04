@@ -20,7 +20,7 @@ export default function LoginPage() {
       await api.post("/api/auth/login", { email: email.trim(), senha });
       qc.clear();
       const volta = sp.get("volta");
-      nav(volta && volta.startsWith("/") && !volta.startsWith("/entrar") ? volta : "/agenda", { replace: true });
+      nav(volta && volta.startsWith("/") && !volta.startsWith("/entrar") ? volta : "/hoje", { replace: true });
     } catch (e) { setErro((e as Error).message); } finally { setLoading(false); }
   }
 

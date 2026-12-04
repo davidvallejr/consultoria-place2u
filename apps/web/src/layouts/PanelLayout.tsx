@@ -24,7 +24,7 @@ function gruposDe(me: Me): Grupo[] {
   const equipe: Aba[] = [];
   if (!mkt) equipe.push({ to: "/dinamica", label: "Dinâmica" });
   if (admin) equipe.push({ to: "/especialistas", label: "Pessoas" });
-  const g: Grupo[] = [{ id: "agenda", label: "Agenda", to: "/agenda", abas: agenda }];
+  const g: Grupo[] = [{ id: "hoje", label: "Hoje", to: "/hoje", abas: [{ to: "/hoje", label: "Hoje", end: true }] }, { id: "agenda", label: "Agenda", to: "/agenda", abas: agenda }];
   if (!mkt) g.push({ id: "clientes", label: "Clientes", to: clientes[0].to, abas: clientes });
   if (equipe.length) g.push({ id: "equipe", label: "Equipe", to: equipe[0].to, abas: equipe });
   return g;
@@ -42,7 +42,7 @@ export default function PanelLayout() {
     <div className="min-h-dvh bg-white">
       <header className="sticky top-0 z-30 border-b border-line bg-white">
         <div className="flex h-14 items-center gap-6 px-4 sm:px-6">
-          <Link to="/agenda" className="text-[17px] font-bold tracking-tight">Place2u<span className="font-medium text-brand-600"> Agenda</span></Link>
+          <Link to="/hoje" className="text-[17px] font-bold tracking-tight">Place2u<span className="font-medium text-brand-600"> Agenda</span></Link>
           <nav className="flex flex-1 items-center justify-center gap-1 sm:gap-2">
             {grupos.map((g) => (
               <Link key={g.id} to={g.to} className={cn("relative rounded-full px-3 py-1.5 text-sm font-semibold transition hover:bg-canvas", ativo.id === g.id ? "text-ink after:absolute after:-bottom-[13px] after:left-3 after:right-3 after:h-0.5 after:rounded-full after:bg-ink" : "text-ink-muted")}>{g.label}</Link>
