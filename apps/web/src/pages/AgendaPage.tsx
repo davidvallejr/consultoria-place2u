@@ -22,7 +22,7 @@ const WD = ["D", "S", "T", "Q", "Q", "S", "S"];
 const SEM_LONGO = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const MAX_MESES = 24;
 const OCULTOS = "agenda-especialistas-ocultos";
-const H0 = 7, H1 = 20; // visão dia: 07:00–20:00
+const H0 = 7, H1 = 21; // visão dia: colunas 07:00 … 20:00
 type Visao = "dia" | "semana" | "mes";
 
 /** Tamanho adaptável: quanto menos pessoas visíveis, maior a linha e mais chips cabem. */
