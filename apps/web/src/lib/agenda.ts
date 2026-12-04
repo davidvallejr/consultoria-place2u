@@ -40,6 +40,8 @@ export interface Faixa { ini: string; fim: string; tipos: TipoEvento[] }
 export type Janelas = Partial<Record<DiaSemana, Faixa[]>>;
 
 export type Canal = "ML" | "SHO" | "AMZ" | "TTK" | "Legacy";
+/** badge do canal como na agenda do Matheus (ML amarelo, Shopee laranja) */
+export const CANAL_TONE: Record<Canal, string> = { ML: "bg-[#fff6cc] text-[#7a6200] ring-[#f5e39a]", SHO: "bg-[#ffe7e1] text-[#b8361b] ring-[#ffc9bb]", AMZ: "bg-[#e8f1ff] text-[#1d4ed8] ring-[#c7dbff]", TTK: "bg-[#f1f1f1] text-[#111] ring-[#dcdcdc]", Legacy: "bg-slate-100 text-slate-700 ring-slate-200" };
 export const CANAIS: { value: Canal; label: string }[] = [{ value: "ML", label: "Mercado Livre" }, { value: "SHO", label: "Shopee" }, { value: "AMZ", label: "Amazon" }, { value: "TTK", label: "TikTok" }, { value: "Legacy", label: "Legacy" }];
 export interface Especialista { id: string; nome: string; email_google: string | null; telefone: string | null; funcao: Funcao; canais: Canal[]; cor: string; foto_url: string | null; ativo: boolean; ordem: number; janelas: Janelas; usuario_id: string | null; login_email: string | null }
 export interface Evento {

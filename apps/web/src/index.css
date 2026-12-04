@@ -25,3 +25,9 @@
   .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
   .hatch { background-image: repeating-linear-gradient(-45deg, rgba(91,104,117,.18) 0 6px, transparent 6px 12px); }
 }
+
+/* Chico, o macaco-prego (mascote vindo da agenda do Matheus) */
+@keyframes chico-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
+@keyframes chico-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+.chico-eyes { transform-box: fill-box; transform-origin: center; animation: chico-blink 5s infinite; }
+.chico-btn { animation: chico-bob 3.2s ease-in-out infinite; }

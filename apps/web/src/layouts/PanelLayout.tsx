@@ -13,6 +13,7 @@ import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrig
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
 import { CONFIGURACOES, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
+import { Chico } from "@/components/Chico";
 
 const PAPEL_TXT = { admin: "Gestor", especialista: "Equipe", marketing: "Marketing" } as const;
 
@@ -78,6 +79,7 @@ export default function PanelLayout() {
         )}
       </header>
       <main className="pb-20 md:pb-0"><Outlet /></main>
+      <Chico />
 
       {/* barra inferior no celular */}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 backdrop-blur-md md:hidden">

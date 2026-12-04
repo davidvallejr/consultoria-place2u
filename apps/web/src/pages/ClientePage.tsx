@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Copy, FileSignature, LineChart, Mail, Phone, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
+import { AZUL, LARANJA, CANAIS, CANAL_TONE, diaDe, hora, type Canal, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
 import { Avatar, Badge, Button, Card, Dialog, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { temas as T } from "@place2u/domain";
@@ -57,7 +57,7 @@ export default function ClientePage() {
       <Link to="/clientes" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Clientes</Link>
       <PageHeader
         title={<span className="flex items-center gap-3"><Avatar name={cl.empresa || cl.nome} className="h-12 w-12 text-base" />{cl.empresa || cl.nome}</span>}
-        subtitle={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{cl.empresa && <span>{cl.nome}</span>}{cl.telefone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{phoneBR(cl.telefone)}</span>}{cl.email && <span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" />{cl.email}</span>}{ativo?.canais?.map((c) => <Badge key={c}>{CANAIS.find((x) => x.value === c)?.label ?? c}</Badge>)}</span>}
+        subtitle={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{cl.empresa && <span>{cl.nome}</span>}{cl.telefone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{phoneBR(cl.telefone)}</span>}{cl.email && <span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" />{cl.email}</span>}{ativo?.canais?.map((c) => <Badge key={c} tone={CANAL_TONE[c as Canal]}>{CANAIS.find((x) => x.value === c)?.label ?? c}</Badge>)}</span>}
         actions={<Button variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-4 w-4" />Link do cliente</Button>} />
 
       {/* resumo em números, como os cards do MFIT */}

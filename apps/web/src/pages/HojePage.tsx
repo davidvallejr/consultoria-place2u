@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ChevronDown, ChevronRight, Sparkles, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { CANAIS, CATEGORIAS, categoriaDe, corDe, diaDe, hora, type Agenda, type Canal, type Evento } from "@/lib/agenda";
+import { CANAIS, CANAL_TONE, CATEGORIAS, categoriaDe, corDe, diaDe, hora, type Agenda, type Canal, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, parseDate, todayISO } from "@/lib/format";
 import { Avatar, Badge, LoadError, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { DetalheEvento, ehOcupado } from "@/components/EventoDialogs";
@@ -65,6 +65,10 @@ export default function HojePage() {
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {q.error ? <div className="mt-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !q.data ? <div className="mt-10"><Spinner /></div> : (
         <>
+          {/* números do dia, como os "stat" da agenda do Matheus */}
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[[hoje.length, "reuniões hoje"], [listas.agora.length, "em andamento"], [listas.sem_confirmacao.length, "sem confirmação"], [totalPend, "pendências"]].map(([n, l]) => <div key={String(l)} className="card px-4 py-3"><b className="block text-[28px] font-bold leading-tight">{n}</b><small className="text-[13px] font-semibold text-ink-muted">{l}</small></div>)}
+          </div>
           <div className="mt-8 flex items-end justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold tracking-tight">Seus compromissos</h2>
@@ -114,7 +118,7 @@ export default function HojePage() {
                     </div>
                     <div>
                       <p className="font-semibold leading-tight">{e.cliente_empresa || e.cliente_nome || e.titulo.replace(/^\[Place2u\]\s*/, "")}</p>
-                      <p className="text-xs text-ink-muted">{cat?.label}{e.cliente_nome && e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>
+                      <p className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">{cat?.label}{e.cliente_nome && e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}{(e.contrato_canais ?? []).map((c) => <Badge key={c} tone={CANAL_TONE[c as Canal]} className="ml-1">{CANAIS.find((x) => x.value === c)?.label ?? c}</Badge>)}</p>
                     </div>
                     <div className="mt-auto flex items-center gap-2">
                       <div className="flex -space-x-2">{[dono, ...parts].filter(Boolean).slice(0, 4).map((p) => <Avatar key={p!.id} name={p!.nome} src={p!.foto_url} className="h-7 w-7 border-2 border-white text-[10px]" />)}</div>

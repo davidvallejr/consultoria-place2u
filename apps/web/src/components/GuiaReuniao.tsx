@@ -55,20 +55,20 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
           : <p>{g.evento.anotacoes || <span className="text-ink-soft">—</span>}</p>}
       </Bloco>
       {g.anterior ? (
-        <Bloco icon={ClipboardList} titulo={<>Última reunião · {dayMonth(diaDe(g.anterior.inicio))}{g.anterior.termometro && <Badge tone={g.anterior.termometro.leitura === "vendendo" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : g.anterior.termometro.leitura === "perdendo" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{g.anterior.termometro.leitura} {g.anterior.termometro.nota}</Badge>}</>}>
+        <Bloco icon={ClipboardList} titulo={<>📌 O que ficou da última reunião · {dayMonth(diaDe(g.anterior.inicio))}{g.anterior.termometro && <Badge tone={g.anterior.termometro.leitura === "vendendo" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : g.anterior.termometro.leitura === "perdendo" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{g.anterior.termometro.leitura} {g.anterior.termometro.nota}</Badge>}</>}>
           {g.anterior.resumo && <p className="whitespace-pre-wrap text-ink">{g.anterior.resumo}</p>}
           {g.anterior.pontos_atencao.length > 0 && <ul className="mt-2 space-y-0.5">{g.anterior.pontos_atencao.map((x, i) => <li key={i} className="text-coral-700">⚠ {x}</li>)}</ul>}
           {g.anterior.pontos_positivos.length > 0 && <ul className="mt-1 space-y-0.5">{g.anterior.pontos_positivos.slice(0, 3).map((x, i) => <li key={i} className="text-emerald-800">👍 {x}</li>)}</ul>}
         </Bloco>
       ) : g.cliente && <p className="rounded-2xl border border-dashed border-line px-3 py-2 text-center text-ink-muted">Primeira reunião registrada com este cliente.</p>}
       {licao.length > 0 && (
-        <Bloco icon={CheckCircle2} titulo={<>Lição de casa — cobrar <span className="ml-auto normal-case">{g.entregou.feitas} de {g.entregou.total} entregues{g.entregou.atrasadas ? ` · ${g.entregou.atrasadas} atrasada(s)` : ""}</span></>}>
+        <Bloco icon={CheckCircle2} titulo={<>✅ Lição de casa — cobrar do cliente <span className="ml-auto normal-case">{g.entregou.feitas} de {g.entregou.total} entregues{g.entregou.atrasadas ? ` · ${g.entregou.atrasadas} atrasada(s)` : ""}</span></>}>
           <ul className="space-y-1">{licao.map((t) => { const atr = t.status === "aberta" && !!t.prazo && String(t.prazo).slice(0, 10) < hoje; return (
             <li key={t.id} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 accent-emerald-600" disabled={!podeEditar} checked={t.status === "feita"} onChange={(e) => tarefa.mutate({ id: t.id, status: e.target.checked ? "feita" : "aberta" })} /><span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>{t.prazo && <span className={cn("text-[11px]", atr ? "font-semibold text-coral-700" : "text-ink-soft")}>{dayMonth(String(t.prazo).slice(0, 10))}</span>}</li>); })}</ul>
         </Bloco>
       )}
       {g.temas_sugeridos.length > 0 && (
-        <Bloco icon={Lightbulb} titulo={<>Temas para hoje{falados.size > 0 && <span className="ml-auto normal-case text-emerald-700">{[...falados].filter((id) => g.temas_sugeridos.some((s) => s.id === id)).length} já falados</span>}</>}>
+        <Bloco icon={Lightbulb} titulo={<>💡 Temas sugeridos para hoje{falados.size > 0 && <span className="ml-auto normal-case text-emerald-700">{[...falados].filter((id) => g.temas_sugeridos.some((s) => s.id === id)).length} já falados</span>}</>}>
           <ul className="space-y-1.5">{g.temas_sugeridos.map((s) => <li key={s.id} className={cn("rounded-xl border px-2.5 py-1.5", falados.has(s.id) ? "border-emerald-200 bg-emerald-50" : "border-line bg-white")}><span className="font-semibold">{falados.has(s.id) ? "✓ " : ""}{s.tema.titulo}</span><span className="text-ink-muted"> — {s.motivo}</span>{!compacto && <p className="mt-0.5 text-[12px] text-ink-muted">{s.tema.resumo}</p>}</li>)}</ul>
           {falados.size > 0 && [...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).length > 0 && <p className="mt-1.5 text-[11px] text-ink-muted">Também falado: {[...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).map((id) => T.temaPorId(id)?.titulo).filter(Boolean).join(" · ")}</p>}
         </Bloco>
