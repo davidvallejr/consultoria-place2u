@@ -53,7 +53,8 @@ const contratoSchema = z.object({
   especialista_id: z.string().uuid(),
   tipo: z.enum(["consultoria", "assessoria"]),
   inicio: date, fim: date,
-  reunioes_por_mes: z.number().int().min(0).max(31).default(2),
+  /** negociado no contrato; vazio = 1 na assessoria, 2 na consultoria */
+  reunioes_por_mes: z.number().int().min(0).max(31).optional(),
   duracao_min: z.number().int().min(15).max(480).default(60),
   entregaveis_padrao: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
   /** já marcar os encontros do período com o cliente convidado (padrão: sim na consultoria) */
@@ -76,7 +77,7 @@ contratosRoutes.get("/", async (c) => {
 contratosRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
   const b = await body(c, contratoSchema);
-  const { pre_agendar, ...dados } = b;
+  const { pre_agendar, ...dados } = { ...b, reunioes_por_mes: b.reunioes_por_mes ?? (b.tipo === "consultoria" ? 2 : 1) };
   const id = await sql.begin(async (tx) => {
     const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING id`;
     // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
