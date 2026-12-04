@@ -60,10 +60,10 @@ slotsRoutes.get("/", async (c) => {
   const q = query(c, z.object({ especialista: z.string().uuid(), tipo, duracao: z.coerce.number().int().min(15).max(480).default(60), de: date, ate: date.optional(), ignorar: z.string().uuid().optional() }));
   const [esp] = await sql<{ id: string; email_google: string; janelas: Janelas }[]>`SELECT id, email_google, janelas FROM especialistas WHERE id = ${q.especialista} AND ativo`;
   if (!esp) throw notFound("Especialista não encontrado.");
-  const ate = q.ate && q.ate <= addDaysIso(q.de, 60) ? q.ate : addDaysIso(q.de, 60); // ponytail: teto de 60 dias (marketing); o cliente recebe o fim do contrato no passo 5
+  const ate = q.ate ? (q.ate <= addDaysIso(q.de, 60) ? q.ate : addDaysIso(q.de, 60)) : addDaysIso(q.de, 13); // sem `ate`: 14 dias (tela de escolher horário); teto de 60 dias
   const ocupados = await ocupadosDe(esp, horaSP(q.de, "00:00"), horaSP(addDaysIso(ate, 1), "00:00"), q.ignorar);
   // ponytail: antecedência de 24 h é do cliente (passo 5); no painel a equipe marca a partir de agora
-  return c.json({ slots: slotsLivres({ janelas: esp.janelas ?? {}, tipo: q.tipo, duracaoMin: q.duracao, de: q.de, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: 0 }) });
+  return c.json({ de: q.de, ate, slots: slotsLivres({ janelas: esp.janelas ?? {}, tipo: q.tipo, duracaoMin: q.duracao, de: q.de, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: 0 }) });
 });
 
 // ── eventos

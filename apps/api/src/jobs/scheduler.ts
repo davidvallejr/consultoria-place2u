@@ -5,11 +5,13 @@
 import postgres from "postgres";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
+import { syncGoogle } from "../modules/sync.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
 const JOBS: Job[] = [
-  // ponytail: syncGoogle e buscarGravacoes entram nos passos 6 e 7; até lá o agendador só limpa sessões vencidas.
+  { name: "sync-google", everyMs: 5 * 60_000, run: () => syncGoogle() }, // o que foi criado/movido direto no hub do Google vira evento aqui
+  // ponytail: buscarGravacoes entra no passo 7
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; } },
 ];
 
