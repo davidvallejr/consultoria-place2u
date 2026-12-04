@@ -1,0 +1,59 @@
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import { logger } from "hono/logger";
+import { secureHeaders } from "hono/secure-headers";
+import { compress } from "hono/compress";
+import { readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+import { env, isProd } from "./env.ts";
+import { sql } from "./db.ts";
+import { migrate } from "./migrate.ts";
+import { toHttpError } from "./lib/http.ts";
+import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
+import { startScheduler } from "./jobs/scheduler.ts";
+import { authRoutes } from "./modules/auth.routes.ts";
+
+export const app = new Hono();
+
+app.use("*", secureHeaders({ crossOriginResourcePolicy: "same-site", contentSecurityPolicy: undefined }));
+app.use("*", compress());
+if (!isProd) app.use("/api/*", logger());
+
+app.onError((e, c) => {
+  const { status, message, code } = toHttpError(e);
+  if (status >= 500) console.error(e);
+  return c.json(code ? { error: message, code } : { error: message }, status as 400);
+});
+
+app.get("/api/health", async (c) => {
+  await sql`SELECT 1`;
+  return c.json({ ok: true });
+});
+
+// ── API do painel (login obrigatório)
+const panel = new Hono();
+panel.use("*", requireAuth, sameOriginWrites);
+
+app.route("/api/auth", authRoutes);
+app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, isAdmin: v.isAdmin }); });
+app.route("/api", panel);
+
+// ── Front (produção): arquivos estáticos + fallback do SPA
+if (env.WEB_DIST) {
+  const root = relative(process.cwd(), env.WEB_DIST) || ".";
+  app.use("/assets/*", serveStatic({ root, onFound: (_p, c) => { c.header("Cache-Control", "public, max-age=31536000, immutable"); } }));
+  app.use("*", serveStatic({ root }));
+  const index = await readFile(join(env.WEB_DIST, "index.html"), "utf8");
+  app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Rota não encontrada." }, 404) : c.html(index)));
+}
+
+app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
+
+if (process.env.VITEST !== "true") {
+  await migrate();
+  serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST ?? (isProd ? "0.0.0.0" : "127.0.0.1") }, (i) => console.log(`API Agenda Place2u em http://${i.address}:${i.port}`));
+  if (env.JOBS_ENABLED === "true") startScheduler();
+  const stop = async () => { await sql.end({ timeout: 5 }); process.exit(0); };
+  process.on("SIGTERM", stop); process.on("SIGINT", stop);
+}

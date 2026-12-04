@@ -1,0 +1,60 @@
+/**
+ * Motor de horários livres (seção 5 do PROMPT-UNICO). Função pura: recebe as janelas do especialista e o que já está
+ * ocupado (eventos do sistema + free/busy do Google) e devolve os slots em que cabe um compromisso do tipo pedido.
+ * Horários em ISO (UTC). Fuso fixo America/Sao_Paulo.
+ */
+import { addDaysIso } from "./dates.ts";
+
+export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal";
+export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal"];
+export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal" };
+
+export type DiaSemana = "dom" | "seg" | "ter" | "qua" | "qui" | "sex" | "sab";
+export const DIAS_SEMANA: DiaSemana[] = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+export interface Faixa { ini: string; fim: string; tipos: TipoEvento[] }
+/** { seg:[{ini:"09:00",fim:"12:00",tipos:["reuniao_cliente"]}], ... } */
+export type Janelas = Partial<Record<DiaSemana, Faixa[]>>;
+export interface Intervalo { inicio: string; fim: string }
+
+// ponytail: o Brasil não tem mais horário de verão, então São Paulo é sempre UTC-3. Se voltar, trocar por Intl.
+const OFFSET = "-03:00";
+/** "2026-03-10" + "09:00" (hora de São Paulo) → ISO UTC */
+export const horaSP = (dia: string, hhmm: string) => new Date(`${dia}T${hhmm}:00${OFFSET}`).toISOString();
+export const diaSemanaDe = (dia: string): DiaSemana => DIAS_SEMANA[new Date(`${dia}T12:00:00${OFFSET}`).getUTCDay()];
+/** data YYYY-MM-DD (São Paulo) de um instante ISO */
+export const diaSP = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+/** "HH:mm" (São Paulo) de um instante ISO */
+export const hhmmSP = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3600_000).toISOString().slice(11, 16);
+
+/** Buffer depois de um ocupado quando o novo compromisso é reunião de cliente (ponytail: fixo; vira campo do especialista se alguém pedir). */
+export const BUFFER_REUNIAO_MIN = 15;
+
+export function slotsLivres(p: {
+  janelas: Janelas; tipo: TipoEvento; duracaoMin: number;
+  /** primeiro e último dia (YYYY-MM-DD), inclusive */
+  de: string; ate: string;
+  ocupados: Intervalo[];
+  /** instante atual (ISO) — nada antes de agora + antecedência */
+  agora: string;
+  antecedenciaMinH?: number; passoMin?: number;
+}): Intervalo[] {
+  const passo = p.passoMin ?? 30, antecedencia = p.antecedenciaMinH ?? 24;
+  const minimo = new Date(p.agora).getTime() + antecedencia * 3600_000;
+  // ponytail: buffer só DEPOIS do ocupado (sair de uma reunião e entrar em outra); o teste da spec exige 09:00–10:00 livre com ocupado às 10:00.
+  const buffer = p.tipo === "reuniao_cliente" ? BUFFER_REUNIAO_MIN * 60_000 : 0;
+  const ocupados = p.ocupados.map((o) => ({ a: new Date(o.inicio).getTime(), b: new Date(o.fim).getTime() + buffer }));
+  const out: Intervalo[] = [];
+  for (let dia = p.de; dia <= p.ate; dia = addDaysIso(dia, 1)) {
+    for (const f of p.janelas[diaSemanaDe(dia)] ?? []) {
+      if (!f.tipos.includes(p.tipo)) continue;
+      const fimJanela = new Date(horaSP(dia, f.fim)).getTime();
+      for (let ini = new Date(horaSP(dia, f.ini)).getTime(); ini + p.duracaoMin * 60_000 <= fimJanela; ini += passo * 60_000) {
+        const fim = ini + p.duracaoMin * 60_000;
+        if (ini < minimo) continue;
+        if (ocupados.some((o) => ini < o.b && fim > o.a)) continue;
+        out.push({ inicio: new Date(ini).toISOString(), fim: new Date(fim).toISOString() });
+      }
+    }
+  }
+  return out;
+}

@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-white text-ink antialiased; font-feature-settings: "cv11", "ss01"; }
+  h1, h2, h3 { letter-spacing: -0.018em; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2; }
+  input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
+}
+
+@layer components {
+  .page { @apply mx-auto w-full max-w-6xl px-4 sm:px-6; }
+  .card { @apply rounded-3xl border border-line/80 bg-white shadow-card; }
+  .chip { @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:border-ink-soft hover:shadow-card; }
+  .chip-on { @apply border-ink bg-ink text-white hover:border-ink; }
+  .rule { @apply border-t border-line; }
+  .label { @apply mb-1.5 block text-sm font-medium text-ink; }
+  .hint { @apply mt-1 text-xs text-ink-muted; }
+  .scroll-x { @apply overflow-x-auto overscroll-x-contain; scrollbar-width: thin; }
+  /* faixa de chips (abas, etiquetas): rola de lado sem a barra aparecer por cima ao passar o mouse */
+  .sem-barra { @apply overflow-x-auto overscroll-x-contain; scrollbar-width: none; -ms-overflow-style: none; }
+  .sem-barra::-webkit-scrollbar { display: none; }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+  .hatch { background-image: repeating-linear-gradient(-45deg, rgba(91,104,117,.18) 0 6px, transparent 6px 12px); }
+}

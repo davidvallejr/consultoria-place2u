@@ -1,0 +1,39 @@
+import React, { Suspense, lazy } from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "sonner";
+import "@fontsource-variable/inter";
+import "./index.css";
+import { Spinner } from "@/components/ui";
+import { ApiError } from "@/lib/api";
+import { NaoEncontrado } from "@/lib/nao-encontrado";
+
+const qc = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 } },
+});
+
+const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
+
+const Loading = () => <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
+
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <QueryClientProvider client={qc}>
+      <BrowserRouter>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="entrar" element={<LoginPage />} />
+            <Route element={<PanelLayout />}>
+              <Route index element={<Navigate to="/agenda" replace />} />
+              <Route path="agenda" element={<div className="page py-8 text-ink-muted">Multicalendário entra no passo 4.</div>} />
+            </Route>
+            <Route path="*" element={<NaoEncontrado />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+      <Toaster richColors position="top-center" />
+    </QueryClientProvider>
+  </React.StrictMode>,
+);

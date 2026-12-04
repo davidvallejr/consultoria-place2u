@@ -1,0 +1,21 @@
+{
+  "name": "place2u-agenda",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev:api": "npm run dev -w @place2u/api",
+    "dev:web": "npm run dev -w @place2u/web",
+    "build": "npm run build -w @place2u/api && npm run build -w @place2u/web",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/domain && tsc -p apps/api && tsc -p apps/web",
+    "migrate": "npm run migrate -w @place2u/api",
+    "seed:demo": "npm run seed:demo -w @place2u/api",
+    "db:local": "node --env-file=.env tools/pg-local.mjs"
+  },
+  "devDependencies": {
+    "embedded-postgres": "19.0.0-beta.20",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
+  }
+}
