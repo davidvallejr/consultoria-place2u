@@ -54,7 +54,7 @@ publicoRoutes.get("/c/:token", async (c) => {
   const { cliente, contrato: k } = await contratoDoToken(c.req.param("token"));
   if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
   const mes = todaySP().slice(0, 7);
-  const reunioes = await sql<Row[]>`SELECT id, titulo, inicio, fim, meet_link, status FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' ORDER BY inicio DESC LIMIT 20`;
+  const reunioes = await sql<Row[]>`SELECT id, titulo, inicio, fim, meet_link, status, confirmacao FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' ORDER BY inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
   const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST`;
   return c.json({
@@ -92,7 +92,7 @@ publicoRoutes.post("/c/:token/marcar", rateLimit("publico-marcar", 10, 10 * 60_0
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
   await confirmarSlot(k, inicio);
   const titulo = `[Place2u] Reunião — ${cliente.empresa || cliente.nome} × ${k.especialista_nome}`;
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio, fim, cliente_id: cliente.id, contrato_id: k.id, origem: "cliente" })} RETURNING id`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio, fim, cliente_id: cliente.id, contrato_id: k.id, origem: "cliente", confirmacao: "confirmado" })} RETURNING id`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { inicio, fim, contrato_id: k.id } });
   let meet_link: string | null = null;
   try {
@@ -114,10 +114,20 @@ publicoRoutes.post("/c/:token/remarcar/:eventoId", rateLimit("publico-remarcar",
   // a reunião movida continua contando na cota do mês de origem? Não: conta no mês novo (ignorar = ela mesma)
   await confirmarSlot(k, inicio, ev.id);
   if (ev.google_event_id) { try { await moverEventoHub(ev.google_event_id, inicio, fim); } catch (e) { console.error("[google] remarcar:", (e as Error).message); } }
-  await sql`UPDATE eventos SET inicio = ${inicio}, fim = ${fim}, atualizado_em = now() WHERE id = ${ev.id}`;
+  await sql`UPDATE eventos SET inicio = ${inicio}, fim = ${fim}, confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "remarcar", antes: { inicio: ev.inicio }, depois: { inicio } });
   void avisarEvento(ev.id, "remarcada", "cliente");
   return c.json({ ok: true, inicio, fim });
+});
+
+/** Cliente confirma presença numa reunião pré-marcada (consultoria) ou marcada pelo painel. */
+publicoRoutes.post("/c/:token/confirmar/:eventoId", async (c) => {
+  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const [r] = await sql`UPDATE eventos SET confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado' RETURNING id`;
+  if (!r) throw notFound("Reunião não encontrada.");
+  await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: r.id, acao: "confirmar" });
+  return c.json({ ok: true });
 });
 
 publicoRoutes.delete("/c/:token/reuniao/:eventoId", async (c) => {

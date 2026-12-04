@@ -11,7 +11,8 @@ if (existe) { console.log("demo já existe"); await sql.end(); process.exit(0); 
 const SENHA = "place2u2026"; // ponytail: senha única de demonstração, impressa no final
 const senha_hash = await hashPassword(SENHA);
 const usuario = async (email: string, nome: string, papel: string) =>
-  (await sql`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${email}, ${nome}, ${senha_hash}, ${papel}) RETURNING id`)[0].id as string;
+  // gestor/marketing que também é linha da agenda: mantém o papel de login, só liga a linha
+  (await sql`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${email}, ${nome}, ${senha_hash}, ${papel}) ON CONFLICT (email) DO UPDATE SET nome = EXCLUDED.nome RETURNING id`)[0].id as string;
 // Equipe real em data/equipe.json (fora do git: dados pessoais). Sem o arquivo, nomes fictícios.
 // { "usuarios": [{ "nome", "email", "papel": "admin"|"marketing" }], "especialistas": [{ "nome", "email", "cor"? }] }
 import { existsSync, readFileSync } from "node:fs";

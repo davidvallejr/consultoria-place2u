@@ -19,7 +19,7 @@ interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
   contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string } } | null;
   mes: string; usadas_no_mes: number; hoje: string;
-  reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; status: string; pode_remarcar: boolean }[];
+  reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: { id: string; titulo: string; descricao: string | null; responsavel: "especialista" | "cliente"; prazo: string | null; status: string }[];
 }
@@ -35,6 +35,11 @@ export default function ClientePublicoPage() {
   const marcar = useMutation({
     mutationFn: () => (remarcando ? api.post<{ inicio: string; meet_link: string | null }>(`${base}/remarcar/${remarcando}`, { inicio: escolhido }) : api.post<{ inicio: string; meet_link: string | null }>(`${base}/marcar`, { inicio: escolhido })),
     onSuccess: (r) => { setFeito({ inicio: r.inicio, meet_link: r.meet_link ?? null }); setEscolhido(null); setRemarcando(null); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); qc.invalidateQueries({ queryKey: ["escolher-horario"] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const confirmar = useMutation({
+    mutationFn: (id: string) => api.post(`${base}/confirmar/${id}`),
+    onSuccess: () => { toast.success("Presença confirmada. Até lá!"); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); },
     onError: (e) => toast.error((e as Error).message),
   });
   const cancelar = useMutation({
@@ -85,6 +90,7 @@ export default function ClientePublicoPage() {
                 {proximas.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
                     <div className="min-w-0 flex-1"><div className="font-semibold">{cap(fullDate(diaDe(r.inicio)))}</div><div className="text-sm text-ink-muted">{hora(r.inicio)}–{hora(r.fim)}</div></div>
+                    {r.confirmacao !== "confirmado" ? <Button size="sm" loading={confirmar.isPending} onClick={() => confirmar.mutate(r.id)}>Confirmar presença</Button> : <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">confirmada</Badge>}
                     {r.meet_link ? <a href={r.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white"><Video className="h-4 w-4" />Meet</a> : <Badge>convite a caminho</Badge>}
                     {r.pode_remarcar && <Button size="sm" variant="outline" onClick={() => { setRemarcando(r.id); setEscolhido(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Remarcar</Button>}
                     {r.pode_remarcar && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Cancelar esta reunião?")) cancelar.mutate(r.id); }}>Cancelar</Button>}

@@ -7,7 +7,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, LayoutGrid, Plus } from "lucide-react";
 import { useMe } from "@/lib/session";
-import { TIPO, agendaQuery, diaDe, hora, mesDe, somaMes, type Evento } from "@/lib/agenda";
+import { agendaQuery, corDe, diaDe, hora, mesDe, somaMes, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, parseDate, todayISO } from "@/lib/format";
 import { Button, Dialog, LoadError, Select, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
@@ -90,10 +90,10 @@ export default function MesPage() {
             {(porDia.get(dia) ?? []).map((e) => {
               const [h, m] = hora(e.inicio).split(":").map(Number), [h2, m2] = hora(e.fim).split(":").map(Number);
               const top = ((h - H0) * 60 + m) * (PX_HORA / 60), alt = Math.max(22, ((h2 - h) * 60 + (m2 - m)) * (PX_HORA / 60) - 2);
-              const t = TIPO[e.tipo] ?? TIPO.interno, oc = ehOcupado(e);
+              const cor = corDe(e), oc = ehOcupado(e), pend = !oc && e.confirmacao === "pendente" && !!e.cliente_id && e.status === "marcado";
               return (
-                <button key={e.id} type="button" onClick={() => setAberto(e)} className={cn("absolute left-11 right-1 overflow-hidden rounded-lg border-l-[3px] px-2 py-1 text-left text-xs font-semibold", oc ? "bg-slate-100 text-slate-500" : "text-ink")}
-                  style={{ top, height: alt, borderColor: oc ? "#cbd5e1" : t.cor, background: oc ? undefined : `${t.cor}1f` }}>
+                <button key={e.id} type="button" onClick={() => setAberto(e)} className={cn("absolute left-11 right-1 overflow-hidden rounded-lg border px-2 py-1 text-left text-xs font-semibold", oc ? "border-slate-200 bg-slate-100 text-slate-500" : pend ? "border-dashed bg-white opacity-70" : "text-white")}
+                  style={{ top, height: alt, ...(oc ? {} : pend ? { borderColor: cor, color: cor } : { background: cor, borderColor: cor }) }}>
                   <span className="tabular-nums">{hora(e.inicio)}–{hora(e.fim)}</span> {oc ? "Ocupado" : e.titulo.replace(/^\[Place2u\]\s*/, "")}
                 </button>
               );

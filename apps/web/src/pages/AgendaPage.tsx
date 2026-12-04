@@ -11,10 +11,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
 import { CalendarDays, CalendarRange, Plus, Settings2, Users } from "lucide-react";
 import { useMe } from "@/lib/session";
-import { TIPOS, agendaQuery, diaDe, diasNoMes, mesDe, mesesEntorno, somaMes, type Agenda, type Evento, type TipoEvento } from "@/lib/agenda";
+import { CATEGORIAS, agendaQuery, categoriaDe, diaDe, diasNoMes, mesDe, mesesEntorno, somaMes, type Agenda, type Categoria, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Field, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
-import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
+import { Chip, DetalheEvento, MarcarDialog, type MarcarInicial } from "@/components/EventoDialogs";
 import { cn } from "@/lib/cn";
 
 const WD = ["D", "S", "T", "Q", "Q", "S", "S"];
@@ -62,7 +62,7 @@ export default function AgendaPage() {
 
   // ── visíveis: especialistas (caixas) e tipos (chips)
   const [ocultos, setOcultos] = useOcultos();
-  const [tipos, setTipos] = useState<Set<TipoEvento>>(new Set());
+  const [tipos, setTipos] = useState<Set<Categoria>>(new Set());
   const [ajustes, setAjustes] = useState(false);
   const especialistas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id)), [dados.especialistas, ocultos]);
   const M = medidas(especialistas.length, celular);
@@ -70,7 +70,7 @@ export default function AgendaPage() {
   const porCelula = useMemo(() => {
     const m = new Map<string, Evento[]>();
     for (const e of dados.eventos) {
-      if (tipos.size && !tipos.has(ehOcupado(e) ? "pessoal" : e.tipo)) continue;
+      if (tipos.size && !tipos.has(categoriaDe(e))) continue;
       const k = `${e.especialista_id}|${diaDe(e.inicio)}`;
       m.set(k, [...(m.get(k) ?? []), e]);
     }
@@ -151,10 +151,10 @@ export default function AgendaPage() {
   const pronto = !!primeiro;
   const filtroTipos = (
     <div className="flex flex-wrap gap-1">
-      {TIPOS.map((t) => { const on = tipos.has(t.value); return (
+      {CATEGORIAS.map((t) => { const on = tipos.has(t.value); return (
         <button key={t.value} type="button" onClick={() => { const n = new Set(tipos); on ? n.delete(t.value) : n.add(t.value); setTipos(n); }}
           className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold", on ? "text-white" : "border-line bg-white text-ink-muted hover:border-ink-soft")} style={on ? { background: t.cor, borderColor: t.cor } : undefined}>
-          <span className="h-2 w-2 rounded-full" style={{ background: on ? "#fff" : t.cor }} />{t.label.split(" ")[0]}
+          <span className="h-2 w-2 rounded-full" style={{ background: on ? "#fff" : t.cor }} />{t.label}
         </button>); })}
       {tipos.size > 0 && <button type="button" className="px-2 text-xs underline" onClick={() => setTipos(new Set())}>limpar</button>}
     </div>

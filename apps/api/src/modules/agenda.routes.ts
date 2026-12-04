@@ -20,8 +20,8 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.origem, ev.status, ev.google_event_id`;
-const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id`;
+  ev.meet_link, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, k.tipo AS contrato_tipo`;
+const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** quais especialistas este usuário enxerga (especialista: só a própria linha) */
 const escopo = (v: Viewer) => (v.papel === "especialista" ? sql`AND e.id = ${v.especialistaId}` : sql``);
@@ -29,7 +29,7 @@ const escopo = (v: Viewer) => (v.papel === "especialista" ? sql`AND e.id = ${v.e
 /** Marketing só vê livre/ocupado + gravações: o resto vira "Ocupado" sem título. */
 function mascarar(v: Viewer, ev: Row) {
   if (v.papel !== "marketing" || ev.tipo === "gravacao") return ev;
-  return { ...ev, titulo: "Ocupado", cliente_nome: null, cliente_empresa: null, meet_link: null, contrato_id: null, cliente_id: null, tipo: "pessoal" };
+  return { ...ev, titulo: "Ocupado", cliente_nome: null, cliente_empresa: null, meet_link: null, contrato_id: null, cliente_id: null, tipo: "pessoal", contrato_tipo: null };
 }
 
 /** Ocupados do especialista no período: eventos marcados do sistema + free/busy do Google (agenda pessoal). */
@@ -52,7 +52,7 @@ agendaRoutes.get("/", async (c) => {
   const fb = await freeBusy(especialistas.map((e) => e.email_google), deIso, ateIso);
   const busy: Row[] = especialistas.flatMap((e) => (fb[e.email_google] ?? [])
     .filter((b) => !eventos.some((x) => x.especialista_id === e.id && new Date(x.inicio).toISOString() === b.inicio && new Date(x.fim).toISOString() === b.fim))
-    .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado" })));
+    .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null })));
   return c.json({ de: q.de, ate, especialistas, eventos: [...eventos, ...busy].map((e) => mascarar(v, e)) });
 });
 
@@ -117,7 +117,7 @@ eventosRoutes.post("/", async (c) => {
   }
   const titulo = b.titulo || `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`;
   const origem = v.papel === "marketing" ? "marketing" : "painel";
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId })} RETURNING id`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli ? "pendente" : "confirmado" })} RETURNING id`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso: string | null = null;
@@ -131,7 +131,7 @@ eventosRoutes.post("/", async (c) => {
 
 eventosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
-  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }).optional(), duracao_min: z.number().int().min(15).max(480).optional(), status: z.enum(["marcado", "realizado", "cancelado", "faltou"]).optional(), titulo: z.string().trim().min(1).max(200).optional() }));
+  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }).optional(), duracao_min: z.number().int().min(15).max(480).optional(), status: z.enum(["marcado", "realizado", "cancelado", "faltou"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), confirmacao: z.enum(["pendente", "confirmado", "recusado"]).optional() }));
   const [ev] = await sql<Row[]>`SELECT ev.*, e.email_google FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: altere lá.");
@@ -139,6 +139,7 @@ eventosRoutes.patch("/:id", async (c) => {
   const campos: Record<string, unknown> = { atualizado_em: sql`now()` };
   if (b.status) campos.status = b.status;
   if (b.titulo) campos.titulo = b.titulo;
+  if (b.confirmacao) campos.confirmacao = b.confirmacao;
   if (b.inicio || b.duracao_min) {
     const inicio = new Date(b.inicio ?? ev.inicio).toISOString();
     const dur = b.duracao_min ?? Math.round((new Date(ev.fim).getTime() - new Date(ev.inicio).getTime()) / 60_000);

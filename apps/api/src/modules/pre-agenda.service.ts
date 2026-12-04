@@ -41,7 +41,7 @@ export async function preAgendarEncontros(contratoId: string, criadoPor: string 
     // ponytail: pega o primeiro horário livre da manhã ou da tarde mais próximo das 10h (bom para cliente) — primeiro slot já serve
     const s = slots.find((x) => x.inicio.slice(0, 7) === alvo.slice(0, 7)) ?? slots[0];
     if (!s) { sem.push(alvo); continue; }
-    const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio: s.inicio, fim: s.fim, cliente_id: k.cliente_id, contrato_id: k.id, origem: "painel", criado_por: criadoPor })} RETURNING id`;
+    const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio: s.inicio, fim: s.fim, cliente_id: k.cliente_id, contrato_id: k.id, origem: "painel", criado_por: criadoPor, confirmacao: "pendente" })} RETURNING id`;
     ocupadosExtra.push(s); marcados++;
     try {
       const g = await criarEventoHub({ titulo, inicio: s.inicio, fim: s.fim, convidados: [k.email_google, k.cliente_email].filter(Boolean) });

@@ -1,14 +1,29 @@
 /** Tipos e rótulos compartilhados pelas telas da agenda (espelham packages/domain). */
 export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal";
+/** Cores da Place2u: consultoria = azul-petróleo, assessoria = laranja. */
+export const AZUL = "#0d607d", LARANJA = "#ea580c";
 export const TIPOS: { value: TipoEvento; label: string; cor: string }[] = [
-  { value: "reuniao_cliente", label: "Reunião com cliente", cor: "#0d607d" },
-  { value: "gravacao", label: "Gravação de conteúdo", cor: "#b45309" },
-  { value: "encontro_consultoria", label: "Encontro da consultoria", cor: "#6d28d9" },
-  { value: "assessoria", label: "Assessoria", cor: "#047857" },
+  { value: "reuniao_cliente", label: "Reunião com cliente", cor: AZUL },
+  { value: "encontro_consultoria", label: "Encontro da consultoria", cor: AZUL },
+  { value: "assessoria", label: "Assessoria", cor: LARANJA },
+  { value: "gravacao", label: "Gravação de conteúdo", cor: "#6d28d9" },
   { value: "interno", label: "Interno", cor: "#475569" },
   { value: "pessoal", label: "Pessoal / ocupado", cor: "#9ca3af" },
 ];
 export const TIPO = Object.fromEntries(TIPOS.map((t) => [t.value, t])) as Record<TipoEvento, (typeof TIPOS)[number]>;
+/** Categoria que pinta o chip e alimenta o filtro: o tipo do CONTRATO manda (reunião de um contrato de assessoria é laranja). */
+export type Categoria = "consultoria" | "assessoria" | "gravacao" | "interno" | "pessoal";
+export const CATEGORIAS: { value: Categoria; label: string; cor: string }[] = [
+  { value: "consultoria", label: "Consultoria", cor: AZUL }, { value: "assessoria", label: "Assessoria", cor: LARANJA },
+  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "interno", label: "Interno", cor: "#475569" }, { value: "pessoal", label: "Pessoal", cor: "#9ca3af" },
+];
+export function categoriaDe(e: { tipo: TipoEvento; contrato_tipo?: string | null; origem?: string }): Categoria {
+  if (e.tipo === "pessoal" || e.origem === "google_busy") return "pessoal";
+  if (e.contrato_tipo === "assessoria" || e.tipo === "assessoria") return "assessoria";
+  if (e.contrato_tipo === "consultoria" || e.tipo === "reuniao_cliente" || e.tipo === "encontro_consultoria") return "consultoria";
+  return e.tipo === "gravacao" ? "gravacao" : "interno";
+}
+export const corDe = (e: { tipo: TipoEvento; contrato_tipo?: string | null; origem?: string }) => CATEGORIAS.find((c) => c.value === categoriaDe(e))!.cor;
 
 export type DiaSemana = "dom" | "seg" | "ter" | "qua" | "qui" | "sex" | "sab";
 export const DIAS: { key: DiaSemana; label: string }[] = [
@@ -23,6 +38,7 @@ export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;
   origem: "painel" | "cliente" | "marketing" | "google_sync" | "google_busy"; status: "marcado" | "realizado" | "cancelado" | "faltou";
+  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null;
 }
 
 /** "HH:mm" em São Paulo */

@@ -81,9 +81,9 @@ export async function cancelarEventoHub(googleEventId: string) {
 }
 
 // ── sync de volta: o que foi criado/movido direto no hub vira evento aqui (job a cada 5 min)
-export interface EventoGoogle { id: string; status: string; titulo: string; inicio: string | null; fim: string | null; convidados: string[]; meet_link: string | null }
-/** Lista mudanças do hub desde o syncToken (null = tudo a partir de hoje). Token vencido (410) → recomeça do zero. */
-export async function listarMudancasHub(syncToken: string | null): Promise<{ itens: EventoGoogle[]; proximoToken: string | null; recomecou: boolean } | null> {
+export interface EventoGoogle { id: string; status: string; titulo: string; inicio: string | null; fim: string | null; convidados: string[]; aceitaram: string[]; recusaram: string[]; meet_link: string | null; dia_inteiro: boolean }
+/** Lista mudanças de uma agenda (hub ou a de uma pessoa, lida como o hub) desde o syncToken (null = de ontem em diante). Token vencido (410) → recomeça. */
+export async function listarMudancasHub(syncToken: string | null, calendarId: string = env.GOOGLE_AGENDA_HUB): Promise<{ itens: EventoGoogle[]; proximoToken: string | null; recomecou: boolean } | null> {
   const cal = calendario(env.GOOGLE_AGENDA_HUB);
   if (!cal) return null;
   const itens: EventoGoogle[] = [];
@@ -91,14 +91,17 @@ export async function listarMudancasHub(syncToken: string | null): Promise<{ ite
   for (let i = 0; i < 20; i++) {
     let r: { data: calendar_v3.Schema$Events };
     try {
-      r = await cal.events.list({ calendarId: env.GOOGLE_AGENDA_HUB, singleEvents: true, showDeleted: true, maxResults: 250, pageToken, ...(token ? { syncToken: token } : { timeMin: new Date(Date.now() - 86400_000).toISOString() }) });
+      r = await cal.events.list({ calendarId, singleEvents: true, showDeleted: true, maxResults: 250, pageToken, ...(token ? { syncToken: token } : { timeMin: new Date(Date.now() - 86400_000).toISOString() }) });
     } catch (e) {
       if ((e as { code?: number }).code === 410 && token) { token = null; recomecou = true; itens.length = 0; pageToken = undefined; continue; }
       throw e;
     }
     for (const ev of r.data.items ?? []) {
       itens.push({ id: ev.id!, status: ev.status ?? "confirmed", titulo: ev.summary ?? "", inicio: ev.start?.dateTime ?? (ev.start?.date ? `${ev.start.date}T00:00:00-03:00` : null), fim: ev.end?.dateTime ?? (ev.end?.date ? `${ev.end.date}T00:00:00-03:00` : null),
-        convidados: (ev.attendees ?? []).map((a: calendar_v3.Schema$EventAttendee) => a.email ?? "").filter(Boolean), meet_link: ev.hangoutLink ?? null });
+        convidados: (ev.attendees ?? []).map((a: calendar_v3.Schema$EventAttendee) => a.email ?? "").filter(Boolean),
+        aceitaram: (ev.attendees ?? []).filter((a: calendar_v3.Schema$EventAttendee) => a.responseStatus === "accepted").map((a: calendar_v3.Schema$EventAttendee) => (a.email ?? "").toLowerCase()),
+        recusaram: (ev.attendees ?? []).filter((a: calendar_v3.Schema$EventAttendee) => a.responseStatus === "declined").map((a: calendar_v3.Schema$EventAttendee) => (a.email ?? "").toLowerCase()),
+        meet_link: ev.hangoutLink ?? null, dia_inteiro: !ev.start?.dateTime });
     }
     if (r.data.nextPageToken) { pageToken = r.data.nextPageToken; continue; }
     proximoToken = r.data.nextSyncToken ?? null;
