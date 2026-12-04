@@ -31,6 +31,9 @@ reunião no mês (dia 20+), job com erro. Na hora: reunião marcada/remarcada/ca
 
 ## PlaceMeet (sala de vídeo própria)
 
-Toda reunião nasce com `/sala/<codigo>` (vai no convite do Google, nos lembretes e no link do cliente). Vídeo via LiveKit: crie um projeto em
-cloud.livekit.io (ou suba o LiveKit no VPS) e preencha `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Na sala, a equipe tem o
-copiloto ao vivo e o botão Gravar (áudio de todos → gravação do evento → transcrição → plano). Gravação de vídeo composto: Egress do LiveKit + S3 (não ligado).
+Toda reunião nasce com `/sala/<codigo>` (vai no convite do Google, nos lembretes e no link do cliente). Na sala, a equipe tem o copiloto
+ao vivo e o botão Gravar (áudio de todos → gravação do evento → transcrição → plano).
+- **Padrão (já funciona, zero infra):** WebRTC ponto a ponto, sinalização pelo WebSocket da própria API. Bom até ~4 pessoas. Para redes
+  corporativas fechadas, ligue um TURN (coturn no VPS) em `TURN_URL`, `TURN_USER`, `TURN_PASS`.
+- **Escala / gravação de vídeo composto:** LiveKit (cloud.livekit.io ou no VPS): preencha `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`
+  e a sala passa a usar o servidor de mídia (Egress + S3 para gravar vídeo).

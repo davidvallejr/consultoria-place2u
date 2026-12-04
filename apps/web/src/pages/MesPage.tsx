@@ -67,12 +67,12 @@ export default function MesPage() {
               const fora = d.slice(0, 7) !== mes.slice(0, 7);
               const evs = porDia.get(d) ?? [];
               return (
-                <button key={d} type="button" onClick={() => setDia(d)}
-                  className={cn("flex min-h-[96px] flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-slate-50/80 text-ink-soft", d === today && "bg-brand-50/40")}>
+                <div key={d} role="button" tabIndex={0} onClick={() => setDia(d)} onKeyDown={(e) => e.key === "Enter" && setDia(d)}
+                  className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-slate-50/80 text-ink-soft", d === today && "bg-brand-50/40")}>
                   <span className={cn("mb-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold", d === today && "bg-ink text-white")}>{Number(d.slice(8, 10))}</span>
                   {evs.slice(0, 3).map((e) => <Chip key={e.id} e={e} compacto={window.innerWidth < 640} />)}
                   {evs.length > 3 && <span className="px-1 text-[10px] font-semibold text-ink-muted">+{evs.length - 3} mais</span>}
-                </button>
+                </div>
               );
             })}
           </div>

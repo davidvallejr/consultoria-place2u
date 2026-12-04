@@ -1,0 +1,154 @@
+/**
+ * PlaceMeet nativo: videochamada WebRTC ponto a ponto (sem servidor de mídia). Sinalização pelo WebSocket da API.
+ * Câmera, microfone, compartilhar tela, sair; para a equipe, gravar o áudio de todos → gravação do evento.
+ *  ponytail: malha P2P — ótima até ~4 pessoas; sem TURN configurado, redes corporativas muito fechadas podem não conectar.
+ */
+import { useEffect, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Circle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, VideoOff } from "lucide-react";
+import { api } from "@/lib/api";
+import { Button } from "@/components/ui";
+import { cn } from "@/lib/cn";
+
+interface Par { id: string; nome: string; equipe: boolean; pc: RTCPeerConnection; stream: MediaStream }
+interface Props { codigo: string; nome: string | null; ice: RTCIceServer[]; eventoId: string; equipe: boolean; onSair: () => void }
+
+export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) {
+  const [local, setLocal] = useState<MediaStream | null>(null);
+  const [pares, setPares] = useState<Record<string, Par>>({});
+  const [mic, setMic] = useState(true); const [cam, setCam] = useState(true); const [tela, setTela] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const ws = useRef<WebSocket | null>(null);
+  const paresRef = useRef<Record<string, Par>>({});
+  const localRef = useRef<MediaStream | null>(null);
+  const telaRef = useRef<MediaStream | null>(null);
+  const meuId = useRef<string>("");
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      let stream: MediaStream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch { try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); setCam(false); } catch { setErro("Sem acesso à câmera/microfone. Libere no navegador e recarregue."); return; } }
+      if (!vivo) { stream.getTracks().forEach((t) => t.stop()); return; }
+      localRef.current = stream; setLocal(stream);
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const sock = new WebSocket(`${proto}://${location.host}/api/public/sala/${codigo}/sinal${nome ? `?nome=${encodeURIComponent(nome)}` : ""}`);
+      ws.current = sock;
+      sock.onmessage = async (ev) => {
+        const m = JSON.parse(ev.data);
+        if (m.t === "bem-vindo") { meuId.current = m.eu.id; for (const p of m.pares) await criarPar(p, true); }
+        else if (m.t === "entrou") await criarPar(m.par, false);
+        else if (m.t === "saiu") fecharPar(m.id);
+        else if (m.t === "sinal") await aoSinal(m.de, m.dados);
+      };
+      sock.onclose = () => { if (vivo) setErro("Conexão com a sala caiu. Recarregue a página."); };
+    })();
+    return () => { vivo = false; ws.current?.close(); for (const p of Object.values(paresRef.current)) p.pc.close(); localRef.current?.getTracks().forEach((t) => t.stop()); telaRef.current?.getTracks().forEach((t) => t.stop()); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codigo]);
+
+  const enviar = (para: string, dados: unknown) => ws.current?.send(JSON.stringify({ t: "sinal", para, dados }));
+  function atualizar() { setPares({ ...paresRef.current }); }
+  async function criarPar(info: { id: string; nome: string; equipe: boolean }, iniciar: boolean) {
+    const pc = new RTCPeerConnection({ iceServers: ice });
+    const stream = new MediaStream();
+    const par: Par = { ...info, pc, stream };
+    paresRef.current[info.id] = par; atualizar();
+    for (const t of localRef.current?.getTracks() ?? []) pc.addTrack(t, localRef.current!);
+    pc.ontrack = (e) => { stream.addTrack(e.track); atualizar(); };
+    pc.onicecandidate = (e) => { if (e.candidate) enviar(info.id, { candidate: e.candidate }); };
+    pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState)) fecharPar(info.id); else atualizar(); };
+    if (iniciar) { const oferta = await pc.createOffer(); await pc.setLocalDescription(oferta); enviar(info.id, { sdp: pc.localDescription }); }
+  }
+  async function aoSinal(de: string, dados: any) {
+    const par = paresRef.current[de]; if (!par) return;
+    if (dados.sdp) {
+      await par.pc.setRemoteDescription(dados.sdp);
+      if (dados.sdp.type === "offer") { const resp = await par.pc.createAnswer(); await par.pc.setLocalDescription(resp); enviar(de, { sdp: par.pc.localDescription }); }
+    } else if (dados.candidate) { try { await par.pc.addIceCandidate(dados.candidate); } catch { /* candidato atrasado */ } }
+  }
+  function fecharPar(id: string) { const p = paresRef.current[id]; if (!p) return; p.pc.close(); delete paresRef.current[id]; atualizar(); }
+
+  function alternarMic() { const t = localRef.current?.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; setMic(t.enabled); }
+  function alternarCam() { const t = localRef.current?.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; setCam(t.enabled); }
+  async function trocarVideo(track: MediaStreamTrack | null) {
+    for (const p of Object.values(paresRef.current)) { const s = p.pc.getSenders().find((x) => x.track?.kind === "video"); if (s) await s.replaceTrack(track); }
+  }
+  async function alternarTela() {
+    if (tela) { telaRef.current?.getTracks().forEach((t) => t.stop()); telaRef.current = null; await trocarVideo(localRef.current?.getVideoTracks()[0] ?? null); setTela(false); return; }
+    try {
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      telaRef.current = s; await trocarVideo(s.getVideoTracks()[0]); setTela(true);
+      s.getVideoTracks()[0].onended = () => { void alternarTela(); };
+    } catch { /* cancelou */ }
+  }
+  function sair() { ws.current?.close(); onSair(); }
+
+  const lista = Object.values(pares);
+  const n = lista.length + 1;
+  const cols = n <= 1 ? "grid-cols-1" : n <= 4 ? "grid-cols-2" : "grid-cols-3";
+  const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
+  return (
+    <div className="relative flex h-full flex-col">
+      {erro && <p className="m-3 rounded-2xl bg-coral-50 px-4 py-3 text-sm text-coral-700">{erro}</p>}
+      <div className={cn("grid flex-1 gap-2 p-2", cols)}>
+        <Tile stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />
+        {lista.map((p) => <Tile key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} semCam={!p.stream.getVideoTracks().some((t) => t.enabled)} />)}
+        {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-white/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
+      </div>
+      <div className="flex items-center justify-center gap-2 border-t border-white/10 p-3">
+        <Botao on={mic} onClick={alternarMic} Icon={Mic} IconOff={MicOff} label="Microfone" />
+        <Botao on={cam} onClick={alternarCam} Icon={Video} IconOff={VideoOff} label="Câmera" />
+        <Botao on={!tela} onClick={alternarTela} Icon={Monitor} IconOff={MonitorOff} label={tela ? "Parar tela" : "Compartilhar tela"} />
+        {equipe && <GravadorAudio eventoId={eventoId} faixas={faixasAudio} />}
+        <Button variant="danger" size="sm" className="h-10" onClick={sair}><PhoneOff className="h-4 w-4" />Sair</Button>
+      </div>
+    </div>
+  );
+}
+
+function Botao({ on, onClick, Icon, IconOff, label }: { on: boolean; onClick: () => void; Icon: typeof Mic; IconOff: typeof Mic; label: string }) {
+  return <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("flex h-10 w-10 items-center justify-center rounded-full", on ? "bg-white/15 hover:bg-white/25" : "bg-coral-600 hover:bg-coral-700")}>{on ? <Icon className="h-4 w-4" /> : <IconOff className="h-4 w-4" />}</button>;
+}
+
+function Tile({ stream, nome, mudo, espelho, semCam }: { stream: MediaStream | null; nome: string; mudo?: boolean; espelho?: boolean; semCam?: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream; }, [stream]);
+  return (
+    <div className="relative min-h-[160px] overflow-hidden rounded-2xl bg-black/60">
+      <video ref={ref} autoPlay playsInline muted={mudo} className={cn("h-full w-full object-cover", espelho && "-scale-x-100", semCam && "hidden")} />
+      {semCam && <div className="flex h-full items-center justify-center"><span className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-xl font-bold">{nome.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span></div>}
+      <span className="absolute bottom-2 left-2 rounded-full bg-black/50 px-2 py-0.5 text-xs">{nome}</span>
+    </div>
+  );
+}
+
+/** Grava o áudio de todos (local + remotos) num arquivo e, ao parar, sobe como gravação do evento → transcrição → plano. */
+export function GravadorAudio({ eventoId, faixas }: { eventoId: string; faixas: MediaStreamTrack[] }) {
+  const [gravando, setGravando] = useState(false);
+  const rec = useRef<{ mr: MediaRecorder; ctx: AudioContext; dest: MediaStreamAudioDestinationNode; ligados: Set<string> } | null>(null);
+  const subir = useMutation({
+    mutationFn: (blob: Blob) => { const fd = new FormData(); fd.append("arquivo", new File([blob], `reuniao-${eventoId}.webm`, { type: "audio/webm" })); return api.post<{ status: string; erro?: string | null }>(`/api/eventos/${eventoId}/gravacao`, fd); },
+    onSuccess: (r) => toast[r.erro ? "warning" : "success"](r.erro ?? "Gravação salva. Transcrevendo…"), onError: (e) => toast.error((e as Error).message),
+  });
+  useEffect(() => {
+    const r = rec.current; if (!r) return;
+    for (const t of faixas) { if (r.ligados.has(t.id)) continue; r.ligados.add(t.id); r.ctx.createMediaStreamSource(new MediaStream([t])).connect(r.dest); }
+  }, [faixas, gravando]);
+  function iniciar() {
+    const ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
+    const mr = new MediaRecorder(dest.stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm" });
+    const partes: Blob[] = [];
+    mr.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
+    mr.onstop = () => { const blob = new Blob(partes, { type: "audio/webm" }); if (blob.size > 10_000) subir.mutate(blob); else toast.error("Gravação vazia."); void ctx.close(); };
+    rec.current = { mr, ctx, dest, ligados: new Set() };
+    mr.start(5_000); setGravando(true);
+    toast.message("Gravando o áudio da reunião. Avise os participantes.");
+  }
+  function parar() { rec.current?.mr.stop(); rec.current = null; setGravando(false); }
+  return !gravando
+    ? <Button size="sm" variant="danger" className="h-10" onClick={iniciar}><Circle className="h-3 w-3 fill-current" />Gravar</Button>
+    : <Button size="sm" variant="dark" className="h-10 animate-pulse" loading={subir.isPending} onClick={parar}><Square className="h-3 w-3 fill-current" />Parar e salvar</Button>;
+}

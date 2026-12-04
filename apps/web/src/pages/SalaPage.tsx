@@ -18,8 +18,9 @@ import { hora } from "@/lib/agenda";
 import { fullDate, cap } from "@/lib/format";
 import { Button, Field, Input, Spinner } from "@/components/ui";
 import { Copiloto } from "@/pages/CopilotoPage";
+import { SalaP2P } from "@/components/SalaP2P";
 
-interface Info { ativa: boolean; url: string | null; evento: { id: string; titulo: string; tipo: string; inicio: string; fim: string; especialista: string; cliente: string | null }; eu: { nome: string; equipe: boolean; podeCopiloto: boolean } | null }
+interface Info { ativa: boolean; modo: "livekit" | "p2p"; ice: RTCIceServer[]; url: string | null; evento: { id: string; titulo: string; tipo: string; inicio: string; fim: string; especialista: string; cliente: string | null }; eu: { nome: string; equipe: boolean; podeCopiloto: boolean } | null }
 
 export default function SalaPage() {
   const { codigo = "" } = useParams();
@@ -27,18 +28,20 @@ export default function SalaPage() {
   const [nome, setNome] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [saiu, setSaiu] = useState(false);
+  const [entrouP2P, setEntrouP2P] = useState(false);
   const entrar = useMutation({ mutationFn: () => api.post<{ token: string; url: string }>(`/api/public/sala/${codigo}/token`, info.data?.eu ? {} : { nome }), onSuccess: (r) => setToken(r.token), onError: (e) => toast.error((e as Error).message) });
-  useEffect(() => { if (info.data?.eu && info.data.ativa && !token && !entrar.isPending) entrar.mutate(); }, [info.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (info.data?.eu && info.data.modo === "livekit" && !token && !entrar.isPending) entrar.mutate(); }, [info.data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (info.error) return <Tela><p className="text-coral-700">{(info.error as Error).message}</p></Tela>;
   if (!info.data) return <Tela><Spinner className="h-7 w-7" /></Tela>;
   const d = info.data, e = d.evento;
   const cabecalho = <><p className="text-sm font-semibold text-brand-700">PlaceMeet</p><h1 className="text-xl font-bold tracking-tight">{e.titulo}</h1><p className="text-sm text-ink-muted">{cap(fullDate(e.inicio.slice(0, 10)))} · {hora(e.inicio)}–{hora(e.fim)} · com {e.especialista}</p></>;
-  if (!d.ativa) return <Tela>{cabecalho}<p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800">A sala de vídeo ainda não está configurada neste servidor (LiveKit). Enquanto isso, use o link do Google Meet do convite.</p></Tela>;
+  const p2p = d.modo === "p2p";
   if (saiu) return <Tela>{cabecalho}<p className="mt-4 text-ink-muted">Você saiu da reunião. Obrigado!</p>{d.eu && <a className="mt-3 inline-block underline" href="/agenda">Voltar à agenda</a>}</Tela>;
-  if (!token) return (
+  const pronto = p2p ? entrouP2P || !!d.eu : !!token;
+  if (!pronto) return (
     <Tela>{cabecalho}
-      {d.eu ? <Spinner className="mt-4" /> : (
-        <form className="mt-5 space-y-3" onSubmit={(ev) => { ev.preventDefault(); entrar.mutate(); }}>
+      {d.eu && !p2p ? <Spinner className="mt-4" /> : (
+        <form className="mt-5 space-y-3" onSubmit={(ev) => { ev.preventDefault(); if (p2p) setEntrouP2P(true); else entrar.mutate(); }}>
           <Field label="Seu nome"><Input value={nome} onChange={(x) => setNome(x.target.value)} autoFocus required minLength={2} /></Field>
           <Button type="submit" size="lg" className="w-full" loading={entrar.isPending}>Entrar na reunião</Button>
           <p className="text-xs text-ink-muted">Ao entrar, o navegador vai pedir câmera e microfone. A reunião pode ser gravada e transcrita para o plano de ação.</p>
@@ -50,10 +53,12 @@ export default function SalaPage() {
   return (
     <div className="flex h-dvh flex-col bg-ink text-white lg:flex-row">
       <div className="min-h-0 flex-1">
-        <LiveKitRoom serverUrl={d.url!} token={token} connect video audio onDisconnected={() => setSaiu(true)} data-lk-theme="default" style={{ height: "100%" }}>
-          <VideoConference />
-          {equipe && <GravadorAudio eventoId={e.id} />}
-        </LiveKitRoom>
+        {p2p ? <SalaP2P codigo={codigo} nome={d.eu ? null : nome} ice={d.ice} eventoId={e.id} equipe={equipe} onSair={() => setSaiu(true)} /> : (
+          <LiveKitRoom serverUrl={d.url!} token={token!} connect video audio onDisconnected={() => setSaiu(true)} data-lk-theme="default" style={{ height: "100%" }}>
+            <VideoConference />
+            {equipe && <GravadorAudio eventoId={e.id} />}
+          </LiveKitRoom>
+        )}
       </div>
       {equipe && (
         <aside className="max-h-[45dvh] w-full overflow-y-auto border-t border-white/10 bg-white p-4 text-ink lg:max-h-none lg:w-[400px] lg:border-l lg:border-t-0">

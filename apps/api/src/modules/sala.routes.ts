@@ -11,6 +11,7 @@ import { salaAtiva, tokenSala } from "./sala.service.ts";
 
 export const salaPublicRoutes = new Hono();
 type Row = Record<string, any>;
+interface RTCIceServerLike { urls: string; username?: string; credential?: string }
 
 async function evento(codigo: string) {
   const [ev] = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.tipo, ev.inicio, ev.fim, ev.status, ev.especialista_id, ev.cliente_id, e.nome AS especialista, cl.empresa, cl.nome AS cliente_nome
@@ -22,7 +23,10 @@ async function evento(codigo: string) {
 salaPublicRoutes.get("/sala/:codigo", rateLimit("sala", 120, 60_000), async (c) => {
   const ev = await evento(c.req.param("codigo"));
   const v = await (async () => { const t = getCookie(c, COOKIE); return t ? loadViewer(t) : null; })();
-  return c.json({ ativa: salaAtiva(), url: env.LIVEKIT_URL || null, evento: { id: ev.id, titulo: ev.titulo.replace(/^\[Place2u\]\s*/, ""), tipo: ev.tipo, inicio: ev.inicio, fim: ev.fim, especialista: ev.especialista, cliente: ev.empresa || ev.cliente_nome },
+  // ponytail: STUN público do Google; TURN (coturn no VPS) via TURN_URL/TURN_USER/TURN_PASS quando houver, para redes fechadas
+  const ice: RTCIceServerLike[] = [{ urls: "stun:stun.l.google.com:19302" }];
+  if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
+  return c.json({ ativa: true, modo: salaAtiva() ? "livekit" : "p2p", ice, url: env.LIVEKIT_URL || null, evento: { id: ev.id, titulo: ev.titulo.replace(/^\[Place2u\]\s*/, ""), tipo: ev.tipo, inicio: ev.inicio, fim: ev.fim, especialista: ev.especialista, cliente: ev.empresa || ev.cliente_nome },
     eu: v ? { nome: v.nome, equipe: true, podeCopiloto: v.papel !== "marketing" && (v.isAdmin || v.especialistaId === ev.especialista_id) } : null });
 });
 
