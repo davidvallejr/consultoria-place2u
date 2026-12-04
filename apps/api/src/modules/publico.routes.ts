@@ -59,7 +59,10 @@ publicoRoutes.get("/c/:token", async (c) => {
     WHERE ev.contrato_id = ${k.id} AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
   const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST`;
+  // evolução da conta por canal (diagnóstico registrado a cada reunião) — o cliente vê a própria "avaliação física"
+  const diagnosticos = await sql<Row[]>`SELECT canal, vendas, reputacao, anuncios, acos, nota, observacao, registrado_em FROM diagnosticos WHERE contrato_id = ${k.id} ORDER BY registrado_em, criado_em`;
   return c.json({
+    diagnosticos, progresso: tarefas.length ? Math.round((100 * tarefas.filter((t) => t.status === "feita").length) / tarefas.length) : null,
     cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email },
     contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor } },
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),

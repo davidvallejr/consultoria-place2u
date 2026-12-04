@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, Plus } from "lucide-react";
+import { Copy, Pencil, Plus } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
 import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Spinner } from "@/components/ui";
 
@@ -22,16 +23,17 @@ export default function ClientesPage() {
   const copiar = (link: string) => navigator.clipboard.writeText(link).then(() => toast.success("Link copiado."));
   return (
     <div className="page py-6">
-      <PageHeader title="Clientes" subtitle="Cada cliente tem um link sem senha para marcar as reuniões do contrato." actions={<Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo cliente</Button>} />
+      <PageHeader title="Clientes" subtitle="Clique no cliente para abrir a ficha: contrato, plano, reuniões, gravações e evolução. Cada um tem um link sem senha." actions={<Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo cliente</Button>} />
       {q.data && q.data.items.length > 10 && <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por empresa, nome ou e-mail…" className="mb-3 h-10" />}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
           {q.data.items.filter((c) => !busca || `${c.empresa ?? ""} ${c.nome} ${c.email ?? ""}`.toLowerCase().includes(busca.toLowerCase())).map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
-              <button type="button" onClick={() => setEdit({ id: c.id, nome: c.nome, empresa: c.empresa ?? "", email: c.email ?? "", telefone: c.telefone ?? "" })} className="min-w-0 flex-1 text-left hover:underline">
+              <Link to={`/clientes/${c.id}`} className="min-w-0 flex-1 text-left hover:underline">
                 <span className="block truncate font-semibold">{c.empresa || c.nome}</span>
                 <span className="block truncate text-xs text-ink-muted">{c.empresa ? `${c.nome} · ` : ""}{c.email ?? "sem e-mail"}</span>
-              </button>
+              </Link>
+              <button type="button" aria-label="Editar" onClick={() => setEdit({ id: c.id, nome: c.nome, empresa: c.empresa ?? "", email: c.email ?? "", telefone: c.telefone ?? "" })} className="rounded-full p-1.5 text-ink-muted hover:bg-canvas"><Pencil className="h-4 w-4" /></button>
               <Badge>{c.contratos_ativos} contrato(s) ativo(s)</Badge>
               <Button size="sm" variant="outline" onClick={() => copiar(c.link)}><Copy className="h-3.5 w-3.5" />Link do cliente</Button>
             </li>

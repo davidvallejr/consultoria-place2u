@@ -10,9 +10,11 @@ import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Field, Input, Spinner, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { RegistrarDiagnostico } from "@/components/Diagnostico";
 
 interface Passo { titulo: string; responsavel: "especialista" | "cliente"; prazo_dias?: number }
 interface Pos {
+  contrato_id: string | null;
   gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; drive_link: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
   plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
   tarefas: { id: string; titulo: string; responsavel: "especialista" | "cliente"; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
@@ -116,6 +118,8 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
           </div>
         )}
       </div>
+      {/* diagnóstico da conta por canal (MFIT): só reuniões de contrato */}
+      {podeEditar && q.data.contrato_id && <RegistrarDiagnostico eventoId={eventoId} contratoId={q.data.contrato_id} />}
       {/* tarefas do contrato */}
       {tarefas.length > 0 && (
         <div>

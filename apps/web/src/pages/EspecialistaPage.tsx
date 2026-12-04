@@ -12,6 +12,7 @@ import { useMe } from "@/lib/session";
 import { CANAIS, DIAS, TIPOS, type Canal, type Especialista, type Faixa, type Funcao, type Janelas, type TipoEvento } from "@/lib/agenda";
 import { Button, Field, Input, LoadError, PageHeader, Select, Spinner, Switch } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { Carteira } from "@/components/Carteira";
 
 const NOVA: Faixa = { ini: "09:00", fim: "12:00", tipos: ["reuniao_cliente"] };
 const TIPOS_JANELA = (funcao: Funcao) => TIPOS.filter((t) => t.value !== "pessoal" && (funcao === "especialista" ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value)));
@@ -36,6 +37,7 @@ export default function EspecialistaPage() {
   return (
     <div className="page py-6">
       <PageHeader title={q.data.nome} subtitle={q.data.email_google} actions={<Button loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Button>} />
+      {q.data.funcao !== "especialista" && me.data?.papel !== "marketing" && <Carteira especialistaId={id} />}
       {admin && (
         <section className="card mb-6 grid gap-3 p-5 sm:grid-cols-2">
           <Field label="Nome"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>

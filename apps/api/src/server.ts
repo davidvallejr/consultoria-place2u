@@ -18,6 +18,7 @@ import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.route
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { publicoRoutes } from "./modules/publico.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
+import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
@@ -62,6 +63,11 @@ panel.route("/conversas", conversasRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
+// MFIT: ficha do cliente, diagnóstico por canal e carteira do consultor
+panel.route("/clientes", fichaClientesRoutes);
+panel.route("/contratos", diagnosticosContratoRoutes);
+panel.route("/eventos", diagnosticoEventoRoutes);
+panel.route("/especialistas", carteiraRoutes);
 
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)

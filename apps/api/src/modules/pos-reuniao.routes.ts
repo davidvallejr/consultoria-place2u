@@ -27,7 +27,7 @@ posReuniaoRoutes.get("/:id/pos", async (c) => {
   const [gravacao] = await sql<Row[]>`SELECT id, fonte, arquivo_url, drive_file_id, drive_link, status, erro, transcricao_em, left(transcricao, 4000) AS transcricao, length(transcricao) AS transcricao_len FROM gravacoes WHERE evento_id = ${ev.id}`;
   const [plano] = await sql<Row[]>`SELECT * FROM planos WHERE evento_id = ${ev.id}`;
   const tarefas = ev.contrato_id ? await sql<Row[]>`SELECT * FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST, criado_em` : [];
-  return c.json({ gravacao: gravacao ?? null, plano: plano ?? null, tarefas });
+  return c.json({ contrato_id: ev.contrato_id, gravacao: gravacao ?? null, plano: plano ?? null, tarefas });
 });
 
 /** Upload multipart: campo `arquivo` (áudio/vídeo) e/ou `transcricao` (texto colado). */

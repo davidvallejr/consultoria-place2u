@@ -14,6 +14,8 @@ import { MESES_LONGOS, fullDate, dayMonth, cap } from "@/lib/format";
 import { Badge, Button, Dialog, LoadError, Spinner } from "@/components/ui";
 import { EscolherHorario } from "@/components/EscolherHorario";
 import { cn } from "@/lib/cn";
+import { Evolucao, type Diag } from "@/components/Diagnostico";
+import { Logo } from "@/components/Logo";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -22,6 +24,7 @@ interface Dados {
   reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: { id: string; titulo: string; descricao: string | null; responsavel: "especialista" | "cliente"; prazo: string | null; status: string }[];
+  diagnosticos: Diag[]; progresso: number | null;
 }
 
 export default function ClientePublicoPage() {
@@ -56,7 +59,7 @@ export default function ClientePublicoPage() {
   const passadas = d.reunioes.filter((r) => !proximas.includes(r));
   return (
     <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-white"><div className="page flex h-14 items-center"><span className="text-[17px] font-bold tracking-tight">Place2u<span className="font-medium text-brand-600"> Agenda</span></span></div></header>
+      <header className="border-b border-line bg-white"><div className="page flex h-14 items-center"><Logo /></div></header>
       <main className="page space-y-6 py-8">
         <section className="card p-6">
           <h1 className="text-2xl font-bold tracking-tight">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
@@ -103,6 +106,14 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
+        {k && d.diagnosticos.length > 0 && (
+          <section className="card p-6">
+            <h2 className="text-lg font-semibold tracking-tight">Evolução da sua conta</h2>
+            <p className="mb-3 text-sm text-ink-muted">Os números que {k.especialista.nome.split(" ")[0]} registra a cada reunião.</p>
+            <Evolucao itens={d.diagnosticos} />
+          </section>
+        )}
+
         {d.planos.length > 0 && (
           <section className="card p-6">
             <h2 className="text-lg font-semibold tracking-tight">Planos de ação</h2>
@@ -120,7 +131,7 @@ export default function ClientePublicoPage() {
 
         {k && d.tarefas.length > 0 && (
           <section className="card p-6">
-            <h2 className="text-lg font-semibold tracking-tight">Tarefas</h2>
+            <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold tracking-tight">Plano de ação</h2>{d.progresso != null && <><span className="text-sm text-ink-muted">{d.progresso}% concluído</span><div className="h-2 w-32 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div></>}</div>
             <ul className="mt-3 divide-y divide-line">
               {d.tarefas.map((t) => (
                 <li key={t.id} className="flex items-center gap-3 py-2.5 text-sm">
