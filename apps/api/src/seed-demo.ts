@@ -85,6 +85,17 @@ for (let dia = addDaysIso(hoje, -30); n < 30 && dia <= addDaysIso(hoje, 40); dia
   }
 }
 
+// hoje sempre tem movimento (a tela Hoje precisa de exemplo), inclusive um compromisso "agora"
+if (ehUtil(hoje) && CONS.length) {
+  const agoraH = Number(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false }));
+  const hs = [...new Set([String(Math.min(Math.max(agoraH, 7), 20)).padStart(2, "0") + ":00", "09:00", "11:00", "15:00"])].slice(0, 4);
+  for (const [i, h] of hs.entries()) {
+    const ci = i % 4, ei = pos(i + 7);
+    await sql`INSERT INTO eventos ${sql({ especialista_id: E[ei], tipo: "reuniao_cliente", titulo: `Reunião · ${clientes[ci][0]}`, inicio: horaSP(hoje, h), fim: new Date(new Date(horaSP(hoje, h)).getTime() + 3600_000).toISOString(),
+      cliente_id: C[ci], contrato_id: K[contratos.findIndex(([c, e]) => c === ci && e === ei)] ?? null, origem: "painel", status: "marcado", confirmacao: i % 2 ? "pendente" : "confirmado" })}`.catch(() => undefined);
+  }
+}
+
 // escalações e treinamentos de demonstração na agenda dos especialistas (próximas 2 semanas)
 if (ESP.length && CONS.length) {
   let k = 0;
