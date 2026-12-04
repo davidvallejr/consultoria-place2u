@@ -338,7 +338,7 @@ export default function AgendaPage() {
   );
 
   return (
-    <div className="flex h-[calc(100dvh-64px)] flex-col">
+    <div className="flex h-[calc(100dvh-96px)] flex-col">
       {barra}
       {erro && !pronto ? <div className="p-6"><LoadError error={erro} retry={() => cal.forEach((x) => x.refetch())} /></div> : !pronto ? <div className="flex flex-1 items-center justify-center"><Spinner className="h-7 w-7" /></div> : visao === "dia" ? visaoDia : visaoColunas}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />
