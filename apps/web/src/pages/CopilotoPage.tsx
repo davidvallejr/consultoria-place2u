@@ -17,7 +17,7 @@ import { GuiaReuniao } from "@/components/GuiaReuniao";
 
 interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[] }
 const COR = { vendendo: "#047857", neutro: "#b45309", perdendo: "#dd3c20" };
-const INTERVALO_MS = 120_000, MIN_NOVOS = 300;
+const INTERVALO_MS = 90_000, MIN_NOVOS = 200;
 
 /** O copiloto em si (transcrição + termômetro). `compacto` = dentro da sala PlaceMeet (sem cabeçalho e sem link do Meet). */
 export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
@@ -57,6 +57,8 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
   }
   function parar() { const r = rec.current; rec.current = null; r?.stop(); setGravando(false); setParcial(""); }
   useEffect(() => () => { rec.current?.stop(); rec.current = null; }, []);
+  // dentro da sala PlaceMeet começa a ouvir sozinho: a leitura em tempo real não pode depender de alguém lembrar de clicar
+  useEffect(() => { if (compacto && suportado && !rec.current) { try { iniciar(); } catch { /* sem microfone: o botão continua lá */ } } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // leitura periódica: a cada 2 min se houver fala nova suficiente
   useEffect(() => {
     if (!gravando) return;

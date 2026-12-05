@@ -276,3 +276,31 @@ export function sintetizarHeuristico(texto: string, nivel: Nivel | null | undefi
   }
   return { resumo, licao_de_casa: licao, proximos_passos: prox, onde_paramos: onde, pontos_positivos: positivos, pontos_atencao: atencao, temas_abordados: abordados.map((t) => t.id), temas_proxima: sugerirProximos(nivel, canais, feitos, [...prox, ...licao], atencao, abordados), achou: !!(licao.length || prox.length) };
 }
+
+// ── termômetro ao vivo sem IA: lê a transcrição parcial com as mesmas pistas da síntese heurística
+export interface LeituraHeuristica { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo: boolean; falta: string[] }
+const POS_VIVO = /(aument|cresc|melhor|subiu|recorde|vendeu bem|vendendo bem|consegui|conclu|j[aá] fiz|j[aá] (subi|atualizei|ajustei|mandei|enviei|configurei)|deu certo|funcionou|bateu a meta|organizad|empolgad|engajad|gostei|perfeito|boa ideia|vamos fazer|fechado|combinado)/i;
+const NEG_VIVO = /(caiu|ca[ií]ram|queda|diminu|problema|reclama|atras|n[aã]o (fiz|fez|consegui|conseguiu|tive tempo|teve tempo|sei|sabe|vejo|t[oô] vendo|est[aá] funcionando)|dificuldade|sem estoque|ruptura|cancel|preju[ií]zo|reputa[cç][aã]o (caiu|amarela|laranja|vermelha)|frustra|desanim|decepcion|desist|parar|encerrar o contrato)/i;
+const OBJ_VIVO = /(caro|muito alto|n[aã]o tenho (tempo|dinheiro|equipe)|n[aã]o vale|vou pensar|n[aã]o compensa|n[aã]o vi resultado|n[aã]o est[aá] dando|outra empresa|concorrente faz|sozinho eu fa[cç]o)/i;
+/**
+ * Leitura ao vivo heurística: nota 50 ± pistas positivas/negativas na fala, objeções literais, o que do guia ainda não apareceu
+ * e uma sugestão de próxima fala. Serve de fallback quando não há chave de IA — e de piso mesmo quando há.
+ */
+export function lerAoVivoHeuristico(texto: string, guia: { temas?: { id: string; titulo: string }[]; licoes?: string[]; nivel?: Nivel | null; canais?: string[] } = {}): LeituraHeuristica {
+  const sents = texto.replace(/\r/g, "").split(/(?<=[.!?])\s+|\n+/).map(semFalante).filter((s) => s.length > 12);
+  const ult = sents.slice(-60); // a reunião muda: pesa o que foi dito por último
+  const sinais = unicos(ult.filter((s) => POS_VIVO.test(s) && !NEG_VIVO.test(s))).slice(-4);
+  const riscos = unicos(ult.filter((s) => NEG_VIVO.test(s))).slice(-4);
+  const objecoes = unicos(ult.filter((s) => OBJ_VIVO.test(s))).slice(-4);
+  const pos = ult.filter((s) => POS_VIVO.test(s) && !NEG_VIVO.test(s)).length, neg = ult.filter((s) => NEG_VIVO.test(s)).length + 2 * ult.filter((s) => OBJ_VIVO.test(s)).length;
+  const nota = Math.max(5, Math.min(95, Math.round(50 + 8 * pos - 10 * neg)));
+  const abordados = new Set(detectarTemas(texto, guia.nivel, guia.canais ?? []).map((t) => t.id));
+  const falta = (guia.temas ?? []).filter((t) => !abordados.has(t.id)).map((t) => t.titulo).slice(0, 4);
+  const licaoCobrada = /(li[cç][aã]o de casa|tarefa|voc[eê] (fez|conseguiu|subiu|enviou|mandou|ajustou)|ficou de)/i.test(texto);
+  const sugestao = objecoes.length ? `Trate a objeção antes de seguir: "${corta(objecoes[objecoes.length - 1]!, 90)}".`
+    : guia.licoes?.length && !licaoCobrada ? `Cobre a lição de casa pendente: ${corta(guia.licoes[0]!, 90)}.`
+    : riscos.length ? `Pergunte o que está travando: "${corta(riscos[riscos.length - 1]!, 90)}".`
+    : falta.length ? `Puxe o próximo tema do guia: ${falta[0]}.` : "Feche com um compromisso: o que o cliente faz até a próxima reunião.";
+  return { nota, leitura: nota >= 62 ? "vendendo" : nota <= 38 ? "perdendo" : "neutro", sinais, riscos, objecoes, sugestao,
+    proximo_passo: "Repita os combinados, dê prazo a cada um e marque a próxima reunião antes de sair.", cumprindo_objetivo: licaoCobrada || abordados.size > 0, falta };
+}

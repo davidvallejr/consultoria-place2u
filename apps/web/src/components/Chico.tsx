@@ -41,7 +41,7 @@ const DICAS: Record<string, string> = {
   "/copiloto": "Fale o que o cliente responde; eu marco os temas e digo o que falar agora.",
   "/dinamica": "Escalação leva o problema do cliente ao especialista; treinamento é do especialista para os consultores.",
 };
-interface Pend { sem_transcricao: { id: string; inicio: string; empresa: string | null; cliente_nome: string }[]; sem_contato: { cliente_id: string; empresa: string | null; cliente_nome: string; ultima: string | null }[]; licao_atrasada: { id: string; titulo: string; cliente_id: string; empresa: string | null; cliente_nome: string }[]; diagnostico_velho: { cliente_id: string; empresa: string | null; cliente_nome: string }[] }
+interface Pend { reuniao_perdendo?: { id: string; sala: string | null; titulo: string; empresa: string | null; cliente_nome: string; consultor: string; leitura_ao_vivo: { nota: number; riscos?: string[]; sugestao?: string } | null }[]; sem_transcricao: { id: string; inicio: string; empresa: string | null; cliente_nome: string }[]; sem_contato: { cliente_id: string; empresa: string | null; cliente_nome: string; ultima: string | null }[]; licao_atrasada: { id: string; titulo: string; cliente_id: string; empresa: string | null; cliente_nome: string }[]; diagnostico_velho: { cliente_id: string; empresa: string | null; cliente_nome: string }[] }
 interface Tarefa { ico: string; txt: string; cta: string; go: string }
 const LEMBRADOS = "chico-lembrados";
 
@@ -52,7 +52,7 @@ export function Chico() {
   const today = todayISO();
   const podeVer = !!me.data && me.data.papel !== "marketing";
   const agenda = useQuery({ queryKey: ["hoje", today], enabled: podeVer, refetchInterval: 60_000, queryFn: () => api.get<Agenda>(`/api/agenda?de=${today}&dias=2`) });
-  const pend = useQuery({ queryKey: ["hoje", "pendencias"], enabled: podeVer, refetchInterval: 300_000, queryFn: () => api.get<Pend>("/api/hoje/pendencias") });
+  const pend = useQuery({ queryKey: ["hoje", "pendencias"], enabled: podeVer, refetchInterval: 60_000, queryFn: () => api.get<Pend>("/api/hoje/pendencias") });
   const [aberto, setAberto] = useState(false);
   const [balao, setBalao] = useState<string | null>(null);
   const [lembrete, setLembrete] = useState<Evento | null>(null);
@@ -63,6 +63,7 @@ export function Chico() {
     const t: Tarefa[] = [], agora = Date.now(), nome = (x: { empresa: string | null; cliente_nome: string }) => x.empresa || x.cliente_nome;
     for (const e of minhas.filter((e) => diaDe(e.inicio) === today && new Date(e.fim).getTime() > agora - 10 * 60_000).sort((a, b) => a.inicio.localeCompare(b.inicio))) t.push({ ico: "📅", txt: `Hoje às ${hora(e.inicio)} tem reunião com ${e.cliente_empresa || e.cliente_nome}.`, cta: "Ver guia", go: `/copiloto/${e.id}` });
     const p = pend.data;
+    for (const x of p?.reuniao_perdendo ?? []) t.push({ ico: "🚨", txt: `A reunião com ${nome(x)} está esfriando (termômetro ${x.leitura_ao_vivo?.nota ?? "?"}/100)${x.leitura_ao_vivo?.sugestao ? `: ${x.leitura_ao_vivo.sugestao}` : "."}`, cta: "Entrar na sala", go: x.sala ? `/sala/${x.sala}` : "/hoje" });
     for (const x of p?.sem_transcricao ?? []) t.push({ ico: "📝", txt: `Falta a transcrição da reunião com ${nome(x)} (${new Date(x.inicio).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}).`, cta: "Registrar", go: `/copiloto/${x.id}` });
     for (const x of (p?.licao_atrasada ?? []).slice(0, 5)) t.push({ ico: "⚠️", txt: `${nome(x)} não entregou: ${x.titulo}.`, cta: "Ver", go: `/clientes/${x.cliente_id}` });
     for (const x of (p?.sem_contato ?? []).slice(0, 5)) t.push({ ico: "🗓️", txt: x.ultima ? `Faz ${Math.floor((agora - new Date(x.ultima).getTime()) / 864e5)} dias que você não fala com ${nome(x)}.` : `${nome(x)} ainda não tem nenhuma reunião marcada.`, cta: "Agendar", go: `/clientes/${x.cliente_id}` });

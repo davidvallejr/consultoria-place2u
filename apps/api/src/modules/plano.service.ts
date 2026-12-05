@@ -133,9 +133,16 @@ const SYSTEM_VIVO = `Você é o "personal trainer" que acompanha AO VIVO uma reu
 {"nota": 0-100, "leitura": "vendendo"|"neutro"|"perdendo", "sinais": ["..."], "riscos": ["..."], "objecoes": ["..."], "sugestao": "1 frase: o que o consultor deve falar/fazer AGORA (cobrar lição de casa pendente, puxar um tema sugerido, tratar uma objeção)", "proximo_passo": "1 frase: como fechar a reunião com compromisso", "cumprindo_objetivo": true|false, "falta": ["o que do guia ainda não foi coberto"]}
 Nota 0 = vai cancelar, 100 = renovaria hoje. Seja direto, português do Brasil, no máximo 4 itens por lista, sem markdown.`;
 export async function lerAoVivo(eventoId: string, texto: string): Promise<LeituraAoVivo> {
-  if (!env.ANTHROPIC_API_KEY) throw new AppError(503, "ANTHROPIC_API_KEY não configurada: o copiloto fica indisponível.");
-  const [ev] = await sql<Row[]>`SELECT ev.titulo, cl.empresa, cl.nome AS cliente_nome, k.tipo, k.entregaveis_padrao FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE ev.id = ${eventoId}`;
-  const guia = guiaEmTexto(await guiaDaReuniao(eventoId));
+  const [ev] = await sql<Row[]>`SELECT ev.titulo, ev.leitura_ao_vivo, cl.empresa, cl.nome AS cliente_nome, k.tipo, k.entregaveis_padrao FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE ev.id = ${eventoId}`;
+  const g = await guiaDaReuniao(eventoId);
+  const leitura = env.ANTHROPIC_API_KEY ? await lerComIA(ev, guiaEmTexto(g), texto) : T.lerAoVivoHeuristico(texto, { temas: g.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: g.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: g.cliente?.nivel, canais: g.cliente?.canais ?? [] });
+  // fica no evento: o gestor vê no Início em tempo real e o Chico avisa quando esfria
+  await sql`UPDATE eventos SET leitura_ao_vivo = ${sql.json(leitura as never)}, leitura_em = now() WHERE id = ${eventoId}`;
+  const antes = (ev?.leitura_ao_vivo as Partial<Termometro> | null)?.leitura;
+  if (leitura.leitura === "perdendo" && antes !== "perdendo") void avisar(`vivo-perdendo:${eventoId}:${new Date().toISOString().slice(0, 13)}`, `🚨 Agora: a reunião com ${ev?.empresa || ev?.cliente_nome || ev?.titulo} está esfriando (termômetro ${leitura.nota}/100). ${leitura.sugestao}`, { discord: true });
+  return leitura;
+}
+async function lerComIA(ev: Row | undefined, guia: string, texto: string): Promise<LeituraAoVivo> {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const r = await client.messages.create({
     model: MODELO, max_tokens: 1024, system: SYSTEM_VIVO,
