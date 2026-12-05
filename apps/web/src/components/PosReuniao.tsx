@@ -53,7 +53,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
       <div className="rounded-2xl bg-canvas p-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Gravação</span>
-          <Badge tone={g?.status === "pronta" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : g?.status === "falhou" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{g ? GRAV_TXT[g.status] : "Nenhuma ainda"}</Badge>
+          <Badge tone={g?.status === "pronta" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : g?.status === "falhou" ? "bg-coral-950 text-coral-700 ring-coral-900" : undefined}>{g ? GRAV_TXT[g.status] : "Nenhuma ainda"}</Badge>
           {g?.fonte === "meet" && <Badge>Google Meet</Badge>}
           {g?.arquivo_url && <a className="text-xs underline" href={g.arquivo_url} target="_blank" rel="noreferrer">arquivo</a>}
           {(g?.drive_link || g?.drive_file_id) && <a className="text-xs underline" href={g.drive_link ?? `https://drive.google.com/file/d/${g.drive_file_id}/view`} target="_blank" rel="noreferrer">Abrir no Drive</a>}
@@ -62,7 +62,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
         {g?.transcricao && (
           <div className="mt-2">
             <button type="button" className="text-xs underline" onClick={() => setVerTrans(!verTrans)}>{verTrans ? "esconder" : "ver"} transcrição ({g.transcricao_len} caracteres)</button>
-            {verTrans && <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl bg-white p-2 text-xs text-ink-muted">{g.transcricao}{(g.transcricao_len ?? 0) > 4000 ? "…" : ""}</p>}
+            {verTrans && <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface p-2 text-xs text-ink-muted">{g.transcricao}{(g.transcricao_len ?? 0) > 4000 ? "…" : ""}</p>}
           </div>
         )}
         {podeEditar && (!g || g.status !== "pronta") && g?.status !== "transcrevendo" && (
@@ -78,28 +78,28 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
       <div className="rounded-2xl bg-canvas p-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium">Plano de ação</span>
-          {p ? <Badge tone={p.aprovado_em ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : undefined}>{p.aprovado_em ? "aprovado" : `rascunho v${p.versao}`}</Badge> : <Badge>ainda não gerado</Badge>}
+          {p ? <Badge tone={p.aprovado_em ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : undefined}>{p.aprovado_em ? "aprovado" : `rascunho v${p.versao}`}</Badge> : <Badge>ainda não gerado</Badge>}
           {podeEditar && g?.status === "pronta" && !p?.aprovado_em && <Button size="sm" variant="outline" className="ml-auto h-8" loading={gerar.isPending} onClick={() => gerar.mutate()}><Sparkles className="h-3.5 w-3.5 text-brand-600" />{p ? "Gerar de novo" : "Gerar com IA"}</Button>}
         </div>
         {p?.termometro && (() => { const t = p.termometro; const cor = t.leitura === "vendendo" ? "#047857" : t.leitura === "perdendo" ? "#dd3c20" : "#b45309"; return (
-          <div className="mt-2 rounded-xl border border-line bg-white p-3">
+          <div className="mt-2 rounded-xl border border-line bg-surface p-3">
             <div className="flex items-center gap-2"><span className="text-xs font-semibold uppercase text-ink-soft">Termômetro da call</span><span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ background: cor }}>{t.leitura} · {t.nota}/100</span></div>
             <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full" style={{ width: `${t.nota}%`, background: cor }} /></div>
             <div className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
-              <div><p className="font-semibold text-emerald-700">Sinais</p><ul className="list-disc pl-4">{t.sinais.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              <div><p className="font-semibold text-emerald-400">Sinais</p><ul className="list-disc pl-4">{t.sinais.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
               <div><p className="font-semibold text-coral-700">Riscos</p><ul className="list-disc pl-4">{t.riscos.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
-              <div><p className="font-semibold text-amber-700">Objeções</p><ul className="list-disc pl-4">{t.objecoes.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
+              <div><p className="font-semibold text-amber-300">Objeções</p><ul className="list-disc pl-4">{t.objecoes.map((x, i) => <li key={i}>{x}</li>)}</ul></div>
             </div>
           </div>); })()}
         {p && !edit && (
           <div className="mt-2 space-y-2">
             <p className="whitespace-pre-wrap">{p.resumo}</p>
-            {p.onde_paramos && <p className="rounded-xl bg-amber-50 px-2 py-1 text-xs"><b>📍 Onde paramos:</b> {p.onde_paramos}</p>}
+            {p.onde_paramos && <p className="rounded-xl bg-amber-950/50 px-2 py-1 text-xs"><b>📍 Onde paramos:</b> {p.onde_paramos}</p>}
             {p.decisoes.length > 0 && <ul className="list-disc pl-5 text-xs">{p.decisoes.map((d, i) => <li key={i}>{d}</li>)}</ul>}
             {(p.licao_de_casa ?? []).length > 0 && <div><p className="text-xs font-semibold">✅ Lição de casa do cliente</p><ul className="list-disc pl-5 text-xs">{p.licao_de_casa.map((d, i) => { const x = typeof d === "string" ? { titulo: d } : d; return <li key={i}>{x.titulo}{x.frente ? <span className="text-ink-soft"> · {x.frente}</span> : ""}{x.passos?.length ? <span className="text-ink-soft"> · {x.passos.length} passos</span> : ""}</li>; })}</ul></div>}
             {p.proximos_passos.length > 0 && <p className="text-xs font-semibold">➡ Próximos passos</p>}
             <ul className="space-y-1">{p.proximos_passos.map((x, i) => <li key={i} className="flex items-center gap-2 text-xs"><Badge>{RESP_TXT[x.responsavel] ?? x.responsavel}</Badge><span className="flex-1">{x.titulo}{x.frente ? <span className="text-ink-soft"> · {x.frente}</span> : ""}{x.passos?.length ? <span className="text-ink-soft"> · {x.passos.length} passos</span> : ""}</span><span className="text-ink-soft">{x.prazo_dias ?? 7} d</span></li>)}</ul>
-            {((p.pontos_positivos ?? []).length > 0 || (p.pontos_atencao ?? []).length > 0) && <div className="grid gap-2 text-xs sm:grid-cols-2"><div className="rounded-xl bg-emerald-50 p-2"><b className="text-emerald-800">👍 Pontos positivos</b><ul className="list-disc pl-4">{(p.pontos_positivos ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div><div className="rounded-xl bg-coral-50 p-2"><b className="text-coral-700">⚠ Pontos de atenção</b><ul className="list-disc pl-4">{(p.pontos_atencao ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div></div>}
+            {((p.pontos_positivos ?? []).length > 0 || (p.pontos_atencao ?? []).length > 0) && <div className="grid gap-2 text-xs sm:grid-cols-2"><div className="rounded-xl bg-emerald-950/50 p-2"><b className="text-emerald-300">👍 Pontos positivos</b><ul className="list-disc pl-4">{(p.pontos_positivos ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div><div className="rounded-xl bg-coral-950 p-2"><b className="text-coral-700">⚠ Pontos de atenção</b><ul className="list-disc pl-4">{(p.pontos_atencao ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div></div>}
             {(p.temas_abordados ?? []).length > 0 && <p className="text-xs"><b>🏷 Temas abordados:</b> {p.temas_abordados.map((id) => T.temaPorId(id)?.titulo ?? id).join(" · ")}</p>}
             {(p.temas_proxima ?? []).length > 0 && <p className="text-xs"><b>💡 Para a próxima:</b> {p.temas_proxima.map((x) => `${T.temaPorId(x.id)?.titulo ?? x.id} (${x.motivo})`).join(" · ")}</p>}
             {podeEditar && !p.aprovado_em && (
@@ -139,7 +139,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
             {tarefas.map((t) => (
               <li key={t.id} className="flex items-center gap-2 px-3 py-2 text-xs">
                 <button type="button" disabled={!podeEditar} onClick={() => tarefa.mutate({ id: t.id, status: t.status === "feita" ? "aberta" : "feita" })} aria-label={t.status === "feita" ? "Reabrir" : "Concluir"}>
-                  <CheckCircle2 className={cn("h-4 w-4", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} />
+                  <CheckCircle2 className={cn("h-4 w-4", t.status === "feita" ? "text-emerald-400" : "text-ink-soft")} />
                 </button>
                 <span className={cn("flex-1", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
                 <Badge>{RESP_TXT[t.responsavel] ?? t.responsavel}</Badge>

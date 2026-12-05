@@ -63,7 +63,7 @@ export default function MensagensPage() {
             <div className="flex-1 space-y-2 overflow-y-auto bg-canvas/50 p-4">
               {(thread.data?.items ?? []).map((m) => (
                 <div key={m.id} className={cn("flex", m.direcao === "entrada" ? "justify-start" : "justify-end")}>
-                  <div className={cn("max-w-[78%] rounded-2xl px-3.5 py-2 text-sm shadow-card", m.direcao === "entrada" ? "bg-white" : m.direcao === "nota" ? "bg-amber-50" : "bg-brand-700 text-white")}>
+                  <div className={cn("max-w-[78%] rounded-2xl px-3.5 py-2 text-sm shadow-card", m.direcao === "entrada" ? "bg-surface" : m.direcao === "nota" ? "bg-amber-950/50" : "bg-brand-700 text-white")}>
                     <p className="whitespace-pre-wrap">{m.conteudo}</p>
                     <p className={cn("mt-1 text-[10px]", m.direcao === "saida" ? "text-white/70" : "text-ink-soft")}>{m.autor_nome ? `${m.autor_nome} · ` : ""}{dateTime(m.criado_em)}{m.status === "erro" ? " · falhou" : ""}</p>
                   </div>

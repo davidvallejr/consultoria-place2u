@@ -29,7 +29,7 @@ export default function DinamicaPage() {
     <div className="page py-6">
       <PageHeader title="Dinâmica do time" subtitle="Onde o tempo de cada especialista está indo, cota dos contratos e o que está atrasado."
         actions={<>
-          <div className="flex rounded-full bg-canvas p-1 text-xs font-semibold">{(["semana", "mes"] as const).map((m) => <button key={m} type="button" onClick={() => { const n = new URLSearchParams(sp); n.set("modo", m); n.delete("de"); setSp(n, { replace: true }); }} className={cn("rounded-full px-3 py-1.5", modo === m ? "bg-white shadow-card" : "text-ink-muted")}>{m === "semana" ? "Semana" : "Mês"}</button>)}</div>
+          <div className="flex rounded-full bg-canvas p-1 text-xs font-semibold">{(["semana", "mes"] as const).map((m) => <button key={m} type="button" onClick={() => { const n = new URLSearchParams(sp); n.set("modo", m); n.delete("de"); setSp(n, { replace: true }); }} className={cn("rounded-full px-3 py-1.5", modo === m ? "bg-surface shadow-card" : "text-ink-muted")}>{m === "semana" ? "Semana" : "Mês"}</button>)}</div>
           <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Anterior" onClick={() => mover(-1)}><ChevronLeft className="h-4 w-4" /></Button>
           <span className="min-w-[9rem] text-center text-sm font-semibold first-letter:uppercase">{titulo}</span>
           <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Próximo" onClick={() => mover(1)}><ChevronRight className="h-4 w-4" /></Button>
@@ -46,8 +46,8 @@ export default function DinamicaPage() {
                   <h2 className="text-lg font-semibold tracking-tight">{e.nome}</h2>
                   <Badge>{e.funcao === "especialista" ? "especialista" : "consultor"}</Badge>
                   <span className="text-sm text-ink-muted">{total.toFixed(1)} h no período</span>
-                  {e.tarefas_atrasadas.length > 0 && <Badge tone="bg-coral-50 text-coral-700 ring-coral-100">{e.tarefas_atrasadas.length} tarefa(s) atrasada(s)</Badge>}
-                  {e.dias_sem_janela.length > 0 && <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">{e.dias_sem_janela.length} dia(s) útil(eis) sem janela nos próximos 7</Badge>}
+                  {e.tarefas_atrasadas.length > 0 && <Badge tone="bg-coral-950 text-coral-700 ring-coral-900">{e.tarefas_atrasadas.length} tarefa(s) atrasada(s)</Badge>}
+                  {e.dias_sem_janela.length > 0 && <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">{e.dias_sem_janela.length} dia(s) útil(eis) sem janela nos próximos 7</Badge>}
                 </div>
                 {/* barra empilhada em CSS */}
                 <div className="mt-3 flex h-6 w-full overflow-hidden rounded-full bg-canvas" title={`${total.toFixed(1)} h`}>
@@ -56,7 +56,7 @@ export default function DinamicaPage() {
                 <div className="mt-4 grid gap-4 sm:grid-cols-3">
                   <div>
                     <p className="mb-1 text-xs font-semibold uppercase text-ink-soft">{e.funcao === "especialista" ? "Escalações × treinamentos" : "Reuniões × cota"}</p>
-                    {e.funcao === "especialista" ? <p className="text-sm">{e.horas.escalacao?.n ?? 0} escalação(ões) · {e.horas.treinamento?.n ?? 0} treinamento(s) · {e.horas.gravacao?.n ?? 0} gravação(ões)</p> : !e.contratos.length ? <p className="text-sm text-ink-muted">Sem contrato ativo.</p> : <ul className="space-y-1 text-sm">{e.contratos.map((k) => <li key={k.id} className="flex justify-between gap-2"><span className="truncate">{k.cliente}</span><span className={cn("tabular-nums", k.marcadas < k.cota ? "text-amber-700" : "text-emerald-700")}>{k.marcadas}/{k.cota}</span></li>)}</ul>}
+                    {e.funcao === "especialista" ? <p className="text-sm">{e.horas.escalacao?.n ?? 0} escalação(ões) · {e.horas.treinamento?.n ?? 0} treinamento(s) · {e.horas.gravacao?.n ?? 0} gravação(ões)</p> : !e.contratos.length ? <p className="text-sm text-ink-muted">Sem contrato ativo.</p> : <ul className="space-y-1 text-sm">{e.contratos.map((k) => <li key={k.id} className="flex justify-between gap-2"><span className="truncate">{k.cliente}</span><span className={cn("tabular-nums", k.marcadas < k.cota ? "text-amber-300" : "text-emerald-400")}>{k.marcadas}/{k.cota}</span></li>)}</ul>}
                   </div>
                   <div>
                     <p className="mb-1 text-xs font-semibold uppercase text-ink-soft">Tarefas atrasadas</p>

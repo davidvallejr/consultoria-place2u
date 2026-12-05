@@ -40,7 +40,7 @@ export function Evolucao({ itens, compacto }: { itens: Diag[]; compacto?: boolea
         {canais.map((c) => <button key={c} type="button" onClick={() => setCanal(c)} className={cn("chip h-7 px-2.5 text-xs", (canal || canais[0]) === c && "chip-on")}>{canalTxt(c)}</button>)}
         <span className="mx-1 text-ink-soft">·</span>
         {METRICAS.map((x) => <button key={x.key} type="button" onClick={() => setMetrica(x.key)} className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", metrica === x.key ? "bg-ink text-white" : "text-ink-muted hover:bg-canvas")}>{x.label}</button>)}
-        {delta != null && <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-bold", bom ? "bg-emerald-50 text-emerald-800" : "bg-coral-50 text-coral-700")}>{delta > 0 ? "+" : ""}{delta}% desde o 1º registro</span>}
+        {delta != null && <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-bold", bom ? "bg-emerald-950/50 text-emerald-300" : "bg-coral-950 text-coral-700")}>{delta > 0 ? "+" : ""}{delta}% desde o 1º registro</span>}
       </div>
       <div className={cn("flex items-end gap-1 overflow-x-auto rounded-2xl bg-canvas px-3 pt-3", compacto ? "h-28" : "h-40")}>
         {serie.map(({ d, v }, i) => (
@@ -71,7 +71,7 @@ export function RegistrarDiagnostico({ eventoId, contratoId }: { eventoId: strin
   return (
     <div className="rounded-2xl bg-canvas p-3">
       <div className="flex flex-wrap items-center gap-2"><span className="font-medium">Diagnóstico da conta</span><span className="text-xs text-ink-muted">números do canal nesta reunião · vira a evolução na ficha e no link do cliente</span></div>
-      {jaDesta.length > 0 && <p className="mt-1 text-xs text-emerald-800">Registrado nesta reunião: {jaDesta.map((d) => `${canalTxt(d.canal)}${d.nota != null ? ` (nota ${d.nota})` : ""}`).join(", ")}.</p>}
+      {jaDesta.length > 0 && <p className="mt-1 text-xs text-emerald-300">Registrado nesta reunião: {jaDesta.map((d) => `${canalTxt(d.canal)}${d.nota != null ? ` (nota ${d.nota})` : ""}`).join(", ")}.</p>}
       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Field label="Canal"><Select value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value as Canal })} className="h-9 text-xs">{canais.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}{!q.data?.canais?.length ? null : <option value="" disabled>──</option>}</Select></Field>
         <Field label="Vendas no mês (R$)"><Input inputMode="decimal" value={f.vendas} onChange={(e) => setF({ ...f, vendas: e.target.value })} className="h-9 text-xs" /></Field>

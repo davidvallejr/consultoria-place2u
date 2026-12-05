@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 interface Automacao { id: string; nome: string; ativo: boolean; evento: string; deslocamento_horas?: number | null; para: string; mensagem: string; respeita_janela?: boolean; contagem: Record<string, number> }
 interface Resp { modo: "simulacao" | "real"; eventos: Record<string, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }>; destinos: Record<string, string>; items: Automacao[] }
 interface Fila { id: string; nome: string; automacao_id: string; canal: string; destino: string; destino_nome: string | null; agendado_para: string; status: string; tentativas: number; texto: string | null; erro: string | null; enviado_em: string | null }
-const STATUS_TONE: Record<string, string> = { simulado: "bg-sky-50 text-sky-800 ring-sky-200", agendado: "bg-amber-50 text-amber-800 ring-amber-200", enviado: "bg-emerald-50 text-emerald-800 ring-emerald-200", erro: "bg-coral-50 text-coral-700 ring-coral-100", cancelado: "bg-slate-100 text-slate-600 ring-slate-200" };
+const STATUS_TONE: Record<string, string> = { simulado: "bg-sky-950/50 text-sky-300 ring-sky-900", agendado: "bg-amber-950/50 text-amber-300 ring-amber-900", enviado: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", erro: "bg-coral-950 text-coral-700 ring-coral-900", cancelado: "bg-surface text-ink-muted ring-line" };
 
 export default function AutomacoesPage() {
   const qc = useQueryClient();
@@ -40,7 +40,7 @@ export default function AutomacoesPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Automações" subtitle="Gatilho → espera → mensagem. Mesmo motor do Litoral: você edita o texto, para quem vai e quando; a fila envia pelo WhatsApp da Place2u ou pelo Discord." />
-      <div className={cn("mb-5 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3", q.data.modo === "real" ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50")}>
+      <div className={cn("mb-5 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3", q.data.modo === "real" ? "border-emerald-900 bg-emerald-950/50" : "border-amber-900 bg-amber-950/50")}>
         <div className="min-w-0 flex-1 text-sm"><b>{q.data.modo === "real" ? "Envio real ligado" : "Modo simulação"}</b> — {q.data.modo === "real" ? "as mensagens saem pelo WhatsApp da Place2u e pelo Discord." : "tudo entra na fila e na caixa de mensagens como simulado; nada é enviado. Revise os textos e ligue quando estiver pronto."}</div>
         <Switch checked={q.data.modo === "real"} onChange={(v) => { if (!v || confirm("Ligar o envio real? Clientes e equipe passam a receber as mensagens de verdade.")) modo.mutate(v ? "real" : "simulacao"); }} label="Envio real" />
       </div>
@@ -105,7 +105,7 @@ export default function AutomacoesPage() {
                 <Field label="Mandar teste para"><Input value={fone} onChange={(e) => setFone(e.target.value)} placeholder="13 99999-9999" className="h-9 w-44" /></Field>
                 <Button size="sm" className="h-9" disabled={!fone.trim()} loading={testar.isPending && !!fone} onClick={() => testar.mutate({ id: edit.id, telefone: fone })}>Enviar teste</Button>
               </div>
-              {previa && <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-white p-3 text-sm">{previa}</pre>}
+              {previa && <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-surface p-3 text-sm">{previa}</pre>}
               <p className="mt-2 text-xs text-ink-soft">A prévia usa a mensagem salva (salve antes de testar uma alteração).</p>
             </div>
           </div>

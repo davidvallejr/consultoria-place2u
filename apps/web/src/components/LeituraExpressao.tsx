@@ -46,7 +46,7 @@ export function LeituraExpressao({ stream, nome }: { stream: MediaStream | null;
   const n = historico.length || 1;
   const pct = (e: Estado) => Math.round((100 * historico.filter((x) => x === e).length) / n);
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-white">
+    <div className="rounded-2xl border border-surface/10 bg-white/5 px-3 py-2 text-xs text-white">
       <video ref={video} autoPlay playsInline muted className="hidden" />
       <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: TXT[estado].cor }} /><span className="font-semibold">{nome.split(" ")[0]}:</span><span>{TXT[estado].t}</span>
         {historico.length > 3 && <span className="ml-auto text-white/60">😊 {pct("sorrindo")}% · 😐 {pct("atento")}% · 😠 {pct("tenso")}% · 👀 {pct("distraido")}%</span>}</div>

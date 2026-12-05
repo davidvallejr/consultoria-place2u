@@ -7,7 +7,9 @@ import { z } from "zod";
 import { diaSP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import type { Viewer } from "../lib/auth.ts";
+import { hashPassword, type Viewer } from "../lib/auth.ts";
+import { randomBytes } from "node:crypto";
+import { env } from "../env.ts";
 import { linkPublico } from "./clientes.routes.ts";
 import { linkSala } from "./sala.service.ts";
 
@@ -56,8 +58,9 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   const midias = tarefas.length ? await sql<Row[]>`SELECT id, tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
   for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   const diagnosticos = await sql<Row[]>`SELECT * FROM diagnosticos WHERE contrato_id = ANY(${ids}) ORDER BY registrado_em, criado_em`;
+  const [acesso] = await sql<Row[]>`SELECT email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id}`;
   return c.json({
-    cliente: { ...cl, link: linkPublico(cl.token_publico) },
+    cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null,
     contratos, tarefas, diagnosticos,
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), drive_link: r.drive_link ?? (r.drive_file_id ? `https://drive.google.com/file/d/${r.drive_file_id}/view` : null) })),
   });
@@ -68,10 +71,41 @@ fichaClientesRoutes.patch("/:id/mfit", async (c) => {
   const v = c.get("viewer");
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
   if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${c.req.param("id")} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
-  const b = await body(c, z.object({ nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), onde_paramos: z.string().trim().max(600).nullable().optional() }));
+  const b = await body(c, z.object({ nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), onde_paramos: z.string().trim().max(600).nullable().optional(),
+    // perfil que segmenta os treinos (como no Notion/CRM)
+    cnpj: z.string().trim().max(20).nullable().optional(), nicho: z.string().trim().max(80).nullable().optional(), uf: z.string().trim().toUpperCase().length(2).nullable().optional(), faturamento_medio: z.number().min(0).max(1e9).nullable().optional() }));
   const campos: Row = {}; if (b.nivel !== undefined) campos.nivel = b.nivel; if (b.onde_paramos !== undefined) campos.onde_paramos = b.onde_paramos || null;
+  if (b.cnpj !== undefined) campos.cnpj = b.cnpj?.replace(/\D/g, "") || null; if (b.nicho !== undefined) campos.nicho = b.nicho || null; if (b.uf !== undefined) campos.uf = b.uf || null; if (b.faturamento_medio !== undefined) campos.faturamento_medio = b.faturamento_medio;
   if (!Object.keys(campos).length) throw new AppError(400, "Nada para alterar.");
   await sql`UPDATE clientes SET ${sql(campos)} WHERE id = ${c.req.param("id")}`;
+  return c.json({ ok: true });
+});
+
+/** Acesso do cliente ao painel dele (/meu): usuário com papel cliente preso a este cliente. Senha temporária volta uma vez só. */
+async function podeMexerNoCliente(v: Viewer, clienteId: string) {
+  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${clienteId} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
+}
+fichaClientesRoutes.post("/:id/acesso", async (c) => {
+  const v = c.get("viewer"); const id = c.req.param("id");
+  await podeMexerNoCliente(v, id);
+  const b = await body(c, z.object({ email: z.string().trim().toLowerCase().email().optional() }));
+  const [cl] = await sql<Row[]>`SELECT id, nome, email FROM clientes WHERE id = ${id}`;
+  if (!cl) throw notFound("Cliente não encontrado.");
+  const email = b.email ?? cl.email;
+  if (!email) throw new AppError(422, "Cliente sem e-mail: informe um e-mail para o acesso.");
+  const [outro] = await sql<Row[]>`SELECT id FROM usuarios WHERE email = ${email} AND cliente_id IS DISTINCT FROM ${id}`;
+  if (outro) throw new AppError(409, "Este e-mail já é de outro usuário.");
+  const senha = randomBytes(6).toString("base64url"); // 8 caracteres; o cliente troca depois ou entra pelo código no WhatsApp
+  await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id) VALUES (${email}, ${cl.nome}, ${await hashPassword(senha)}, 'cliente', ${id})
+    ON CONFLICT (cliente_id) DO UPDATE SET email = EXCLUDED.email, senha_hash = EXCLUDED.senha_hash, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL`;
+  return c.json({ email, senha, link: `${env.PUBLIC_URL}/entrar` }, 201);
+});
+fichaClientesRoutes.delete("/:id/acesso", async (c) => {
+  const v = c.get("viewer"); const id = c.req.param("id");
+  await podeMexerNoCliente(v, id);
+  await sql`UPDATE usuarios SET ativo = false WHERE cliente_id = ${id}`;
+  await sql`DELETE FROM sessoes WHERE usuario_id IN (SELECT id FROM usuarios WHERE cliente_id = ${id})`;
   return c.json({ ok: true });
 });
 

@@ -13,9 +13,9 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline" | 
 type ButtonSize = "sm" | "md" | "lg" | "icon";
 const BTN: Record<ButtonVariant, string> = {
   primary: "bg-gradient-to-b from-brand-600 to-brand-700 text-white shadow-[0_1px_0_rgba(255,255,255,.15)_inset,0_6px_14px_-6px_rgba(13,96,125,.6)] hover:from-brand-700 hover:to-brand-800 active:scale-[.98]",
-  dark: "bg-ink text-white hover:bg-black shadow-sm active:scale-[.98]",
-  secondary: "bg-canvas text-ink hover:bg-slate-100",
-  outline: "bg-white text-ink border border-line hover:border-ink hover:shadow-card active:scale-[.98]",
+  dark: "bg-ink text-canvas hover:bg-white shadow-sm active:scale-[.98]",
+  secondary: "bg-canvas text-ink hover:bg-surface",
+  outline: "bg-surface text-ink border border-line hover:border-ink hover:shadow-card active:scale-[.98]",
   ghost: "text-ink hover:bg-canvas",
   danger: "bg-coral-600 text-white hover:bg-coral-700 shadow-sm active:scale-[.98]",
 };
@@ -36,7 +36,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({ varian
 Button.displayName = "Button";
 
 // ── Campos
-const field = "w-full rounded-2xl border border-line bg-white px-4 text-[15px] text-ink placeholder:text-ink-soft transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100 disabled:bg-canvas disabled:text-ink-muted";
+const field = "w-full rounded-2xl border border-line bg-surface px-4 text-[15px] text-ink placeholder:text-ink-soft transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-100 disabled:bg-canvas disabled:text-ink-muted";
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
   <input ref={ref} className={cn(field, "h-12", className)} {...p} />
 ));
@@ -71,15 +71,15 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
         </span>
       )}
       <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
-        className={cn("relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-brand-700" : "bg-slate-300")}>
-        <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", checked ? "left-[22px]" : "left-0.5")} />
+        className={cn("relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-brand-700" : "bg-surface")}>
+        <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition-all", checked ? "left-[22px]" : "left-0.5")} />
       </button>
     </label>
   );
 }
 
 // ── Exibição
-export function Badge({ className, children, tone = "bg-slate-100 text-slate-700 ring-slate-200" }: { className?: string; children: React.ReactNode; tone?: string }) {
+export function Badge({ className, children, tone = "bg-surface text-ink-muted ring-line" }: { className?: string; children: React.ReactNode; tone?: string }) {
   return <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset", tone, className)}>{children}</span>;
 }
 
@@ -116,7 +116,7 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-xl bg-slate-100", className)} />;
+  return <div className={cn("animate-pulse rounded-xl bg-surface", className)} />;
 }
 
 export function Empty({ icon: Icon = Inbox, title, children, action }: { icon?: React.ComponentType<{ className?: string }>; title: string; children?: React.ReactNode; action?: React.ReactNode }) {
@@ -133,7 +133,7 @@ export function Empty({ icon: Icon = Inbox, title, children, action }: { icon?: 
 /** Erro de carregamento com botão de tentar de novo (nunca tela vazia fingindo que não há dados). */
 export function LoadError({ error, retry }: { error: unknown; retry?: () => void }) {
   return (
-    <div className="flex items-start gap-3 rounded-3xl border border-coral-100 bg-coral-50 p-5 text-sm text-coral-700">
+    <div className="flex items-start gap-3 rounded-3xl border border-coral-900 bg-coral-950 p-5 text-sm text-coral-700">
       <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
       <div className="flex-1">
         <p className="font-semibold">Não foi possível carregar.</p>
@@ -171,9 +171,9 @@ export function Tabs<T extends string>({ value, onChange, items, className }: { 
         {items.map((i) => (
           <button key={i.value} type="button" onClick={() => onChange(i.value)}
             className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition",
-              value === i.value ? "bg-white text-ink shadow-card" : "text-ink-muted hover:text-ink")}>
+              value === i.value ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink")}>
             {i.label}
-            {i.count != null && i.count > 0 && <span className={cn("rounded-full px-1.5 text-[11px]", value === i.value ? "bg-brand-100 text-brand-800" : "bg-slate-200 text-ink-muted")}>{i.count}</span>}
+            {i.count != null && i.count > 0 && <span className={cn("rounded-full px-1.5 text-[11px]", value === i.value ? "bg-brand-100 text-brand-800" : "bg-surface text-ink-muted")}>{i.count}</span>}
           </button>
         ))}
       </div>
@@ -190,14 +190,14 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
   return (
     <DialogP.Root open={open} onOpenChange={onOpenChange}>
       <DialogP.Portal>
-        <DialogP.Overlay className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-[2px] data-[state=open]:animate-fade-in" />
+        <DialogP.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-fade-in" />
         <DialogP.Content
-          className={cn("fixed z-50 flex max-h-[92dvh] w-full flex-col bg-white shadow-pop focus:outline-none data-[state=open]:animate-fade-in",
+          className={cn("fixed z-50 flex max-h-[92dvh] w-full flex-col bg-surface shadow-pop focus:outline-none data-[state=open]:animate-fade-in",
             "inset-x-0 bottom-0 rounded-t-4xl",
             side ? "sm:inset-y-2 sm:left-auto sm:right-2 sm:max-h-none sm:rounded-4xl" : "sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-4xl",
             w)}>
           <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-7 sm:py-5">
-            <span aria-hidden className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-slate-200 sm:hidden" />
+            <span aria-hidden className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-surface sm:hidden" />
             <div className="min-w-0">
               <DialogP.Title className="text-lg font-semibold tracking-tight">{title}</DialogP.Title>
               {description ? <DialogP.Description className="mt-0.5 text-sm text-ink-muted">{description}</DialogP.Description> : <DialogP.Description className="sr-only">{typeof title === "string" ? title : ""}</DialogP.Description>}
@@ -218,7 +218,7 @@ export const MenuTrigger = DropdownP.Trigger;
 export function MenuContent({ children, align = "end", className }: { children: React.ReactNode; align?: "start" | "end" | "center"; className?: string }) {
   return (
     <DropdownP.Portal>
-      <DropdownP.Content align={align} sideOffset={8} className={cn("z-50 min-w-[240px] rounded-3xl border border-line bg-white p-2 shadow-pop data-[state=open]:animate-fade-in", className)}>
+      <DropdownP.Content align={align} sideOffset={8} className={cn("z-50 min-w-[240px] rounded-3xl border border-line bg-surface p-2 shadow-pop data-[state=open]:animate-fade-in", className)}>
         {children}
       </DropdownP.Content>
     </DropdownP.Portal>
@@ -241,7 +241,7 @@ export const PopoverTrigger = PopoverP.Trigger;
 export function PopoverContent({ children, className, align = "start" }: { children: React.ReactNode; className?: string; align?: "start" | "end" | "center" }) {
   return (
     <PopoverP.Portal>
-      <PopoverP.Content align={align} sideOffset={8} collisionPadding={12} className={cn("z-50 rounded-3xl border border-line bg-white p-4 shadow-pop data-[state=open]:animate-fade-in", className)}>
+      <PopoverP.Content align={align} sideOffset={8} collisionPadding={12} className={cn("z-50 rounded-3xl border border-line bg-surface p-4 shadow-pop data-[state=open]:animate-fade-in", className)}>
         {children}
       </PopoverP.Content>
     </PopoverP.Portal>

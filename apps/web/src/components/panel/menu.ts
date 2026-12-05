@@ -16,8 +16,8 @@ const naoMkt = (me: Me) => me.papel !== "marketing";
 const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "marketing";
 
 export const GRUPOS: Grupo[] = [
-  { id: "hoje", label: "Hoje", icon: Home, abas: [
-    { to: "/hoje", label: "Hoje", icon: Home, ve: todos, end: true, busca: "início resumo do dia reuniões de hoje" },
+  { id: "hoje", label: "Início", icon: Home, abas: [
+    { to: "/hoje", label: "Início", icon: Home, ve: todos, end: true, busca: "início resumo do dia reuniões de hoje" },
   ] },
   { id: "agenda", label: "Agenda", icon: CalendarDays, abas: [
     { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: todos, end: true, busca: "equipe horas livre ocupado squad canal" },
@@ -31,7 +31,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/clientes", label: "Clientes", icon: Users, ve: admin, busca: "cadastro empresa telefone notion" },
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
   ] },
-  { id: "equipe", label: "Equipe", icon: UserRound, soDesktop: true, abas: [
+  { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, busca: "consultor especialista escalação treinamento carteira" },
     { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: admin, busca: "janelas horários função canais telefone" },
   ] },

@@ -17,7 +17,7 @@ export const RESP_TXT: Record<Resp, string> = { especialista: "consultor", clien
 export interface Passo { texto: string; feito: boolean }
 export interface Midia { id?: string; tipo: "imagem" | "video" | "link"; url: string; legenda: string | null }
 export interface Tarefa { id: string; titulo: string; descricao?: string | null; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada"; passos: Passo[]; frente: string | null; prioridade: number; midias: Midia[] }
-const PRIO = { 1: { t: "alta", tone: "bg-coral-50 text-coral-700 ring-coral-100" }, 2: { t: "normal", tone: "bg-slate-100 text-slate-700 ring-slate-200" }, 3: { t: "baixa", tone: "bg-slate-50 text-slate-500 ring-slate-200" } } as Record<number, { t: string; tone: string }>;
+const PRIO = { 1: { t: "alta", tone: "bg-coral-950 text-coral-700 ring-coral-900" }, 2: { t: "normal", tone: "bg-surface text-ink-muted ring-line" }, 3: { t: "baixa", tone: "bg-surface text-ink-muted ring-line" } } as Record<number, { t: string; tone: string }>;
 export const progresso = (t: Tarefa) => (t.status === "feita" ? 100 : t.passos?.length ? Math.round((100 * t.passos.filter((p) => p.feito).length) / t.passos.length) : 0);
 const hoje = () => new Date().toISOString().slice(0, 10);
 
@@ -25,7 +25,7 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 export function MidiaView({ m, compacto }: { m: Midia; compacto?: boolean }) {
   const yt = m.url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{6,})/);
   if (m.tipo === "imagem") return <a href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-line bg-canvas"><img src={m.url} alt={m.legenda ?? ""} className={cn("w-full object-cover", compacto ? "h-24" : "max-h-72")} loading="lazy" />{m.legenda && <p className="truncate px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</a>;
-  if (m.tipo === "video") return <div className="overflow-hidden rounded-xl border border-line bg-black"><video src={m.url} controls preload="metadata" className={cn("w-full", compacto ? "h-24" : "max-h-72")} />{m.legenda && <p className="truncate bg-white px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</div>;
+  if (m.tipo === "video") return <div className="overflow-hidden rounded-xl border border-line bg-black"><video src={m.url} controls preload="metadata" className={cn("w-full", compacto ? "h-24" : "max-h-72")} />{m.legenda && <p className="truncate bg-surface px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</div>;
   if (yt && !compacto) return <div className="overflow-hidden rounded-xl border border-line"><iframe src={`https://www.youtube.com/embed/${yt[1]}`} title={m.legenda ?? "vídeo"} className="aspect-video w-full" allowFullScreen />{m.legenda && <p className="truncate px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</div>;
   return <a href={m.url} target="_blank" rel="noreferrer" className={cn("flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 text-xs font-semibold text-brand-800 hover:bg-brand-50", compacto ? "h-24 justify-center" : "py-2")}><Film className="h-4 w-4" />{m.legenda || "abrir vídeo / link"}</a>;
 }
@@ -43,7 +43,7 @@ export function TarefaCard({ t, onClick, compacto }: { t: Tarefa; onClick?: () =
   return (
     <button type="button" onClick={onClick} className={cn("card flex w-full flex-col gap-2 p-3 text-left transition hover:shadow-soft", t.status === "feita" && "opacity-70")}>
       {capa && !compacto && <img src={capa.url} alt="" className="h-24 w-full rounded-xl object-cover" loading="lazy" />}
-      <div className="flex items-start gap-2"><CheckCircle2 className={cn("mt-0.5 h-4 w-4 shrink-0", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} /><span className={cn("flex-1 text-sm font-semibold leading-tight", t.status === "feita" && "line-through")}>{t.titulo}</span></div>
+      <div className="flex items-start gap-2"><CheckCircle2 className={cn("mt-0.5 h-4 w-4 shrink-0", t.status === "feita" ? "text-emerald-400" : "text-ink-soft")} /><span className={cn("flex-1 text-sm font-semibold leading-tight", t.status === "feita" && "line-through")}>{t.titulo}</span></div>
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
         <Badge>{RESP_TXT[t.responsavel] ?? t.responsavel}</Badge>
         {t.prioridade === 1 && <Badge tone={PRIO[1].tone}>prioridade alta</Badge>}
@@ -113,10 +113,10 @@ export function TarefaDialog({ tarefaId, onClose, podeEditar }: { tarefaId: stri
           </section>
           <section>
             <p className="mb-1.5 text-xs font-semibold uppercase text-ink-soft">Passo a passo em imagens e vídeos · {t.midias.length}</p>
-            {t.midias.length > 0 && <div className="grid grid-cols-2 gap-2">{t.midias.map((m) => <div key={m.id} className="relative"><MidiaView m={m} compacto />{podeEditar && <button type="button" aria-label="Remover" onClick={() => apagar.mutate(m.id!)} className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-coral-600 shadow"><Trash2 className="h-3.5 w-3.5" /></button>}</div>)}</div>}
+            {t.midias.length > 0 && <div className="grid grid-cols-2 gap-2">{t.midias.map((m) => <div key={m.id} className="relative"><MidiaView m={m} compacto />{podeEditar && <button type="button" aria-label="Remover" onClick={() => apagar.mutate(m.id!)} className="absolute right-1 top-1 rounded-full bg-surface/90 p-1 text-coral-600 shadow"><Trash2 className="h-3.5 w-3.5" /></button>}</div>)}</div>}
             {podeEditar && (
               <div className="mt-2 space-y-2 rounded-2xl bg-canvas p-3">
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-white px-3 py-2 text-xs font-semibold hover:border-brand-300"><Upload className="h-4 w-4" />{subir.isPending ? "Enviando…" : "Subir imagem ou vídeo"}<input type="file" accept="image/*,video/*" className="hidden" disabled={subir.isPending} onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ""; }} /></label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-surface px-3 py-2 text-xs font-semibold hover:border-brand-300"><Upload className="h-4 w-4" />{subir.isPending ? "Enviando…" : "Subir imagem ou vídeo"}<input type="file" accept="image/*,video/*" className="hidden" disabled={subir.isPending} onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ""; }} /></label>
                 <Input value={legendaArq} onChange={(e) => setLegendaArq(e.target.value)} placeholder="Legenda do próximo arquivo (opcional)" className="h-8 text-xs" />
                 <div className="flex gap-2"><Input value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} placeholder="Link de vídeo (YouTube, Loom, Drive)" className="h-8 text-xs" /><Input value={link.legenda} onChange={(e) => setLink({ ...link, legenda: e.target.value })} placeholder="Legenda" className="h-8 w-32 text-xs" /><Button size="sm" variant="outline" className="h-8" disabled={!/^https?:\/\//.test(link.url.trim())} loading={colar.isPending} onClick={() => colar.mutate()}><Link2 className="h-3.5 w-3.5" /></Button></div>
               </div>

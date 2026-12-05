@@ -12,22 +12,25 @@ import { useMe } from "@/lib/session";
 import { AZUL, LARANJA, CANAIS, CANAL_TONE, diaDe, hora, type Canal, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
 import { Avatar, Badge, Button, Card, Dialog, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
-import { temas as T } from "@place2u/domain";
+import { FAIXA_TXT, FASES, NICHOS, UFS, faixaFaturamento, normalizarNicho, regiaoDe, temas as T, type Fase } from "@place2u/domain";
+import { KeyRound, Route } from "lucide-react";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { ContratoAssinatura } from "@/components/ContratoAssinatura";
 import { PlanoAcao, TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
 import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
 import { Dumbbell } from "lucide-react";
+import { cn } from "@/lib/cn";
 
 interface Ficha {
-  cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string> };
+  cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[] };
+  acesso: { email: string; ativo: boolean; ultimo_login: string | null } | null;
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
   reunioes: { id: string; contrato_id: string; titulo: string; inicio: string; fim: string; status: string; confirmacao: string; tipo: string; meet_link: string | null; link_sala: string | null; gravacao_status: string | null; arquivo_url: string | null; drive_link: string | null; plano_id: string | null; plano_aprovado_em: string | null; termometro: { nota: number; leitura: string } | null }[];
   tarefas: (Tarefa & { contrato_id: string })[];
   diagnosticos: Diag[];
 }
-const STATUS: Record<string, string> = { ativo: "bg-emerald-50 text-emerald-800 ring-emerald-200", pendente: "bg-amber-50 text-amber-800 ring-amber-200", pausado: "bg-slate-100 text-slate-700 ring-slate-200", encerrado: "bg-slate-100 text-slate-500 ring-slate-200", cancelado: "bg-coral-50 text-coral-700 ring-coral-100" };
+const STATUS: Record<string, string> = { ativo: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", pendente: "bg-amber-950/50 text-amber-300 ring-amber-900", pausado: "bg-surface text-ink-muted ring-line", encerrado: "bg-surface text-ink-muted ring-line", cancelado: "bg-coral-950 text-coral-700 ring-coral-900" };
 
 export default function ClientePage() {
   const { id = "" } = useParams();
@@ -41,7 +44,7 @@ export default function ClientePage() {
   const [buscaTreino, setBuscaTreino] = useState("");
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
-  const mfit = useMutation({ mutationFn: (b: { nivel?: T.Nivel | null; onde_paramos?: string | null }) => api.patch(`/api/clientes/${id}/mfit`, b), onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }, onError: (e) => toast.error((e as Error).message) });
+  const mfit = useMutation({ mutationFn: (b: { nivel?: T.Nivel | null; onde_paramos?: string | null; cnpj?: string | null; nicho?: string | null; uf?: string | null; faturamento_medio?: number | null }) => api.patch(`/api/clientes/${id}/mfit`, b), onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }, onError: (e) => toast.error((e as Error).message) });
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   const { cliente: cl, contratos, reunioes, tarefas, diagnosticos } = q.data;
@@ -70,13 +73,14 @@ export default function ClientePage() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
-          <Card className="border-amber-200 bg-amber-50/50 p-5">
+          <Card className="border-amber-900 bg-amber-950/50 p-5">
             <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="font-semibold">📍 Onde paramos</h2><span className="text-xs text-ink-muted">o fio da meada da consultoria</span>
               <Select value={cl.nivel ?? ""} onChange={(e) => mfit.mutate({ nivel: (e.target.value || null) as T.Nivel | null })} className="ml-auto h-8 w-auto py-0 text-xs"><option value="">Nível do cliente?</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{T.NIVEL_TXT[n]}</option>)}</Select></div>
-            <Textarea value={onde ?? cl.onde_paramos ?? ""} onChange={(e) => setOnde(e.target.value)} onBlur={() => { if (onde != null && onde !== (cl.onde_paramos ?? "")) mfit.mutate({ onde_paramos: onde }); }} placeholder="Em que ponto da consultoria o cliente está. Atualizado sozinho quando um plano é aprovado." className="min-h-[56px] bg-white text-sm" />
+            <Textarea value={onde ?? cl.onde_paramos ?? ""} onChange={(e) => setOnde(e.target.value)} onBlur={() => { if (onde != null && onde !== (cl.onde_paramos ?? "")) mfit.mutate({ onde_paramos: onde }); }} placeholder="Em que ponto da consultoria o cliente está. Atualizado sozinho quando um plano é aprovado." className="min-h-[56px] bg-surface text-sm" />
             {Object.keys(cl.temas_feitos ?? {}).length > 0 && <p className="mt-2 text-xs text-ink-muted">🏷 {Object.keys(cl.temas_feitos).length} tema(s) já abordados: {Object.keys(cl.temas_feitos).slice(0, 8).map((k) => T.temaPorId(k)?.titulo ?? k).join(" · ")}{Object.keys(cl.temas_feitos).length > 8 ? " …" : ""}</p>}
             <p className="mt-1 text-xs text-ink-muted">💡 Próximos temas pelo nível: {T.sugerirTemas(cl.nivel, ativo?.canais ?? [], cl.temas_feitos ?? {}, 3).map((t) => t.titulo).join(" · ") || "—"}</p>
           </Card>
+          <PerfilCard cl={cl} salvar={(b) => mfit.mutate(b)} />
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
             <Evolucao itens={diagnosticos} />
@@ -90,10 +94,10 @@ export default function ClientePage() {
                   <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
                     <span className="w-28 shrink-0"><b>{dayMonth(diaDe(r.inicio))}</b> <span className="text-ink-muted">{hora(r.inicio)}</span></span>
                     <button type="button" onClick={() => abrir(r)} className="min-w-0 flex-1 truncate text-left hover:underline">{r.titulo.replace(/^\[Place2u\]\s*/, "")}</button>
-                    {r.status === "marcado" && r.fim >= agora && <Badge tone={r.confirmacao === "confirmado" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-amber-200"}>{r.confirmacao === "confirmado" ? "confirmada" : "aguardando confirmação"}</Badge>}
-                    {r.status === "realizado" && <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">realizada</Badge>}
-                    {r.status === "faltou" && <Badge tone="bg-coral-50 text-coral-700 ring-coral-100">faltou</Badge>}
-                    {r.termometro && <Badge tone={r.termometro.leitura === "vendendo" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : r.termometro.leitura === "perdendo" ? "bg-coral-50 text-coral-700 ring-coral-100" : undefined}>{r.termometro.leitura} {r.termometro.nota}</Badge>}
+                    {r.status === "marcado" && r.fim >= agora && <Badge tone={r.confirmacao === "confirmado" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : "bg-amber-950/50 text-amber-300 ring-amber-900"}>{r.confirmacao === "confirmado" ? "confirmada" : "aguardando confirmação"}</Badge>}
+                    {r.status === "realizado" && <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">realizada</Badge>}
+                    {r.status === "faltou" && <Badge tone="bg-coral-950 text-coral-700 ring-coral-900">faltou</Badge>}
+                    {r.termometro && <Badge tone={r.termometro.leitura === "vendendo" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : r.termometro.leitura === "perdendo" ? "bg-coral-950 text-coral-700 ring-coral-900" : undefined}>{r.termometro.leitura} {r.termometro.nota}</Badge>}
                     {r.plano_aprovado_em && <Badge>plano aprovado</Badge>}
                     {r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand-700 hover:underline">Gravação no Drive</a> : r.arquivo_url ? <a href={r.arquivo_url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-brand-700 hover:underline">Gravação</a> : r.gravacao_status ? <span className="text-xs text-ink-soft">{r.gravacao_status}</span> : null}
                   </li>
@@ -113,15 +117,17 @@ export default function ClientePage() {
               <div key={k.id} className="mb-2 rounded-2xl border border-line p-3 text-sm" style={{ boxShadow: `inset 4px 0 0 ${k.tipo === "assessoria" ? LARANJA : AZUL}` }}>
                 <div className="flex items-center gap-2"><b className="capitalize">{k.tipo}</b><Badge tone={STATUS[k.status]}>{k.status}</Badge></div>
                 <p className="mt-1 text-ink-muted">{dateRange(k.inicio, k.fim)} · {k.reunioes_por_mes} reunião(ões)/mês · {k.duracao_min} min</p>
-                <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-slate-100"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
+                <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-surface"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
                 <ContratoAssinatura contratoId={k.id} />
               </div>
             ))}
           </Card>
+          {ativo && ativo.status === "ativo" && me.data?.papel !== "marketing" && <ProcessoCard contratoId={ativo.id} onAplicou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
           <Card className="p-5">
             <h2 className="mb-2 font-semibold">Link do cliente</h2>
             <p className="mb-2 text-xs text-ink-muted">Marcar e remarcar reuniões, ver o plano, a evolução e as gravações. Sem senha.</p>
-            <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Copiar</Button><a href={cl.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-white px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
+            <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Copiar</Button><a href={cl.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
           </Card>
           {ultimo && <Card className="p-5"><h2 className="mb-2 font-semibold">Último diagnóstico</h2><p className="text-xs text-ink-muted">{cap(fullDate(ultimo.registrado_em))} · {CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal}</p>
             <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{[["Vendas", ultimo.vendas == null ? "—" : `R$ ${Number(ultimo.vendas).toLocaleString("pt-BR")}`], ["Reputação", ultimo.reputacao == null ? "—" : `${ultimo.reputacao}/100`], ["Anúncios", ultimo.anuncios ?? "—"], ["ACOS", ultimo.acos == null ? "—" : `${ultimo.acos}%`]].map(([k, v]) => <div key={String(k)} className="rounded-xl bg-canvas p-2"><dt className="text-[11px] text-ink-muted">{k}</dt><dd className="font-bold">{v as string}</dd></div>)}</dl>
@@ -149,5 +155,94 @@ function Numero({ label, valor, sub, cor, barra }: { label: string; valor: strin
       {barra != null && <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${barra}%` }} /></div>}
       {sub && <p className="mt-1 truncate text-xs text-ink-muted">{sub}</p>}
     </div>
+  );
+}
+
+/** Perfil que segmenta os treinos (como no Notion "Clientes - Ativos" e no CRM): CNPJ, nicho, UF, faturamento médio, produtos. */
+function PerfilCard({ cl, salvar }: { cl: Ficha["cliente"]; salvar: (b: { cnpj?: string | null; nicho?: string | null; uf?: string | null; faturamento_medio?: number | null }) => void }) {
+  const [fat, setFat] = useState<string | null>(null);
+  const [cnpj, setCnpj] = useState<string | null>(null);
+  const valor = cl.faturamento_medio == null ? null : Number(cl.faturamento_medio);
+  const faixa = faixaFaturamento(valor), canon = normalizarNicho(cl.nicho), regiao = regiaoDe(cl.uf);
+  const nichoNaLista = !cl.nicho || NICHOS.includes(cl.nicho);
+  return (
+    <Card className="p-5">
+      <div className="mb-3 flex flex-wrap items-center gap-2"><h2 className="font-semibold">Perfil do cliente</h2><span className="text-xs text-ink-muted">segmenta os treinos: nicho · região · faixa de faturamento</span>
+        <span className="ml-auto flex flex-wrap gap-1">{canon && <Badge tone="bg-sky-950/50 text-sky-300 ring-sky-900">{canon}</Badge>}{regiao && <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">{regiao}</Badge>}{faixa && <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">{FAIXA_TXT[faixa]}</Badge>}</span></div>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <label className="text-xs text-ink-muted">Nicho<Select value={cl.nicho ?? ""} onChange={(e) => salvar({ nicho: e.target.value || null })} className="mt-1 h-9 text-sm"><option value="">—</option>{!nichoNaLista && <option value={cl.nicho!}>{cl.nicho}</option>}{NICHOS.map((n) => <option key={n} value={n}>{n}</option>)}</Select></label>
+        <label className="text-xs text-ink-muted">UF<Select value={cl.uf ?? ""} onChange={(e) => salvar({ uf: e.target.value || null })} className="mt-1 h-9 text-sm"><option value="">—</option>{UFS.map((u) => <option key={u} value={u}>{u}</option>)}</Select></label>
+        <label className="text-xs text-ink-muted">Faturamento médio/mês (R$)<Input type="number" min={0} value={fat ?? (valor ?? "")} onChange={(e) => setFat(e.target.value)} onBlur={() => { if (fat != null) salvar({ faturamento_medio: fat === "" ? null : Number(fat) }); setFat(null); }} className="mt-1 h-9 text-sm" /></label>
+        <label className="text-xs text-ink-muted">CNPJ<Input value={cnpj ?? cl.cnpj ?? ""} onChange={(e) => setCnpj(e.target.value)} onBlur={() => { if (cnpj != null && cnpj !== (cl.cnpj ?? "")) salvar({ cnpj: cnpj || null }); setCnpj(null); }} className="mt-1 h-9 text-sm" /></label>
+      </div>
+      {cl.produtos?.length > 0 && <p className="mt-2 text-xs text-ink-muted">Produtos no CRM: {cl.produtos.join(" · ")}</p>}
+    </Card>
+  );
+}
+
+interface Processo { perfil: { nicho_canonico: string | null; regiao: string | null; faixa: string | null }; fase_atual: Fase; dia: number; fases: { id: Fase; label: string; curto: string; descricao: string; servem: number; aplicados: number; feitos: number; treinos: { id: string; titulo: string; responsavel: string; prazo_dias: number; semana: number | null; serve: boolean; tarefa_id: string | null; tarefa_status: string | null; fonte: string | null }[] }[] }
+/** Processo de treinamento do contrato: fases da jornada, o que serve ao perfil, o que já virou tarefa; botões para aplicar. */
+function ProcessoCard({ contratoId, onAplicou }: { contratoId: string; onAplicou: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["processo", contratoId], queryFn: () => api.get<Processo>(`/api/contratos/${contratoId}/processo`) });
+  const [aberta, setAberta] = useState<Fase | null>(null);
+  const aplicar = useMutation({ mutationFn: (b: { fase?: Fase; ids?: string[]; responsaveis?: string[] }) => api.post<{ aplicados: number }>(`/api/contratos/${contratoId}/processo/aplicar`, b), onSuccess: (r) => { toast.success(r.aplicados ? `${r.aplicados} treino(s) viraram tarefas.` : "Nada novo para aplicar: já está tudo no plano."); qc.invalidateQueries({ queryKey: ["processo", contratoId] }); onAplicou(); }, onError: (e) => toast.error((e as Error).message) });
+  if (!q.data) return null;
+  const d = q.data;
+  return (
+    <Card className="p-5">
+      <h2 className="mb-1 flex items-center gap-2 font-semibold"><Route className="h-[18px] w-[18px] text-ink-muted" />Processo de treinamento</h2>
+      <p className="mb-3 text-xs text-ink-muted">Dia {d.dia} do contrato · fase atual: <b className="text-ink">{FASES.find((f) => f.id === d.fase_atual)?.label}</b>. Treinos filtrados pelo perfil{d.perfil.nicho_canonico || d.perfil.regiao || d.perfil.faixa ? ` (${[d.perfil.nicho_canonico, d.perfil.regiao, d.perfil.faixa && FAIXA_TXT[d.perfil.faixa as keyof typeof FAIXA_TXT]].filter(Boolean).join(" · ")})` : " — preencha nicho, UF e faturamento para afinar"}.</p>
+      <ol className="space-y-1.5">
+        {d.fases.map((f) => { const atual = f.id === d.fase_atual, ab = aberta === f.id; return (
+          <li key={f.id} className={cn("rounded-2xl border p-2.5 text-sm", atual ? "border-brand-300 bg-brand-50" : "border-line")}>
+            <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setAberta(ab ? null : f.id)}>
+              <span className="min-w-0 flex-1"><span className="font-semibold">{f.curto}</span>{atual && <Badge tone="bg-brand-700 text-white ring-brand-700" className="ml-2">agora</Badge>}<span className="block text-xs text-ink-muted">{f.servem} servem · {f.aplicados} no plano · {f.feitos} feitos</span></span>
+              <span className="h-1.5 w-16 overflow-hidden rounded-full bg-canvas"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${f.aplicados ? Math.round((100 * f.feitos) / f.aplicados) : 0}%` }} /></span>
+            </button>
+            {ab && (
+              <div className="mt-2 space-y-2 border-t border-line pt-2">
+                <p className="text-xs text-ink-muted">{f.descricao}</p>
+                <div className="flex flex-wrap gap-1.5"><Button size="sm" className="h-7 text-xs" loading={aplicar.isPending} onClick={() => aplicar.mutate({ fase: f.id, responsaveis: ["cliente"] })}>Deveres de casa do cliente</Button><Button size="sm" variant="outline" className="h-7 text-xs" loading={aplicar.isPending} onClick={() => aplicar.mutate({ fase: f.id })}>Tudo da fase (cliente + equipe)</Button></div>
+                <ul className="max-h-64 space-y-1 overflow-y-auto text-xs">
+                  {f.treinos.map((t) => (
+                    <li key={t.id} className={cn("flex items-center gap-2 rounded-lg px-1.5 py-1", !t.serve && "opacity-50")}>
+                      <span className={cn("h-2 w-2 shrink-0 rounded-full", t.tarefa_status === "feita" ? "bg-emerald-500" : t.tarefa_id ? "bg-amber-400" : "bg-line")} />
+                      <span className="min-w-0 flex-1 truncate" title={t.fonte ?? undefined}>{t.titulo}</span>
+                      <span className="shrink-0 text-ink-soft">{t.responsavel === "cliente" ? "cliente" : "equipe"}{t.semana ? ` · s${t.semana}` : ""}</span>
+                      {!t.tarefa_id && <button type="button" className="shrink-0 font-semibold text-brand-700 hover:underline" onClick={() => aplicar.mutate({ ids: [t.id] })}>aplicar</button>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </li>
+        ); })}
+      </ol>
+    </Card>
+  );
+}
+
+/** Acesso do cliente ao painel dele (/meu): login com e-mail e senha temporária ou código no WhatsApp; só vê o próprio contrato. */
+function AcessoCard({ clienteId, email, acesso, onMudou }: { clienteId: string; email: string | null; acesso: Ficha["acesso"]; onMudou: () => void }) {
+  const [novoEmail, setNovoEmail] = useState("");
+  const [criado, setCriado] = useState<{ email: string; senha: string; link: string } | null>(null);
+  const criar = useMutation({ mutationFn: () => api.post<{ email: string; senha: string; link: string }>(`/api/clientes/${clienteId}/acesso`, novoEmail ? { email: novoEmail } : {}), onSuccess: (r) => { setCriado(r); onMudou(); }, onError: (e) => toast.error((e as Error).message) });
+  const revogar = useMutation({ mutationFn: () => api.del(`/api/clientes/${clienteId}/acesso`), onSuccess: () => { toast.success("Acesso desligado."); onMudou(); }, onError: (e) => toast.error((e as Error).message) });
+  const msg = criado ? `Olá! Seu acesso ao painel da Place2u está pronto.\nEntre em ${criado.link}\nE-mail: ${criado.email}\nSenha temporária: ${criado.senha}\nLá você vê o próximo passo, o plano de ação e a evolução da sua conta.` : "";
+  return (
+    <Card className="p-5">
+      <h2 className="mb-1 flex items-center gap-2 font-semibold"><KeyRound className="h-[18px] w-[18px] text-ink-muted" />Acesso do cliente</h2>
+      <p className="mb-2 text-xs text-ink-muted">Login próprio em /meu: vê só o contrato dele — próximo passo, deveres de casa, reuniões e evolução.</p>
+      {acesso?.ativo ? <p className="text-sm">Ativo para <b>{acesso.email}</b>{acesso.ultimo_login ? ` · último acesso ${dayMonth(String(acesso.ultimo_login).slice(0, 10))}` : " · nunca entrou"}</p> : <p className="text-sm text-ink-muted">{acesso ? "Acesso desligado." : "Ainda sem acesso."}</p>}
+      {!email && !acesso && <Input value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} placeholder="E-mail do cliente" className="mt-2 h-9 text-sm" />}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" loading={criar.isPending} onClick={() => criar.mutate()}>{acesso ? "Nova senha" : "Criar acesso"}</Button>
+        {acesso?.ativo && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desligar o acesso do cliente?")) revogar.mutate(); }}>Desligar</Button>}
+      </div>
+      <Dialog open={!!criado} onOpenChange={(v) => !v && setCriado(null)} size="sm" title="Acesso criado" description="A senha aparece só agora. Copie e mande para o cliente." footer={<><Button variant="outline" onClick={() => navigator.clipboard.writeText(msg).then(() => toast.success("Mensagem copiada."))}>Copiar mensagem</Button><Button onClick={() => setCriado(null)}>Fechar</Button></>}>
+        {criado && <dl className="space-y-1 text-sm"><div><dt className="text-xs text-ink-muted">Entrar em</dt><dd className="font-mono">{criado.link}</dd></div><div><dt className="text-xs text-ink-muted">E-mail</dt><dd className="font-mono">{criado.email}</dd></div><div><dt className="text-xs text-ink-muted">Senha temporária</dt><dd className="font-mono text-lg font-bold tracking-wider">{criado.senha}</dd></div></dl>}
+      </Dialog>
+    </Card>
   );
 }

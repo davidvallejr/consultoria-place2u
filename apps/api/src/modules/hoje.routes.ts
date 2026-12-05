@@ -24,3 +24,14 @@ hojeRoutes.get("/pendencias", async (c) => {
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.status = 'ativo' ${so} AND NOT EXISTS (SELECT 1 FROM diagnosticos d WHERE d.contrato_id = k.id AND d.registrado_em > (now() AT TIME ZONE 'America/Sao_Paulo')::date - 30) ORDER BY ultimo NULLS FIRST LIMIT 30`;
   return c.json({ sem_transcricao, sem_contato, licao_atrasada, diagnostico_velho });
 });
+
+/** Início: capacidade operacional por canal (como o app.place2u.com.br) — clientes e consultores do canal, contratos por tipo
+ * e a capacidade de carteira (especialistas.capacidade) dos consultores que atendem o canal. */
+hojeRoutes.get("/canais", async (c) => {
+  const itens = await sql<Row[]>`SELECT x AS canal, count(DISTINCT k.cliente_id)::int AS clientes, count(DISTINCT k.especialista_id)::int AS consultores,
+      count(*) FILTER (WHERE k.tipo = 'assessoria')::int AS assessoria, count(*) FILTER (WHERE k.tipo = 'consultoria')::int AS consultoria,
+      (SELECT coalesce(sum(cap), 0)::int FROM (SELECT DISTINCT k2.especialista_id, e.capacidade AS cap FROM contratos k2 JOIN especialistas e ON e.id = k2.especialista_id, unnest(k2.canais) y WHERE k2.status = 'ativo' AND y = x) s) AS capacidade
+    FROM contratos k, unnest(k.canais) x WHERE k.status = 'ativo' GROUP BY x ORDER BY clientes DESC`;
+  const [t] = await sql<Row[]>`SELECT (SELECT count(*)::int FROM clientes) AS clientes, (SELECT count(*)::int FROM clientes cl WHERE NOT EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo')) AS sem_contrato`;
+  return c.json({ items: itens, ...t });
+});

@@ -34,7 +34,7 @@ export function EscolherHorario({ base, escolhido, onEscolher }: { base: string;
       </div>
       {!g ? <Spinner /> : g.encerrado ? <p className="rounded-2xl bg-canvas p-4 text-sm text-ink-muted">O contrato termina antes deste período.</p> : (
         <>
-          {g.meses_esgotados?.length ? <p className="rounded-2xl bg-amber-50 px-4 py-2 text-sm text-amber-800">Cota do mês usada em {g.meses_esgotados.map((m) => MES[Number(m.slice(5, 7)) - 1]).join(", ")}; o próximo mês abre dia 01.</p> : null}
+          {g.meses_esgotados?.length ? <p className="rounded-2xl bg-amber-950/50 px-4 py-2 text-sm text-amber-300">Cota do mês usada em {g.meses_esgotados.map((m) => MES[Number(m.slice(5, 7)) - 1]).join(", ")}; o próximo mês abre dia 01.</p> : null}
           <div className="sem-barra overflow-x-auto pb-1">
             <div className="flex gap-1.5">
               {dias.map((d) => {

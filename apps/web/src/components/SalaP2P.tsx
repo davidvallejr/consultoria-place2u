@@ -93,14 +93,14 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
   return (
     <div className="relative flex h-full flex-col">
-      {erro && <p className="m-3 rounded-2xl bg-coral-50 px-4 py-3 text-sm text-coral-700">{erro}</p>}
+      {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}
       <div className={cn("grid flex-1 gap-2 p-2", cols)}>
         <Tile stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />
         {lista.map((p) => <Tile key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} semCam={!p.stream.getVideoTracks().some((t) => t.enabled)} />)}
-        {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-white/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
+        {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-surface/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
       </div>
       {equipe && lista.filter((p) => !p.equipe).slice(0, 1).map((p) => <div key={p.id} className="px-2 pb-1"><LeituraExpressao stream={p.stream} nome={p.nome} /></div>)}
-      <div className="flex items-center justify-center gap-2 border-t border-white/10 p-3">
+      <div className="flex items-center justify-center gap-2 border-t border-surface/10 p-3">
         <Botao on={mic} onClick={alternarMic} Icon={Mic} IconOff={MicOff} label="Microfone" />
         <Botao on={cam} onClick={alternarCam} Icon={Video} IconOff={VideoOff} label="Câmera" />
         <Botao on={!tela} onClick={alternarTela} Icon={Monitor} IconOff={MonitorOff} label={tela ? "Parar tela" : "Compartilhar tela"} />
@@ -112,7 +112,7 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
 }
 
 function Botao({ on, onClick, Icon, IconOff, label }: { on: boolean; onClick: () => void; Icon: typeof Mic; IconOff: typeof Mic; label: string }) {
-  return <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("flex h-10 w-10 items-center justify-center rounded-full", on ? "bg-white/15 hover:bg-white/25" : "bg-coral-600 hover:bg-coral-700")}>{on ? <Icon className="h-4 w-4" /> : <IconOff className="h-4 w-4" />}</button>;
+  return <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("flex h-10 w-10 items-center justify-center rounded-full", on ? "bg-white/15 hover:bg-surface/25" : "bg-coral-600 hover:bg-coral-700")}>{on ? <Icon className="h-4 w-4" /> : <IconOff className="h-4 w-4" />}</button>;
 }
 
 function Tile({ stream, nome, mudo, espelho, semCam }: { stream: MediaStream | null; nome: string; mudo?: boolean; espelho?: boolean; semCam?: boolean }) {

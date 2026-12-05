@@ -76,7 +76,7 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
         {!gravando ? <Button onClick={iniciar} disabled={!suportado}><Mic className="h-4 w-4" />Começar a ouvir</Button> : <Button variant="outline" onClick={parar}><MicOff className="h-4 w-4" />Pausar</Button>}
         <Button variant="dark" disabled={texto.trim().length < 40} loading={encerrar.isPending} onClick={() => { parar(); if (confirm("Encerrar e salvar a transcrição como gravação desta reunião?")) encerrar.mutate(); }}><Square className="h-4 w-4" />Encerrar e gerar plano</Button>
       </div>
-      {!suportado && <p className="mb-4 rounded-2xl bg-coral-50 px-4 py-3 text-sm text-coral-700">Este navegador não transcreve áudio. Use o Chrome ou o Edge.</p>}
+      {!suportado && <p className="mb-4 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">Este navegador não transcreve áudio. Use o Chrome ou o Edge.</p>}
       {!compacto && <p className="mb-4 text-xs text-ink-muted">Capta pelo microfone: sem fone de ouvido, o som do cliente sai no alto-falante e entra também. Avise o cliente que a reunião está sendo transcrita.</p>}
       <div className={compacto ? "space-y-3" : "grid gap-4 lg:grid-cols-[1fr_380px]"}>
         <section className="card p-5">
@@ -101,9 +101,9 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
                 <p className="text-xs font-semibold uppercase text-brand-800">Fale agora</p>
                 <p className="mt-1 text-sm font-medium">{leitura.sugestao || "—"}</p>
                 <p className="mt-2 text-xs text-ink-muted"><b>Para fechar:</b> {leitura.proximo_passo || "—"}</p>
-                {leitura.cumprindo_objetivo != null && <p className={cn("mt-2 text-xs font-semibold", leitura.cumprindo_objetivo ? "text-emerald-700" : "text-coral-700")}>{leitura.cumprindo_objetivo ? "✓ No caminho do objetivo da reunião" : "✗ Saindo do objetivo"}{leitura.falta?.length ? ` · falta: ${leitura.falta.join("; ")}` : ""}</p>}
+                {leitura.cumprindo_objetivo != null && <p className={cn("mt-2 text-xs font-semibold", leitura.cumprindo_objetivo ? "text-emerald-400" : "text-coral-700")}>{leitura.cumprindo_objetivo ? "✓ No caminho do objetivo da reunião" : "✗ Saindo do objetivo"}{leitura.falta?.length ? ` · falta: ${leitura.falta.join("; ")}` : ""}</p>}
               </section>
-              {([["Objeções", leitura.objecoes, "text-amber-700"], ["Riscos", leitura.riscos, "text-coral-700"], ["Sinais positivos", leitura.sinais, "text-emerald-700"]] as const).map(([t, l, c]) => l.length > 0 && (
+              {([["Objeções", leitura.objecoes, "text-amber-300"], ["Riscos", leitura.riscos, "text-coral-700"], ["Sinais positivos", leitura.sinais, "text-emerald-400"]] as const).map(([t, l, c]) => l.length > 0 && (
                 <section key={t} className="card p-4"><p className={cn("text-xs font-semibold uppercase", c)}>{t}</p><ul className="mt-1 list-disc pl-4 text-sm">{l.map((x, i) => <li key={i}>{x}</li>)}</ul></section>
               ))}
             </>

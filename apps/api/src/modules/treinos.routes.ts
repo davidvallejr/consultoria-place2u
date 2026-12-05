@@ -15,13 +15,15 @@ type Row = Record<string, any>;
 const RESP = ["especialista", "cliente", "equipe", "sistema"] as const;
 const midia = z.object({ tipo: z.enum(["imagem", "video", "link"]), url: z.string().max(500), legenda: z.string().max(200).nullable().optional() });
 const schema = z.object({ titulo: z.string().trim().min(3).max(160), frente: z.string().trim().max(40).nullable().optional(), descricao: z.string().trim().max(2000).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
-  responsavel: z.enum(RESP).default("cliente"), prazo_dias: z.number().int().min(1).max(90).default(7), tema_id: z.string().max(10).nullable().optional(), canal: z.string().max(10).nullable().optional(), nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), midias: z.array(midia).max(20).optional(), ativo: z.boolean().optional() });
+  responsavel: z.enum(RESP).default("cliente"), prazo_dias: z.number().int().min(1).max(90).default(7), tema_id: z.string().max(10).nullable().optional(), canal: z.string().max(10).nullable().optional(), nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), midias: z.array(midia).max(20).optional(), ativo: z.boolean().optional(),
+  fase: z.enum(["kickoff", "implantacao", "mes1", "mes2", "continuo", "churn", "reativacao"]).nullable().optional(), semana: z.number().int().min(1).max(52).nullable().optional(),
+  nichos: z.array(z.string().trim().max(60)).max(30).nullable().optional(), ufs: z.array(z.string().trim().toUpperCase().max(14)).max(32).nullable().optional(), faixas: z.array(z.enum(["zero", "ate_10k", "10k_50k", "50k_200k", "acima_200k"])).max(5).nullable().optional(), fonte: z.string().trim().max(400).nullable().optional() });
 
 /** No boot: os treinos padrão entram (e os textos padrão se atualizam) sem apagar o que a equipe mudou em mídias/ativo. */
 export async function garantirTreinosPadrao() {
-  for (const t of TREINOS_PADRAO) await sql`INSERT INTO treinos (id, titulo, frente, descricao, passos, responsavel, prazo_dias, tema_id, canal, nivel, padrao)
-    VALUES (${t.id}, ${t.titulo}, ${t.frente}, ${t.descricao}, ${sql.json(t.passos)}, ${t.responsavel}, ${t.prazo_dias}, ${t.tema_id ?? null}, ${t.canal ?? null}, ${t.nivel ?? null}, true)
-    ON CONFLICT (id) DO NOTHING`;
+  for (const t of TREINOS_PADRAO) await sql`INSERT INTO treinos (id, titulo, frente, descricao, passos, responsavel, prazo_dias, tema_id, canal, nivel, padrao, fase, semana, nichos, ufs, faixas, fonte)
+    VALUES (${t.id}, ${t.titulo}, ${t.frente}, ${t.descricao}, ${sql.json(t.passos)}, ${t.responsavel}, ${t.prazo_dias}, ${t.tema_id ?? null}, ${t.canal ?? null}, ${t.nivel ?? null}, true, ${t.fase ?? null}, ${t.semana ?? null}, ${t.nichos ?? null}, ${t.ufs ?? null}, ${t.faixas ?? null}, ${t.fonte ?? null})
+    ON CONFLICT (id) DO UPDATE SET fase = EXCLUDED.fase, semana = EXCLUDED.semana, nichos = EXCLUDED.nichos, ufs = EXCLUDED.ufs, faixas = EXCLUDED.faixas, fonte = EXCLUDED.fonte WHERE treinos.padrao`; // segmentação acompanha o código; títulos/passos editados pela equipe ficam
 }
 const semMarketing = (c: any) => { if (c.get("viewer").papel === "marketing") throw new AppError(403, "Sem acesso."); };
 
@@ -84,12 +86,17 @@ treinosRoutes.post("/:id/aplicar", async (c) => {
   const [k] = await sql<Row[]>`SELECT id, especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
   if (!k) throw notFound("Contrato não encontrado.");
   if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
+  const tarefa_id = await aplicarTreino(t, k.id, b);
+  return c.json({ tarefa_id }, 201);
+});
+/** Treino → tarefa do contrato (checklist zerado, mídias copiadas, usos +1). Devolve o id da tarefa. */
+export async function aplicarTreino(t: Row, contratoId: string, o: { responsavel?: string; prazo?: string } = {}) {
   const [tarefa] = await sql<Row[]>`INSERT INTO tarefas (contrato_id, titulo, descricao, responsavel, prazo, frente, passos, tema_id, treino_id)
-    VALUES (${k.id}, ${t.titulo}, ${t.descricao}, ${b.responsavel ?? t.responsavel}, ${b.prazo ?? addDaysIso(todaySP(), t.prazo_dias)}, ${t.frente}, ${sql.json((t.passos as string[]).map((texto) => ({ texto, feito: false })))}, ${t.tema_id}, ${t.id}) RETURNING id`;
+    VALUES (${contratoId}, ${t.titulo}, ${t.descricao}, ${o.responsavel ?? t.responsavel}, ${o.prazo ?? addDaysIso(todaySP(), t.prazo_dias)}, ${t.frente}, ${sql.json((t.passos as string[]).map((texto) => ({ texto, feito: false })))}, ${t.tema_id}, ${t.id}) RETURNING id`;
   for (const [i, m] of ((t.midias ?? []) as Row[]).entries()) await sql`INSERT INTO tarefa_midias (tarefa_id, tipo, url, legenda, ordem) VALUES (${tarefa.id}, ${m.tipo}, ${m.url}, ${m.legenda ?? null}, ${i})`;
   await sql`UPDATE treinos SET usos = usos + 1 WHERE id = ${t.id}`;
-  return c.json({ tarefa_id: tarefa.id }, 201);
-});
+  return tarefa.id as string;
+}
 /** Tarefa existente vira treino da biblioteca (com checklist e mídias). */
 tarefaParaTreinoRoutes.post("/:id/salvar-como-treino", async (c) => {
   const v = c.get("viewer"); semMarketing(c);

@@ -55,7 +55,7 @@ export default function MesPage() {
           {me.data && <Button size="sm" className="h-9" onClick={() => setMarcar({ especialista_id: eid })}><Plus className="h-4 w-4" />Marcar</Button>}
           <div className="flex rounded-full bg-canvas p-1 text-xs font-semibold">
             <Link to="/agenda" className="flex items-center gap-1 rounded-full px-3 py-1.5 text-ink-muted hover:text-ink"><LayoutGrid className="h-3.5 w-3.5" />Multi</Link>
-            <span className="rounded-full bg-white px-3 py-1.5 shadow-card">Mês</span>
+            <span className="rounded-full bg-surface px-3 py-1.5 shadow-card">Mês</span>
           </div>
         </div>
       </div>
@@ -68,7 +68,7 @@ export default function MesPage() {
               const evs = porDia.get(d) ?? [];
               return (
                 <div key={d} role="button" tabIndex={0} onClick={() => setDia(d)} onKeyDown={(e) => e.key === "Enter" && setDia(d)}
-                  className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-slate-50/80 text-ink-soft", d === today && "bg-brand-50/40")}>
+                  className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-surface text-ink-soft", d === today && "bg-brand-50/40")}>
                   <span className={cn("mb-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold", d === today && "bg-ink text-white")}>{Number(d.slice(8, 10))}</span>
                   {evs.slice(0, 3).map((e) => <Chip key={e.id} e={e} compacto={window.innerWidth < 640} />)}
                   {evs.length > 3 && <span className="px-1 text-[10px] font-semibold text-ink-muted">+{evs.length - 3} mais</span>}
@@ -85,14 +85,14 @@ export default function MesPage() {
         {dia && (
           <div className="relative" style={{ height: (H1 - H0) * PX_HORA }}>
             {Array.from({ length: H1 - H0 }, (_, i) => (
-              <div key={i} className="absolute left-0 right-0 flex border-t border-line/70 text-[10px] text-ink-soft" style={{ top: i * PX_HORA, height: PX_HORA }}><span className="w-10 -translate-y-2 bg-white pr-1 text-right tabular-nums">{String(H0 + i).padStart(2, "0")}:00</span></div>
+              <div key={i} className="absolute left-0 right-0 flex border-t border-line/70 text-[10px] text-ink-soft" style={{ top: i * PX_HORA, height: PX_HORA }}><span className="w-10 -translate-y-2 bg-surface pr-1 text-right tabular-nums">{String(H0 + i).padStart(2, "0")}:00</span></div>
             ))}
             {(porDia.get(dia) ?? []).map((e) => {
               const [h, m] = hora(e.inicio).split(":").map(Number), [h2, m2] = hora(e.fim).split(":").map(Number);
               const top = ((h - H0) * 60 + m) * (PX_HORA / 60), alt = Math.max(22, ((h2 - h) * 60 + (m2 - m)) * (PX_HORA / 60) - 2);
               const cor = corDe(e), oc = ehOcupado(e), pend = !oc && e.confirmacao === "pendente" && !!e.cliente_id && e.status === "marcado";
               return (
-                <button key={e.id} type="button" onClick={() => setAberto(e)} className={cn("absolute left-11 right-1 overflow-hidden rounded-lg border px-2 py-1 text-left text-xs font-semibold", oc ? "border-slate-200 bg-slate-100 text-slate-500" : pend ? "border-dashed bg-white opacity-70" : "text-white")}
+                <button key={e.id} type="button" onClick={() => setAberto(e)} className={cn("absolute left-11 right-1 overflow-hidden rounded-lg border px-2 py-1 text-left text-xs font-semibold", oc ? "border-line bg-surface text-ink-muted" : pend ? "border-dashed bg-surface opacity-70" : "text-white")}
                   style={{ top, height: alt, ...(oc ? {} : pend ? { borderColor: cor, color: cor } : { background: cor, borderColor: cor }) }}>
                   <span className="tabular-nums">{hora(e.inicio)}–{hora(e.fim)}</span> {oc ? "Ocupado" : e.titulo.replace(/^\[Place2u\]\s*/, "")}
                 </button>

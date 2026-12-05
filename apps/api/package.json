@@ -10,7 +10,8 @@
     "migrate": "tsx --env-file=../../.env src/migrate-cli.ts",
     "seed:demo": "tsx --env-file=../../.env src/seed-demo.ts",
     "seed:mfit": "tsx --env-file=../../.env src/seed-mfit.ts",
-    "importar:notion": "tsx --env-file=../../.env src/importar-notion.ts"
+    "importar:notion": "tsx --env-file=../../.env src/importar-notion.ts",
+    "importar:crm": "tsx --env-file=../../.env src/importar-crm.ts"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

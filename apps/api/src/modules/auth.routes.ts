@@ -44,7 +44,7 @@ authRoutes.post("/logout", sameOriginWrites, async (c) => {
 
 authRoutes.get("/me", requireAuth, async (c) => {
   const v = c.get("viewer");
-  return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, isAdmin: v.isAdmin });
+  return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin });
 });
 
 authRoutes.post("/password", requireAuth, sameOriginWrites, async (c) => {

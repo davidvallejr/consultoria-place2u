@@ -23,7 +23,7 @@ export default function WhatsAppPage() {
       {!s ? <Spinner /> : (
         <div className="card space-y-5 p-6">
           <div className="flex flex-wrap items-center gap-3">
-            <Badge tone={s.status === "conectado" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : s.status === "qr" ? "bg-amber-50 text-amber-800 ring-amber-200" : undefined}>{TXT[s.status]}</Badge>
+            <Badge tone={s.status === "conectado" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : s.status === "qr" ? "bg-amber-950/50 text-amber-300 ring-amber-900" : undefined}>{TXT[s.status]}</Badge>
             {s.numero && <span className="text-sm">+{s.numero}</span>}
             {s.erro && <span className="text-sm text-coral-700">{s.erro}</span>}
             {(s.status === "conectando" || s.status === "qr") && <Spinner className="h-4 w-4" />}
@@ -32,7 +32,7 @@ export default function WhatsAppPage() {
               {s.status !== "desconectado" && <Button variant="outline" loading={desconectar.isPending} onClick={() => { if (confirm("Desconectar o número? Os lembretes por WhatsApp param até parear de novo.")) desconectar.mutate(); }}>Desconectar</Button>}
             </div>
           </div>
-          {s.qr && <div className="flex flex-col items-center gap-2 rounded-2xl bg-canvas p-4"><img src={s.qr} alt="QR Code do WhatsApp" className="h-72 w-72 rounded-xl bg-white p-2" /><p className="text-xs text-ink-muted">No celular: WhatsApp → Aparelhos conectados → Conectar aparelho → aponte para o código.</p></div>}
+          {s.qr && <div className="flex flex-col items-center gap-2 rounded-2xl bg-canvas p-4"><img src={s.qr} alt="QR Code do WhatsApp" className="h-72 w-72 rounded-xl bg-surface p-2" /><p className="text-xs text-ink-muted">No celular: WhatsApp → Aparelhos conectados → Conectar aparelho → aponte para o código.</p></div>}
           {s.status === "conectado" && (
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Mandar mensagem de teste para"><Input value={fone} onChange={(e) => setFone(e.target.value)} placeholder="13 99999-9999" className="w-56" /></Field>

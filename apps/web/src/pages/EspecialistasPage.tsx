@@ -20,7 +20,7 @@ export default function EspecialistasPage() {
   });
   return (
     <div className="page py-6">
-      <PageHeader title="Equipe" subtitle="Consultores atendem os clientes; especialistas recebem escalações e treinam. Todos aparecem nas linhas da agenda." actions={<Button onClick={() => setNovo(true)}><Plus className="h-4 w-4" />Nova pessoa</Button>} />
+      <PageHeader title="Equipe" subtitle="Prestadores com cargo, área que cuida e capacidade de carteira (como Gestão → Usuários e Equipes do CRM). Consultores atendem clientes; os demais recebem escalações e treinam." actions={<Button onClick={() => setNovo(true)}><Plus className="h-4 w-4" />Nova pessoa</Button>} />
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
           {q.data.items.map((e) => (
@@ -30,8 +30,9 @@ export default function EspecialistasPage() {
                 <Avatar name={e.nome} src={e.foto_url} className="h-9 w-9 text-xs" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{e.nome}</span>
-                  <span className="block truncate text-xs text-ink-muted">{e.funcao === "especialista" ? "Especialista" : "Consultor"}{e.email_google ? ` · ${e.email_google}` : " · sem e-mail do Google"}{e.login_email ? "" : " · sem acesso ao painel"}</span>
+                  <span className="block truncate text-xs text-ink-muted">{e.cargo ?? (e.funcao === "especialista" ? "Especialista" : "Consultor")}{e.area ? ` · ${e.area}` : ""}{e.email_google ? ` · ${e.email_google}` : " · sem e-mail do Google"}{e.login_email ? "" : " · sem acesso ao painel"}</span>
                 </span>
+                {e.capacidade != null && <Badge tone={(e.clientes_ativos ?? 0) >= e.capacidade ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-emerald-950/50 text-emerald-300 ring-emerald-900"}>{e.clientes_ativos ?? 0}/{e.capacidade} clientes</Badge>}
                 {!e.ativo && <Badge>inativo</Badge>}
                 <Badge>{Object.values(e.janelas).reduce((n, fx) => n + (fx?.length ?? 0), 0)} faixa(s)</Badge>
               </Link>

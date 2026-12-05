@@ -6,15 +6,15 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dumbbell, Link2, Plus, Trash2, Upload } from "lucide-react";
-import { temas as T } from "@place2u/domain";
+import { FAIXAS, FAIXA_TXT, FASES, FASE_TXT, NICHOS, temas as T, type Fase, type FaixaFaturamento } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { MidiaView, RESP_TXT, type Midia, type Resp } from "@/components/PlanoAcao";
 import { cn } from "@/lib/cn";
 
-export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number }
-const VAZIO: Omit<Treino, "id" | "padrao" | "ativo" | "usos"> = { titulo: "", frente: null, descricao: "", passos: [], responsavel: "cliente", prazo_dias: 7, tema_id: null, canal: null, nivel: null, midias: [] };
+export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number; fase: Fase | null; semana: number | null; nichos: string[] | null; ufs: string[] | null; faixas: FaixaFaturamento[] | null; fonte: string | null }
+const VAZIO: Omit<Treino, "id" | "padrao" | "ativo" | "usos"> = { titulo: "", frente: null, descricao: "", passos: [], responsavel: "cliente", prazo_dias: 7, tema_id: null, canal: null, nivel: null, midias: [], fase: null, semana: null, nichos: null, ufs: null, faixas: null, fonte: null };
 
 /** Seletor "aplicar a um cliente" (usado aqui e na ficha do cliente) */
 export function AplicarTreinoDialog({ treino, contratos, onClose, onFeito }: { treino: Treino | null; contratos: { id: string; label: string }[]; onClose: () => void; onFeito?: () => void }) {
@@ -35,6 +35,8 @@ export default function TreinosPage() {
   const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; status: string; cliente_empresa: string | null; cliente_nome: string; especialista_nome: string; tipo: string }[] }>("/api/contratos") });
   const [busca, setBusca] = useState("");
   const [frente, setFrente] = useState("");
+  const [fase, setFase] = useState<"" | Fase | "sem">("");
+  const [quem, setQuem] = useState<"" | "cliente" | "equipe">("");
   const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
   const [aplicar, setAplicar] = useState<Treino | null>(null);
   const [novoPasso, setNovoPasso] = useState("");
@@ -47,16 +49,22 @@ export default function TreinosPage() {
   const desativar = useMutation({ mutationFn: (id: string) => api.patch(`/api/treinos/${id}`, { ativo: false }), onSuccess: () => { setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<Midia>(`/api/treinos/${edit!.id}/midias`, fd); }, onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const colar = useMutation({ mutationFn: () => api.post<Midia>(`/api/treinos/${edit!.id}/midias`, { url: link.trim() }), onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); setLink(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
-  const itens = (q.data?.items ?? []).filter((t) => (!frente || t.frente === frente) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
+  const itens = (q.data?.items ?? []).filter((t) => (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
   const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
   const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
     <div className="page py-6">
-      <PageHeader title="Biblioteca de treinos" subtitle="Modelos de tarefa com passo a passo (imagens, vídeos e checklist) para aplicar a qualquer cliente. Os padrão vêm com o sistema; edite e crie os seus." actions={me.data?.papel !== "marketing" && <Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button>} />
+      <PageHeader title="Biblioteca de treinos" subtitle="O processo de treinamento da Place2u em treinos: deveres de casa do cliente e rotina da equipe, por fase da jornada e segmentados por nicho, região e faixa de faturamento. Vieram dos playbooks e das vitórias; edite e crie os seus." actions={me.data?.papel !== "marketing" && <Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button>} />
       <div className="mb-4 flex flex-wrap gap-2">
         <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar treino…" className="h-10 w-64" />
         <div className="sem-barra flex gap-1">{["", ...frentes].map((f) => <button key={f} type="button" onClick={() => setFrente(f)} className={cn("chip h-10 px-3 text-xs", frente === f && "chip-on")}>{f || "Todas as frentes"}</button>)}</div>
       </div>
+      {/* processo de treinamento: fases da jornada + de quem é o treino */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <div className="sem-barra flex gap-1">{([["", "Todas as fases"], ...FASES.map((f) => [f.id, f.curto] as [string, string]), ["sem", "Sem fase"]] as [string, string][]).map(([v, n]) => <button key={v} type="button" onClick={() => setFase(v as typeof fase)} className={cn("chip h-9 px-3 text-xs", fase === v && "chip-on")}>{n}{v && v !== "sem" && <span className="text-ink-soft">{(q.data?.items ?? []).filter((t) => t.fase === v).length}</span>}</button>)}</div>
+        <div className="ml-auto inline-flex gap-1 rounded-full bg-surface p-1">{([["", "Todos"], ["cliente", "Deveres de casa"], ["equipe", "Rotina da equipe"]] as const).map(([v, n]) => <button key={v} type="button" onClick={() => setQuem(v)} className={cn("rounded-full px-3 py-1.5 text-xs font-semibold", quem === v ? "bg-ink text-canvas" : "text-ink-muted hover:text-ink")}>{n}</button>)}</div>
+      </div>
+      {fase && fase !== "sem" && <p className="mb-3 text-sm text-ink-muted">{FASES.find((f) => f.id === fase)?.descricao}</p>}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {itens.map((t) => (
@@ -64,7 +72,7 @@ export default function TreinosPage() {
               {t.midias.find((m) => m.tipo === "imagem") && <img src={t.midias.find((m) => m.tipo === "imagem")!.url} alt="" className="h-28 w-full rounded-xl object-cover" loading="lazy" />}
               <div className="flex items-start gap-2"><Dumbbell className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" /><h3 className="flex-1 font-semibold leading-tight">{t.titulo}</h3></div>
               <p className="line-clamp-2 text-xs text-ink-muted">{t.descricao}</p>
-              <div className="flex flex-wrap gap-1 text-[11px]"><Badge>{t.frente ?? "Geral"}</Badge><Badge>{RESP_TXT[t.responsavel]}</Badge>{t.nivel && <Badge>{t.nivel}</Badge>}{t.canal && <Badge>{t.canal}</Badge>}<span className="ml-auto text-ink-soft">{t.passos.length} passos · {t.midias.length} mídias{t.usos ? ` · usado ${t.usos}×` : ""}</span></div>
+              <div className="flex flex-wrap gap-1 text-[11px]"><Badge>{t.frente ?? "Geral"}</Badge><Badge>{RESP_TXT[t.responsavel]}</Badge>{t.fase && <Badge tone="bg-brand-50 text-brand-900 ring-brand-300">{FASES.find((f) => f.id === t.fase)?.curto}{t.semana ? ` · sem. ${t.semana}` : ""}</Badge>}{t.nivel && <Badge>{t.nivel}</Badge>}{t.canal && <Badge>{t.canal}</Badge>}{t.nichos?.map((n) => <Badge key={n} tone="bg-sky-950/50 text-sky-300 ring-sky-900">{n}</Badge>)}{t.ufs?.map((u) => <Badge key={u} tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">{u}</Badge>)}{t.faixas?.map((x) => <Badge key={x} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{FAIXA_TXT[x].replace("/mês", "")}</Badge>)}<span className="ml-auto text-ink-soft">{t.passos.length} passos · {t.midias.length} mídias{t.usos ? ` · usado ${t.usos}×` : ""}</span></div>
               <div className="mt-auto flex gap-2 pt-1"><Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar a um cliente</Button>{me.data?.papel !== "marketing" && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
             </article>
           ))}
@@ -84,14 +92,25 @@ export default function TreinosPage() {
               <Field label="Nível"><Select value={edit.nivel ?? ""} onChange={(e) => setEdit({ ...edit, nivel: e.target.value || null })}><option value="">Todos</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{n}</option>)}</Select></Field>
             </div>
             <Field label="Como fazer (descrição)"><Textarea value={edit.descricao ?? ""} onChange={(e) => setEdit({ ...edit, descricao: e.target.value })} className="min-h-[56px]" /></Field>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field label="Fase do processo"><Select value={edit.fase ?? ""} onChange={(e) => setEdit({ ...edit, fase: (e.target.value || null) as Fase | null })}><option value="">Sem fase</option>{FASES.map((f) => <option key={f.id} value={f.id}>{FASE_TXT[f.id]}</option>)}</Select></Field>
+              <Field label="Semana (do início)"><Input type="number" min={1} max={52} value={edit.semana ?? ""} onChange={(e) => setEdit({ ...edit, semana: e.target.value ? Number(e.target.value) : null })} /></Field>
+              <Field label="Canal"><Select value={edit.canal ?? ""} onChange={(e) => setEdit({ ...edit, canal: e.target.value || null })}><option value="">Todos</option>{["ML", "SHO", "AMZ", "TTK"].map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
+              <Field label="Fonte"><Input value={edit.fonte ?? ""} onChange={(e) => setEdit({ ...edit, fonte: e.target.value || null })} placeholder="Playbook · vitória" /></Field>
+            </div>
+            <Field label="Só para estes perfis (vazio = todos)" hint="Nichos, UFs ou regiões (SUL, SUDESTE, NORDESTE, NORTE, CENTRO-OESTE) e faixas de faturamento. Clique para marcar.">
+              <div className="flex flex-wrap gap-1">{NICHOS.map((n) => { const on = edit.nichos?.includes(n); return <button key={n} type="button" onClick={() => setEdit({ ...edit, nichos: on ? (edit.nichos ?? []).filter((x) => x !== n) : [...(edit.nichos ?? []), n] })} className={cn("chip h-7 px-2 text-[11px]", on && "chip-on")}>{n}</button>; })}</div>
+              <div className="mt-2 flex flex-wrap gap-1">{FAIXAS.map((f) => { const on = edit.faixas?.includes(f.id); return <button key={f.id} type="button" onClick={() => setEdit({ ...edit, faixas: on ? (edit.faixas ?? []).filter((x) => x !== f.id) : [...(edit.faixas ?? []), f.id] })} className={cn("chip h-7 px-2 text-[11px]", on && "chip-on")}>{f.label}</button>; })}</div>
+              <Input value={(edit.ufs ?? []).join(", ")} onChange={(e) => setEdit({ ...edit, ufs: e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean) })} placeholder="UFs ou regiões: SP, RJ, SUL, NORDESTE" className="mt-2 h-9 text-xs" />
+            </Field>
             <Field label={`Checklist · ${edit.passos.length} passos`}>
               <ol className="space-y-1">{edit.passos.map((p, i) => <li key={i} className="flex items-center gap-2 text-sm"><span className="w-5 text-ink-soft">{i + 1}.</span><Input value={p} onChange={(e) => setEdit({ ...edit, passos: edit.passos.map((x, j) => (j === i ? e.target.value : x)) })} className="h-8 flex-1 text-sm" /><button type="button" aria-label="Remover passo" onClick={() => setEdit({ ...edit, passos: edit.passos.filter((_, j) => j !== i) })} className="text-ink-soft hover:text-coral-600"><Trash2 className="h-3.5 w-3.5" /></button></li>)}</ol>
               <div className="mt-2 flex gap-2"><Input value={novoPasso} onChange={(e) => setNovoPasso(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && novoPasso.trim()) { e.preventDefault(); setEdit({ ...edit, passos: [...edit.passos, novoPasso.trim()] }); setNovoPasso(""); } }} placeholder="Novo passo (Enter adiciona)" className="h-9 text-sm" /><Button size="sm" variant="outline" className="h-9" disabled={!novoPasso.trim()} onClick={() => { setEdit({ ...edit, passos: [...edit.passos, novoPasso.trim()] }); setNovoPasso(""); }}><Plus className="h-4 w-4" /></Button></div>
             </Field>
             <Field label={`Passo a passo em imagens e vídeos · ${edit.midias.length}`} hint={edit.id ? undefined : "Salve o treino primeiro para subir arquivos; links podem ser colados depois."}>
-              {edit.midias.length > 0 && <div className="grid grid-cols-3 gap-2">{edit.midias.map((m, i) => <div key={i} className="relative"><MidiaView m={m} compacto /><button type="button" aria-label="Remover" onClick={() => setEdit({ ...edit, midias: edit.midias.filter((_, j) => j !== i) })} className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-coral-600 shadow"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>}
+              {edit.midias.length > 0 && <div className="grid grid-cols-3 gap-2">{edit.midias.map((m, i) => <div key={i} className="relative"><MidiaView m={m} compacto /><button type="button" aria-label="Remover" onClick={() => setEdit({ ...edit, midias: edit.midias.filter((_, j) => j !== i) })} className="absolute right-1 top-1 rounded-full bg-surface/90 p-1 text-coral-600 shadow"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>}
               {edit.id && <div className="mt-2 flex flex-wrap gap-2">
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-white px-3 py-2 text-xs font-semibold hover:border-brand-300"><Upload className="h-4 w-4" />{subir.isPending ? "Enviando…" : "Subir imagem ou vídeo"}<input type="file" accept="image/*,video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ""; }} /></label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-surface px-3 py-2 text-xs font-semibold hover:border-brand-300"><Upload className="h-4 w-4" />{subir.isPending ? "Enviando…" : "Subir imagem ou vídeo"}<input type="file" accept="image/*,video/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ""; }} /></label>
                 <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="Link de vídeo (YouTube, Loom, Drive)" className="h-9 w-72 text-xs" /><Button size="sm" variant="outline" className="h-9" disabled={!/^https?:\/\//.test(link.trim())} loading={colar.isPending} onClick={() => colar.mutate()}><Link2 className="h-3.5 w-3.5" /></Button>
               </div>}
             </Field>

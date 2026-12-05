@@ -5,15 +5,17 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
-      fontFamily: { sans: ['"Inter Variable"', "Inter", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
+      fontFamily: { sans: ["system-ui", "-apple-system", '"Inter Variable"', "Inter", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
       colors: {
-        // mar da Baixada: azul-petróleo como cor principal
-        brand: { 50: "#ecfbfd", 100: "#cff3f8", 200: "#a5e6f0", 300: "#67d1e4", 400: "#22b3cf", 500: "#0796b4", 600: "#08779a", 700: "#0d607d", 800: "#134f66", 900: "#154257", 950: "#07293b" },
-        sand: { 50: "#fcfaf6", 100: "#f7f1e7", 200: "#eee2cc", 300: "#e0c9a3", 400: "#c9a875", 500: "#a8844f" },
-        coral: { 50: "#fff3f1", 100: "#ffe3de", 500: "#f0573c", 600: "#dd3c20", 700: "#b92f17" },
-        ink: { DEFAULT: "#16212b", muted: "#5b6875", soft: "#8a96a3" },
-        line: "#e8ebef",
-        canvas: "#f5f6f8",
+        // tema escuro do app.place2u.com.br: a escala "brand" é a laranja da marca invertida para tintas escuras
+        // (bg-brand-50 = tinta escura, text-brand-900 = laranja claro, bg-brand-700 = botão laranja #ff6f21)
+        brand: { 50: "#2a1a10", 100: "#3b2214", 200: "#52301b", 300: "#7a3f1a", 400: "#a53a00", 500: "#c24400", 600: "#ed5300", 700: "#ff6f21", 800: "#ff8b4d", 900: "#ffb68f", 950: "#ffd4bd" },
+        sand: { 50: "#1c1a17", 100: "#2a2520", 200: "#3d352b", 300: "#5c4d3a", 400: "#8a7050", 500: "#c9a875" },
+        coral: { 50: "#2a1410", 100: "#3d1a12", 500: "#f0573c", 600: "#ff6b50", 700: "#ff8a74", 900: "#3d1a12", 950: "#2a1410" },
+        ink: { DEFAULT: "#fafafa", muted: "#a3a3a3", soft: "#737373" },
+        line: "#2a2a2a",
+        canvas: "#0a0a0a",
+        surface: "#171717",
         // canais
         airbnb: "#ff385c", booking: "#1a56db", vrbo: "#7c3aed", direto: "#0d9488",
       },

@@ -5,6 +5,8 @@
  */
 import { useState } from "react";
 import { useParams } from "react-router-dom";
+import { FASE_TXT, type Fase } from "@place2u/domain";
+import { logout } from "@/lib/session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckCircle2, Video } from "lucide-react";
@@ -26,12 +28,14 @@ interface Dados {
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: Tarefa[];
   diagnosticos: Diag[]; progresso: number | null;
+  processo?: { fase: Fase; dia: number; proximo_passo: Tarefa | null };
 }
 
 export default function ClientePublicoPage() {
   const { token = "" } = useParams();
   const qc = useQueryClient();
-  const base = `/api/public/c/${token}`;
+  // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
+  const base = token ? `/api/public/c/${token}` : "/api/cliente";
   const q = useQuery({ queryKey: ["cliente-publico", token], queryFn: () => api.get<Dados>(base) });
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
@@ -63,17 +67,30 @@ export default function ClientePublicoPage() {
   const passadas = d.reunioes.filter((r) => !proximas.includes(r));
   return (
     <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-white"><div className="page flex h-14 items-center"><Logo /></div></header>
+      <header className="border-b border-line bg-canvas"><div className="page flex h-14 items-center"><Logo />{!token && <button type="button" className="ml-auto text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</div></header>
       <main className="page space-y-6 py-8">
         <section className="card p-6">
           <h1 className="text-2xl font-bold tracking-tight">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
           {!k ? <p className="mt-2 text-ink-muted">Você não tem um contrato ativo no momento. Fale com a Place2u.</p> : (
             <>
               <p className="mt-1 text-ink-muted">Você tem <b className="text-ink">{d.usadas_no_mes} de {k.reunioes_por_mes}</b> reuniões marcadas em {mesNome} com <b className="text-ink">{k.especialista.nome}</b> ({k.tipo}, até {dayMonth(k.fim)}).</p>
-              <p className={cn("mt-1 text-sm", restantes ? "text-emerald-700" : "text-amber-700")}>{restantes ? `Ainda pode marcar ${restantes} neste mês.` : "Cota do mês usada; o próximo mês abre dia 01."}</p>
+              <p className={cn("mt-1 text-sm", restantes ? "text-emerald-400" : "text-amber-300")}>{restantes ? `Ainda pode marcar ${restantes} neste mês.` : "Cota do mês usada; o próximo mês abre dia 01."}</p>
             </>
           )}
         </section>
+
+        {k && d.processo && (
+          <section className="card border-brand-300 bg-brand-50 p-6">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-900"><span>Dia {d.processo.dia} do contrato</span><span>·</span><span>{FASE_TXT[d.processo.fase]}</span>{d.progresso != null && <span className="ml-auto normal-case tracking-normal text-ink-muted">{d.progresso}% do plano feito</span>}</div>
+            {d.processo.proximo_passo ? (
+              <button type="button" className="mt-2 block w-full text-left" onClick={() => setTreino(d.processo!.proximo_passo!.id)}>
+                <p className="text-sm text-ink-muted">Seu próximo passo</p>
+                <h2 className="text-xl font-bold tracking-tight">{d.processo.proximo_passo.titulo}</h2>
+                <p className="mt-1 text-sm text-ink-muted">{d.processo.proximo_passo.frente ?? "Geral"}{d.processo.proximo_passo.prazo ? ` · até ${dayMonth(d.processo.proximo_passo.prazo)}` : ""} · toque para ver o passo a passo</p>
+              </button>
+            ) : <p className="mt-2 text-sm text-ink-muted">Nenhum dever de casa aberto — {k.especialista.nome.split(" ")[0]} manda o próximo depois da reunião.</p>}
+          </section>
+        )}
 
         {k && (
           <section className="card p-6">
@@ -97,7 +114,7 @@ export default function ClientePublicoPage() {
                 {proximas.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-3 py-3">
                     <div className="min-w-0 flex-1"><div className="font-semibold">{cap(fullDate(diaDe(r.inicio)))}</div><div className="text-sm text-ink-muted">{hora(r.inicio)}–{hora(r.fim)}</div></div>
-                    {r.confirmacao !== "confirmado" ? <Button size="sm" loading={confirmar.isPending} onClick={() => confirmar.mutate(r.id)}>Confirmar presença</Button> : <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">confirmada</Badge>}
+                    {r.confirmacao !== "confirmado" ? <Button size="sm" loading={confirmar.isPending} onClick={() => confirmar.mutate(r.id)}>Confirmar presença</Button> : <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">confirmada</Badge>}
                     {r.link_sala ? <a href={r.link_sala} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white"><Video className="h-4 w-4" />Entrar na reunião</a> : r.meet_link ? <a href={r.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-brand-700 px-3 py-1.5 text-sm font-semibold text-white"><Video className="h-4 w-4" />Meet</a> : <Badge>convite a caminho</Badge>}
                     {r.pode_remarcar && <Button size="sm" variant="outline" onClick={() => { setRemarcando(r.id); setEscolhido(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Remarcar</Button>}
                     {r.pode_remarcar && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Cancelar esta reunião?")) cancelar.mutate(r.id); }}>Cancelar</Button>}
@@ -142,9 +159,9 @@ export default function ClientePublicoPage() {
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">{f}</p>
                 <div className="space-y-2">
                   {d.tarefas.filter((t) => (t.frente ?? "Geral") === f).map((t) => { const minha = t.responsavel === "cliente", abertoT = treino === t.id, pct = pctTreino(t); return (
-                    <article key={t.id} className={cn("rounded-2xl border p-3", t.status === "feita" ? "border-emerald-200 bg-emerald-50/50" : "border-line bg-white")}>
+                    <article key={t.id} className={cn("rounded-2xl border p-3", t.status === "feita" ? "border-emerald-900 bg-emerald-950/50" : "border-line bg-surface")}>
                       <button type="button" onClick={() => setTreino(abertoT ? null : t.id)} className="flex w-full items-start gap-3 text-left">
-                        <CheckCircle2 className={cn("mt-0.5 h-5 w-5 shrink-0", t.status === "feita" ? "text-emerald-600" : "text-ink-soft")} />
+                        <CheckCircle2 className={cn("mt-0.5 h-5 w-5 shrink-0", t.status === "feita" ? "text-emerald-400" : "text-ink-soft")} />
                         <span className="min-w-0 flex-1"><span className={cn("block font-semibold", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
                           <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted"><Badge>{minha ? "sua tarefa" : RESP_TXT[t.responsavel] === "consultor" ? k.especialista.nome.split(" ")[0] : RESP_TXT[t.responsavel]}</Badge>{t.prazo && <span>até {dayMonth(String(t.prazo).slice(0, 10))}</span>}{t.passos?.length > 0 && <span>{t.passos.filter((p) => p.feito).length}/{t.passos.length} passos</span>}{t.midias?.length > 0 && <span>🎬 {t.midias.length} passo a passo</span>}</span></span>
                         <span className="text-xs text-ink-soft">{abertoT ? "fechar" : "abrir"}</span>

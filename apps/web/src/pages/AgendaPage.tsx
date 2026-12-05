@@ -175,7 +175,7 @@ export default function AgendaPage() {
 
   // ── barra (como o multicalendário do Airbnb): [período ⌄] [Hoje] … [+ Marcar] [Camadas ⌄]. Filtros ficam na lupa da coluna das pessoas.
   const barra = (
-    <div className="flex items-center gap-2 border-b border-line bg-white px-3 py-2 sm:px-5">
+    <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-5">
       <Popover>
         <PopoverTrigger asChild><button type="button" className="flex min-w-0 items-center gap-1 rounded-full border border-line px-3 py-1.5 text-sm font-semibold hover:shadow-card"><span className="truncate first-letter:uppercase">{titulo}</span><ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" /></button></PopoverTrigger>
         <PopoverContent className="w-72 space-y-3 p-4 text-sm" align="start">
@@ -189,7 +189,7 @@ export default function AgendaPage() {
       </Popover>
       <Button variant="outline" size="sm" className="h-9" onClick={goToday}>Hoje</Button>
       {carregando && <Spinner className="h-4 w-4" />}
-      {livres != null && <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 sm:inline">{livres} livre(s) às {livreAs}</span>}
+      {livres != null && <span className="hidden rounded-full bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">{livres} livre(s) às {livreAs}</span>}
       <div className="ml-auto flex items-center gap-2">
         {podeMarcar && <Button size="sm" className="h-9" onClick={() => setMarcar({ dia })}><Plus className="h-4 w-4" />Marcar</Button>}
         <Popover>
@@ -204,7 +204,7 @@ export default function AgendaPage() {
                 {livreAs && <button type="button" onClick={() => setSoLivres(!soLivres)} className={cn("chip h-8 px-3 text-xs", soLivres && "chip-on")}>só livres</button>}</div>
             </Secao>
             <Secao titulo="O que mostrar">
-              <div className="flex flex-wrap gap-1">{CATEGORIAS.map((t) => { const on = tipos.has(t.value); return <button key={t.value} type="button" onClick={() => { const n = new Set(tipos); on ? n.delete(t.value) : n.add(t.value); setTipos(n); }} className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold", on ? "text-white" : "border-line bg-white text-ink-muted")} style={on ? { background: t.cor, borderColor: t.cor } : undefined}><span className="h-2 w-2 rounded-full" style={{ background: on ? "#fff" : t.cor }} />{t.label}</button>; })}</div>
+              <div className="flex flex-wrap gap-1">{CATEGORIAS.map((t) => { const on = tipos.has(t.value); return <button key={t.value} type="button" onClick={() => { const n = new Set(tipos); on ? n.delete(t.value) : n.add(t.value); setTipos(n); }} className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold", on ? "text-white" : "border-line bg-surface text-ink-muted")} style={on ? { background: t.cor, borderColor: t.cor } : undefined}><span className="h-2 w-2 rounded-full" style={{ background: on ? "#fff" : t.cor }} />{t.label}</button>; })}</div>
               <p className="mt-1 text-[11px] text-ink-soft">Nada marcado = tudo.</p>
               {visao !== "dia" && <button type="button" onClick={() => setMostrarContratos(!mostrarContratos)} className={cn("mt-2 chip h-8 px-3 text-xs", mostrarContratos && "chip-on")}>Contratos como barras</button>}
             </Secao>
@@ -242,7 +242,7 @@ export default function AgendaPage() {
   );
   /** canto superior esquerdo (preso): quantas pessoas + busca + lupa de filtros, como a coluna de anúncios do Airbnb */
   const cantoPessoas = (
-    <div className="sticky left-0 z-10 flex shrink-0 flex-col justify-end gap-1.5 border-r border-line bg-white px-3 pb-2 pt-1" style={{ width: colW }}>
+    <div className="sticky left-0 z-10 flex shrink-0 flex-col justify-end gap-1.5 border-r border-line bg-surface px-3 pb-2 pt-1" style={{ width: colW }}>
       <span className="text-sm font-bold">{pessoas.length === dados.especialistas.length ? plural(pessoas.length, "pessoa", "pessoas") : `${pessoas.length} de ${dados.especialistas.length}`}</span>
       {!celular && <div className="flex items-center gap-1 rounded-full border border-line pl-2 pr-0.5"><Search className="h-3.5 w-3.5 text-ink-soft" /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pessoas…" className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none" />{filtrosPessoas}</div>}
       {celular && <div className="flex justify-end">{filtrosPessoas}</div>}
@@ -252,12 +252,12 @@ export default function AgendaPage() {
   const colunaPessoa = (p: Agenda["especialistas"][number]) => {
     const oc = ocupadoAs(p.id);
     return (
-      <Link to={me.data?.isAdmin || me.data?.especialistaId === p.id ? `/especialistas/${p.id}` : "#"} className="sticky left-0 z-10 flex shrink-0 items-center gap-2.5 border-r border-line bg-white px-3 hover:bg-canvas" style={{ width: colW, boxShadow: `inset 4px 0 0 ${p.cor}` }}>
+      <Link to={me.data?.isAdmin || me.data?.especialistaId === p.id ? `/especialistas/${p.id}` : "#"} className="sticky left-0 z-10 flex shrink-0 items-center gap-2.5 border-r border-line bg-surface px-3 hover:bg-canvas" style={{ width: colW, boxShadow: `inset 4px 0 0 ${p.cor}` }}>
         {!celular && <Avatar name={p.nome} src={p.foto_url} className={cn("shrink-0", M.foto)} />}
         <div className="min-w-0">
           <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
-          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.funcao === "especialista" ? <span className="mr-1 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-amber-900">Especialista</span> : "Consultor"}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
-          {oc != null && <span className={cn("mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold", oc ? "bg-coral-50 text-coral-700" : "bg-emerald-50 text-emerald-800")}>{oc ? `ocupado às ${livreAs}` : `livre às ${livreAs}`}</span>}
+          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.funcao === "especialista" ? <span className="mr-1 rounded-full bg-amber-900/60 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-amber-300">Especialista</span> : "Consultor"}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
+          {oc != null && <span className={cn("mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold", oc ? "bg-coral-950 text-coral-700" : "bg-emerald-950/50 text-emerald-300")}>{oc ? `ocupado às ${livreAs}` : `livre às ${livreAs}`}</span>}
         </div>
       </Link>
     );
@@ -268,9 +268,9 @@ export default function AgendaPage() {
   // ── visão DIA: horas nas colunas, blocos na posição do horário
   const agoraMin = (() => { const [h, m] = new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).split(":").map(Number); return h * 60 + m; })();
   const visaoDia = (
-    <div className="relative flex-1 overflow-auto bg-white">
+    <div className="relative flex-1 overflow-auto bg-surface">
       <div style={{ width: colW + (H1 - H0) * hw }}>
-        <div className="sticky top-0 z-20 flex border-b border-line bg-white">
+        <div className="sticky top-0 z-20 flex border-b border-line bg-surface">
           {cantoPessoas}
           {Array.from({ length: H1 - H0 }, (_, i) => H0 + i).map((h) => <div key={h} className="flex shrink-0 items-end justify-center border-r border-line/60 pb-2 text-xs font-semibold tabular-nums text-ink-muted" style={{ width: hw }}>{String(h).padStart(2, "0")}:00</div>)}
         </div>
@@ -295,7 +295,7 @@ export default function AgendaPage() {
                 const txt = oc ? "Ocupado" : e.cliente_nome && e.tipo === "reuniao_cliente" ? (e.cliente_empresa ?? e.cliente_nome) : e.titulo.replace(/^\[Place2u\]\s*/, "").replace(/^(Reunião|Gravação|Encontro|Assessoria|Interno|Escalação|Treinamento) [—·] /, "");
                 return (
                   <button key={e.id} type="button" onClick={() => setAberto(e)} title={`${hora(e.inicio)}–${hora(e.fim)} · ${e.titulo}`}
-                    className={cn("absolute flex h-6 items-center gap-1 overflow-hidden rounded-md border px-1.5 text-left text-[11px] font-semibold leading-none", oc ? "border-slate-200 bg-slate-100 text-slate-500" : pend ? "border-dashed bg-white opacity-70" : "text-white", e.status === "realizado" && "opacity-60", (e.status === "faltou" || e.confirmacao === "recusado") && "line-through opacity-60")}
+                    className={cn("absolute flex h-6 items-center gap-1 overflow-hidden rounded-md border px-1.5 text-left text-[11px] font-semibold leading-none", oc ? "border-line bg-surface text-ink-muted" : pend ? "border-dashed bg-surface opacity-70" : "text-white", e.status === "realizado" && "opacity-60", (e.status === "faltou" || e.confirmacao === "recusado") && "line-through opacity-60")}
                     style={{ left, width, top: 5 + faixas[i] * 26, ...(oc ? {} : pend ? { borderColor: cor, color: cor } : { background: cor, borderColor: cor }) }}>
                     <span className="shrink-0 tabular-nums">{hora(e.inicio)}</span>{width > 70 && <span className="truncate font-medium">{txt}</span>}
                   </button>
@@ -314,11 +314,11 @@ export default function AgendaPage() {
   // ── visões SEMANA/MÊS: dias nas colunas, chips empilhados
   const visaoColunas = (
     <div ref={scroller} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-      onClickCapture={(e) => { if (arrastou.current) { e.stopPropagation(); e.preventDefault(); } }} className="relative flex-1 overflow-auto overscroll-x-contain bg-white" data-testid="multicalendario">
+      onClickCapture={(e) => { if (arrastou.current) { e.stopPropagation(); e.preventDefault(); } }} className="relative flex-1 overflow-auto overscroll-x-contain bg-surface" data-testid="multicalendario">
       <div style={{ width: colW + totalDias * cellW }}>
-        <div className="sticky top-0 z-20 border-b border-line bg-white">
+        <div className="sticky top-0 z-20 border-b border-line bg-surface">
           <div className="flex h-7 border-b border-line/60">
-            <div className="sticky left-0 z-10 shrink-0 border-r border-line bg-white" style={{ width: colW }} />
+            <div className="sticky left-0 z-10 shrink-0 border-r border-line bg-surface" style={{ width: colW }} />
             {meses.map((m) => { const d = parseDate(m); return (
               <div key={m} className="shrink-0 border-l border-line/80" style={{ width: diasNoMes(m) * cellW }}>
                 <span className="sticky inline-flex h-7 items-center whitespace-nowrap px-2 text-sm font-bold capitalize text-ink" style={{ left: colW }}>{MESES_LONGOS[d.getMonth()]} <span className="ml-1 font-semibold text-ink-soft">{d.getFullYear()}</span></span>
@@ -348,7 +348,7 @@ export default function AgendaPage() {
               if (iFim <= 0 || i0 >= days.length) return null;
               const cor = c.tipo === "consultoria" ? AZUL : LARANJA, pend = c.status !== "ativo";
               return <button key={c.id} type="button" onClick={() => setContrato(c)} title={`${c.cliente_empresa ?? c.cliente_nome} · ${c.tipo} · ${c.inicio.slice(8, 10)}/${c.inicio.slice(5, 7)} → ${c.fim.slice(8, 10)}/${c.fim.slice(5, 7)} · ${c.reunioes_por_mes}/mês`}
-                className={cn("absolute z-[3] flex items-center rounded-md text-left text-white shadow-sm hover:brightness-110", pend && "border border-dashed border-white/70 opacity-70")}
+                className={cn("absolute z-[3] flex items-center rounded-md text-left text-white shadow-sm hover:brightness-110", pend && "border border-dashed border-surface/70 opacity-70")}
                 style={{ left: colW + i0 * cellW + 2, width: (iFim - i0) * cellW - 4, top: topoBarras + lane * ALTO_BARRA, height: ALTO_BARRA - 2, background: cor }}>
                 <span className="sticky flex min-w-0 max-w-full items-center overflow-hidden px-2" style={{ left: colW }}>
                   <span className="truncate text-[11px] font-semibold leading-tight">{c.cliente_empresa ?? c.cliente_nome}</span><span className="ml-2 hidden truncate text-[10px] opacity-80 sm:inline">{c.tipo} · {c.reunioes_por_mes}/mês</span>
@@ -362,9 +362,9 @@ export default function AgendaPage() {
               const extra = evs.length - M.chips;
               return (
                 <div key={d} role={podeMarcar && d >= today ? "button" : undefined} onClick={() => podeMarcar && d >= today && setMarcar({ especialista_id: p.id, dia: d })}
-                  className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1 transition", wk && "bg-canvas/70", d < today && "bg-slate-50/80", podeMarcar && d >= today && "cursor-pointer hover:bg-brand-50", parseDate(d).getDate() === 1 && "border-l-2 border-l-line", d === today && "bg-brand-50/40")} style={{ width: cellW, paddingTop: altoBarras + 4 }}>
+                  className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1 transition", wk && "bg-canvas/70", d < today && "bg-surface", podeMarcar && d >= today && "cursor-pointer hover:bg-brand-50", parseDate(d).getDate() === 1 && "border-l-2 border-l-line", d === today && "bg-brand-50/40")} style={{ width: cellW, paddingTop: altoBarras + 4 }}>
                   {evs.slice(0, extra > 0 ? M.chips - 1 : M.chips).map((e) => <Chip key={e.id} e={e} onClick={() => setAberto(e)} compacto={cellW < 90} />)}
-                  {extra > 0 && <button type="button" onClick={(ev) => { ev.stopPropagation(); setLista({ eid: p.id, d }); }} className="h-[18px] rounded-md bg-canvas px-1 text-left text-[10px] font-semibold text-ink-muted hover:bg-slate-200">+{extra + 1} mais</button>}
+                  {extra > 0 && <button type="button" onClick={(ev) => { ev.stopPropagation(); setLista({ eid: p.id, d }); }} className="h-[18px] rounded-md bg-canvas px-1 text-left text-[10px] font-semibold text-ink-muted hover:bg-surface">+{extra + 1} mais</button>}
                 </div>
               );
             })}

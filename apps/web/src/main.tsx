@@ -47,6 +47,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
             <Route path="c/:token" element={<ClientePublicoPage />} />
+            <Route path="meu" element={<ClientePublicoPage />} />
             <Route path="sala/:codigo" element={<SalaPage />} />
             <Route path="assinar/:token" element={<AssinarContratoPage />} />
             <Route path="verificar/:codigo" element={<VerificarDocumentoPage />} />

@@ -3,9 +3,9 @@
  * especialista (14 dias por vez, antecedência de 24 h, cota mensal, até o fim do contrato), marcar, remarcar (até 24 h antes),
  * próximas reuniões, planos aprovados e tarefas dele.
  */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { addDaysIso, diaSP, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
+import { addDaysIso, diaSP, faseDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
@@ -21,8 +21,17 @@ const ANTECEDENCIA_H = 24;
 
 /** cliente + contrato ativo pelo token (ponytail: um contrato ativo por cliente; vários = o mais recente) */
 async function contratoDoToken(token: string) {
-  const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email FROM clientes WHERE token_publico = ${token}`;
+  const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email, nicho, uf, nivel FROM clientes WHERE token_publico = ${token}`;
   if (!cl) throw notFound("Link inválido.");
+  return comContrato(cl);
+}
+/** o mesmo, pelo cliente do login (papel cliente) */
+async function contratoDoCliente(id: string) {
+  const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email, nicho, uf, nivel FROM clientes WHERE id = ${id}`;
+  if (!cl) throw notFound("Cliente não encontrado.");
+  return comContrato(cl);
+}
+async function comContrato(cl: Row) {
   const [k] = await sql<Row[]>`SELECT k.*, e.nome AS especialista_nome, e.email_google, e.janelas, e.cor FROM contratos k JOIN especialistas e ON e.id = k.especialista_id
     WHERE k.cliente_id = ${cl.id} AND k.status = 'ativo' AND e.ativo ORDER BY k.criado_em DESC LIMIT 1`;
   return { cliente: cl, contrato: k ?? null };
@@ -51,14 +60,18 @@ async function slotsDoContrato(k: Row, de: string, ate: string, ignorar?: string
 
 publicoRoutes.use("/c/*", rateLimit("publico-cliente", 120, 60_000));
 
-publicoRoutes.get("/c/:token", async (c) => {
-  const { cliente, contrato: k } = await contratoDoToken(c.req.param("token"));
+type Resolver = (c: Context) => Promise<{ cliente: Row; contrato: Row | null }>;
+/** registra as rotas do cliente num app com um prefixo: "/c/:token" (público) ou "" (área logada) */
+function registrar(app: Hono, p: string, resolver: Resolver) {
+
+app.get(p || "/", async (c) => {
+  const { cliente, contrato: k } = await resolver(c);
   if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
   const mes = todaySP().slice(0, 7);
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
     WHERE ev.contrato_id = ${k.id} AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
-  const tarefas = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status, passos, frente, prioridade FROM tarefas WHERE contrato_id = ${k.id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prioridade, prazo NULLS LAST`;
+  const tarefas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.passos, t.frente, t.prioridade, tr.fase FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id WHERE t.contrato_id = ${k.id} AND t.status <> 'cancelada' ORDER BY t.status = 'aberta' DESC, t.prioridade, t.prazo NULLS LAST`;
   const midias = tarefas.length ? await sql<Row[]>`SELECT tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
   for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   // evolução da conta por canal (diagnóstico registrado a cada reunião) — o cliente vê a própria "avaliação física"
@@ -70,12 +83,15 @@ publicoRoutes.get("/c/:token", async (c) => {
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
     planos, tarefas, hoje: todaySP(),
+    // onde o cliente está no processo e qual é o próximo dever de casa dele
+    processo: { fase: faseDoContrato(String(k.inicio).slice(0, 10), todaySP()), dia: Math.max(1, Math.round((Date.parse(todaySP()) - Date.parse(String(k.inicio).slice(0, 10))) / 86400_000) + 1),
+      proximo_passo: tarefas.find((t) => t.status === "aberta" && t.responsavel === "cliente") ?? null },
   });
 });
 
 /** O cliente marca um passo do checklist ou conclui a tarefa dele (só tarefas com responsável cliente). */
-publicoRoutes.post("/c/:token/tarefa/:id/passo", async (c) => {
-  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+app.post(`${p}/tarefa/:id/passo`, async (c) => {
+  const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const b = await body(c, z.object({ i: z.number().int().min(0).max(19), feito: z.boolean() }));
   const [t] = await sql<Row[]>`SELECT id, passos FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente'`;
@@ -85,8 +101,8 @@ publicoRoutes.post("/c/:token/tarefa/:id/passo", async (c) => {
   await sql`UPDATE tarefas SET passos = ${sql.json(passos)}, status = CASE WHEN ${todos} THEN 'feita' ELSE 'aberta' END, concluida_em = CASE WHEN ${todos} THEN now() ELSE NULL END WHERE id = ${t.id}`;
   return c.json({ ok: true, feita: todos });
 });
-publicoRoutes.post("/c/:token/tarefa/:id/concluir", async (c) => {
-  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+app.post(`${p}/tarefa/:id/concluir`, async (c) => {
+  const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const b = await body(c, z.object({ feita: z.boolean() }));
   const [t] = await sql<Row[]>`UPDATE tarefas SET status = ${b.feita ? "feita" : "aberta"}, concluida_em = ${b.feita ? sql`now()` : null} WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente' RETURNING id`;
@@ -94,8 +110,8 @@ publicoRoutes.post("/c/:token/tarefa/:id/concluir", async (c) => {
   return c.json({ ok: true });
 });
 
-publicoRoutes.get("/c/:token/slots", async (c) => {
-  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+app.get(`${p}/slots`, async (c) => {
+  const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const q = query(c, z.object({ de: date.optional(), ignorar: z.string().uuid().optional() }));
   const hoje = todaySP();
@@ -113,8 +129,8 @@ async function confirmarSlot(k: Row, inicio: string, ignorar?: string) {
   if (!slots.some((s) => s.inicio === inicio)) throw conflict("Este horário não está mais livre. Escolha outro.");
 }
 
-publicoRoutes.post("/c/:token/marcar", rateLimit("publico-marcar", 10, 10 * 60_000), async (c) => {
-  const { cliente, contrato: k } = await contratoDoToken(c.req.param("token"));
+app.post(`${p}/marcar`, rateLimit("publico-marcar", 10, 10 * 60_000), async (c) => {
+  const { cliente, contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
@@ -131,8 +147,8 @@ publicoRoutes.post("/c/:token/marcar", rateLimit("publico-marcar", 10, 10 * 60_0
   return c.json({ id: ev.id, inicio, fim, meet_link, link_sala: linkSala(ev.sala) }, 201);
 });
 
-publicoRoutes.post("/c/:token/remarcar/:eventoId", rateLimit("publico-remarcar", 10, 10 * 60_000), async (c) => {
-  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+app.post(`${p}/remarcar/:eventoId`, rateLimit("publico-remarcar", 10, 10 * 60_000), async (c) => {
+  const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
   const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado'`;
@@ -149,8 +165,8 @@ publicoRoutes.post("/c/:token/remarcar/:eventoId", rateLimit("publico-remarcar",
 });
 
 /** Cliente confirma presença numa reunião pré-marcada (consultoria) ou marcada pelo painel. */
-publicoRoutes.post("/c/:token/confirmar/:eventoId", async (c) => {
-  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+app.post(`${p}/confirmar/:eventoId`, async (c) => {
+  const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const [r] = await sql`UPDATE eventos SET confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado' RETURNING id`;
   if (!r) throw notFound("Reunião não encontrada.");
@@ -158,8 +174,8 @@ publicoRoutes.post("/c/:token/confirmar/:eventoId", async (c) => {
   return c.json({ ok: true });
 });
 
-publicoRoutes.delete("/c/:token/reuniao/:eventoId", async (c) => {
-  const { contrato: k } = await contratoDoToken(c.req.param("token"));
+app.delete(`${p}/reuniao/:eventoId`, async (c) => {
+  const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado'`;
   if (!ev) throw notFound("Reunião não encontrada.");
@@ -170,3 +186,10 @@ publicoRoutes.delete("/c/:token/reuniao/:eventoId", async (c) => {
   void emitir("reuniao.cancelada", ev.id);
   return c.json({ ok: true });
 });
+}
+
+registrar(publicoRoutes, "/c/:token", (c) => contratoDoToken(c.req.param("token") ?? ""));
+
+/** Área do cliente logado (/api/cliente/*): tudo igual ao link público, mas preso ao cliente da sessão (papel cliente). */
+export const clienteRoutes = new Hono();
+registrar(clienteRoutes, "", async (c) => { const v = c.get("viewer"); if (!v.clienteId) throw new AppError(403, "Este login não é de cliente."); return contratoDoCliente(v.clienteId); });

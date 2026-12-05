@@ -38,15 +38,15 @@ export function MenuLateral({ me, naoLidas = 0 }: { me: Me; naoLidas?: number })
   return (
     <>
       <button type="button" onClick={() => setAberto(true)} aria-label="Abrir o menu" aria-expanded={aberto}
-        className="relative flex shrink-0 items-center gap-2 rounded-full border border-line bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:shadow-soft">
+        className="relative flex shrink-0 items-center gap-2 rounded-full border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink transition hover:shadow-soft">
         <MenuIcon className="h-4 w-4" /><span className="hidden sm:inline">Menu</span>
-        {total > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white" />}
+        {total > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-canvas" />}
       </button>
       {/* fora do cabeçalho (portal): o desfoque do cabeçalho prenderia o menu dentro dele */}
       {aberto && createPortal(
         <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Menu do painel">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setAberto(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-[320px] max-w-[88vw] flex-col bg-white shadow-pop">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setAberto(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-[320px] max-w-[88vw] flex-col bg-surface shadow-pop">
             <div className="flex items-center gap-2 border-b border-line px-4 py-3">
               <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">Place2u Consultoria</div><div className="truncate text-xs text-ink-muted">{me.nome || me.email}</div></div>
               <button type="button" onClick={() => setAberto(false)} aria-label="Fechar o menu" className="rounded-full p-2 text-ink-muted hover:bg-canvas"><X className="h-5 w-5" /></button>
@@ -66,7 +66,7 @@ export function MenuLateral({ me, naoLidas = 0 }: { me: Me; naoLidas?: number })
                     <button type="button" onClick={() => alternar(g.id)} aria-expanded={!fechada}
                       className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] font-bold uppercase tracking-[0.08em] text-ink hover:bg-canvas">
                       <g.icon className="h-4 w-4 text-brand-700" /><span className="flex-1">{g.label}</span>
-                      {fechada && avisoGrupo > 0 && <span className="rounded-full bg-amber-100 px-2 text-xs font-bold normal-case tracking-normal text-amber-800">{avisoGrupo}</span>}
+                      {fechada && avisoGrupo > 0 && <span className="rounded-full bg-amber-900/60 px-2 text-xs font-bold normal-case tracking-normal text-amber-300">{avisoGrupo}</span>}
                       <ChevronDown className={cn("h-4 w-4 text-ink-muted transition", fechada && "-rotate-90")} />
                     </button>
                     {!fechada && (

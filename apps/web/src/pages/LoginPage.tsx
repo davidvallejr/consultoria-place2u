@@ -32,8 +32,9 @@ export default function LoginPage() {
       if (modo === "codigo") await api.post("/api/auth/codigo/entrar", { email: email.trim(), codigo });
       else await api.post("/api/auth/login", { email: email.trim(), senha });
       qc.clear();
+      const me = await api.get<{ papel: string }>("/api/me");
       const volta = sp.get("volta");
-      nav(volta && volta.startsWith("/") && !volta.startsWith("/entrar") ? volta : "/hoje", { replace: true });
+      nav(me.papel === "cliente" ? "/meu" : volta && volta.startsWith("/") && !volta.startsWith("/entrar") ? volta : "/hoje", { replace: true });
     } catch (e) { setErro((e as Error).message); } finally { setLoading(false); }
   }
 
@@ -43,10 +44,10 @@ export default function LoginPage() {
         <Logo />
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
           <h1 className="text-3xl font-bold tracking-tight">Entrar no painel</h1>
-          <p className="mt-2 text-ink-muted">Gestores, consultores, especialistas e Marketing da Place2u.</p>
+          <p className="mt-2 text-ink-muted">Equipe da Place2u e clientes com acesso ao painel.</p>
           <div className="mt-6 flex gap-1 rounded-full bg-canvas p-1 text-sm font-semibold">
             {([["senha", "Senha"], ["codigo", "Código no WhatsApp"]] as const).map(([k, n]) => (
-              <button key={k} type="button" onClick={() => { setModo(k); setErro(null); }} className={`flex-1 rounded-full px-3 py-2 ${modo === k ? "bg-white shadow-card" : "text-ink-muted"}`}>{n}</button>))}
+              <button key={k} type="button" onClick={() => { setModo(k); setErro(null); }} className={`flex-1 rounded-full px-3 py-2 ${modo === k ? "bg-surface shadow-card" : "text-ink-muted"}`}>{n}</button>))}
           </div>
           <form onSubmit={submit} className="mt-5 space-y-4">
             <Field label="E-mail"><Input type="email" autoComplete="username" required value={email} onChange={(e) => { setEmail(e.target.value); setEnviado(false); }} autoFocus /></Field>
@@ -54,11 +55,11 @@ export default function LoginPage() {
               <Field label="Senha"><Input type="password" autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></Field>
             ) : enviado && (
               <>
-                <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Se esse e-mail tem conta com WhatsApp cadastrado, mandamos um código de 6 dígitos. Vale por 10 minutos.</p>
+                <p className="rounded-xl bg-emerald-950/50 px-3 py-2 text-sm text-emerald-300">Se esse e-mail tem conta com WhatsApp cadastrado, mandamos um código de 6 dígitos. Vale por 10 minutos.</p>
                 <Field label="Código"><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))} className="text-center text-2xl font-bold tracking-[0.4em]" autoFocus /></Field>
               </>
             )}
-            {erro && <p role="alert" className="rounded-xl bg-coral-50 px-3 py-2 text-sm font-medium text-coral-700">{erro}</p>}
+            {erro && <p role="alert" className="rounded-xl bg-coral-950 px-3 py-2 text-sm font-medium text-coral-700">{erro}</p>}
             <Button type="submit" size="lg" className="w-full" loading={loading} disabled={modo === "codigo" && enviado && codigo.length !== 6}>{modo === "senha" ? "Entrar" : enviado ? "Entrar" : "Receber código"}</Button>
             {modo === "codigo" && enviado && <button type="button" className="w-full text-sm underline" onClick={pedirCodigo}>Mandar outro código</button>}
           </form>

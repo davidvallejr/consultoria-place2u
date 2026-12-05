@@ -61,7 +61,7 @@ export default function SalaPage() {
         )}
       </div>
       {equipe && (
-        <aside className="max-h-[45dvh] w-full overflow-y-auto border-t border-white/10 bg-white p-4 text-ink lg:max-h-none lg:w-[400px] lg:border-l lg:border-t-0">
+        <aside className="max-h-[45dvh] w-full overflow-y-auto border-t border-surface/10 bg-surface p-4 text-ink lg:max-h-none lg:w-[400px] lg:border-l lg:border-t-0">
           <Copiloto id={e.id} compacto />
         </aside>
       )}

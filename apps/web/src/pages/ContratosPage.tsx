@@ -13,7 +13,7 @@ import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spi
 
 export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; status: "pendente" | "ativo" | "pausado" | "encerrado" | "cancelado";
   cliente_nome: string; cliente_empresa: string | null; especialista_nome: string; especialista_cor: string; reunioes_mes: number; tarefas_abertas: number; link: string }
-const STATUS_TONE = { pendente: "bg-amber-50 text-amber-800 ring-amber-200", ativo: "bg-emerald-50 text-emerald-800 ring-emerald-200", pausado: "bg-slate-100 text-slate-700 ring-slate-200", encerrado: "bg-slate-100 text-slate-600 ring-slate-200", cancelado: "bg-coral-50 text-coral-700 ring-coral-100" };
+const STATUS_TONE = { pendente: "bg-amber-950/50 text-amber-300 ring-amber-900", ativo: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", pausado: "bg-surface text-ink-muted ring-line", encerrado: "bg-surface text-ink-muted ring-line", cancelado: "bg-coral-950 text-coral-700 ring-coral-900" };
 const STATUS_TXT: Record<string, string> = { pendente: "aguardando assinatura" };
 interface ConfigContrato { empresa: { nome: string; documento: string | null; endereco: string | null; cidade: string | null }; clausulas: Clausula[]; forma_pagamento: string | null; exigir: boolean }
 const ENTREGAVEIS_PADRAO = "Diagnóstico da conta\nPlano de 90 dias\nOtimização dos 10 anúncios principais\nRelatório mensal";

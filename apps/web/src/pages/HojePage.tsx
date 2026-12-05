@@ -65,6 +65,7 @@ export default function HojePage() {
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {q.error ? <div className="mt-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !q.data ? <div className="mt-10"><Spinner /></div> : (
         <>
+          {me.data?.isAdmin && <CanaisResumo />}
           {/* números do dia, como os "stat" da agenda do Matheus */}
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[[hoje.length, "reuniões hoje"], [listas.agora.length, "em andamento"], [listas.sem_confirmacao.length, "sem confirmação"], [totalPend, "pendências"]].map(([n, l]) => <div key={String(l)} className="card px-4 py-3"><b className="block text-[28px] font-bold leading-tight">{n}</b><small className="text-[13px] font-semibold text-ink-muted">{l}</small></div>)}
@@ -85,8 +86,8 @@ export default function HojePage() {
             </Menu>
           </div>
           {totalPend > 0 && (
-            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/60">
-              <button type="button" onClick={() => setVerPend(!verPend)} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-amber-700" />{totalPend} pendência(s) que pedem sua atenção<ChevronDown className={cn("ml-auto h-4 w-4 text-ink-muted transition", verPend && "rotate-180")} /></button>
+            <div className="mt-4 rounded-2xl border border-amber-900 bg-amber-950/50">
+              <button type="button" onClick={() => setVerPend(!verPend)} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-amber-300" />{totalPend} pendência(s) que pedem sua atenção<ChevronDown className={cn("ml-auto h-4 w-4 text-ink-muted transition", verPend && "rotate-180")} /></button>
               {verPend && pend.data && (
                 <div className="grid gap-3 px-4 pb-4 text-sm sm:grid-cols-2">
                   {pend.data.sem_transcricao.length > 0 && <div><p className="mb-1 text-xs font-semibold uppercase text-ink-soft">📝 Reunião sem transcrição/plano</p><ul className="space-y-1">{pend.data.sem_transcricao.map((x) => <li key={x.id}><Link to={`/copiloto/${x.id}`} className="underline">{x.empresa || x.cliente_nome}</Link> <span className="text-ink-muted">· {new Date(x.inicio).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}</span></li>)}</ul></div>}
@@ -114,14 +115,14 @@ export default function HojePage() {
                   <button key={e.id} type="button" onClick={() => setAberto(e)} className="card flex flex-col gap-3 p-4 text-left transition hover:shadow-soft">
                     <div className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2 text-sm font-semibold tabular-nums"><span className="h-2.5 w-2.5 rounded-full" style={{ background: cor }} />{hora(e.inicio)}–{hora(e.fim)}{diaDe(e.inicio) !== today && <span className="text-xs font-normal text-ink-muted">amanhã</span>}</span>
-                      {emAndamento ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">em andamento</Badge> : e.status !== "marcado" ? <Badge>{e.status}</Badge> : e.cliente_id ? <Badge tone={e.confirmacao === "confirmado" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-amber-200"}>{e.confirmacao === "confirmado" ? "confirmada" : "sem confirmação"}</Badge> : null}
+                      {emAndamento ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">em andamento</Badge> : e.status !== "marcado" ? <Badge>{e.status}</Badge> : e.cliente_id ? <Badge tone={e.confirmacao === "confirmado" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : "bg-amber-950/50 text-amber-300 ring-amber-900"}>{e.confirmacao === "confirmado" ? "confirmada" : "sem confirmação"}</Badge> : null}
                     </div>
                     <div>
                       <p className="font-semibold leading-tight">{e.cliente_empresa || e.cliente_nome || e.titulo.replace(/^\[Place2u\]\s*/, "")}</p>
                       <p className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">{cat?.label}{e.cliente_nome && e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}{(e.contrato_canais ?? []).map((c) => <Badge key={c} tone={CANAL_TONE[c as Canal]} className="ml-1">{CANAIS.find((x) => x.value === c)?.label ?? c}</Badge>)}</p>
                     </div>
                     <div className="mt-auto flex items-center gap-2">
-                      <div className="flex -space-x-2">{[dono, ...parts].filter(Boolean).slice(0, 4).map((p) => <Avatar key={p!.id} name={p!.nome} src={p!.foto_url} className="h-7 w-7 border-2 border-white text-[10px]" />)}</div>
+                      <div className="flex -space-x-2">{[dono, ...parts].filter(Boolean).slice(0, 4).map((p) => <Avatar key={p!.id} name={p!.nome} src={p!.foto_url} className="h-7 w-7 border-2 border-surface text-[10px]" />)}</div>
                       <span className="truncate text-xs text-ink-muted">{[dono, ...parts].filter(Boolean).map((p) => p!.nome.split(" ")[0]).join(", ")}</span>
                       <span className="ml-auto flex items-center gap-1 text-ink-soft">{e.sala && <Video className="h-4 w-4" />}{e.tipo === "reuniao_cliente" && <Sparkles className="h-4 w-4" />}<ChevronRight className="h-4 w-4" /></span>
                     </div>
@@ -134,5 +135,30 @@ export default function HojePage() {
       )}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />
     </div>
+  );
+}
+
+/** Canais (como o Início do app.place2u.com.br): clientes e consultores por canal, capacidade operacional por tipo. */
+function CanaisResumo() {
+  const q = useQuery({ queryKey: ["hoje", "canais"], staleTime: 300_000, queryFn: () => api.get<{ items: { canal: Canal; clientes: number; consultores: number; assessoria: number; consultoria: number; capacidade: number }[]; clientes: number; sem_contrato: number }>("/api/hoje/canais") });
+  if (!q.data?.items.length) return null;
+  const NOME: Record<string, string> = { ML: "Mercado Livre", SHO: "Shopee", AMZ: "Amazon", TTK: "TikTok", Legacy: "Legacy" };
+  return (
+    <section className="mt-6">
+      <div className="mb-2 flex items-baseline justify-between"><h2 className="text-lg font-bold tracking-tight">Canais</h2><span className="text-xs text-ink-muted">{q.data.clientes} clientes · {q.data.sem_contrato} sem contrato ativo · capacidade por assessoria e consultoria</span></div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {q.data.items.map((c) => { const usado = c.assessoria + c.consultoria, cap = c.capacidade || 0; return (
+          <Link key={c.canal} to={`/contratos`} className="card p-4 transition hover:border-ink-soft">
+            <div className="flex items-center gap-3"><span className={cn("inline-flex h-9 w-9 items-center justify-center rounded-xl text-xs font-bold ring-1", CANAL_TONE[c.canal] ?? "bg-surface text-ink")}>{c.canal}</span><div><div className="font-semibold">{NOME[c.canal] ?? c.canal}</div><div className="text-xs text-ink-muted">{c.clientes} cliente(s) · {c.consultores} consultor(es)</div></div></div>
+            <div className="mt-3 text-xs">
+              <div className="flex justify-between text-ink-muted"><span>Capacidade operacional</span><b className="text-ink">{usado}{cap ? `/${cap}` : ""}</b></div>
+              <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-canvas">{([[c.assessoria, "#ea580c"], [c.consultoria, "#22b3cf"]] as const).map(([v, cor], i) => <div key={i} className="h-full" style={{ width: `${cap ? Math.min(100, (100 * v) / cap) : usado ? (100 * v) / usado : 0}%`, background: cor }} />)}</div>
+              <div className="mt-1.5 flex gap-3 text-ink-muted"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#ea580c]" />Assessoria <b className="text-ink">{c.assessoria}</b></span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-[#22b3cf]" />Consultoria <b className="text-ink">{c.consultoria}</b></span>{cap > 0 && <span className="ml-auto text-ink-soft">{Math.max(0, cap - usado)} vaga(s)</span>}</div>
+            </div>
+            {cap > 0 && <p className="mt-2 text-[11px] text-ink-soft">capacidade = soma das carteiras dos consultores que atendem o canal</p>}
+          </Link>
+        ); })}
+      </div>
+    </section>
   );
 }

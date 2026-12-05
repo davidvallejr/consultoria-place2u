@@ -13,7 +13,10 @@ const faixa = z.object({ ini: hhmm, fim: hhmm, tipos: z.array(z.enum(TIPOS_EVENT
   .refine((f) => f.ini < f.fim, "a faixa precisa terminar depois de começar");
 export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => [d, z.array(faixa).max(6).optional()])) as Record<(typeof DIAS_SEMANA)[number], z.ZodOptional<z.ZodArray<typeof faixa>>>);
 
-const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email`;
+const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, e.cargo, e.area, e.capacidade, e.responde_a,
+  (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS clientes_ativos`;
+/** cargos como no CRM (app.place2u.com.br → Gestão → Usuários) */
+export const CARGOS = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Consultor", "Analista", "Closer"] as const;
 
 especialistasRoutes.get("/", async (c) => {
   const rows = await sql`SELECT ${COLS} FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
@@ -39,6 +42,11 @@ const criar = z.object({
   foto_url: z.string().url().nullable().optional(),
   ordem: z.number().int().min(0).max(999).default(0),
   janelas: janelasSchema.default({}),
+  /** cargo (perfil do CRM), a área que cuida, capacidade de carteira e a quem o analista responde */
+  cargo: z.enum(CARGOS).nullable().optional(),
+  area: z.string().trim().max(120).nullable().optional(),
+  capacidade: z.number().int().min(0).max(500).nullable().optional(),
+  responde_a: z.string().uuid().nullable().optional(),
   /** senha de acesso ao painel (cria o usuário com papel especialista; o login é o próprio e-mail do Google) */
   senha: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200).optional(),
 });
@@ -53,7 +61,7 @@ especialistasRoutes.post("/", async (c) => {
         ON CONFLICT (email) DO UPDATE SET nome = EXCLUDED.nome, senha_hash = EXCLUDED.senha_hash RETURNING id`;
       usuario_id = u.id;
     }
-    const [e] = await tx`INSERT INTO especialistas ${tx({ nome: b.nome, email_google: b.email_google, telefone: b.telefone ?? null, funcao: b.funcao, canais: b.canais, cor: b.cor, foto_url: b.foto_url ?? null, ordem: b.ordem, janelas: tx.json(b.janelas as never), usuario_id })} RETURNING id`;
+    const [e] = await tx`INSERT INTO especialistas ${tx({ nome: b.nome, email_google: b.email_google, telefone: b.telefone ?? null, funcao: b.funcao, canais: b.canais, cor: b.cor, foto_url: b.foto_url ?? null, ordem: b.ordem, janelas: tx.json(b.janelas as never), usuario_id, cargo: b.cargo ?? null, area: b.area ?? null, capacidade: b.capacidade ?? null, responde_a: b.responde_a ?? null })} RETURNING id`;
     await audit(tx, { userId: v.userId, entidade: "especialista", entidadeId: e.id, acao: "criar", depois: b });
     return e.id as string;
   });

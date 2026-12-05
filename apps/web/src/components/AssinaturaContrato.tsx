@@ -70,7 +70,7 @@ function QuadroDesenho({ onChange }: { onChange: (dataUrl: string | null) => voi
   const pos = (e: React.PointerEvent): Ponto => { const r = ref.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   return (
     <div>
-      <div className="relative rounded-2xl border-2 border-dashed border-brand-200 bg-white">
+      <div className="relative rounded-2xl border-2 border-dashed border-brand-200 bg-surface">
         <canvas ref={ref} className="h-44 w-full touch-none rounded-2xl" aria-label="Quadro para desenhar a assinatura"
           onPointerDown={(e) => { (e.target as Element).setPointerCapture(e.pointerId); atual.current = [pos(e)]; }}
           onPointerMove={(e) => { if (!atual.current) return; atual.current.push(pos(e)); desenhar([...tracos, atual.current]); }}
@@ -116,22 +116,22 @@ export function AssinaturaContrato({ token, onAssinado }: { token: string; onAss
   });
 
   if (q.isLoading) return <div className="flex h-48 items-center justify-center"><Spinner className="h-7 w-7" /></div>;
-  if (q.error || !d) return <div className="rounded-3xl border border-coral-100 bg-coral-50 p-6 text-center text-coral-700"><AlertTriangle className="mx-auto mb-2 h-8 w-8" /><p className="font-bold">{(q.error as Error)?.message ?? "Link inválido."}</p></div>;
+  if (q.error || !d) return <div className="rounded-3xl border border-coral-900 bg-coral-950 p-6 text-center text-coral-700"><AlertTriangle className="mx-auto mb-2 h-8 w-8" /><p className="font-bold">{(q.error as Error)?.message ?? "Link inválido."}</p></div>;
   if (d.status === "assinado" && d.assinado) return (
-    <section className="rounded-3xl border-2 border-emerald-300 bg-emerald-50 p-6 text-center text-emerald-900">
+    <section className="rounded-3xl border-2 border-emerald-900 bg-emerald-950/50 p-6 text-center text-emerald-300">
       <CheckCircle2 className="mx-auto mb-2 h-12 w-12" />
       <p className="text-lg font-bold">Contrato assinado</p>
       <p className="mt-1 text-sm">Assinado por <b>{d.assinado.nome}</b> em {quando(d.assinado.em)}.</p>
       <p className="mt-3 text-xs uppercase tracking-wide">Código de verificação</p>
       <p className="font-mono text-lg font-bold">{d.assinado.verificacao}</p>
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-center">
-        <a href={d.assinado.link_verificacao} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-emerald-300 bg-white px-5 font-semibold text-emerald-800"><ShieldCheck className="h-5 w-5" />Verificar autenticidade</a>
+        <a href={d.assinado.link_verificacao} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl border border-emerald-900 bg-surface px-5 font-semibold text-emerald-300"><ShieldCheck className="h-5 w-5" />Verificar autenticidade</a>
         {d.link_cliente && <a href={d.link_cliente} className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-700 px-5 font-bold text-white">Marcar minhas reuniões</a>}
       </div>
     </section>
   );
   if (d.status !== "aguardando_assinatura") return (
-    <section className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-6 text-center text-amber-900">
+    <section className="rounded-3xl border-2 border-amber-900 bg-amber-950/50 p-6 text-center text-amber-300">
       <AlertTriangle className="mx-auto mb-2 h-10 w-10" />
       <p className="text-lg font-bold">{d.status === "desatualizado" ? "Este contrato foi atualizado" : "Este contrato não está mais disponível"}</p>
       <p className="mt-1 text-sm">Uma versão mais nova substituiu esta.</p>
@@ -166,7 +166,7 @@ export function AssinaturaContrato({ token, onAssinado }: { token: string; onAss
 
       <section className="card p-5">
         <h2 className="flex items-center gap-2 text-base font-bold"><MessageCircle className="h-5 w-5 text-[#25D366]" />Confirme que é você</h2>
-        {sessao ? <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" />Confirmado. Agora é só assinar abaixo.</p> : (
+        {sessao ? <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-emerald-400"><CheckCircle2 className="h-4 w-4" />Confirmado. Agora é só assinar abaixo.</p> : (
           <>
             {!codigoPedido ? <>
               <p className="mt-1 text-sm text-ink-muted">Vamos mandar um código de 6 dígitos para o seu WhatsApp{d.signatario.tem_whatsapp ? <> <b>{d.signatario.whatsapp}</b></> : ""}.</p>
@@ -181,7 +181,7 @@ export function AssinaturaContrato({ token, onAssinado }: { token: string; onAss
                 <p className="mt-1 text-xs text-ink-soft">O código vale por 10 minutos. Não chegou? <button type="button" className="font-semibold text-brand-700 underline" disabled={pedirCodigo.isPending} onClick={() => pedirCodigo.mutate()}>Mandar outro</button></p>
               </div>
             )}
-            {erro && <p className="mt-3 rounded-2xl bg-coral-50 p-3 text-sm font-medium text-coral-700" role="alert">{erro}</p>}
+            {erro && <p className="mt-3 rounded-2xl bg-coral-950 p-3 text-sm font-medium text-coral-700" role="alert">{erro}</p>}
             <p className="mt-3 text-xs text-ink-muted">Prefere pelo WhatsApp? Responda <b>ACEITO</b> na conversa com a Place2u, do número cadastrado: o contrato é assinado com o seu nome do cadastro.</p>
           </>
         )}
@@ -190,25 +190,25 @@ export function AssinaturaContrato({ token, onAssinado }: { token: string; onAss
       <section className={cn("card p-5", !sessao && "pointer-events-none opacity-50")} aria-disabled={!sessao}>
         <h2 className="flex items-center gap-2 text-base font-bold"><FileSignature className="h-5 w-5 text-brand-700" />Sua assinatura</h2>
         <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-canvas p-1">
-          {([["digitada", "Digitar", Type], ["desenho", "Desenhar", PenLine]] as const).map(([v, l, I]) => <button key={v} type="button" onClick={() => setMetodo(v)} className={cn("flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold", metodo === v ? "bg-white shadow-card" : "text-ink-muted")}><I className="h-4 w-4" />{l}</button>)}
+          {([["digitada", "Digitar", Type], ["desenho", "Desenhar", PenLine]] as const).map(([v, l, I]) => <button key={v} type="button" onClick={() => setMetodo(v)} className={cn("flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold", metodo === v ? "bg-surface shadow-card" : "text-ink-muted")}><I className="h-4 w-4" />{l}</button>)}
         </div>
         <label className="mt-3 block text-sm font-medium">Nome completo<Input className="mt-1" value={nome} onChange={(e) => setNome(e.target.value)} maxLength={80} /></label>
         {metodo === "digitada" ? (
           <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Estilo da assinatura">
             {d.fontes.map((f) => (
-              <button key={f.id} type="button" role="radio" aria-checked={fonte === f.id} onClick={() => setFonte(f.id)} className={cn("flex w-full min-w-0 items-center justify-between overflow-hidden rounded-2xl border px-4 py-2 text-left", fonte === f.id ? "border-brand-600 bg-brand-50 ring-2 ring-brand-200" : "border-line bg-white")}>
+              <button key={f.id} type="button" role="radio" aria-checked={fonte === f.id} onClick={() => setFonte(f.id)} className={cn("flex w-full min-w-0 items-center justify-between overflow-hidden rounded-2xl border px-4 py-2 text-left", fonte === f.id ? "border-brand-600 bg-brand-50 ring-2 ring-brand-200" : "border-line bg-surface")}>
                 <span className="min-w-0 flex-1 truncate text-2xl text-[#0d607d] sm:text-3xl" style={{ fontFamily: `"${f.familia}", cursive` }}>{nome || "Seu nome"}</span><span className="ml-2 shrink-0 text-xs text-ink-soft">{f.rotulo}</span>
               </button>
             ))}
           </div>
         ) : <div className="mt-3"><QuadroDesenho onChange={setDesenho} /></div>}
         <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-ink-muted">
-          <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={usarGeo} onChange={(e) => { setUsarGeo(e.target.checked); if (e.target.checked && !geo) pedirGeo(); }} /><MapPin className="h-4 w-4" />Incluir minha localização no registro (opcional){usarGeo && geo && <span className="text-xs font-semibold text-emerald-700">· registrada ✓</span>}
+          <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={usarGeo} onChange={(e) => { setUsarGeo(e.target.checked); if (e.target.checked && !geo) pedirGeo(); }} /><MapPin className="h-4 w-4" />Incluir minha localização no registro (opcional){usarGeo && geo && <span className="text-xs font-semibold text-emerald-400">· registrada ✓</span>}
         </label>
       </section>
 
-      {erro && sessao && <p className="rounded-2xl bg-coral-50 p-3 text-sm font-medium text-coral-700" role="alert">{erro}</p>}
-      {!podeAssinar && <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">Para assinar, falta: {[!lido && "marcar “Li e concordo”", !sessao && "confirmar o código do WhatsApp", nome.trim().split(/\s+/).length < 2 && "seu nome completo", metodo === "desenho" && !desenho && "desenhar a assinatura"].filter(Boolean).join(", ")}.</p>}
+      {erro && sessao && <p className="rounded-2xl bg-coral-950 p-3 text-sm font-medium text-coral-700" role="alert">{erro}</p>}
+      {!podeAssinar && <p className="rounded-2xl bg-amber-950/50 p-3 text-sm text-amber-300">Para assinar, falta: {[!lido && "marcar “Li e concordo”", !sessao && "confirmar o código do WhatsApp", nome.trim().split(/\s+/).length < 2 && "seu nome completo", metodo === "desenho" && !desenho && "desenhar a assinatura"].filter(Boolean).join(", ")}.</p>}
       <Button className="h-14 w-full text-base" disabled={!podeAssinar} loading={assinar.isPending} onClick={() => assinar.mutate()}><FileSignature className="h-5 w-5" />Assinar contrato</Button>
       <p className="flex items-start gap-1.5 text-xs text-ink-muted"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />Assinatura eletrônica (Lei 14.063/2020 e MP 2.200-2/2001): registramos a confirmação pelo WhatsApp, IP, navegador e o código de integridade SHA-256 do documento. Você recebe um código para conferir a autenticidade.</p>
     </div>

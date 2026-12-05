@@ -31,7 +31,7 @@ export function Chip({ e, onClick, compacto }: { e: Evento; onClick?: () => void
     <button type="button" onClick={(ev) => { ev.stopPropagation(); onClick?.(); }} disabled={!onClick}
       title={`${hora(e.inicio)}–${hora(e.fim)} · ${e.titulo}${pendente ? " · aguardando confirmação do cliente" : recusou ? " · cliente recusou" : ""}`}
       className={cn("flex h-[18px] w-full items-center gap-1 overflow-hidden rounded-md border px-1 text-left text-[10px] font-semibold leading-none",
-        ocupado ? "border-slate-200 bg-slate-100 text-slate-500" : pendente ? "border-dashed bg-white opacity-70" : "text-white",
+        ocupado ? "border-line bg-surface text-ink-muted" : pendente ? "border-dashed bg-surface opacity-70" : "text-white",
         e.status === "realizado" && "opacity-60", (e.status === "faltou" || recusou) && "line-through opacity-60", onClick && "hover:brightness-95")}
       style={ocupado ? undefined : pendente ? { borderColor: cor, color: cor } : { background: cor, borderColor: cor }}>
       <span className="shrink-0 tabular-nums">{hora(e.inicio)}{!compacto && `–${hora(e.fim)}`}</span>
@@ -73,7 +73,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: t!.cor }}>{ehOcupado(e) ? "Agenda pessoal (Google)" : t!.label}</span>
             <Badge>{STATUS_TXT[e.status]}</Badge>
-            {!ehOcupado(e) && e.cliente_id && e.status === "marcado" && <Badge tone={e.confirmacao === "confirmado" ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : e.confirmacao === "recusado" ? "bg-coral-50 text-coral-700 ring-coral-100" : "bg-amber-50 text-amber-800 ring-amber-200"}>{e.confirmacao === "confirmado" ? "cliente confirmou" : e.confirmacao === "recusado" ? "cliente recusou" : "aguardando confirmação"}</Badge>}
+            {!ehOcupado(e) && e.cliente_id && e.status === "marcado" && <Badge tone={e.confirmacao === "confirmado" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : e.confirmacao === "recusado" ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-amber-950/50 text-amber-300 ring-amber-900"}>{e.confirmacao === "confirmado" ? "cliente confirmou" : e.confirmacao === "recusado" ? "cliente recusou" : "aguardando confirmação"}</Badge>}
             {e.origem === "google_sync" && <Badge>criado no Google</Badge>}
           </div>
           {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
@@ -90,7 +90,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           )}
           {!ehOcupado(e) && e.tipo === "reuniao_cliente" && e.status === "marcado" && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />Copiloto ao vivo</Link>}
           {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>
-            : !ehOcupado(e) && e.tipo !== "pessoal" && !e.sala && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
+            : !ehOcupado(e) && e.tipo !== "pessoal" && !e.sala && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
           {podeEditar && e.cliente_id && e.confirmacao !== "confirmado" && <Button size="sm" variant="outline" loading={patch.isPending} onClick={() => patch.mutate({ confirmacao: "confirmado" })}>Marcar como confirmada pelo cliente</Button>}
           {podeEditar && (
             <div className="rounded-2xl border border-line p-3">

@@ -16,7 +16,8 @@
     "seed:demo": "npm run seed:demo -w @place2u/api",
     "seed:mfit": "npm run seed:mfit -w @place2u/api",
     "db:local": "node --env-file=.env tools/pg-local.mjs",
-    "importar:notion": "npm run importar:notion -w @place2u/api"
+    "importar:notion": "npm run importar:notion -w @place2u/api",
+    "importar:crm": "npm run importar:crm -w @place2u/api"
   },
   "devDependencies": {
     "embedded-postgres": "19.0.0-beta.20",

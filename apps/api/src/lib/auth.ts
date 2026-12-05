@@ -20,7 +20,7 @@ export async function checkPassword(pw: string, hash: string | null) {
   return bcrypt.compare(pw, hash);
 }
 
-export type Papel = "admin" | "especialista" | "marketing";
+export type Papel = "admin" | "especialista" | "marketing" | "cliente";
 
 export interface Viewer {
   userId: string;
@@ -29,6 +29,8 @@ export interface Viewer {
   papel: Papel;
   /** linha de especialistas ligada a este usuário (só papel especialista) */
   especialistaId: string | null;
+  /** cliente ligado a este login (só papel cliente): enxerga apenas o próprio contrato */
+  clienteId: string | null;
   sessionId: string;
   isAdmin: boolean;
 }
@@ -54,13 +56,13 @@ export function clientIp(c: Context): string | null {
 }
 
 export async function loadViewer(token: string): Promise<Viewer | null> {
-  const [s] = await sql<{ id: string; usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; visto_em: Date; especialista_id: string | null }[]>`
-    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, e.id AS especialista_id
+  const [s] = await sql<{ id: string; usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; visto_em: Date; especialista_id: string | null; cliente_id: string | null }[]>`
+    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, e.id AS especialista_id
     FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id
     WHERE s.id = ${hashToken(token)} AND s.expira_em > now()`;
   if (!s || !s.ativo) return null;
   if (Date.now() - new Date(s.visto_em).getTime() > 300_000) void sql`UPDATE sessoes SET visto_em = now() WHERE id = ${s.id}`.catch(() => {});
-  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, sessionId: s.id, isAdmin: s.papel === "admin" };
+  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId: s.id, isAdmin: s.papel === "admin" };
 }
 
 declare module "hono" {
@@ -72,6 +74,8 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   const token = getCookie(c, COOKIE);
   const v = token ? await loadViewer(token) : null;
   if (!v) throw new AppError(401, "Sessão expirada. Entre novamente.");
+  // o cliente só entra na área dele: tudo que é do painel da equipe fica fechado
+  if (v.papel === "cliente" && !/^\/api\/(cliente|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Esta área é da equipe da Place2u.");
   c.set("viewer", v);
   await next();
 };

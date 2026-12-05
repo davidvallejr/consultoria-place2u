@@ -38,7 +38,7 @@ export function Carteira({ especialistaId }: { especialistaId: string }) {
                   <Link to={`/clientes/${k.cliente_id}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">{k.cliente_empresa ?? k.cliente_nome}</Link>
                   <span className={cn("text-xs", semReuniao ? "font-semibold text-coral-700" : "text-ink-muted")}>{k.reunioes_mes}/{k.reunioes_por_mes} no mês</span>
                   {pct != null && <span className="flex items-center gap-1.5 text-xs text-ink-muted"><span className="h-1.5 w-16 overflow-hidden rounded-full bg-canvas"><span className="block h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></span>{pct}%</span>}
-                  {k.tarefas_atrasadas > 0 && <Badge tone="bg-coral-50 text-coral-700 ring-coral-100">{k.tarefas_atrasadas} atrasada(s)</Badge>}
+                  {k.tarefas_atrasadas > 0 && <Badge tone="bg-coral-950 text-coral-700 ring-coral-900">{k.tarefas_atrasadas} atrasada(s)</Badge>}
                   {k.ultima_nota != null && <Badge>nota {k.ultima_nota}</Badge>}
                   <span className="text-xs text-ink-soft">{k.proxima_reuniao ? `próx. ${dayMonth(diaDe(k.proxima_reuniao))}` : "sem próxima"}</span>
                 </li>); })}
@@ -52,7 +52,7 @@ export function Carteira({ especialistaId }: { especialistaId: string }) {
           </Card>
           <Card className="p-5">
             <h2 className="mb-2 font-semibold">Atrasados</h2>
-            {atrasadas.length === 0 ? <p className="text-sm text-emerald-800">Nada atrasado.</p> : <ul className="space-y-1.5 text-sm">{atrasadas.slice(0, 8).map((t) => <li key={t.id} className="flex items-center gap-2"><span className="w-12 shrink-0 text-coral-700">{dayMonth(t.prazo)}</span><span className="min-w-0 flex-1 truncate">{t.titulo}</span><span className="truncate text-xs text-ink-muted">{t.cliente_empresa ?? t.cliente_nome}</span></li>)}</ul>}
+            {atrasadas.length === 0 ? <p className="text-sm text-emerald-300">Nada atrasado.</p> : <ul className="space-y-1.5 text-sm">{atrasadas.slice(0, 8).map((t) => <li key={t.id} className="flex items-center gap-2"><span className="w-12 shrink-0 text-coral-700">{dayMonth(t.prazo)}</span><span className="min-w-0 flex-1 truncate">{t.titulo}</span><span className="truncate text-xs text-ink-muted">{t.cliente_empresa ?? t.cliente_nome}</span></li>)}</ul>}
           </Card>
         </div>
       </div>

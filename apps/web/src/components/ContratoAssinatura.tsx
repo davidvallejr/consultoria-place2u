@@ -10,8 +10,8 @@ import { Badge, Button } from "@/components/ui";
 
 interface Versao { id: string; codigo: string; versao: number; status: string; criado_em: string; assinado_em: string | null; signatario: { nome: string; whatsapp: string | null; metodo?: string }; verificacao: string | null; link_assinatura: string; link_verificacao: string | null; trilha_integra: boolean; eventos: { seq: number; rotulo: string; em: string }[] }
 const ST: Record<string, { t: string; tone: string }> = {
-  aguardando_assinatura: { t: "aguardando assinatura", tone: "bg-amber-50 text-amber-800 ring-amber-200" }, assinado: { t: "assinado", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-  desatualizado: { t: "assinado · substituído", tone: "bg-slate-100 text-slate-600 ring-slate-200" }, revogado: { t: "revogado", tone: "bg-slate-100 text-slate-500 ring-slate-200" },
+  aguardando_assinatura: { t: "aguardando assinatura", tone: "bg-amber-950/50 text-amber-300 ring-amber-900" }, assinado: { t: "assinado", tone: "bg-emerald-950/50 text-emerald-300 ring-emerald-900" },
+  desatualizado: { t: "assinado · substituído", tone: "bg-surface text-ink-muted ring-line" }, revogado: { t: "revogado", tone: "bg-surface text-ink-muted ring-line" },
 };
 
 export function ContratoAssinatura({ contratoId }: { contratoId: string }) {
