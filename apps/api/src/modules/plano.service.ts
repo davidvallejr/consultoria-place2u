@@ -21,6 +21,17 @@ const RESP: Responsavel[] = ["especialista", "cliente", "equipe", "sistema"];
 
 // ponytail: a spec pedia claude-sonnet-4-5, que foi aposentado em 30/11/2026; o Sonnet atual é o claude-sonnet-5-5. Troque por env se precisar.
 const MODELO = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+/** Chave da IA: a que o gestor salvou em Configurações › IA (tabela config, chave "ia") vence a do .env. */
+export async function chaveIA(): Promise<{ chave: string; origem: "banco" | "env" } | null> {
+  const [r] = await sql<{ valor: { chave?: string } }[]>`SELECT valor FROM config WHERE chave = 'ia'`;
+  if (r?.valor?.chave) return { chave: r.valor.chave, origem: "banco" };
+  return env.ANTHROPIC_API_KEY ? { chave: env.ANTHROPIC_API_KEY, origem: "env" } : null;
+}
+/** Testa uma chave com a menor chamada possível; devolve o erro legível ou null. */
+export async function testarChaveIA(chave: string): Promise<string | null> {
+  try { await new Anthropic({ apiKey: chave }).messages.create({ model: MODELO, max_tokens: 5, messages: [{ role: "user", content: "oi" }] }); return null; }
+  catch (e) { const m = (e as Error).message || String(e); return /401|authentication|invalid x-api-key/i.test(m) ? "Chave inválida (a Anthropic recusou)." : /credit|billing|quota/i.test(m) ? "Chave válida, mas sem créditos na conta Anthropic." : `Não deu para usar a chave: ${m.slice(0, 140)}`; }
+}
 const SYSTEM = () => `Você é o assistente da Place2u, consultoria e assessoria de marketplaces (Mercado Livre, Shopee, Amazon, TikTok). Recebe a transcrição (ou o resumo) de uma reunião entre um consultor da Place2u e um cliente e devolve o registro da reunião em português do Brasil.
 Responda SOMENTE com JSON válido neste formato, sem markdown:
 {"resumo": "3 a 6 linhas, cada uma começando com '• ', uma por assunto, frases curtas e completas — é o que o consultor relê antes da próxima reunião",
@@ -128,22 +139,23 @@ async function enviarAoRad(p: Row) {
 }
 
 // ── copiloto ao vivo: a cada poucos minutos a tela manda a transcrição parcial e recebe o termômetro + o que falar agora
-export interface LeituraAoVivo extends Termometro { sugestao: string; proximo_passo: string; cumprindo_objetivo: boolean; falta: string[] }
+export interface LeituraAoVivo extends Termometro { sugestao: string; proximo_passo: string; cumprindo_objetivo: boolean; falta: string[]; /** quem leu: a IA ou a heurística por palavras-chave */ origem?: "ia" | "heuristica" }
 const SYSTEM_VIVO = `Você é o "personal trainer" que acompanha AO VIVO uma reunião entre um consultor da Place2u (consultoria e assessoria de marketplaces) e um cliente. Recebe o guia da reunião (onde paramos, lição de casa a cobrar, temas sugeridos) e a transcrição parcial (feita pelo navegador, pode ter erros) e devolve SOMENTE JSON:
 {"nota": 0-100, "leitura": "vendendo"|"neutro"|"perdendo", "sinais": ["..."], "riscos": ["..."], "objecoes": ["..."], "sugestao": "1 frase: o que o consultor deve falar/fazer AGORA (cobrar lição de casa pendente, puxar um tema sugerido, tratar uma objeção)", "proximo_passo": "1 frase: como fechar a reunião com compromisso", "cumprindo_objetivo": true|false, "falta": ["o que do guia ainda não foi coberto"]}
 Nota 0 = vai cancelar, 100 = renovaria hoje. Seja direto, português do Brasil, no máximo 4 itens por lista, sem markdown.`;
 export async function lerAoVivo(eventoId: string, texto: string): Promise<LeituraAoVivo> {
   const [ev] = await sql<Row[]>`SELECT ev.titulo, ev.leitura_ao_vivo, cl.empresa, cl.nome AS cliente_nome, k.tipo, k.entregaveis_padrao FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE ev.id = ${eventoId}`;
   const g = await guiaDaReuniao(eventoId);
-  const leitura = env.ANTHROPIC_API_KEY ? await lerComIA(ev, guiaEmTexto(g), texto) : T.lerAoVivoHeuristico(texto, { temas: g.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: g.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: g.cliente?.nivel, canais: g.cliente?.canais ?? [] });
+  const ia = await chaveIA();
+  const leitura: LeituraAoVivo = ia ? { ...(await lerComIA(ev, guiaEmTexto(g), texto, ia.chave)), origem: "ia" } : { ...T.lerAoVivoHeuristico(texto, { temas: g.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: g.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: g.cliente?.nivel, canais: g.cliente?.canais ?? [] }), origem: "heuristica" };
   // fica no evento: o gestor vê no Início em tempo real e o Chico avisa quando esfria
   await sql`UPDATE eventos SET leitura_ao_vivo = ${sql.json(leitura as never)}, leitura_em = now() WHERE id = ${eventoId}`;
   const antes = (ev?.leitura_ao_vivo as Partial<Termometro> | null)?.leitura;
   if (leitura.leitura === "perdendo" && antes !== "perdendo") void avisar(`vivo-perdendo:${eventoId}:${new Date().toISOString().slice(0, 13)}`, `🚨 Agora: a reunião com ${ev?.empresa || ev?.cliente_nome || ev?.titulo} está esfriando (termômetro ${leitura.nota}/100). ${leitura.sugestao}`, { discord: true });
   return leitura;
 }
-async function lerComIA(ev: Row | undefined, guia: string, texto: string): Promise<LeituraAoVivo> {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+async function lerComIA(ev: Row | undefined, guia: string, texto: string, chave: string): Promise<Omit<LeituraAoVivo, "origem">> {
+  const client = new Anthropic({ apiKey: chave });
   const r = await client.messages.create({
     model: MODELO, max_tokens: 1024, system: SYSTEM_VIVO,
     messages: [{ role: "user", content: `Cliente: ${ev?.empresa || ev?.cliente_nome || "?"} (${ev?.tipo ?? "reunião"})\nEntregáveis do contrato: ${JSON.stringify(ev?.entregaveis_padrao ?? [])}\n\nGuia da reunião:\n${guia}\n\nTranscrição até agora (últimos minutos por último):\n${texto.slice(-12_000)}` }],

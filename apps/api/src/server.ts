@@ -18,6 +18,7 @@ import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.route
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { clienteRoutes, publicoRoutes } from "./modules/publico.routes.ts";
 import { processoRoutes } from "./modules/processo.routes.ts";
+import { iaRoutes } from "./modules/ia.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
@@ -80,6 +81,7 @@ panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 panel.route("/cliente", clienteRoutes); // área do cliente logado (papel cliente): só o próprio contrato
 panel.route("/contratos", processoRoutes); // processo de treinamento por fase e deveres de casa
+panel.route("/ia", iaRoutes); // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)

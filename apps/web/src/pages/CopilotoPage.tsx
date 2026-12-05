@@ -15,7 +15,7 @@ import { Button, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { GuiaReuniao } from "@/components/GuiaReuniao";
 
-interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[] }
+interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[]; origem?: "ia" | "heuristica" }
 const COR = { vendendo: "#047857", neutro: "#b45309", perdendo: "#dd3c20" };
 const INTERVALO_MS = 90_000, MIN_NOVOS = 200;
 
@@ -93,6 +93,7 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
               <>
                 <div className="mt-1 flex items-center gap-2"><span className="text-3xl font-bold tabular-nums" style={{ color: COR[leitura.leitura] }}>{leitura.nota}</span><span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: COR[leitura.leitura] }}>{leitura.leitura}</span></div>
                 <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full transition-all" style={{ width: `${leitura.nota}%`, background: COR[leitura.leitura] }} /></div>
+                {leitura.origem === "heuristica" && <p className="mt-1 text-[11px] text-ink-soft">leitura por palavras-chave — o gestor liga a IA em Configurações › Inteligência artificial</p>}
                 {historico.length > 1 && <div className="mt-2 flex h-8 items-end gap-0.5">{historico.slice(-20).map((h, i) => <div key={i} className="flex-1 rounded-sm" title={`${hora(h.em)} · ${h.nota}`} style={{ height: `${Math.max(8, h.nota)}%`, background: h.nota >= 60 ? COR.vendendo : h.nota >= 40 ? COR.neutro : COR.perdendo }} />)}</div>}
               </>
             )}
