@@ -29,7 +29,7 @@ export default function GravarPage() {
         <div className="card space-y-5 p-6">
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Especialista"><Select value={id} onChange={(e) => { setEid(e.target.value); setEscolhido(null); }}>{ativos.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
-            <Field label="Duração"><Select value={duracao} onChange={(e) => { setDuracao(Number(e.target.value)); setEscolhido(null); }}>{[30, 60, 90, 120, 180].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
+            <Field label="Duração"><Select value={duracao} onChange={(e) => { setDuracao(Number(e.target.value)); setEscolhido(null); }}>{[30, 60, 90, 120, 180, 240, 300, 360, 480].map((d) => <option key={d} value={d}>{d < 60 ? `${d} min` : d % 60 ? `${Math.floor(d / 60)}h${d % 60}` : d === 480 ? "8 h (dia todo)" : `${d / 60} h`}</option>)}</Select></Field>
             <Field label="Título do conteúdo"><Input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder='Reels "3 erros no Mercado Livre"' /></Field>
           </div>
           {id && <EscolherHorario base={`/api/slots?especialista=${id}&tipo=gravacao&duracao=${duracao}`} escolhido={escolhido} onEscolher={setEscolhido} />}

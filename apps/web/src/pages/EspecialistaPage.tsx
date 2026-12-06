@@ -8,9 +8,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { PAPEL_TXT, useMe } from "@/lib/session";
 import { CANAIS, CARGOS, DIAS, TIPOS, type Canal, type Especialista, type Faixa, type Funcao, type Janelas, type TipoEvento } from "@/lib/agenda";
-import { Button, Field, Input, LoadError, PageHeader, Select, Spinner, Switch } from "@/components/ui";
+import { Badge, Button, Field, Input, LoadError, PageHeader, Select, Spinner, Switch } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { Carteira } from "@/components/Carteira";
 
@@ -24,10 +24,10 @@ export default function EspecialistaPage() {
   const q = useQuery({ queryKey: ["especialista", id], queryFn: () => api.get<Especialista>(`/api/especialistas/${id}`) });
   const admin = !!me.data?.isAdmin;
   const todos = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas") });
-  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; funcao: Funcao; canais: Canal[]; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas; cargo: string; area: string; capacidade: string; responde_a: string } | null>(null);
-  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", funcao: q.data.funcao ?? "consultor", canais: q.data.canais ?? [], cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {}, cargo: q.data.cargo ?? "", area: q.data.area ?? "", capacidade: q.data.capacidade == null ? "" : String(q.data.capacidade), responde_a: q.data.responde_a ?? "" }); }, [q.data, f]);
+  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; funcao: Funcao; canais: Canal[]; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas; cargo: string; area: string; capacidade: string; responde_a: string; papel: string } | null>(null);
+  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", funcao: q.data.funcao ?? "consultor", canais: q.data.canais ?? [], cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {}, cargo: q.data.cargo ?? "", area: q.data.area ?? "", capacidade: q.data.capacidade == null ? "" : String(q.data.capacidade), responde_a: q.data.responde_a ?? "", papel: q.data.papel ?? "especialista" }); }, [q.data, f]);
   const salvar = useMutation({
-    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, email_google: f?.email_google || null, telefone: f?.telefone || null, senha: f?.senha || undefined, cargo: f?.cargo || null, area: f?.area || null, capacidade: f?.capacidade === "" ? null : Number(f?.capacidade), responde_a: f?.responde_a || null } : { janelas: f?.janelas }),
+    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, email_google: f?.email_google || null, telefone: f?.telefone || null, senha: f?.senha || undefined, cargo: f?.cargo || null, area: f?.area || null, capacidade: f?.capacidade === "" ? null : Number(f?.capacidade), responde_a: f?.responde_a || null, papel: f?.papel || undefined } : { janelas: f?.janelas }),
     onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["especialista", id] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -52,10 +52,12 @@ export default function EspecialistaPage() {
           <Field label="WhatsApp" hint="Recebe lembretes de reunião, gravação pendente e tarefas atrasadas."><Input value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="13 99999-9999" /></Field>
           <Field label="Cor"><Input type="color" value={f.cor} onChange={(e) => setF({ ...f, cor: e.target.value })} className="h-12 p-1" /></Field>
           <Field label="Ordem no multicalendário"><Input type="number" min={0} value={f.ordem} onChange={(e) => setF({ ...f, ordem: Number(e.target.value) })} /></Field>
+          <Field label="Papel no painel" hint="Diretor: tudo. Head: vê e edita a agenda de todos. Consultor/analista: edita só a própria. Marketing: marca gravações e reuniões internas em qualquer agenda."><Select value={f.papel} onChange={(e) => setF({ ...f, papel: e.target.value })}>{(["admin", "head", "especialista", "marketing"] as const).map((p) => <option key={p} value={p}>{PAPEL_TXT[p]}</option>)}</Select></Field>
           <Field label="Nova senha do painel" hint={q.data.login_email ? `Acesso ativo: ${q.data.login_email}` : "Ainda sem acesso ao painel."}><Input type="password" autoComplete="new-password" value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} /></Field>
           <div className="flex items-end pb-2"><Switch checked={f.ativo} onChange={(v) => setF({ ...f, ativo: v })} label="Ativo" description="Inativo sai do multicalendário e não recebe marcações." /></div>
         </section>
       )}
+      <AgendaGoogleCard especialistaId={id} souEu={me.data?.especialistaId === id} conectado={!!q.data.google_conectado} email={q.data.email_google} />
       <section className="card p-5">
         <h2 className="text-lg font-semibold tracking-tight">Janelas de disponibilidade</h2>
         <p className="mt-0.5 text-sm text-ink-muted">Os horários livres são gerados dentro destas faixas. Cada faixa diz que tipo de compromisso aceita (consultor: reunião de cliente; especialista: escalação e treinamento; gravação só em faixa de gravação).</p>
@@ -96,5 +98,28 @@ export default function EspecialistaPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Cada pessoa pluga a própria agenda Google (OAuth): os compromissos dela entram como ocupado no painel e o sync lê a agenda. */
+function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especialistaId: string; souEu: boolean; conectado: boolean; email: string | null }) {
+  const qc = useQueryClient();
+  const st = useQuery({ queryKey: ["google", "status"], queryFn: () => api.get<{ disponivel: boolean; workspace: boolean }>("/api/google/status") });
+  const conectar = useMutation({ mutationFn: () => api.post<{ url: string }>("/api/google/conectar"), onSuccess: (r) => { location.href = r.url; }, onError: (e) => toast.error((e as Error).message) });
+  const desconectar = useMutation({ mutationFn: () => api.del(`/api/google/conectar/${especialistaId}`), onSuccess: () => { toast.success("Agenda desconectada."); qc.invalidateQueries({ queryKey: ["especialista", especialistaId] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); }, onError: (e) => toast.error((e as Error).message) });
+  const workspace = !!email && /@place2u\.com\.br$/i.test(email) && !!st.data?.workspace;
+  return (
+    <section className="card mb-6 p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-semibold tracking-tight">Agenda Google {souEu ? "(a sua)" : ""}</h2>
+          <p className="mt-0.5 text-sm text-ink-muted">{conectado ? `Conectada${email ? ` como ${email}` : ""}: os compromissos pessoais entram como ocupado e o painel não marca em cima.` : workspace ? "Conta do Workspace: a Place2u já lê esta agenda pela conta de serviço." : email ? `${email} está fora do Workspace: precisa conectar a agenda uma vez para o painel enxergar os compromissos.` : "Sem e-mail do Google ainda."}</p>
+        </div>
+        {conectado ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">conectada</Badge> : workspace ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">pelo Workspace</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">não conectada</Badge>}
+        {souEu && !conectado && <Button size="sm" loading={conectar.isPending} disabled={st.data ? !st.data.disponivel : true} onClick={() => conectar.mutate()}>Conectar minha agenda Google</Button>}
+        {conectado && (souEu || true) && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar esta agenda Google?")) desconectar.mutate(); }}>Desconectar</Button>}
+      </div>
+      {st.data && !st.data.disponivel && <p className="mt-2 text-xs text-ink-soft">Conexão por pessoa desligada no servidor: faltam GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET no .env.</p>}
+    </section>
   );
 }

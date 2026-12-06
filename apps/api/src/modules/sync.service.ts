@@ -8,7 +8,7 @@
 import { TIPO_TXT, type TipoEvento } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
-import { googleAtivo, listarMudancasHub } from "./google.service.ts";
+import { googleAtivo, listarMudancasHub, calendarioDaPessoa, oauthAtivo } from "./google.service.ts";
 
 type Row = Record<string, any>;
 const CHAVE = "google_sync_token";
@@ -31,7 +31,8 @@ export function tipoDoTitulo(titulo: string, agendaPessoal = false): TipoEvento 
 async function syncAgenda(calendarId: string, especialistaFixo: string | null, porEmail: Map<string, string>) {
   const chave = `${CHAVE}:${calendarId}`;
   const [cfg] = await sql<{ valor: string }[]>`SELECT valor FROM config WHERE chave = ${chave}`;
-  const r = await listarMudancasHub(cfg ? (cfg.valor as unknown as string) : null, calendarId);
+  const proprio = especialistaFixo ? await calendarioDaPessoa(calendarId) : null; // pessoa conectada por OAuth: lê a agenda dela mesma
+  const r = proprio ? await listarMudancasHub(cfg ? (cfg.valor as unknown as string) : null, "primary", proprio) : await listarMudancasHub(cfg ? (cfg.valor as unknown as string) : null, calendarId);
   if (!r) return { novos: 0, movidos: 0, cancelados: 0 };
   const pessoal = !!especialistaFixo;
   let novos = 0, movidos = 0, cancelados = 0;
@@ -69,12 +70,12 @@ async function syncAgenda(calendarId: string, especialistaFixo: string | null, p
 }
 
 export async function syncGoogle(): Promise<{ novos: number; movidos: number; cancelados: number } | null> {
-  if (!googleAtivo()) return null;
+  if (!googleAtivo() && !oauthAtivo()) return null;
   const especialistas = await sql<{ id: string; email_google: string }[]>`SELECT id, email_google FROM especialistas WHERE ativo AND email_google IS NOT NULL`;
   const porEmail = new Map(especialistas.map((e) => [e.email_google.toLowerCase(), e.id]));
   const tot = { novos: 0, movidos: 0, cancelados: 0 };
   const soma = (r: typeof tot) => { tot.novos += r.novos; tot.movidos += r.movidos; tot.cancelados += r.cancelados; };
-  soma(await syncAgenda(env.GOOGLE_AGENDA_HUB, null, porEmail));
+  if (googleAtivo()) soma(await syncAgenda(env.GOOGLE_AGENDA_HUB, null, porEmail));
   // agenda de cada pessoa (precisa estar compartilhada com o hub; sem acesso = erro no log e segue)
   for (const e of especialistas) await syncAgenda(e.email_google, e.id, porEmail).then(soma).catch((x) => console.error(`[sync] agenda ${e.email_google}:`, (x as Error).message));
   if (tot.novos || tot.movidos || tot.cancelados) console.log(`[sync] google: ${tot.novos} novos, ${tot.movidos} movidos, ${tot.cancelados} cancelados`);

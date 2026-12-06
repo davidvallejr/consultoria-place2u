@@ -27,7 +27,7 @@ salaPublicRoutes.get("/sala/:codigo", rateLimit("sala", 120, 60_000), async (c) 
   const ice: RTCIceServerLike[] = [{ urls: "stun:stun.l.google.com:19302" }];
   if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
   return c.json({ ativa: true, modo: salaAtiva() ? "livekit" : "p2p", ice, url: env.LIVEKIT_URL || null, evento: { id: ev.id, titulo: ev.titulo.replace(/^\[Place2u\]\s*/, ""), tipo: ev.tipo, inicio: ev.inicio, fim: ev.fim, especialista: ev.especialista, cliente: ev.empresa || ev.cliente_nome },
-    eu: v ? { nome: v.nome, equipe: true, podeCopiloto: v.papel !== "marketing" && (v.isAdmin || v.especialistaId === ev.especialista_id) } : null });
+    eu: v ? { nome: v.nome, equipe: true, podeCopiloto: v.papel !== "marketing" && (v.agendaDeTodos || v.especialistaId === ev.especialista_id) } : null });
 });
 
 salaPublicRoutes.post("/sala/:codigo/token", rateLimit("sala-token", 30, 60_000), async (c) => {

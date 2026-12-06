@@ -35,6 +35,26 @@ reunião no mês (dia 20+), job com erro. Na hora: reunião marcada/remarcada/ca
 `DISCORD_WEBHOOK_URL` do canal; WhatsApp = número da Place2u pareado por QR em `/whatsapp` (Baileys, como no Litoral; credenciais em
 `data/whatsapp`, religa sozinho no boot). Telefone do especialista fica na ficha dele; do cliente, no cadastro.
 
+## Papéis e permissões (um painel só, cada um edita o que é seu)
+
+| Papel (`usuarios.papel`) | Quem é | Vê | Edita na agenda |
+|---|---|---|---|
+| `admin` | Diretor executivo | tudo, inclusive configurações | a agenda de todos |
+| `head` | Head operacional | tudo (clientes, pessoas, rituais) | a agenda de todos |
+| `especialista` | Consultor / analista | a própria linha com detalhes; as outras como "Ocupado" | só a própria (e escalações que pediu) |
+| `marketing` | Analista de marketing | livre/ocupado de todos + gravações e reuniões internas | gravações e reuniões internas em qualquer agenda, de 30 min a 8 h |
+| `cliente` | Cliente | só o próprio contrato (`/meu`) | marca/remarca as reuniões dele |
+
+O papel é definido em Gestão → Pessoas → ficha → "Papel no painel". `cargo` (Administrador, Supervisor, Consultor…) é o cargo
+na empresa, importado do CRM; não muda permissão.
+
+### Todas as agendas no mesmo painel
+- Contas do Workspace (`@place2u.com.br`): a Service Account com delegação lê a agenda de cada pessoa (free/busy + sync).
+- Contas fora do Workspace (gmail.com): a pessoa abre a própria ficha → **Conectar minha agenda Google** (OAuth, uma vez).
+  Precisa de um app OAuth no GCP: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, redirect `PUBLIC_URL/api/public/google/callback`,
+  escopos calendar.readonly + calendar.freebusy + userinfo.email. Os compromissos pessoais viram "Ocupado" na linha dela e o painel
+  recusa marcar em cima (conflito), o que vale para gravações de conteúdo, reuniões de cliente, 1:1 e reuniões de direção.
+
 ## PlaceMeet (sala de vídeo própria)
 
 Toda reunião nasce com `/sala/<codigo>` (vai no convite do Google, nos lembretes e no link do cliente). Na sala, a equipe tem o copiloto

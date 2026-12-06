@@ -19,6 +19,7 @@ import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { clienteRoutes, publicoRoutes } from "./modules/publico.routes.ts";
 import { processoRoutes } from "./modules/processo.routes.ts";
 import { iaRoutes } from "./modules/ia.routes.ts";
+import { googleOAuthPublicRoutes, googleOAuthRoutes } from "./modules/google-oauth.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
@@ -81,12 +82,14 @@ panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 panel.route("/cliente", clienteRoutes); // área do cliente logado (papel cliente): só o próprio contrato
 panel.route("/contratos", processoRoutes); // processo de treinamento por fase e deveres de casa
-panel.route("/ia", iaRoutes); // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
+panel.route("/ia", iaRoutes);
+panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
+app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin }); });
 app.route("/api", panel);
 

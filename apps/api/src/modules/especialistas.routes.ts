@@ -13,7 +13,7 @@ const faixa = z.object({ ini: hhmm, fim: hhmm, tipos: z.array(z.enum(TIPOS_EVENT
   .refine((f) => f.ini < f.fim, "a faixa precisa terminar depois de começar");
 export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => [d, z.array(faixa).max(6).optional()])) as Record<(typeof DIAS_SEMANA)[number], z.ZodOptional<z.ZodArray<typeof faixa>>>);
 
-const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, e.cargo, e.area, e.capacidade, e.responde_a,
+const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, u.papel, e.cargo, e.area, e.capacidade, e.responde_a, (e.google_oauth IS NOT NULL) AS google_conectado,
   (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS clientes_ativos`;
 /** cargos como no CRM (app.place2u.com.br → Gestão → Usuários) */
 export const CARGOS = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Consultor", "Analista", "Closer"] as const;
@@ -47,6 +47,8 @@ const criar = z.object({
   area: z.string().trim().max(120).nullable().optional(),
   capacidade: z.number().int().min(0).max(500).nullable().optional(),
   responde_a: z.string().uuid().nullable().optional(),
+  /** papel no painel (quem tem login): admin = diretor executivo, head = head operacional, especialista = consultor/analista, marketing */
+  papel: z.enum(["admin", "head", "especialista", "marketing"]).optional(),
   /** senha de acesso ao painel (cria o usuário com papel especialista; o login é o próprio e-mail do Google) */
   senha: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200).optional(),
 });
@@ -57,7 +59,7 @@ especialistasRoutes.post("/", async (c) => {
   const id = await sql.begin(async (tx) => {
     let usuario_id: string | null = null;
     if (b.senha) {
-      const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${b.email_google}, ${b.nome}, ${await hashPassword(b.senha)}, 'especialista')
+      const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${b.email_google}, ${b.nome}, ${await hashPassword(b.senha)}, ${b.papel ?? 'especialista'})
         ON CONFLICT (email) DO UPDATE SET nome = EXCLUDED.nome, senha_hash = EXCLUDED.senha_hash RETURNING id`;
       usuario_id = u.id;
     }
@@ -78,12 +80,13 @@ especialistasRoutes.patch("/:id", async (c) => {
   const [antes] = await sql`SELECT * FROM especialistas WHERE id = ${id}`;
   if (!antes) throw notFound("Especialista não encontrado.");
   await sql.begin(async (tx) => {
-    const { senha, janelas, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
+    const { senha, janelas, papel, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
     const campos: Record<string, unknown> = { ...resto };
+    if (papel && antes.usuario_id) await tx`UPDATE usuarios SET papel = ${papel} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;
     if (janelas) campos.janelas = tx.json(janelas as never);
     if (senha) {
-      const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${resto.email_google ?? antes.email_google}, ${resto.nome ?? antes.nome}, ${await hashPassword(senha)}, 'especialista')
-        ON CONFLICT (email) DO UPDATE SET senha_hash = EXCLUDED.senha_hash, ativo = true RETURNING id`;
+      const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${resto.email_google ?? antes.email_google}, ${resto.nome ?? antes.nome}, ${await hashPassword(senha)}, ${papel ?? 'especialista'})
+        ON CONFLICT (email) DO UPDATE SET senha_hash = EXCLUDED.senha_hash, ativo = true, papel = coalesce(${papel ?? null}, usuarios.papel) RETURNING id`;
       campos.usuario_id = u.id;
     }
     if (Object.keys(campos).length) await tx`UPDATE especialistas SET ${tx(campos)} WHERE id = ${id}`;

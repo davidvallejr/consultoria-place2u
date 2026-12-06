@@ -30,15 +30,58 @@ function calendario(usuario: string): calendar_v3.Calendar | null {
   return google.calendar({ version: "v3", auth });
 }
 
+// ── OAuth por pessoa: quem está fora do Workspace (gmail.com) conecta a própria agenda uma vez; guardamos o refresh token
+export const oauthAtivo = () => !!(env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET);
+const ESCOPOS_OAUTH = ["https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.freebusy", "https://www.googleapis.com/auth/userinfo.email"];
+export const clienteOAuth = () => new google.auth.OAuth2(env.GOOGLE_OAUTH_CLIENT_ID, env.GOOGLE_OAUTH_CLIENT_SECRET, `${env.PUBLIC_URL}/api/public/google/callback`);
+export const urlConectarAgenda = (state: string) => clienteOAuth().generateAuthUrl({ access_type: "offline", prompt: "consent", scope: ESCOPOS_OAUTH, state });
+/** troca o code do callback por tokens e descobre o e-mail da conta conectada */
+export async function trocarCodigoAgenda(code: string): Promise<{ tokens: Record<string, unknown>; email: string | null }> {
+  const cli = clienteOAuth();
+  const { tokens } = await cli.getToken(code);
+  cli.setCredentials(tokens);
+  const info = await google.oauth2({ version: "v2", auth: cli }).userinfo.get().catch(() => null);
+  return { tokens: tokens as Record<string, unknown>, email: info?.data.email?.toLowerCase() ?? null };
+}
+let cacheOAuth: { em: number; porEmail: Map<string, Record<string, unknown>> } | null = null;
+/** e-mail → tokens OAuth das pessoas que conectaram a própria agenda (cache 60 s) */
+async function tokensPorEmail(): Promise<Map<string, Record<string, unknown>>> {
+  if (cacheOAuth && Date.now() - cacheOAuth.em < 60_000) return cacheOAuth.porEmail;
+  const { sql } = await import("../db.ts");
+  const rows = await sql<{ email_google: string; google_oauth: Record<string, unknown> }[]>`SELECT email_google, google_oauth FROM especialistas WHERE google_oauth IS NOT NULL AND email_google IS NOT NULL`;
+  cacheOAuth = { em: Date.now(), porEmail: new Map(rows.map((r) => [r.email_google.toLowerCase(), r.google_oauth])) };
+  return cacheOAuth.porEmail;
+}
+export const limparCacheOAuth = () => { cacheOAuth = null; };
+/** Calendar da própria pessoa quando ela conectou por OAuth; senão null (cai na delegação do Workspace) */
+export async function calendarioDaPessoa(email: string): Promise<calendar_v3.Calendar | null> {
+  if (!oauthAtivo()) return null;
+  const t = (await tokensPorEmail()).get(email.toLowerCase());
+  if (!t) return null;
+  const cli = clienteOAuth(); cli.setCredentials(t as never);
+  return google.calendar({ version: "v3", auth: cli });
+}
+
 // ── free/busy com cache em memória de 60 s por (email, de, ate)
 const cache = new Map<string, { em: number; v: Intervalo[] }>();
 /** Ocupados de cada e-mail (agendas pessoais + hub) entre `de` e `ate` (ISO). Falha de rede = lista vazia + log (não trava a agenda). */
 export async function freeBusy(emails: string[], de: string, ate: string): Promise<Record<string, Intervalo[]>> {
   const out: Record<string, Intervalo[]> = Object.fromEntries(emails.map((e) => [e, []]));
+  if (!emails.length) return out;
+  let faltam = emails.filter((e) => { const k = `${e}|${de}|${ate}`, c = cache.get(k); if (c && Date.now() - c.em < 60_000) { out[e] = c.v; return false; } return true; });
+  // quem conectou a própria agenda (OAuth) é lido pela conta dela, "primary"
+  for (const e of [...faltam]) {
+    const proprio = await calendarioDaPessoa(e);
+    if (!proprio) continue;
+    faltam = faltam.filter((x) => x !== e);
+    try {
+      const r = await proprio.freebusy.query({ requestBody: { timeMin: de, timeMax: ate, timeZone: "America/Sao_Paulo", items: [{ id: "primary" }] } });
+      const v = (r.data.calendars?.primary?.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ inicio: b.start!, fim: b.end! }));
+      out[e] = v; cache.set(`${e}|${de}|${ate}`, { em: Date.now(), v });
+    } catch (err) { console.error(`[google] freebusy oauth ${e}:`, (err as Error).message); }
+  }
   const cal = calendario(env.GOOGLE_AGENDA_HUB);
-  if (!cal || !emails.length) return out;
-  const faltam = emails.filter((e) => { const k = `${e}|${de}|${ate}`, c = cache.get(k); if (c && Date.now() - c.em < 60_000) { out[e] = c.v; return false; } return true; });
-  if (!faltam.length) return out;
+  if (!cal || !faltam.length) return out;
   try {
     const r = await cal.freebusy.query({ requestBody: { timeMin: de, timeMax: ate, timeZone: "America/Sao_Paulo", items: faltam.map((id) => ({ id })) } });
     for (const e of faltam) {
@@ -84,8 +127,7 @@ export async function cancelarEventoHub(googleEventId: string) {
 // ── sync de volta: o que foi criado/movido direto no hub vira evento aqui (job a cada 5 min)
 export interface EventoGoogle { id: string; status: string; titulo: string; inicio: string | null; fim: string | null; convidados: string[]; aceitaram: string[]; recusaram: string[]; meet_link: string | null; dia_inteiro: boolean }
 /** Lista mudanças de uma agenda (hub ou a de uma pessoa, lida como o hub) desde o syncToken (null = de ontem em diante). Token vencido (410) → recomeça. */
-export async function listarMudancasHub(syncToken: string | null, calendarId: string = env.GOOGLE_AGENDA_HUB): Promise<{ itens: EventoGoogle[]; proximoToken: string | null; recomecou: boolean } | null> {
-  const cal = calendario(env.GOOGLE_AGENDA_HUB);
+export async function listarMudancasHub(syncToken: string | null, calendarId: string = env.GOOGLE_AGENDA_HUB, cal: calendar_v3.Calendar | null = calendario(env.GOOGLE_AGENDA_HUB)): Promise<{ itens: EventoGoogle[]; proximoToken: string | null; recomecou: boolean } | null> {
   if (!cal) return null;
   const itens: EventoGoogle[] = [];
   let pageToken: string | undefined, proximoToken: string | null = null, recomecou = false, token = syncToken;

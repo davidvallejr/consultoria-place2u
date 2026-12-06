@@ -17,6 +17,9 @@ const schema = z.object({
   GOOGLE_SA_JSON: z.string().optional().or(z.literal("")),
   /** agenda compartilhada onde as reuniões são criadas (com Meet) */
   GOOGLE_AGENDA_HUB: z.string().default("especialistas@place2u.com.br"),
+  /** OAuth "Conectar minha agenda Google" por pessoa (contas fora do Workspace): credenciais de um app OAuth no GCP, redirect PUBLIC_URL/api/public/google/callback */
+  GOOGLE_OAUTH_CLIENT_ID: z.string().optional().or(z.literal("")),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional().or(z.literal("")),
   /** id da pasta-raiz "Clientes" num Drive compartilhado: gravações vão para a subpasta de cada cliente (vazio = só local) */
   GOOGLE_DRIVE_RAIZ: z.string().optional().or(z.literal("")),
   /** avisos: webhook de um canal do Discord (o WhatsApp é pareado por QR em /whatsapp, credenciais em data/whatsapp) */

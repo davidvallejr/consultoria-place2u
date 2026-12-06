@@ -20,7 +20,8 @@ export async function checkPassword(pw: string, hash: string | null) {
   return bcrypt.compare(pw, hash);
 }
 
-export type Papel = "admin" | "especialista" | "marketing" | "cliente";
+/** admin = diretor executivo · head = head operacional (agenda de todos) · especialista = consultor/analista · marketing · cliente */
+export type Papel = "admin" | "head" | "especialista" | "marketing" | "cliente";
 
 export interface Viewer {
   userId: string;
@@ -33,6 +34,8 @@ export interface Viewer {
   clienteId: string | null;
   sessionId: string;
   isAdmin: boolean;
+  /** vê e edita a agenda de todo mundo (diretor e head) */
+  agendaDeTodos: boolean;
 }
 
 export async function createSession(c: Context, userId: string) {
@@ -62,7 +65,7 @@ export async function loadViewer(token: string): Promise<Viewer | null> {
     WHERE s.id = ${hashToken(token)} AND s.expira_em > now()`;
   if (!s || !s.ativo) return null;
   if (Date.now() - new Date(s.visto_em).getTime() > 300_000) void sql`UPDATE sessoes SET visto_em = now() WHERE id = ${s.id}`.catch(() => {});
-  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId: s.id, isAdmin: s.papel === "admin" };
+  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId: s.id, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head" };
 }
 
 declare module "hono" {

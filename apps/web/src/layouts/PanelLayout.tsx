@@ -13,9 +13,9 @@ import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrig
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
 import { CONFIGURACOES, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
+import { PAPEL_TXT } from "@/lib/session";
 import { Chico } from "@/components/Chico";
 
-const PAPEL_TXT = { admin: "Gestor", especialista: "Equipe", marketing: "Marketing", cliente: "Cliente" } as const;
 
 export default function PanelLayout() {
   const me = useMe();

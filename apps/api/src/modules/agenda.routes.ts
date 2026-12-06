@@ -24,12 +24,14 @@ const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fi
   ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.leitura_ao_vivo, ev.leitura_em`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
-/** quais especialistas este usuário enxerga (especialista: só a própria linha) */
-const escopo = (v: Viewer) => (v.papel === "especialista" ? sql`AND e.id = ${v.especialistaId}` : sql``);
+/** todo mundo enxerga todas as linhas (o painel é único); o que muda é o que cada um edita e quanto detalhe vê */
+const escopo = (_v: Viewer) => sql``;
 
-/** Marketing só vê livre/ocupado + gravações: o resto vira "Ocupado" sem título. */
+/** Marketing só vê livre/ocupado + gravações/internas; consultor vê as linhas dos outros como "Ocupado" (sem cliente). */
 function mascarar(v: Viewer, ev: Row) {
-  if (v.papel !== "marketing" || ev.tipo === "gravacao") return ev;
+  if (v.agendaDeTodos) return ev;
+  if (v.papel === "marketing" && (ev.tipo === "gravacao" || ev.tipo === "interno")) return ev;
+  if (v.papel === "especialista" && (ev.especialista_id === v.especialistaId || (ev.participantes ?? []).includes(v.especialistaId))) return ev;
   return { ...ev, titulo: "Ocupado", cliente_nome: null, cliente_empresa: null, meet_link: null, contrato_id: null, cliente_id: null, tipo: "pessoal", contrato_tipo: null };
 }
 
@@ -46,7 +48,7 @@ agendaRoutes.get("/", async (c) => {
   const q = query(c, z.object({ de: date, dias: z.coerce.number().int().min(1).max(62).default(31) }));
   const ate = addDaysIso(q.de, q.dias);
   const deIso = horaSP(q.de, "00:00"), ateIso = horaSP(ate, "00:00");
-  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao, e.canais, (u.papel = 'admin') AS gestor FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
+  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao, e.canais, (u.papel IN ('admin','head')) AS gestor, u.papel FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
   const ids = especialistas.map((e) => e.id);
   const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE (ev.especialista_id = ANY(${ids}) OR ev.participantes && ${ids}::uuid[]) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
   // agenda pessoal do Google: só livre/ocupado, como chip cinza "Ocupado" (sem id no banco → id sintético)
@@ -85,10 +87,10 @@ const criar = z.object({
 });
 
 function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
-  if (v.isAdmin) return;
+  if (v.agendaDeTodos) return;
   if (v.papel === "especialista" && (v.especialistaId === especialistaId || (v.especialistaId && participantes.includes(v.especialistaId)))) return; // dono da linha ou participante (escalação que eu pedi)
-  if (v.papel === "marketing" && t === "gravacao") return;
-  throw new AppError(403, v.papel === "marketing" ? "Marketing só marca gravações." : "Você só mexe na sua própria agenda.");
+  if (v.papel === "marketing" && (t === "gravacao" || t === "interno")) return; // gravações de conteúdo e reuniões internas na agenda de qualquer um
+  throw new AppError(403, v.papel === "marketing" ? "Marketing marca gravações e reuniões internas." : "Você só mexe na sua própria agenda.");
 }
 
 async function semConflito(esp: { id: string; email_google: string | null }, inicio: string, fim: string, ignorar?: string) {
@@ -126,7 +128,7 @@ eventosRoutes.post("/", async (c) => {
   if (k && b.tipo === "reuniao_cliente") {
     const mes = new Date(new Date(inicio).getTime() - 3 * 3600_000).toISOString().slice(0, 7);
     const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
-    if (n >= k.reunioes_por_mes && !v.isAdmin) throw conflict(`Cota do mês deste contrato já usada (${k.reunioes_por_mes}). O gestor pode marcar mesmo assim.`);
+    if (n >= k.reunioes_por_mes && !v.agendaDeTodos) throw conflict(`Cota do mês deste contrato já usada (${k.reunioes_por_mes}). O gestor pode marcar mesmo assim.`);
   }
   const quemMais = nomesParts.map((x) => x.nome.split(" ")[0]).join(", ");
   const titulo = b.titulo || (b.tipo === "escalacao" ? `[Place2u] Escalação — ${cli ? `${cli.empresa || cli.nome} · ` : ""}${quemMais || "consultor"} com ${esp.nome}`

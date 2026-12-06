@@ -13,7 +13,9 @@ export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[
 const todos = () => true;
 const admin = (me: Me) => me.isAdmin;
 const naoMkt = (me: Me) => me.papel !== "marketing";
-const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "marketing";
+const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "head" || me.papel === "marketing";
+/** diretor e head: gestão da operação */
+const gestao = (me: Me) => me.isAdmin || me.papel === "head";
 
 export const GRUPOS: Grupo[] = [
   { id: "hoje", label: "Início", icon: Home, abas: [
@@ -24,16 +26,16 @@ export const GRUPOS: Grupo[] = [
     { to: "/agenda/mes", label: "Grade mensal", icon: LayoutGrid, ve: todos, busca: "mês de uma pessoa" },
     { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: naoMkt, busca: "escalação especialista problema do cliente" },
     { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, busca: "gravação marketing reels pauta" },
-    { to: "/rituais", label: "Rituais", icon: Repeat, ve: admin, busca: "recorrentes 1:1 reunião de time treinamento" },
+    { to: "/rituais", label: "Rituais", icon: Repeat, ve: gestao, busca: "recorrentes 1:1 reunião de time treinamento" },
   ] },
   { id: "clientes", label: "Clientes", icon: Users, abas: [
     { to: "/contratos", label: "Contratos", icon: FileSignature, ve: naoMkt, busca: "cota do mês link do cliente consultoria assessoria" },
-    { to: "/clientes", label: "Clientes", icon: Users, ve: admin, busca: "cadastro empresa telefone notion" },
+    { to: "/clientes", label: "Clientes", icon: Users, ve: gestao, busca: "cadastro empresa telefone notion" },
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
   ] },
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, busca: "consultor especialista escalação treinamento carteira" },
-    { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: admin, busca: "janelas horários função canais telefone" },
+    { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: gestao, busca: "janelas horários função canais telefone" },
   ] },
   { id: "mensagens", label: "Mensagens", icon: Inbox, abas: [
     { to: "/mensagens", label: "Caixa de entrada", icon: Inbox, ve: naoMkt, end: true, busca: "whatsapp conversas respostas" },
