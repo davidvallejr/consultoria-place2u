@@ -51,11 +51,11 @@ export async function fecharReuniao(eventoId: string, f: CRM.Fechamento, por: st
 }
 
 export const enviosDoEvento = (eventoId: string) =>
-  sql<Row[]>`SELECT id, acao, endpoint, corpo, status, resposta, tentativas, criado_em, enviado_em FROM crm_envios WHERE evento_id = ${eventoId} AND status <> 'substituido' ORDER BY criado_em, acao`;
+  sql<Row[]>`SELECT id, acao, endpoint, corpo, status, resposta, tentativas, criado_em, enviado_em FROM crm_envios WHERE evento_id = ${eventoId} AND status <> 'substituido' ORDER BY criado_em, array_position(ARRAY['nota','atividade','etapa'], acao)`;
 
 /** Manda o que estiver pendente (ou com erro) deste evento, na ordem. Reenviar é seguro: o CRM deduplica pela chave. */
 export async function enviarPendentes(eventoId: string) {
-  const fila = await sql<Row[]>`SELECT * FROM crm_envios WHERE evento_id = ${eventoId} AND status IN ('pendente','erro') ORDER BY criado_em, acao`;
+  const fila = await sql<Row[]>`SELECT * FROM crm_envios WHERE evento_id = ${eventoId} AND status IN ('pendente','erro') ORDER BY criado_em, array_position(ARRAY['nota','atividade','etapa'], acao)`;
   for (const x of fila) {
     let r: { ok: boolean; status: number; json: unknown };
     try { r = await chamar(x.endpoint, x.corpo, x.chave); } catch (e) { if (e instanceof AppError && e.status === 503) throw e; r = { ok: false, status: 0, json: { erro: (e as Error).message } }; }

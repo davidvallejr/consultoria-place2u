@@ -120,7 +120,7 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
           <p className="text-xs text-ink-soft">Nada fica salvo até você clicar em “Encerrar”.{!compacto && <> <Link to="/agenda" className="underline">Voltar à agenda</Link></>}</p>
         </aside>
       </div>
-      {venda && <EncerrarFechamento eventoId={id} aberto={fechar} onClose={() => setFechar(false)} sugestaoProximo={leitura?.proximo_passo} temLink={!!(e?.crm?.deal_id || e?.crm?.lead_id)} />}
+      {venda && fechar && <EncerrarFechamento eventoId={id} aberto={fechar} onClose={() => setFechar(false)} sugestaoProximo={leitura?.proximo_passo} temLink={!!(e?.crm?.deal_id || e?.crm?.lead_id)} />}
     </div>
   );
 }

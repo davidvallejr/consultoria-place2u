@@ -44,7 +44,7 @@ export function slotsLivres(p: {
   const passo = p.passoMin ?? 30, antecedencia = p.antecedenciaMinH ?? 24;
   const minimo = new Date(p.agora).getTime() + antecedencia * 3600_000;
   // ponytail: buffer só DEPOIS do ocupado (sair de uma reunião e entrar em outra); o teste da spec exige 09:00–10:00 livre com ocupado às 10:00.
-  const buffer = p.tipo === "reuniao_cliente" ? BUFFER_REUNIAO_MIN * 60_000 : 0;
+  const buffer = p.tipo === "reuniao_cliente" || p.tipo === "fechamento" ? BUFFER_REUNIAO_MIN * 60_000 : 0;
   const ocupados = p.ocupados.map((o) => ({ a: new Date(o.inicio).getTime(), b: new Date(o.fim).getTime() + buffer }));
   const out: Intervalo[] = [];
   for (let dia = p.de; dia <= p.ate; dia = addDaysIso(dia, 1)) {
