@@ -31,7 +31,7 @@ export interface ClassificacaoValor { publicos: string[]; canais: string[]; tipo
 /** No formulário do treino/aula: marcar para quem é, canais, tipo e os erros/dúvidas que o conteúdo resolve. */
 export function Classificacao({ v, onChange, sugestoes }: { v: ClassificacaoValor; onChange: (v: ClassificacaoValor) => void; sugestoes: string[] }) {
   return (
-    <Field label="Classificação (para achar o conteúdo certo)" hint="Para quem é, canais (vazio = todos), tipo e os erros ou dúvidas que este conteúdo resolve — separe por vírgula.">
+    <Field label="Classificação (para achar o conteúdo certo)" hint="Para quem é = quem VÊ: só os setores marcados (vazio = todo o time; Cliente = pode ir para o cliente). Canais (vazio = todos), tipo e os erros ou dúvidas que resolve — separe por vírgula.">
       <div className="space-y-2">
         <div className="flex flex-wrap gap-1">{PUBLICOS.map((p) => <Chip key={p.id} on={v.publicos.includes(p.id)} onClick={() => onChange({ ...v, publicos: alterna(v.publicos, p.id) })}>{p.label}</Chip>)}</div>
         <div className="flex flex-wrap gap-1">{CANAIS_CONTEUDO.map((c) => <Chip key={c.value} on={v.canais.includes(c.value)} onClick={() => onChange({ ...v, canais: alterna(v.canais, c.value) })}>{c.label}</Chip>)}</div>

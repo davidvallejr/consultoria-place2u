@@ -2,37 +2,55 @@
  * Aulas e cursos (equipe): curso → módulos → aulas (cada aula é um treino da biblioteca, com o conteúdo em blocos).
  * Gestão (diretor/head) monta e publica; consultor vê e libera acesso avulso para os clientes dele.
  */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { PUBLICOS, equipeEdita, equipeVe } from "@place2u/domain";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import type { Viewer } from "../lib/auth.ts";
+import { pessoaDe, type Viewer } from "../lib/auth.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 
 export const cursosRoutes = new Hono();
 type Row = Record<string, any>;
 const ver = (v: Viewer) => { if (v.papel === "marketing" || v.papel === "cliente") throw new AppError(403, "Sem acesso."); };
-const gerir = (v: Viewer) => { if (!(v.isAdmin || v.papel === "head")) throw new AppError(403, "Só a gestão monta e publica cursos."); };
+/** quem monta o curso: a gestão, ou quem coordena um setor do curso (ou quem o criou). Sem curso (criar): gestão ou quem coordena algum setor. */
+async function gerir(v: Viewer, c?: Context) {
+  const p = pessoaDe(v);
+  if (p.gestao) return;
+  const prm = c?.req.param() as Record<string, string> | undefined;
+  const [k] = !prm ? [] : prm.id ? await sql<Row[]>`SELECT publicos, criado_por FROM cursos WHERE id = ${prm.id}`
+    : prm.mid ? await sql<Row[]>`SELECT k.publicos, k.criado_por FROM curso_modulos m JOIN cursos k ON k.id = m.curso_id WHERE m.id = ${prm.mid}`
+    : prm.aid ? await sql<Row[]>`SELECT k.publicos, k.criado_por FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN cursos k ON k.id = m.curso_id WHERE a.id = ${prm.aid}` : [];
+  if (!c ? p.coordena.length > 0 : k && equipeEdita(k.publicos, p, k.criado_por === v.userId)) return;
+  throw new AppError(403, "Este conteúdo é de outro setor: quem coordena o setor (ou a gestão) monta e edita.");
+}
 const toque = (id: string) => sql`UPDATE cursos SET atualizado_em = now() WHERE id = ${id}`;
 
 cursosRoutes.get("/", async (c) => {
-  ver(c.get("viewer"));
-  return c.json({ items: await sql<Row[]>`SELECT k.*, (SELECT count(*)::int FROM curso_modulos m WHERE m.curso_id = k.id) AS modulos,
+  const v = c.get("viewer"); ver(v);
+  const p = pessoaDe(v);
+  // cada um vê os cursos do(s) setor(es) dele; pode_editar diz se monta este curso
+  const todos = await sql<Row[]>`SELECT k.*, (SELECT count(*)::int FROM curso_modulos m WHERE m.curso_id = k.id) AS modulos,
     (SELECT count(*)::int FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id WHERE m.curso_id = k.id) AS aulas,
-    (SELECT count(*)::int FROM curso_acessos x WHERE x.curso_id = k.id) AS avulsos FROM cursos k ORDER BY k.ordem, k.criado_em` });
+    (SELECT count(*)::int FROM curso_acessos x WHERE x.curso_id = k.id) AS avulsos FROM cursos k ORDER BY k.ordem, k.criado_em`;
+  return c.json({ items: todos.filter((k) => equipeVe(k.publicos, p)).map((k) => ({ ...k, pode_editar: equipeEdita(k.publicos, p, k.criado_por === v.userId) })), pode_criar: p.gestao || p.coordena.length > 0 });
 });
 cursosRoutes.post("/", async (c) => {
-  const v = c.get("viewer"); gerir(v);
+  const v = c.get("viewer"); await gerir(v);
   const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160) }));
-  const [k] = await sql<Row[]>`INSERT INTO cursos (titulo, criado_por) VALUES (${b.titulo}, ${v.userId}) RETURNING id`;
+  // quem coordena cria já no(s) setor(es) dele; a gestão cria para todo o time
+  const [k] = await sql<Row[]>`INSERT INTO cursos (titulo, criado_por, publicos) VALUES (${b.titulo}, ${v.userId}, ${pessoaDe(v).gestao ? [] : pessoaDe(v).coordena}) RETURNING id`;
   await sql`INSERT INTO curso_modulos (curso_id, titulo) VALUES (${k.id}, 'Módulo 1')`;
   return c.json(k, 201);
 });
+/** produtos dos clientes (para limitar um curso a quem tem certo produto, ex.: gestão empresarial) */
+cursosRoutes.get("/produtos", async (c) => { ver(c.get("viewer")); return c.json({ items: (await sql<{ p: string }[]>`SELECT DISTINCT unnest(produtos) AS p FROM clientes WHERE produtos IS NOT NULL ORDER BY 1`).map((r) => r.p) }); });
 cursosRoutes.get("/:id", async (c) => {
-  ver(c.get("viewer"));
+  const v = c.get("viewer"); ver(v);
   const [k] = await sql<Row[]>`SELECT * FROM cursos WHERE id = ${c.req.param("id")}`;
-  if (!k) throw notFound("Curso não encontrado.");
+  if (!k || !equipeVe(k.publicos, pessoaDe(v))) throw notFound("Curso não encontrado.");
+  k.pode_editar = equipeEdita(k.publicos, pessoaDe(v), k.criado_por === v.userId);
   const modulos = await sql<Row[]>`SELECT id, titulo, ordem FROM curso_modulos WHERE curso_id = ${k.id} ORDER BY ordem, titulo`;
   const aulas = modulos.length ? await sql<Row[]>`SELECT a.id, a.modulo_id, a.ordem, a.treino_id, t.titulo, t.tipo, jsonb_array_length(t.blocos) AS n_blocos,
       EXISTS (SELECT 1 FROM jsonb_array_elements(t.blocos) b WHERE b->>'tipo' IN ('video','link')) AS tem_video
@@ -41,21 +59,25 @@ cursosRoutes.get("/:id", async (c) => {
   return c.json({ ...k, modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id) })), acessos });
 });
 cursosRoutes.patch("/:id", async (c) => {
-  gerir(c.get("viewer"));
-  const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160).optional(), descricao: z.string().trim().max(2000).nullable().optional(), publicado: z.boolean().optional(), incluso_no_contrato: z.boolean().optional(), capa_url: z.string().max(500).nullable().optional(), capa_vertical_url: z.string().max(500).nullable().optional(), secao: z.string().trim().max(80).nullable().optional() }));
+  await gerir(c.get("viewer"), c);
+  const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160).optional(), descricao: z.string().trim().max(2000).nullable().optional(), publicado: z.boolean().optional(), incluso_no_contrato: z.boolean().optional(), capa_url: z.string().max(500).nullable().optional(), capa_vertical_url: z.string().max(500).nullable().optional(), secao: z.string().trim().max(80).nullable().optional(),
+    publicos: z.array(z.enum(PUBLICOS.map((x) => x.id) as [string, ...string[]])).max(10).optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(30).optional() }));
+  // quem coordena só põe o curso em setor que coordena (e não pode deixá-lo "de todo o time", que é da gestão)
+  const p = pessoaDe(c.get("viewer"));
+  if (b.publicos && !p.gestao) { const eq = b.publicos.filter((x) => x !== "cliente"); if (!eq.length || eq.some((x) => !p.coordena.includes(x))) throw new AppError(403, "Escolha só setores que você coordena (pelo menos um)."); }
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const [k] = await sql<Row[]>`UPDATE cursos SET ${sql({ ...b, atualizado_em: sql`now()` } as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
   if (!k) throw notFound("Curso não encontrado.");
   return c.json({ ok: true });
 });
 cursosRoutes.delete("/:id", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   await sql`DELETE FROM cursos WHERE id = ${c.req.param("id")}`;
   return c.json({ ok: true });
 });
 /** Capa do curso (imagem). */
 cursosRoutes.post("/:id/capa", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   const id = c.req.param("id");
   const r = await salvarArquivo((await c.req.formData()).get("arquivo"), "cursos", id);
   if (r.tipo !== "imagem") throw new AppError(422, "A capa precisa ser uma imagem.");
@@ -67,7 +89,7 @@ cursosRoutes.post("/:id/capa", async (c) => {
 
 // ── módulos e aulas
 cursosRoutes.post("/:id/modulos", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   const b = await body(c, z.object({ titulo: z.string().trim().min(1).max(160) }));
   const id = c.req.param("id");
   const [m] = await sql<Row[]>`INSERT INTO curso_modulos (curso_id, titulo, ordem) VALUES (${id}, ${b.titulo}, (SELECT coalesce(max(ordem), -1) + 1 FROM curso_modulos WHERE curso_id = ${id})) RETURNING id`;
@@ -75,19 +97,19 @@ cursosRoutes.post("/:id/modulos", async (c) => {
   return c.json(m, 201);
 });
 cursosRoutes.patch("/modulos/:mid", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   const b = await body(c, z.object({ titulo: z.string().trim().min(1).max(160) }));
   await sql`UPDATE curso_modulos SET titulo = ${b.titulo} WHERE id = ${c.req.param("mid")}`;
   return c.json({ ok: true });
 });
 cursosRoutes.delete("/modulos/:mid", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   await sql`DELETE FROM curso_modulos WHERE id = ${c.req.param("mid")}`;
   return c.json({ ok: true });
 });
 /** Ordem dos módulos do curso ou das aulas de um módulo (lista de ids na ordem nova). */
 cursosRoutes.put("/:id/ordem", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   const b = await body(c, z.object({ modulos: z.array(z.string().uuid()).max(100).optional(), aulas: z.array(z.string().uuid()).max(300).optional() }));
   await sql.begin(async (tx) => {
     for (const [i, id] of (b.modulos ?? []).entries()) await tx`UPDATE curso_modulos SET ordem = ${i} WHERE id = ${id} AND curso_id = ${c.req.param("id")}`;
@@ -97,7 +119,7 @@ cursosRoutes.put("/:id/ordem", async (c) => {
 });
 /** Nova aula: um treino da biblioteca ou um treino novo (só o título; o conteúdo se monta no editor de blocos). */
 cursosRoutes.post("/modulos/:mid/aulas", async (c) => {
-  const v = c.get("viewer"); gerir(v);
+  const v = c.get("viewer"); await gerir(v, c);
   const b = await body(c, z.object({ treino_id: z.string().max(80).optional(), titulo: z.string().trim().min(2).max(160).optional() }));
   const mid = c.req.param("mid");
   let treino = b.treino_id;
@@ -111,7 +133,7 @@ cursosRoutes.post("/modulos/:mid/aulas", async (c) => {
   return c.json(a, 201);
 });
 cursosRoutes.delete("/aulas/:aid", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   await sql`DELETE FROM curso_aulas WHERE id = ${c.req.param("aid")}`; // o treino continua na biblioteca
   return c.json({ ok: true });
 });
@@ -125,7 +147,7 @@ cursosRoutes.post("/:id/acessos", async (c) => {
   return c.json({ ok: true }, 201);
 });
 cursosRoutes.delete("/:id/acessos/:cliente", async (c) => {
-  gerir(c.get("viewer"));
+  await gerir(c.get("viewer"), c);
   await sql`DELETE FROM curso_acessos WHERE curso_id = ${c.req.param("id")} AND cliente_id = ${c.req.param("cliente")}`;
   return c.json({ ok: true });
 });

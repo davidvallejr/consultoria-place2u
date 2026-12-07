@@ -5,7 +5,7 @@ export type Papel = "admin" | "head" | "especialista" | "marketing" | "cliente";
 /** diretor e head: veem e editam a agenda de todo mundo */
 export const agendaDeTodos = (me?: { papel: Papel } | null) => me?.papel === "admin" || me?.papel === "head";
 export const PAPEL_TXT: Record<Papel, string> = { admin: "Diretor executivo", head: "Head operacional", especialista: "Consultor / analista", marketing: "Analista de marketing", cliente: "Cliente" };
-export interface Me { id: string; email: string; nome: string; papel: Papel; especialistaId: string | null; clienteId: string | null; isAdmin: boolean }
+export interface Me { id: string; email: string; nome: string; papel: Papel; especialistaId: string | null; clienteId: string | null; isAdmin: boolean; setores?: string[]; coordena?: string[] }
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/me"), staleTime: 5 * 60_000, retry: false });

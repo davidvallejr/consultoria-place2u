@@ -45,3 +45,29 @@ describe("do zero × já vende", () => {
     expect(serveMomento({ fase: null }, "zero")).toBe(true);
   });
 });
+
+import { clienteVeConteudo, equipeEdita, equipeVe } from "./cursos.ts";
+describe("acesso ao conteúdo por setor", () => {
+  const consultor = { gestao: false, setores: ["consultor"], coordena: [] };
+  const finLider = { gestao: false, setores: ["financeiro"], coordena: ["financeiro"] };
+  const admin = { gestao: true, setores: [], coordena: [] };
+  it("quem vê", () => {
+    expect(equipeVe([], consultor)).toBe(true);
+    expect(equipeVe(["financeiro"], consultor)).toBe(false);
+    expect(equipeVe(["financeiro", "cliente"], finLider)).toBe(true);
+    expect(equipeVe(["cliente"], consultor)).toBe(true);
+    expect(equipeVe(["financeiro"], admin)).toBe(true);
+  });
+  it("quem constrói", () => {
+    expect(equipeEdita(["financeiro"], finLider)).toBe(true);
+    expect(equipeEdita(["consultor"], finLider)).toBe(false);
+    expect(equipeEdita([], finLider)).toBe(false);
+    expect(equipeEdita([], consultor, true)).toBe(true);
+  });
+  it("cliente: só conteúdo de cliente e do produto dele", () => {
+    expect(clienteVeConteudo({ publicos: [] }, [])).toBe(true);
+    expect(clienteVeConteudo({ publicos: ["financeiro"] }, [])).toBe(false);
+    expect(clienteVeConteudo({ publicos: ["financeiro", "cliente"], produtos: ["Gestão empresarial"] }, ["Consultoria Shopee"])).toBe(false);
+    expect(clienteVeConteudo({ publicos: ["financeiro", "cliente"], produtos: ["Gestão empresarial"] }, ["Gestão empresarial"])).toBe(true);
+  });
+});

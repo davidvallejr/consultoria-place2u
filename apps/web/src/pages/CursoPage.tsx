@@ -8,16 +8,17 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowDown, ArrowLeft, ArrowUp, Film, GraduationCap, ImagePlus, Plus, Trash2, X } from "lucide-react";
-import { conteudoServe, type FiltroConteudo } from "@place2u/domain";
+import { PUBLICOS, conteudoServe, type FiltroConteudo } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Badge, Button, Card, Dialog, Field, Input, LoadError, Spinner, Switch, Textarea } from "@/components/ui";
 import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
+import { cn } from "@/lib/cn";
 import { FiltrosConteudo } from "@/components/FiltrosConteudo";
 import type { Treino } from "@/pages/TreinosPage";
 
 interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean }
-interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
+interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicos?: string[]; produtos?: string[]; pode_editar?: boolean; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
 
 export default function CursoPage() {
   const { id = "" } = useParams();
@@ -25,7 +26,10 @@ export default function CursoPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["curso", id], queryFn: () => api.get<Curso>(`/api/cursos/${id}`) });
-  const gestao = !!me.data && (me.data.isAdmin || me.data.papel === "head");
+  // monta o curso: a gestão ou quem coordena o setor dele (o servidor diz em pode_editar)
+  const gestao = !!q.data?.pode_editar;
+  const ehGestao = !!me.data && (me.data.isAdmin || me.data.papel === "head");
+  const produtos = useQuery({ queryKey: ["produtos-clientes"], enabled: gestao, queryFn: () => api.get<{ items: string[] }>("/api/cursos/produtos") });
   const [desc, setDesc] = useState<string | null>(null);
   const [titulo, setTitulo] = useState<string | null>(null);
   const [addEm, setAddEm] = useState<string | null>(null); // módulo recebendo aula
@@ -65,6 +69,12 @@ export default function CursoPage() {
                     {k.capa_vertical_url ? <img src={k.capa_vertical_url} alt="" className="aspect-[2/3] w-full object-cover" /> : <span className="flex aspect-[2/3] items-center justify-center p-1 text-center text-[10px] text-ink-muted">{poster.isPending ? "enviando…" : "pôster 2:3"}</span>}
                     <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) poster.mutate(f); }} />
                   </label>
+                  <Field label="Quem vê" hint="Setores da equipe (vazio = todo o time) e Cliente (vai para a área do cliente). Ex.: financeiro → Financeiro + Cliente.">
+                    <div className="flex flex-wrap gap-1">{PUBLICOS.filter((x) => ehGestao || x.id === "cliente" || (me.data?.coordena ?? []).includes(x.id)).map((x) => { const on = (k.publicos ?? []).includes(x.id); return <button key={x.id} type="button" onClick={() => patch.mutate({ publicos: on ? (k.publicos ?? []).filter((y) => y !== x.id) : [...(k.publicos ?? []), x.id] })} className={cn("chip h-8 px-3 text-xs", on && "chip-on")}>{x.label}</button>; })}</div>
+                  </Field>
+                  {(!(k.publicos ?? []).length || (k.publicos ?? []).includes("cliente")) && <Field label="Só clientes com o produto" hint="Vazio = todo cliente com contrato. Ex.: só quem tem gestão empresarial.">
+                    <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">{(produtos.data?.items ?? []).map((x) => { const on = (k.produtos ?? []).includes(x); return <button key={x} type="button" onClick={() => patch.mutate({ produtos: on ? (k.produtos ?? []).filter((y) => y !== x) : [...(k.produtos ?? []), x] })} className={cn("chip h-7 px-2 text-[11px]", on && "chip-on")}>{x}</button>; })}</div>
+                  </Field>}
                   <Field label="Seção na escola" hint="Agrupa os cursos na área do cliente, como na Kiwify (ex.: A Rota do Sucesso do E-commerce)."><Input defaultValue={k.secao ?? ""} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (k.secao ?? "")) patch.mutate({ secao: v || null }); }} className="h-9 w-72" /></Field>
                 </div>
               )}

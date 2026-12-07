@@ -17,11 +17,12 @@ export default function CursosPage() {
   const q = useQuery({ queryKey: ["cursos"], queryFn: () => api.get<{ items: CursoResumo[] }>("/api/cursos") });
   const [titulo, setTitulo] = useState("");
   const gestao = !!me.data && (me.data.isAdmin || me.data.papel === "head");
+  const podeCriar = gestao || (me.data?.coordena?.length ?? 0) > 0;
   const criar = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/cursos", { titulo: titulo.trim() }), onSuccess: (r) => nav(`/cursos/${r.id}`), onError: (e) => toast.error((e as Error).message) });
   return (
     <div className="page py-6">
       <PageHeader title="Aulas e cursos" subtitle="Cursos montados com os treinos da biblioteca: vídeo com capa, passo a passo e checklist. Publicado e incluso, todo cliente com contrato ativo vê; ou libere avulso (a venda)."
-        actions={gestao && <div className="flex gap-2"><Input value={titulo} onChange={(e) => setTitulo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && titulo.trim().length > 1 && criar.mutate()} placeholder="Nome do novo curso" className="h-10 w-56" /><Button loading={criar.isPending} disabled={titulo.trim().length < 2} onClick={() => criar.mutate()}><Plus className="h-4 w-4" />Criar curso</Button></div>} />
+        actions={podeCriar && <div className="flex gap-2"><Input value={titulo} onChange={(e) => setTitulo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && titulo.trim().length > 1 && criar.mutate()} placeholder="Nome do novo curso" className="h-10 w-56" /><Button loading={criar.isPending} disabled={titulo.trim().length < 2} onClick={() => criar.mutate()}><Plus className="h-4 w-4" />Criar curso</Button></div>} />
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : !q.data.items.length ? <Empty icon={GraduationCap} title="Nenhum curso ainda">Crie o primeiro curso e monte os módulos com os treinos da biblioteca.</Empty> : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {q.data.items.map((k) => (

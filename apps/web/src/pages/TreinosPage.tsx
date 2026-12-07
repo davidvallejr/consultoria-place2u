@@ -7,7 +7,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dumbbell, Link2, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
-import { ETAPAS_DO_MOMENTO, FAIXAS, FAIXA_TXT, FASES, FASE_TXT, MOMENTOS, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
+import { ETAPAS_DO_MOMENTO, SETORES, FAIXAS, FAIXA_TXT, FASES, FASE_TXT, MOMENTOS, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
 import { Classificacao, FiltrosConteudo } from "@/components/FiltrosConteudo";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -16,7 +16,7 @@ import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spi
 import { MidiaView, RESP_TXT, type Midia, type Resp } from "@/components/PlanoAcao";
 import { cn } from "@/lib/cn";
 
-export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number; fase: Fase | null; semana: number | null; nichos: string[] | null; ufs: string[] | null; faixas: FaixaFaturamento[] | null; fonte: string | null; blocos: Bloco[]; publicos: string[]; canais: string[]; tipo: string | null; erros: string[] }
+export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number; fase: Fase | null; semana: number | null; nichos: string[] | null; ufs: string[] | null; faixas: FaixaFaturamento[] | null; fonte: string | null; blocos: Bloco[]; publicos: string[]; canais: string[]; tipo: string | null; erros: string[]; pode_editar?: boolean }
 const VAZIO: Omit<Treino, "id" | "padrao" | "ativo" | "usos"> = { titulo: "", frente: null, descricao: "", passos: [], responsavel: "cliente", prazo_dias: 7, tema_id: null, canal: null, nivel: null, midias: [], fase: null, semana: null, nichos: null, ufs: null, faixas: null, fonte: null, blocos: [], publicos: [], canais: [], tipo: null, erros: [] };
 
 /** Seletor "aplicar a um cliente" (usado aqui e na ficha do cliente) */
@@ -42,6 +42,7 @@ export default function TreinosPage() {
   const [quem, setQuem] = useState<"" | "cliente" | "equipe">("");
   const [filtro, setFiltro] = useState<FiltroConteudo>({});
   const [momento, setMomento] = useState<"" | Momento>("");
+  const [playbook, setPlaybook] = useState("");
   const [avancado, setAvancado] = useState(false);
   const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
   const [aplicar, setAplicar] = useState<Treino | null>(null);
@@ -59,7 +60,7 @@ export default function TreinosPage() {
   const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<Midia>(`/api/treinos/${edit!.id}/midias`, fd); }, onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const colar = useMutation({ mutationFn: () => api.post<Midia>(`/api/treinos/${edit!.id}/midias`, { url: link.trim() }), onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); setLink(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const errosUsados = [...new Set((q.data?.items ?? []).flatMap((t) => t.erros ?? []))].sort();
-  const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!momento || serveMomento(t, momento)) && (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
+  const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!momento || serveMomento(t, momento)) && (!playbook || (t.publicos ?? []).includes(playbook)) && (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
   const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
   const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
@@ -72,6 +73,9 @@ export default function TreinosPage() {
             <button key={v} type="button" onClick={() => { setMomento(v as typeof momento); setFase(""); }} className={cn("h-10 rounded-full px-5 text-sm font-semibold transition", momento === v ? "bg-brand-600 text-white shadow-soft" : "text-ink-muted hover:text-ink")}>{n}</button>))}
           </div>
           <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar treino…" className="h-11 min-w-[200px] flex-1" />
+          {/* playbook do setor: o conteúdo de cada área (a gestão vê todos; cada pessoa, os setores dela) */}
+          {(() => { const meus = me.data?.isAdmin || me.data?.papel === "head" ? SETORES : SETORES.filter((s) => (me.data?.setores ?? []).includes(s.id) || (me.data?.coordena ?? []).includes(s.id));
+            return meus.length > 0 && <Select value={playbook} onChange={(e) => setPlaybook(e.target.value)} className="h-11 w-auto"><option value="">Todos os playbooks</option>{meus.map((s) => <option key={s.id} value={s.id}>Playbook · {s.label}</option>)}</Select>; })()}
           {(() => { const n = (frente ? 1 : 0) + (fase && !(momento && ETAPAS_DO_MOMENTO[momento].includes(fase as Fase)) ? 1 : 0) + (quem ? 1 : 0) + (filtro.publicos?.length ?? 0) + (filtro.canais?.length ?? 0) + (filtro.tipo ? 1 : 0) + (filtro.erro ? 1 : 0);
             return <Button variant={avancado || n ? "primary" : "outline"} onClick={() => setAvancado(!avancado)}><SlidersHorizontal className="h-4 w-4" />Filtros avançados{n ? ` (${n})` : ""}</Button>; })()}
         </div>
@@ -101,7 +105,7 @@ export default function TreinosPage() {
               <div className="flex items-start gap-2"><Dumbbell className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" /><h3 className="flex-1 font-semibold leading-tight">{t.titulo}</h3></div>
               <p className="line-clamp-2 text-xs text-ink-muted">{t.descricao}</p>
               <div className="flex flex-wrap gap-1 text-[11px]"><Badge>{t.frente ?? "Geral"}</Badge><Badge>{RESP_TXT[t.responsavel]}</Badge>{t.fase && <Badge tone="bg-brand-50 text-brand-900 ring-brand-300">{FASES.find((f) => f.id === t.fase)?.curto}{t.semana ? ` · sem. ${t.semana}` : ""}</Badge>}{t.tipo && <Badge tone="bg-violet-950/50 text-violet-300 ring-violet-900">{TIPOS_CONTEUDO.find((x) => x.id === t.tipo)?.label ?? t.tipo}</Badge>}{t.publicos?.map((p) => <Badge key={p}>{PUBLICOS.find((x) => x.id === p)?.label ?? p}</Badge>)}{t.nivel && <Badge>{t.nivel}</Badge>}{(t.canais?.length ? t.canais : t.canal ? [t.canal] : []).map((c) => <Badge key={c}>{c}</Badge>)}{t.erros?.map((x) => <Badge key={x} tone="bg-coral-950 text-coral-700 ring-coral-900">⚠ {x}</Badge>)}{t.nichos?.map((n) => <Badge key={n} tone="bg-sky-950/50 text-sky-300 ring-sky-900">{n}</Badge>)}{t.ufs?.map((u) => <Badge key={u} tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">{u}</Badge>)}{t.faixas?.map((x) => <Badge key={x} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{FAIXA_TXT[x].replace("/mês", "")}</Badge>)}<span className="ml-auto text-ink-soft">{t.passos.length} passos · {t.midias.length} mídias{t.usos ? ` · usado ${t.usos}×` : ""}</span></div>
-              <div className="mt-auto flex gap-2 pt-1"><Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar a um cliente</Button>{me.data?.papel !== "marketing" && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
+              <div className="mt-auto flex gap-2 pt-1"><Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar a um cliente</Button>{me.data?.papel !== "marketing" && t.pode_editar !== false && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
             </article>
           ))}
           {!itens.length && <p className="col-span-full p-8 text-center text-sm text-ink-muted">Nenhum treino aqui.</p>}

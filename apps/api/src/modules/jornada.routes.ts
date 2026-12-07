@@ -1,10 +1,10 @@
 /** Jornada do cliente (consultor monta), escola (gestão personaliza) e certificado (emitir e verificar). */
 import { Hono } from "hono";
 import { z } from "zod";
-import { jornada as J } from "@place2u/domain";
+import { equipeVe, jornada as J } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import type { Viewer } from "../lib/auth.ts";
+import { pessoaDe, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
@@ -54,9 +54,11 @@ jornadaRoutes.get("/contrato/:id/reunioes", async (c) => {
 });
 /** todas as aulas da biblioteca (para fixar na jornada), com o curso, o módulo e a classificação do treino */
 jornadaRoutes.get("/aulas", async (c) => {
-  if (c.get("viewer").papel === "marketing") throw new AppError(403, "Sem acesso.");
-  return c.json({ items: await sql`SELECT a.id, k.id AS curso_id, k.titulo AS curso, k.publicado, m.titulo AS modulo, t.titulo, t.fase, t.publicos, t.canais, t.tipo, t.erros
-    FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN cursos k ON k.id = m.curso_id JOIN treinos t ON t.id = a.treino_id ORDER BY k.ordem, k.titulo, m.ordem, a.ordem` });
+  const v = c.get("viewer");
+  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  const items = await sql`SELECT a.id, k.id AS curso_id, k.titulo AS curso, k.publicado, k.publicos AS curso_publicos, m.titulo AS modulo, t.titulo, t.fase, t.publicos, t.canais, t.tipo, t.erros
+    FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN cursos k ON k.id = m.curso_id JOIN treinos t ON t.id = a.treino_id ORDER BY k.ordem, k.titulo, m.ordem, a.ordem`;
+  return c.json({ items: items.filter((a) => equipeVe(a.curso_publicos, pessoaDe(v))) });
 });
 jornadaRoutes.post("/contrato/:id/certificado", async (c) => {
   const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));

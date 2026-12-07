@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { DIAS_SEMANA, TIPOS_EVENTO } from "@place2u/domain";
+import { DIAS_SEMANA, SETORES, TIPOS_EVENTO } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { hashPassword, requireAdmin } from "../lib/auth.ts";
@@ -13,7 +13,7 @@ const faixa = z.object({ ini: hhmm, fim: hhmm, tipos: z.array(z.enum(TIPOS_EVENT
   .refine((f) => f.ini < f.fim, "a faixa precisa terminar depois de começar");
 export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => [d, z.array(faixa).max(6).optional()])) as Record<(typeof DIAS_SEMANA)[number], z.ZodOptional<z.ZodArray<typeof faixa>>>);
 
-const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, u.papel, e.cargo, e.area, e.capacidade, e.responde_a, (e.google_oauth IS NOT NULL) AS google_conectado,
+const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, u.papel, u.setores, u.coordena, e.cargo, e.area, e.capacidade, e.responde_a, (e.google_oauth IS NOT NULL) AS google_conectado,
   (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS clientes_ativos`;
 /** cargos como no CRM (app.place2u.com.br → Gestão → Usuários) */
 export const CARGOS = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Consultor", "Analista", "Closer"] as const;
@@ -49,6 +49,9 @@ const criar = z.object({
   responde_a: z.string().uuid().nullable().optional(),
   /** papel no painel (quem tem login): admin = diretor executivo, head = head operacional, especialista = consultor/analista, marketing */
   papel: z.enum(["admin", "head", "especialista", "marketing"]).optional(),
+  /** conteúdo por setor: setores que a pessoa vê e os que coordena (constrói o playbook) — só quem tem login */
+  setores: z.array(z.enum(SETORES.map((s) => s.id) as [string, ...string[]])).max(10).optional(),
+  coordena: z.array(z.enum(SETORES.map((s) => s.id) as [string, ...string[]])).max(10).optional(),
   /** senha de acesso ao painel (cria o usuário com papel especialista; o login é o próprio e-mail do Google) */
   senha: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200).optional(),
 });
@@ -80,7 +83,8 @@ especialistasRoutes.patch("/:id", async (c) => {
   const [antes] = await sql`SELECT * FROM especialistas WHERE id = ${id}`;
   if (!antes) throw notFound("Especialista não encontrado.");
   await sql.begin(async (tx) => {
-    const { senha, janelas, papel, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
+    const { senha, janelas, papel, setores, coordena, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
+    if ((setores || coordena) && antes.usuario_id) await tx`UPDATE usuarios SET ${tx({ ...(setores ? { setores } : {}), ...(coordena ? { coordena } : {}) })} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;
     const campos: Record<string, unknown> = { ...resto };
     if (papel && antes.usuario_id) await tx`UPDATE usuarios SET papel = ${papel} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;
     if (janelas) campos.janelas = tx.json(janelas as never);

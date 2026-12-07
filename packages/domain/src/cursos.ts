@@ -13,8 +13,29 @@ export function progressoCurso(aulas: string[], concluidas: Iterable<string>) {
 /** Para quem é o conteúdo (grupos de seleção da biblioteca). */
 export const PUBLICOS = [
   { id: "atendimento", label: "Atendimento" }, { id: "sucesso", label: "Sucesso do cliente" }, { id: "consultor", label: "Consultor" },
-  { id: "consultor_consultoria", label: "Consultor de consultoria" }, { id: "especialista", label: "Especialista" }, { id: "cliente", label: "Cliente" },
+  { id: "consultor_consultoria", label: "Consultor de consultoria" }, { id: "especialista", label: "Especialista" },
+  { id: "financeiro", label: "Financeiro" }, { id: "comercial", label: "Comercial" }, { id: "marketing", label: "Marketing" }, { id: "cliente", label: "Cliente" },
 ] as const;
+/** setores da equipe (os públicos menos "cliente"): cada pessoa vê o conteúdo dos setores dela e constrói o dos setores que coordena */
+export const SETORES = PUBLICOS.filter((p) => p.id !== "cliente");
+
+/**
+ * Acesso ao conteúdo pela lista "para quem" (publicos). Vazio = todo o time. O admin (e a gestão) vê tudo.
+ * Ex.: conteúdo financeiro = ["financeiro"] → só o setor financeiro; ["financeiro","cliente"] + produto → também o cliente daquele produto.
+ */
+export interface Pessoa { gestao: boolean; setores: string[]; coordena: string[] }
+const daEquipe = (publicos: string[] | null | undefined) => (publicos ?? []).filter((x) => x !== "cliente");
+/** só os setores da equipe restringem ("cliente" sozinho = conteúdo de cliente, que todo o time vê para poder entregar) */
+export const equipeVe = (publicos: string[] | null | undefined, p: Pessoa) => {
+  const eq = daEquipe(publicos);
+  return p.gestao || !eq.length || eq.some((x) => p.setores.includes(x) || p.coordena.includes(x));
+};
+/** constrói/edita: gestão; ou quem coordena um dos setores do conteúdo; conteúdo de todo o time, só a gestão (ou quem criou) */
+export const equipeEdita = (publicos: string[] | null | undefined, p: Pessoa, criouEu = false) =>
+  p.gestao || criouEu || daEquipe(publicos).some((x) => p.coordena.includes(x));
+/** o cliente só recebe curso que é para cliente (vazio ou com "cliente") e, se o curso pede produto, só quem tem o produto */
+export const clienteVeConteudo = (c: { publicos?: string[] | null; produtos?: string[] | null }, produtosDoCliente: string[] | null | undefined) =>
+  (!c.publicos?.length || c.publicos.includes("cliente")) && (!c.produtos?.length || c.produtos.some((x) => (produtosDoCliente ?? []).includes(x)));
 export type Publico = (typeof PUBLICOS)[number]["id"];
 export const TIPOS_CONTEUDO = [
   { id: "aula", label: "Aula" }, { id: "processo", label: "Processo (passo a passo)" }, { id: "duvida", label: "Dúvida frequente" },
