@@ -1,0 +1,175 @@
+/**
+ * Editor do curso (gestão): capa, descrição, publicar/incluso no contrato, módulos e aulas. Aula = treino da biblioteca;
+ * o conteúdo (vídeo com capa, transcrição → passo a passo, checklist) se edita aqui mesmo, no editor de blocos.
+ * Acesso avulso: libera o curso para um cliente (a "venda", sem gateway).
+ */
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowDown, ArrowLeft, ArrowUp, Film, GraduationCap, ImagePlus, Plus, Trash2, X } from "lucide-react";
+import { conteudoServe, type FiltroConteudo } from "@place2u/domain";
+import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
+import { Badge, Button, Card, Dialog, Field, Input, LoadError, Spinner, Switch, Textarea } from "@/components/ui";
+import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
+import { FiltrosConteudo } from "@/components/FiltrosConteudo";
+import type { Treino } from "@/pages/TreinosPage";
+
+interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean }
+interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
+
+export default function CursoPage() {
+  const { id = "" } = useParams();
+  const me = useMe();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["curso", id], queryFn: () => api.get<Curso>(`/api/cursos/${id}`) });
+  const gestao = !!me.data && (me.data.isAdmin || me.data.papel === "head");
+  const [desc, setDesc] = useState<string | null>(null);
+  const [titulo, setTitulo] = useState<string | null>(null);
+  const [addEm, setAddEm] = useState<string | null>(null); // módulo recebendo aula
+  const [aulaAberta, setAulaAberta] = useState<string | null>(null); // treino_id
+  const inval = () => { qc.invalidateQueries({ queryKey: ["curso", id] }); qc.invalidateQueries({ queryKey: ["cursos"] }); };
+  const erro = (e: unknown) => toast.error((e as Error).message);
+  const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/cursos/${id}`, b), onSuccess: inval, onError: erro });
+  const capa = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post(`/api/cursos/${id}/capa`, fd); }, onSuccess: inval, onError: erro });
+  const novoModulo = useMutation({ mutationFn: () => api.post(`/api/cursos/${id}/modulos`, { titulo: `Módulo ${(q.data?.modulos.length ?? 0) + 1}` }), onSuccess: inval, onError: erro });
+  const renomear = useMutation({ mutationFn: (x: { mid: string; titulo: string }) => api.patch(`/api/cursos/modulos/${x.mid}`, { titulo: x.titulo }), onSuccess: inval, onError: erro });
+  const tirarModulo = useMutation({ mutationFn: (mid: string) => api.del(`/api/cursos/modulos/${mid}`), onSuccess: inval, onError: erro });
+  const ordem = useMutation({ mutationFn: (b: { modulos?: string[]; aulas?: string[] }) => api.put(`/api/cursos/${id}/ordem`, b), onSuccess: inval, onError: erro });
+  const tirarAula = useMutation({ mutationFn: (aid: string) => api.del(`/api/cursos/aulas/${aid}`), onSuccess: inval, onError: erro });
+  const apagar = useMutation({ mutationFn: () => api.del(`/api/cursos/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ["cursos"] }); nav("/cursos"); }, onError: erro });
+  if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
+  if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
+  const k = q.data;
+  const mover = <T extends { id: string }>(xs: T[], i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= xs.length) return null; const n = xs.map((x) => x.id); [n[i], n[j]] = [n[j]!, n[i]!]; return n; };
+  return (
+    <div className="page py-6">
+      <Link to="/cursos" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Aulas e cursos</Link>
+      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+        <div className="space-y-4">
+          <Card className="overflow-hidden">
+            <label className={gestao ? "group relative block cursor-pointer" : "block"}>
+              {k.capa_url ? <img src={k.capa_url} alt="" className="aspect-[3/1] w-full object-cover" /> : <div className="flex aspect-[3/1] w-full items-center justify-center bg-canvas"><GraduationCap className="h-10 w-10 text-ink-soft" /></div>}
+              {gestao && <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white"><ImagePlus className="h-3.5 w-3.5" />{capa.isPending ? "enviando…" : k.capa_url ? "Trocar capa" : "Colocar capa"}</span>}
+              {gestao && <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) capa.mutate(f); }} />}
+            </label>
+            <div className="space-y-3 p-5">
+              {gestao ? <Input value={titulo ?? k.titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={() => { if (titulo && titulo.trim() !== k.titulo) patch.mutate({ titulo: titulo.trim() }); }} className="h-11 border-transparent bg-transparent px-0 text-2xl font-bold hover:border-line" /> : <h1 className="text-2xl font-bold">{k.titulo}</h1>}
+              {gestao ? <Textarea value={desc ?? k.descricao ?? ""} onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null && desc !== (k.descricao ?? "")) patch.mutate({ descricao: desc || null }); }} placeholder="Para quem é o curso e o que a pessoa sai sabendo fazer." className="min-h-[60px]" /> : k.descricao && <p className="text-sm text-ink-muted">{k.descricao}</p>}
+            </div>
+          </Card>
+          {k.modulos.map((m, mi) => (
+            <Card key={m.id} className="p-4">
+              <div className="mb-2 flex items-center gap-2">
+                {gestao ? <Input defaultValue={m.titulo} onBlur={(e) => { const t = e.target.value.trim(); if (t && t !== m.titulo) renomear.mutate({ mid: m.id, titulo: t }); }} className="h-9 flex-1 border-transparent bg-transparent px-1 font-semibold hover:border-line" /> : <h2 className="flex-1 font-semibold">{m.titulo}</h2>}
+                <span className="text-xs text-ink-soft">{m.aulas.length} aulas</span>
+                {gestao && <>
+                  <button type="button" aria-label="Subir módulo" onClick={() => { const n = mover(k.modulos, mi, -1); if (n) ordem.mutate({ modulos: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowUp className="h-4 w-4" /></button>
+                  <button type="button" aria-label="Descer módulo" onClick={() => { const n = mover(k.modulos, mi, 1); if (n) ordem.mutate({ modulos: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowDown className="h-4 w-4" /></button>
+                  <button type="button" aria-label="Apagar módulo" onClick={() => { if (confirm(`Apagar o módulo "${m.titulo}"? As aulas continuam na biblioteca.`)) tirarModulo.mutate(m.id); }} className="rounded p-1 text-ink-soft hover:bg-canvas hover:text-coral-600"><Trash2 className="h-4 w-4" /></button>
+                </>}
+              </div>
+              <ol className="space-y-1">
+                {m.aulas.map((a, ai) => (
+                  <li key={a.id} className="group flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+                    <span className="w-5 text-xs text-ink-soft">{ai + 1}</span>
+                    <button type="button" onClick={() => setAulaAberta(a.treino_id)} className="flex-1 text-left text-sm font-medium hover:text-brand-800 hover:underline">{a.titulo}</button>
+                    {a.tem_video && <Film className="h-3.5 w-3.5 text-ink-soft" />}
+                    <span className="text-[11px] text-ink-soft">{a.n_blocos} blocos</span>
+                    {gestao && <span className="flex opacity-40 transition group-hover:opacity-100">
+                      <button type="button" aria-label="Subir aula" onClick={() => { const n = mover(m.aulas, ai, -1); if (n) ordem.mutate({ aulas: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowUp className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Descer aula" onClick={() => { const n = mover(m.aulas, ai, 1); if (n) ordem.mutate({ aulas: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowDown className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="Tirar do curso" onClick={() => tirarAula.mutate(a.id)} className="rounded p-1 hover:bg-canvas hover:text-coral-600"><X className="h-3.5 w-3.5" /></button>
+                    </span>}
+                  </li>
+                ))}
+                {!m.aulas.length && <li className="text-sm text-ink-muted">Sem aulas ainda.</li>}
+              </ol>
+              {gestao && <Button size="sm" variant="outline" className="mt-2" onClick={() => setAddEm(m.id)}><Plus className="h-4 w-4" />Adicionar aula</Button>}
+            </Card>
+          ))}
+          {gestao && <Button variant="outline" loading={novoModulo.isPending} onClick={() => novoModulo.mutate()}><Plus className="h-4 w-4" />Novo módulo</Button>}
+        </div>
+        <div className="space-y-4">
+          <Card className="space-y-3 p-5">
+            <h2 className="font-semibold">Publicação</h2>
+            <Switch checked={k.publicado} disabled={!gestao} onChange={(v) => patch.mutate({ publicado: v })} label="Publicado" description="Rascunho não aparece para nenhum cliente." />
+            <Switch checked={k.incluso_no_contrato} disabled={!gestao} onChange={(v) => patch.mutate({ incluso_no_contrato: v })} label="Incluso no contrato" description="Todo cliente com contrato ativo vê. Desligado, só quem for liberado avulso." />
+            {gestao && <button type="button" onClick={() => { if (confirm(`Apagar o curso "${k.titulo}"? As aulas continuam na biblioteca.`)) apagar.mutate(); }} className="text-xs text-coral-600 underline">apagar curso</button>}
+          </Card>
+          <AcessosCard curso={k} podeTirar={gestao} onMudou={inval} />
+        </div>
+      </div>
+      <AdicionarAula moduloId={addEm} onClose={() => setAddEm(null)} onFeito={(treinoId) => { setAddEm(null); inval(); if (treinoId) setAulaAberta(treinoId); }} />
+      <AulaEditor treinoId={aulaAberta} onClose={() => { setAulaAberta(null); inval(); }} podeEditar={gestao} />
+    </div>
+  );
+}
+
+/** Escolher um treino da biblioteca (com os filtros de público, canal, tipo e erro) ou criar uma aula nova. */
+function AdicionarAula({ moduloId, onClose, onFeito }: { moduloId: string | null; onClose: () => void; onFeito: (treinoId: string | null) => void }) {
+  const [filtro, setFiltro] = useState<FiltroConteudo>({});
+  const [nova, setNova] = useState("");
+  const qc = useQueryClient();
+  const treinos = useQuery({ queryKey: ["treinos"], enabled: !!moduloId, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
+  const add = useMutation({ mutationFn: (b: { treino_id?: string; titulo?: string }) => api.post<{ treino_id: string }>(`/api/cursos/modulos/${moduloId}/aulas`, b), onSuccess: async (r, b) => { toast.success("Aula adicionada."); setNova(""); if (b.titulo) await qc.invalidateQueries({ queryKey: ["treinos"] }); onFeito(b.titulo ? r.treino_id : null); }, onError: (e) => toast.error((e as Error).message) });
+  const itens = (treinos.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).slice(0, 60);
+  const erros = [...new Set((treinos.data?.items ?? []).flatMap((t) => t.erros ?? []))].sort();
+  return (
+    <Dialog open={!!moduloId} onOpenChange={(v) => !v && onClose()} size="lg" title="Adicionar aula" description="Crie uma aula nova (o conteúdo você monta em seguida) ou escolha um treino da biblioteca.">
+      <div className="space-y-3">
+        <div className="flex gap-2"><Input value={nova} onChange={(e) => setNova(e.target.value)} onKeyDown={(e) => e.key === "Enter" && nova.trim().length > 1 && add.mutate({ titulo: nova.trim() })} placeholder="Título da aula nova" className="h-10" /><Button loading={add.isPending} disabled={nova.trim().length < 2} onClick={() => add.mutate({ titulo: nova.trim() })}><Plus className="h-4 w-4" />Criar e montar</Button></div>
+        <Input value={filtro.busca ?? ""} onChange={(e) => setFiltro({ ...filtro, busca: e.target.value })} placeholder="Buscar na biblioteca…" className="h-10" />
+        <FiltrosConteudo f={filtro} onChange={(f) => setFiltro({ ...f, busca: filtro.busca })} erros={erros} />
+        {treinos.isLoading ? <Spinner /> : <ul className="max-h-[40vh] space-y-1 overflow-y-auto">{itens.map((t) => <li key={t.id}><button type="button" disabled={add.isPending} onClick={() => add.mutate({ treino_id: t.id })} className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-left text-sm hover:border-brand-300"><span className="flex-1">{t.titulo}</span><span className="text-[11px] text-ink-soft">{t.frente ?? "Geral"}{t.blocos?.length ? ` · ${t.blocos.length} blocos` : ""}</span></button></li>)}{!itens.length && <li className="text-sm text-ink-muted">Nada com esses filtros.</li>}</ul>}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Conteúdo da aula (o treino): título, objetivo, blocos (vídeo com capa e transcrição → passo a passo) e checklist. */
+function AulaEditor({ treinoId, onClose, podeEditar }: { treinoId: string | null; onClose: () => void; podeEditar: boolean }) {
+  const qc = useQueryClient();
+  const treinos = useQuery({ queryKey: ["treinos"], enabled: !!treinoId, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
+  const t = treinos.data?.items.find((x) => x.id === treinoId);
+  const salvar = useMutation({ mutationFn: (b: Partial<Treino>) => api.patch(`/api/treinos/${treinoId}`, b), onSuccess: () => qc.invalidateQueries({ queryKey: ["treinos"] }), onError: (e) => toast.error((e as Error).message) });
+  const subir = (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<{ tipo: "imagem" | "video"; url: string }>(`/api/treinos/${treinoId}/arquivo`, fd); };
+  return (
+    <Dialog open={!!treinoId} onOpenChange={(v) => !v && onClose()} side size="lg" title={t?.titulo ?? "Aula"} description="Vídeo (envie o arquivo ou cole o link do player), capa, transcrição → passo a passo e checklist. A mesma aula fica na biblioteca de treinos.">
+      {!t ? <Spinner /> : (
+        <div className="space-y-4 text-sm">
+          <Field label="Título"><Input defaultValue={t.titulo} disabled={!podeEditar} onBlur={(e) => { const v = e.target.value.trim(); if (v.length > 2 && v !== t.titulo) salvar.mutate({ titulo: v }); }} /></Field>
+          <Field label="Objetivo da aula"><Textarea defaultValue={t.descricao ?? ""} disabled={!podeEditar} onBlur={(e) => { if (e.target.value !== (t.descricao ?? "")) salvar.mutate({ descricao: e.target.value || null }); }} className="min-h-[56px]" /></Field>
+          <section><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Conteúdo</p>
+            <BlocosEditor chave={t.id} titulo={t.titulo} blocos={(t.blocos ?? []) as Bloco[]} subir={subir} onSalvar={(b) => salvar.mutate({ blocos: b })} onChecklist={(itens) => salvar.mutate({ passos: [...t.passos, ...itens].slice(0, 20) })} /></section>
+          <section><p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">Checklist · {t.passos.length}</p>
+            <ol className="space-y-1">{t.passos.map((p, i) => <li key={i} className="flex items-center gap-2"><span className="w-5 text-ink-soft">{i + 1}.</span><span className="flex-1">{p}</span>{podeEditar && <button type="button" aria-label="Remover" onClick={() => salvar.mutate({ passos: t.passos.filter((_, j) => j !== i) })} className="text-ink-soft hover:text-coral-600"><Trash2 className="h-3.5 w-3.5" /></button>}</li>)}</ol>
+            {podeEditar && <Input placeholder="Novo item (Enter adiciona)" className="mt-2 h-9" onKeyDown={(e) => { const v = (e.target as HTMLInputElement).value.trim(); if (e.key === "Enter" && v) { salvar.mutate({ passos: [...t.passos, v].slice(0, 20) }); (e.target as HTMLInputElement).value = ""; } }} />}
+          </section>
+          <p className="text-xs text-ink-muted">Para classificar (público, canais, tipo, erros), edite na <Link to="/treinos" className="underline">Biblioteca de treinos</Link>.</p>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** Liberar o curso para um cliente (avulso): quem comprou ou precisa sem estar no contrato. */
+function AcessosCard({ curso, podeTirar, onMudou }: { curso: Curso; podeTirar: boolean; onMudou: () => void }) {
+  const [busca, setBusca] = useState("");
+  const clientes = useQuery({ queryKey: ["clientes-busca"], enabled: busca.trim().length > 1, queryFn: () => api.get<{ items: { id: string; nome: string; empresa: string | null }[] }>("/api/clientes") });
+  const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const achados = busca.trim().length > 1 ? (clientes.data?.items ?? []).filter((c) => norm(`${c.nome} ${c.empresa ?? ""}`).includes(norm(busca))).slice(0, 8) : [];
+  const liberar = useMutation({ mutationFn: (cliente_id: string) => api.post(`/api/cursos/${curso.id}/acessos`, { cliente_id }), onSuccess: () => { setBusca(""); toast.success("Curso liberado."); onMudou(); }, onError: (e) => toast.error((e as Error).message) });
+  const tirar = useMutation({ mutationFn: (cliente_id: string) => api.del(`/api/cursos/${curso.id}/acessos/${cliente_id}`), onSuccess: onMudou, onError: (e) => toast.error((e as Error).message) });
+  return (
+    <Card className="space-y-3 p-5">
+      <h2 className="font-semibold">Acesso avulso <span className="text-sm font-normal text-ink-muted">· {curso.acessos.length}</span></h2>
+      <p className="text-xs text-ink-muted">Para vender ou liberar o curso fora do contrato. {curso.publicado ? "" : "Lembre de publicar."}</p>
+      <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente para liberar…" className="h-9" />
+      {achados.length > 0 && <ul className="space-y-1">{achados.map((c) => <li key={c.id}><button type="button" onClick={() => liberar.mutate(c.id)} className="w-full rounded-xl border border-line px-3 py-1.5 text-left text-sm hover:border-brand-300">{c.empresa || c.nome}</button></li>)}</ul>}
+      <ul className="space-y-1">{curso.acessos.map((a) => <li key={a.cliente_id} className="flex items-center gap-2 text-sm"><span className="flex-1">{a.empresa || a.nome}</span><Badge>{new Date(a.liberado_em).toLocaleDateString("pt-BR")}</Badge>{podeTirar && <button type="button" aria-label="Tirar acesso" onClick={() => tirar.mutate(a.cliente_id)} className="text-ink-soft hover:text-coral-600"><X className="h-3.5 w-3.5" /></button>}</li>)}</ul>
+    </Card>
+  );
+}

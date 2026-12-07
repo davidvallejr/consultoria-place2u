@@ -28,6 +28,8 @@ import { garantirTreinosPadrao, tarefaParaTreinoRoutes, treinosRoutes } from "./
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
+import { cursosRoutes } from "./modules/cursos.routes.ts";
+import { conteudoRoutes } from "./modules/conteudo.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
 import { salaPublicRoutes } from "./modules/sala.routes.ts";
 import { rituaisRoutes } from "./modules/rituais.routes.ts";
@@ -78,6 +80,8 @@ panel.route("/hoje", hojeRoutes); // pendências do dia
 panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em mídia (MFIT)
 panel.route("/tarefas", tarefaParaTreinoRoutes);
 panel.route("/treinos", treinosRoutes); // biblioteca de treinos
+panel.route("/cursos", cursosRoutes); // aulas e cursos (módulos de treinos)
+panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
 panel.route("/eventos", diagnosticoEventoRoutes);
 panel.route("/especialistas", carteiraRoutes);
 panel.route("/cliente", clienteRoutes); // área do cliente logado (papel cliente): só o próprio contrato
@@ -95,6 +99,7 @@ app.route("/api", panel);
 
 // gravações enviadas à mão (só quem está logado)
 app.use("/files/treinos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
+app.use("/files/cursos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // capas dos cursos
 app.use("/files/tarefas/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // passo a passo das tarefas: o cliente abre sem login (nome aleatório)
 app.use("/files/gravacoes/*", requireAuth, serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
 

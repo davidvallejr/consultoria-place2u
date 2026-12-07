@@ -9,6 +9,10 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // tema antes do primeiro desenho (sem piscar escuro → claro)
+      try { var t = localStorage.getItem("p2u-tema"); if (t === "claro" || (t === "auto" && matchMedia("(prefers-color-scheme: light)").matches)) { document.documentElement.setAttribute("data-tema", "claro"); document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f5f5f4"); } } catch (e) {}
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -19,6 +19,7 @@ import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { ContratoAssinatura } from "@/components/ContratoAssinatura";
 import { TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
 import { PlanoVisoes } from "@/components/PlanoVisoes";
+import { usePersonalizar } from "@/components/PersonalizarTela";
 import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
 import { Dumbbell, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -45,6 +46,7 @@ export default function ClientePage() {
   const [buscaTreino, setBuscaTreino] = useState("");
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
+  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "plano", label: "Plano do cliente" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
   const enviarLicoes = useMutation({ mutationFn: (contratoId: string) => api.post<{ enviados: number }>(`/api/contratos/${contratoId}/enviar-licoes`, {}), onSuccess: (r) => toast.success(`${r.enviados} dever(es) de casa na fila do WhatsApp do cliente.`), onError: (e) => toast.error((e as Error).message) });
   const mover = useMutation({
     mutationFn: async ({ t, c }: { t: Tarefa; c: "a_fazer" | "fazendo" | "revisar" | "feito" }) => {
@@ -71,18 +73,21 @@ export default function ClientePage() {
       <PageHeader
         title={<span className="flex items-center gap-3"><Avatar name={cl.empresa || cl.nome} className="h-12 w-12 text-base" />{cl.empresa || cl.nome}</span>}
         subtitle={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{cl.empresa && <span>{cl.nome}</span>}{cl.telefone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{phoneBR(cl.telefone)}</span>}{cl.email && <span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" />{cl.email}</span>}{ativo?.canais?.map((c) => <Badge key={c} tone={CANAL_TONE[c as Canal]}>{CANAIS.find((x) => x.value === c)?.label ?? c}</Badge>)}</span>}
-        actions={<Button variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-4 w-4" />Link do cliente</Button>} />
+        actions={<div className="flex flex-wrap items-center gap-2">{botao}<Button variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-4 w-4" />Link do cliente</Button></div>} />
 
       {/* resumo em números, como os cards do MFIT */}
+      {ve("numeros") && <>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Numero label="Reuniões no mês" valor={ativo ? `${ativo.reunioes_mes} / ${ativo.reunioes_por_mes}` : "—"} sub={ativo ? `${ativo.tipo} · até ${dayMonth(ativo.fim)}` : "sem contrato ativo"} cor={ativo?.tipo === "assessoria" ? LARANJA : AZUL} />
         <Numero label="Plano de ação" valor={progresso == null ? "—" : `${progresso}%`} sub={`${feitas} de ${tarefas.length} tarefas feitas`} barra={progresso ?? 0} />
         <Numero label="Atrasadas" valor={String(ativo?.tarefas_atrasadas ?? 0)} sub="tarefas com prazo vencido" cor={(ativo?.tarefas_atrasadas ?? 0) > 0 ? "#dd3c20" : "#047857"} />
         <Numero label="Última nota" valor={ultimo?.nota != null ? `${ultimo.nota}/10` : "—"} sub={ultimo ? `${CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal} · ${dayMonth(ultimo.registrado_em)}` : "sem diagnóstico"} />
       </div>
+      </>}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          {ve("onde") && <>
           <Card className="border-amber-900 bg-amber-950/50 p-5">
             <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="font-semibold">📍 Onde paramos</h2><span className="text-xs text-ink-muted">o fio da meada da consultoria</span>
               <Select value={cl.nivel ?? ""} onChange={(e) => mfit.mutate({ nivel: (e.target.value || null) as T.Nivel | null })} className="ml-auto h-8 w-auto py-0 text-xs"><option value="">Nível do cliente?</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{T.NIVEL_TXT[n]}</option>)}</Select></div>
@@ -90,12 +95,18 @@ export default function ClientePage() {
             {Object.keys(cl.temas_feitos ?? {}).length > 0 && <p className="mt-2 text-xs text-ink-muted">🏷 {Object.keys(cl.temas_feitos).length} tema(s) já abordados: {Object.keys(cl.temas_feitos).slice(0, 8).map((k) => T.temaPorId(k)?.titulo ?? k).join(" · ")}{Object.keys(cl.temas_feitos).length > 8 ? " …" : ""}</p>}
             <p className="mt-1 text-xs text-ink-muted">💡 Próximos temas pelo nível: {T.sugerirTemas(cl.nivel, ativo?.canais ?? [], cl.temas_feitos ?? {}, 3).map((t) => t.titulo).join(" · ") || "—"}</p>
           </Card>
+          </>}
+          {ve("perfil") && <>
           <PerfilCard cl={cl} salvar={(b) => mfit.mutate(b)} />
+          </>}
+          {ve("evolucao") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
             <Evolucao itens={diagnosticos} />
             {diagnosticos.length > 0 && <p className="mt-2 text-xs text-ink-muted">O diagnóstico é registrado pelo consultor no painel da reunião (Depois da reunião → Diagnóstico da conta).</p>}
           </Card>
+          </>}
+          {ve("reunioes") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><Video className="h-[18px] w-[18px] text-ink-muted" />Reuniões <span className="text-ink-soft">{reunioes.length}</span></h2>
             {reunioes.length === 0 ? <p className="text-sm text-ink-muted">Nenhuma reunião ainda. O cliente marca pelo link dele ou a equipe marca na Agenda.</p> : (
@@ -115,6 +126,8 @@ export default function ClientePage() {
               </ul>
             )}
           </Card>
+          </>}
+          {ve("plano") && <>
           <Card className="p-5">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto font-semibold">Plano do cliente <span className="text-sm font-normal text-ink-muted">· {feitas} de {tarefas.length} feitas</span></h2>
@@ -127,8 +140,10 @@ export default function ClientePage() {
             {ativo ? <PlanoVisoes tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
               : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
+          </>}
         </div>
         <div className="space-y-4">
+          {ve("contratos") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><FileSignature className="h-[18px] w-[18px] text-ink-muted" />Contratos</h2>
             {contratos.length === 0 ? <p className="text-sm text-ink-muted">Nenhum contrato. <Link to="/contratos" className="underline">Criar em Contratos</Link>.</p> : contratos.map((k) => (
@@ -140,16 +155,25 @@ export default function ClientePage() {
               </div>
             ))}
           </Card>
+          </>}
+          {ve("processo") && <>
           {ativo && ativo.status === "ativo" && me.data?.papel !== "marketing" && <ProcessoCard contratoId={ativo.id} onAplicou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          </>}
+          {ve("acesso") && <>
           {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          </>}
+          {ve("link") && <>
           <Card className="p-5">
             <h2 className="mb-2 font-semibold">Link do cliente</h2>
             <p className="mb-2 text-xs text-ink-muted">Marcar e remarcar reuniões, ver o plano, a evolução e as gravações. Sem senha.</p>
             <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Copiar</Button><a href={cl.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
           </Card>
+          </>}
+          {ve("diag") && <>
           {ultimo && <Card className="p-5"><h2 className="mb-2 font-semibold">Último diagnóstico</h2><p className="text-xs text-ink-muted">{cap(fullDate(ultimo.registrado_em))} · {CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal}</p>
             <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{[["Vendas", ultimo.vendas == null ? "—" : `R$ ${Number(ultimo.vendas).toLocaleString("pt-BR")}`], ["Reputação", ultimo.reputacao == null ? "—" : `${ultimo.reputacao}/100`], ["Anúncios", ultimo.anuncios ?? "—"], ["ACOS", ultimo.acos == null ? "—" : `${ultimo.acos}%`]].map(([k, v]) => <div key={String(k)} className="rounded-xl bg-canvas p-2"><dt className="text-[11px] text-ink-muted">{k}</dt><dd className="font-bold">{v as string}</dd></div>)}</dl>
             {ultimo.observacao && <p className="mt-2 text-sm">{ultimo.observacao}</p>}</Card>}
+          </>}
         </div>
       </div>
       <DetalheEvento e={aberto} onClose={() => { setAberto(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />

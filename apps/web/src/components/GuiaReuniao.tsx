@@ -10,6 +10,7 @@ import { CheckCircle2, ClipboardList, Lightbulb, ListPlus, MapPin, Plus, StickyN
 import { Button, Input } from "@/components/ui";
 import { RESULTADO_TXT } from "@/components/TarefaPagina";
 import { TarefaDialog } from "@/components/PlanoAcao";
+import { usePersonalizar } from "@/components/PersonalizarTela";
 import { temas as T } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
@@ -46,6 +47,7 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
   const revisar = useMutation({ mutationFn: (x: { id: string; resultado: string; observacao?: string | null }) => api.post(`/api/tarefas/${x.id}/revisao`, { evento_id: eventoId, resultado: x.resultado, observacao: x.observacao ?? null }), onSuccess: () => { inval(); qc.invalidateQueries({ queryKey: ["tarefa-registros"] }); }, onError: (e) => toast.error((e as Error).message) });
   const [obs, setObs] = useState<Record<string, string>>({});
   const [aberta, setAberta] = useState<string | null>(null);
+  const { ve, botao } = usePersonalizar("guia-reuniao", [{ id: "onde", label: "Onde paramos" }, { id: "anotacoes", label: "Anotações" }, { id: "anterior", label: "O que ficou da última" }, { id: "revisao", label: "Revisão da lição de casa" }, { id: "pauta", label: "Pauta de hoje" }, { id: "temas", label: "Temas sugeridos" }, { id: "diag", label: "Último diagnóstico" }]);
   // ao vivo: temas detectados na fala
   const falados = useMemo(() => (texto.length > 40 && g?.cliente ? new Set(T.detectarTemas(texto, g.cliente.nivel, g.cliente.canais).map((t) => t.id)) : new Set<string>()), [texto, g?.cliente]);
   if (q.error) return null;
@@ -54,24 +56,25 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
   const licao = g.tarefas.filter((t) => t.responsavel === "cliente");
   return (
     <div className={cn("space-y-3 text-sm", compacto && "text-[13px]")}>
-      {g.cliente && (
+      <div className="flex justify-end">{botao}</div>
+      {ve("onde") && g.cliente && (
         <Bloco icon={MapPin} titulo={<>Onde paramos {podeEditar && <Select value={g.cliente.nivel ?? ""} onChange={(e) => salvar.mutate({ nivel: e.target.value || null })} className="ml-auto h-6 w-auto px-1 py-0 text-[11px] normal-case"><option value="">nível?</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{T.NIVEL_TXT[n].split(" ·")[0]}</option>)}</Select>}</>} cor="bg-amber-950/50">
           {podeEditar ? <Textarea value={onde ?? g.cliente.onde_paramos ?? ""} onChange={(e) => setOnde(e.target.value)} onBlur={() => { if (onde != null && onde !== (g.cliente!.onde_paramos ?? "")) salvar.mutate({ onde_paramos: onde }); }} placeholder="Em que ponto da consultoria o cliente está. Ex.: anúncios revisados; falta Mercado Ads e precificação." className="min-h-[52px] bg-surface text-[13px]" />
             : <p>{g.cliente.onde_paramos || <span className="text-ink-soft">Ainda não anotado.</span>}</p>}
         </Bloco>
       )}
-      <Bloco icon={StickyNote} titulo="Anotações para esta reunião">
+      {ve("anotacoes") && <Bloco icon={StickyNote} titulo="Anotações para esta reunião">
         {podeEditar ? <Textarea value={anot ?? g.evento.anotacoes ?? ""} onChange={(e) => setAnot(e.target.value)} onBlur={() => { if (anot != null && anot !== (g.evento.anotacoes ?? "")) salvar.mutate({ anotacoes: anot }); }} placeholder="Ex.: vi que ainda não usa a Central de Promoções — ensinar hoje." className="min-h-[44px] bg-surface text-[13px]" />
           : <p>{g.evento.anotacoes || <span className="text-ink-soft">—</span>}</p>}
-      </Bloco>
-      {g.anterior ? (
+      </Bloco>}
+      {!ve("anterior") ? null : g.anterior ? (
         <Bloco icon={ClipboardList} titulo={<>📌 O que ficou da última reunião · {dayMonth(diaDe(g.anterior.inicio))}{g.anterior.termometro && <Badge tone={g.anterior.termometro.leitura === "vendendo" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : g.anterior.termometro.leitura === "perdendo" ? "bg-coral-950 text-coral-700 ring-coral-900" : undefined}>{g.anterior.termometro.leitura} {g.anterior.termometro.nota}</Badge>}</>}>
           {g.anterior.resumo && <p className="whitespace-pre-wrap text-ink">{g.anterior.resumo}</p>}
           {g.anterior.pontos_atencao.length > 0 && <ul className="mt-2 space-y-0.5">{g.anterior.pontos_atencao.map((x, i) => <li key={i} className="text-coral-700">⚠ {x}</li>)}</ul>}
           {g.anterior.pontos_positivos.length > 0 && <ul className="mt-1 space-y-0.5">{g.anterior.pontos_positivos.slice(0, 3).map((x, i) => <li key={i} className="text-emerald-300">👍 {x}</li>)}</ul>}
         </Bloco>
       ) : g.cliente && <p className="rounded-2xl border border-dashed border-line px-3 py-2 text-center text-ink-muted">Primeira reunião registrada com este cliente.</p>}
-      {licao.length > 0 && (
+      {ve("revisao") && licao.length > 0 && (
         <Bloco icon={CheckCircle2} titulo={<>✅ Revisão da lição de casa <span className="ml-auto normal-case">{g.entregou.feitas} de {g.entregou.total} entregues{g.entregou.atrasadas ? ` · ${g.entregou.atrasadas} atrasada(s)` : ""}</span></>}>
           <p className="mb-2 text-[11px] text-ink-muted">Bata o checklist com o cliente: o que foi feito, parcial, não feito ou precisa ser revisitado. Fica registrado como prova.</p>
           <ul className="space-y-2">{licao.map((t) => { const atr = t.status === "aberta" && !!t.prazo && String(t.prazo).slice(0, 10) < hoje, rev = t.revisao ? RESULTADO_TXT[t.revisao.resultado] : null, pas = t.passos ?? []; return (
@@ -90,14 +93,14 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
             </li>); })}</ul>
         </Bloco>
       )}
-      {g.cliente && g.evento.contrato_id && <PautaDeHoje eventoId={eventoId} nesta={g.nesta_reuniao ?? []} podeEditar={podeEditar} onAbrir={setAberta} onMudou={inval} />}
-      {g.temas_sugeridos.length > 0 && (
+      {ve("pauta") && g.cliente && g.evento.contrato_id && <PautaDeHoje eventoId={eventoId} nesta={g.nesta_reuniao ?? []} podeEditar={podeEditar} onAbrir={setAberta} onMudou={inval} />}
+      {ve("temas") && g.temas_sugeridos.length > 0 && (
         <Bloco icon={Lightbulb} titulo={<>💡 Temas sugeridos para hoje{falados.size > 0 && <span className="ml-auto normal-case text-emerald-400">{[...falados].filter((id) => g.temas_sugeridos.some((s) => s.id === id)).length} já falados</span>}</>}>
           <ul className="space-y-1.5">{g.temas_sugeridos.map((s) => <li key={s.id} className={cn("rounded-xl border px-2.5 py-1.5", falados.has(s.id) ? "border-emerald-900 bg-emerald-950/50" : "border-line bg-surface")}><span className="font-semibold">{falados.has(s.id) ? "✓ " : ""}{s.tema.titulo}</span><span className="text-ink-muted"> — {s.motivo}</span>{!compacto && <p className="mt-0.5 text-[12px] text-ink-muted">{s.tema.resumo}</p>}</li>)}</ul>
           {falados.size > 0 && [...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).length > 0 && <p className="mt-1.5 text-[11px] text-ink-muted">Também falado: {[...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).map((id) => T.temaPorId(id)?.titulo).filter(Boolean).join(" · ")}</p>}
         </Bloco>
       )}
-      {g.ultimo_diagnostico && <p className="text-[12px] text-ink-muted">📈 Último diagnóstico ({g.ultimo_diagnostico.canal}, {dayMonth(String(g.ultimo_diagnostico.registrado_em).slice(0, 10))}): vendas {g.ultimo_diagnostico.vendas != null ? `R$ ${Number(g.ultimo_diagnostico.vendas).toLocaleString("pt-BR")}` : "—"} · reputação {g.ultimo_diagnostico.reputacao ?? "—"} · nota {g.ultimo_diagnostico.nota ?? "—"}</p>}
+      {ve("diag") && g.ultimo_diagnostico && <p className="text-[12px] text-ink-muted">📈 Último diagnóstico ({g.ultimo_diagnostico.canal}, {dayMonth(String(g.ultimo_diagnostico.registrado_em).slice(0, 10))}): vendas {g.ultimo_diagnostico.vendas != null ? `R$ ${Number(g.ultimo_diagnostico.vendas).toLocaleString("pt-BR")}` : "—"} · reputação {g.ultimo_diagnostico.reputacao ?? "—"} · nota {g.ultimo_diagnostico.nota ?? "—"}</p>}
       <TarefaDialog tarefaId={aberta} onClose={() => { setAberta(null); inval(); }} podeEditar={podeEditar} />
     </div>
   );

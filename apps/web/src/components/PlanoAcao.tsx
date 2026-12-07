@@ -2,7 +2,8 @@
  * Plano de ação estilo MFIT: cada tarefa é um "treino" — frente de trabalho, prioridade, responsável, prazo, checklist de
  * passos e passo a passo em imagens/vídeos (upload ou link). Quadro agrupado por frente com progresso; clique abre a ficha.
  */
-import { CheckCircle2, Film, Image as ImageIcon } from "lucide-react";
+import { useState } from "react";
+import { CheckCircle2, Film, Image as ImageIcon, Play } from "lucide-react";
 import { temas as T } from "@place2u/domain";
 import { dayMonth } from "@/lib/format";
 import { Badge, Dialog } from "@/components/ui";
@@ -12,18 +13,42 @@ import { TarefaEditor, type Andamento, type Bloco } from "@/components/TarefaPag
 export type Resp = "especialista" | "cliente" | "equipe" | "sistema";
 export const RESP_TXT: Record<Resp, string> = { especialista: "consultor", cliente: "cliente", equipe: "equipe Place2u", sistema: "sistema" };
 export interface Passo { texto: string; feito: boolean }
-export interface Midia { id?: string; tipo: "imagem" | "video" | "link"; url: string; legenda: string | null }
+export interface Midia { id?: string; tipo: "imagem" | "video" | "link"; url: string; legenda: string | null; capa?: string | null }
 export interface Tarefa { id: string; titulo: string; descricao?: string | null; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada"; passos: Passo[]; frente: string | null; prioridade: number; midias: Midia[]; andamento?: Andamento; blocos?: Bloco[]; n_blocos?: number; concluida_em?: string | null; ultima_revisao?: { resultado: string; em: string; observacao: string | null } | null }
 const PRIO = { 1: { t: "alta", tone: "bg-coral-950 text-coral-700 ring-coral-900" }, 2: { t: "normal", tone: "bg-surface text-ink-muted ring-line" }, 3: { t: "baixa", tone: "bg-surface text-ink-muted ring-line" } } as Record<number, { t: string; tone: string }>;
 export const progresso = (t: Tarefa) => (t.status === "feita" ? 100 : t.passos?.length ? Math.round((100 * t.passos.filter((p) => p.feito).length) / t.passos.length) : 0);
 const hoje = () => new Date().toISOString().slice(0, 10);
 
-/** mídia: imagem, vídeo ou link (YouTube/Loom viram embed) */
+/** Player externo: YouTube, Vimeo, Panda Video, Bunny Stream, Loom e Google Drive viram embed; o resto é link. */
+export function embedDe(url: string): string | null {
+  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{6,})/);
+  if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
+  const vm = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (vm) return `https://player.vimeo.com/video/${vm[1]}`;
+  const lo = url.match(/loom\.com\/(?:share|embed)\/([\w-]+)/);
+  if (lo) return `https://www.loom.com/embed/${lo[1]}`;
+  const dr = url.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
+  if (dr) return `https://drive.google.com/file/d/${dr[1]}/preview`;
+  if (/pandavideo\.com(\.br)?\/embed|mediadelivery\.net\/(embed|play)/.test(url)) return url; // Panda Video · Bunny Stream
+  return null;
+}
+
+/** mídia: imagem, vídeo enviado (player próprio, com capa) ou link (players externos viram embed; com capa, só carrega no play) */
 export function MidiaView({ m, compacto }: { m: Midia; compacto?: boolean }) {
-  const yt = m.url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{6,})/);
-  if (m.tipo === "imagem") return <a href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-line bg-canvas"><img src={m.url} alt={m.legenda ?? ""} className={cn("w-full object-cover", compacto ? "h-24" : "max-h-72")} loading="lazy" />{m.legenda && <p className="truncate px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</a>;
-  if (m.tipo === "video") return <div className="overflow-hidden rounded-xl border border-line bg-black"><video src={m.url} controls preload="metadata" className={cn("w-full", compacto ? "h-24" : "max-h-72")} />{m.legenda && <p className="truncate bg-surface px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</div>;
-  if (yt && !compacto) return <div className="overflow-hidden rounded-xl border border-line"><iframe src={`https://www.youtube.com/embed/${yt[1]}`} title={m.legenda ?? "vídeo"} className="aspect-video w-full" allowFullScreen />{m.legenda && <p className="truncate px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>}</div>;
+  const [tocar, setTocar] = useState(false);
+  const emb = m.tipo === "link" ? embedDe(m.url) : null;
+  const leg = m.legenda && <p className="truncate bg-surface px-2 py-1 text-[11px] text-ink-muted">{m.legenda}</p>;
+  if (m.tipo === "imagem") return <a href={m.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-line bg-canvas"><img src={m.url} alt={m.legenda ?? ""} className={cn("w-full object-cover", compacto ? "h-24" : "max-h-96")} loading="lazy" />{leg}</a>;
+  if (m.tipo === "video") return <div className="overflow-hidden rounded-xl border border-line bg-black"><video src={m.url} poster={m.capa ?? undefined} controls preload="metadata" className={cn("w-full", compacto ? "h-24 object-cover" : "aspect-video")} />{leg}</div>;
+  if (emb && !compacto) return (
+    <div className="overflow-hidden rounded-xl border border-line bg-black">
+      {m.capa && !tocar
+        ? <button type="button" onClick={() => setTocar(true)} className="group relative block aspect-video w-full"><img src={m.capa} alt={m.legenda ?? "capa do vídeo"} className="h-full w-full object-cover" /><span className="absolute inset-0 flex items-center justify-center bg-black/25 transition group-hover:bg-black/10"><span className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-700 text-white shadow-pop"><Play className="ml-1 h-7 w-7" /></span></span></button>
+        : <iframe src={`${emb}${tocar ? (emb.includes("?") ? "&" : "?") + "autoplay=1" : ""}`} title={m.legenda ?? "vídeo"} className="aspect-video w-full" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen />}
+      {leg}
+    </div>
+  );
+  if (m.capa && compacto) return <div className="relative overflow-hidden rounded-xl border border-line"><img src={m.capa} alt="" className="h-24 w-full object-cover" /><Play className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 text-white drop-shadow" /></div>;
   return <a href={m.url} target="_blank" rel="noreferrer" className={cn("flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 text-xs font-semibold text-brand-800 hover:bg-brand-50", compacto ? "h-24 justify-center" : "py-2")}><Film className="h-4 w-4" />{m.legenda || "abrir vídeo / link"}</a>;
 }
 

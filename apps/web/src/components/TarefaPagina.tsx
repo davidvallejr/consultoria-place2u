@@ -7,16 +7,16 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, CheckCircle2, Film, Heading2, Image as ImageIcon, Link2, ListOrdered, Maximize2, Pilcrow, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, Captions, Wand2, CheckCircle2, Film, Heading2, Image as ImageIcon, Link2, ListOrdered, Maximize2, Pilcrow, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { temas as T } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { Checklist, MidiaView, RESP_TXT, type Passo, type Resp, type Tarefa } from "@/components/PlanoAcao";
+import { Checklist, MidiaView, RESP_TXT, embedDe, type Passo, type Resp, type Tarefa } from "@/components/PlanoAcao";
 
 export type TipoBloco = "texto" | "titulo" | "passo" | "imagem" | "video" | "link" | "aviso";
-export interface Bloco { id: string; tipo: TipoBloco; texto?: string; url?: string; legenda?: string | null }
+export interface Bloco { id: string; tipo: TipoBloco; texto?: string; url?: string; legenda?: string | null; capa?: string | null; transcricao?: string | null }
 export type Andamento = "a_fazer" | "fazendo" | "revisar";
 export const ANDAMENTO_TXT: Record<Andamento, string> = { a_fazer: "A fazer", fazendo: "Fazendo", revisar: "Revisar" };
 export interface Registro { seq: number; tipo: string; por_tipo: string; por_nome: string | null; em: string; dados: Record<string, any>; hash: string }
@@ -39,7 +39,7 @@ export function BlocosView({ blocos }: { blocos: Bloco[] }) {
         if (b.tipo === "texto") return <p key={b.id} className="whitespace-pre-wrap text-sm leading-relaxed">{b.texto}</p>;
         if (b.tipo === "aviso") return <p key={b.id} className="flex gap-2 rounded-2xl border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{b.texto}</span></p>;
         if (b.tipo === "passo") { n++; return <div key={b.id} className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{n}</span><p className="flex-1 whitespace-pre-wrap pt-1 text-sm leading-relaxed">{b.texto}</p></div>; }
-        if (b.url) return <MidiaView key={b.id} m={{ tipo: b.tipo === "imagem" ? "imagem" : b.tipo === "video" ? "video" : "link", url: b.url, legenda: b.legenda ?? null }} />;
+        if (b.url) return <MidiaView key={b.id} m={{ tipo: b.tipo === "imagem" ? "imagem" : b.tipo === "video" ? "video" : "link", url: b.url, legenda: b.legenda ?? null, capa: b.capa ?? null }} />;
         return null;
       })}
     </div>
@@ -52,7 +52,7 @@ const ADD: { tipo: TipoBloco; t: string; icon: typeof Pilcrow }[] = [
 ];
 
 /** Editor de blocos: "+" adiciona, ↑↓ reordena, ✕ apaga; texto salva ao sair do campo, o resto na hora. */
-export function BlocosEditor({ blocos, onSalvar, subir, chave }: { blocos: Bloco[]; onSalvar: (b: Bloco[]) => void; subir: (f: File) => Promise<{ tipo: "imagem" | "video"; url: string }>; chave: string }) {
+export function BlocosEditor({ blocos, onSalvar, subir, chave, onChecklist, titulo }: { blocos: Bloco[]; onSalvar: (b: Bloco[]) => void; subir: (f: File) => Promise<{ tipo: "imagem" | "video"; url: string }>; chave: string; /** itens gerados da transcrição entram no checklist */ onChecklist?: (itens: string[]) => void; titulo?: string }) {
   const [bs, setBs] = useState<Bloco[]>(blocos ?? []);
   const [enviando, setEnviando] = useState(false);
   const [novo, setNovo] = useState<string | null>(null); // bloco recém-criado recebe o cursor
@@ -94,11 +94,13 @@ export function BlocosEditor({ blocos, onSalvar, subir, chave }: { blocos: Bloco
                   <Textarea autoFocus={b.id === novo} value={b.texto ?? ""} onChange={(e) => mudar(b.id, { texto: e.target.value })} onBlur={() => onSalvar(bs)} placeholder={b.tipo === "passo" ? "Descreva o passo: onde clicar, o que preencher…" : b.tipo === "aviso" ? "Atenção: o que não pode dar errado" : "Escreva… (estratégia, contexto, explicação)"} className={cn(campo, "[field-sizing:content]")} />
                 </div>
               )}
-              {(b.tipo === "imagem" || b.tipo === "video") && b.url && <div className="space-y-1"><MidiaView m={{ tipo: b.tipo, url: b.url, legenda: null }} /><Input value={b.legenda ?? ""} onChange={(e) => mudar(b.id, { legenda: e.target.value })} onBlur={() => onSalvar(bs)} placeholder="Legenda (opcional)" className="h-8 text-xs" /></div>}
+              {(b.tipo === "imagem" || b.tipo === "video") && b.url && <div className="space-y-1"><MidiaView m={{ tipo: b.tipo, url: b.url, legenda: null, capa: b.capa ?? null }} /><Input value={b.legenda ?? ""} onChange={(e) => mudar(b.id, { legenda: e.target.value })} onBlur={() => onSalvar(bs)} placeholder={b.tipo === "video" ? "Título do vídeo (do que se trata)" : "Legenda (opcional)"} className="h-8 text-xs" />
+                {b.tipo === "video" && <VideoExtras b={b} titulo={titulo} subir={subir} mudar={(p) => { const n = bs.map((x) => (x.id === b.id ? { ...x, ...p } : x)); salvar(n); }} inserirPassos={(passos) => { const i = bs.findIndex((x) => x.id === b.id); salvar([...bs.slice(0, i + 1), ...passos.map((texto) => ({ id: novoId(), tipo: "passo" as const, texto })), ...bs.slice(i + 1)]); }} onChecklist={onChecklist} />}</div>}
               {b.tipo === "link" && (
                 <div className="space-y-1">
                   <div className="flex gap-2"><Input autoFocus={b.id === novo} value={b.url ?? ""} onChange={(e) => mudar(b.id, { url: e.target.value })} onBlur={() => onSalvar(bs)} placeholder="https://youtube.com/… · Loom · Drive · artigo" className="h-9 text-xs" /><Input value={b.legenda ?? ""} onChange={(e) => mudar(b.id, { legenda: e.target.value })} onBlur={() => onSalvar(bs)} placeholder="Legenda" className="h-9 w-36 text-xs" /></div>
-                  {/^https?:\/\//.test(b.url ?? "") && <MidiaView m={{ tipo: "link", url: b.url!, legenda: b.legenda ?? null }} />}
+                  {/^https?:\/\//.test(b.url ?? "") && <MidiaView m={{ tipo: "link", url: b.url!, legenda: b.legenda ?? null, capa: b.capa ?? null }} />}
+                  {embedDe(b.url ?? "") && <VideoExtras b={b} titulo={titulo} subir={subir} mudar={(p) => { const n = bs.map((x) => (x.id === b.id ? { ...x, ...p } : x)); salvar(n); }} inserirPassos={(passos) => { const i = bs.findIndex((x) => x.id === b.id); salvar([...bs.slice(0, i + 1), ...passos.map((texto) => ({ id: novoId(), tipo: "passo" as const, texto })), ...bs.slice(i + 1)]); }} onChecklist={onChecklist} />}
                 </div>
               )}
             </div>
@@ -112,6 +114,37 @@ export function BlocosEditor({ blocos, onSalvar, subir, chave }: { blocos: Bloco
         {enviando && <span className="flex items-center gap-1 text-xs text-ink-muted"><Upload className="h-3.5 w-3.5 animate-pulse" />enviando…</span>}
         <input ref={arquivo} type="file" className="hidden" accept="image/*,video/*" onChange={(e) => { void aoEscolher(e.target.files?.[0]); e.target.value = ""; }} />
       </div>
+    </div>
+  );
+}
+
+/** Abaixo do vídeo: capa (imagem) e "Transcrição e passo a passo" — transcreve (vídeo da plataforma) ou cola, e gera passos + checklist. */
+function VideoExtras({ b, titulo, subir, mudar, inserirPassos, onChecklist }: { b: Bloco; titulo?: string; subir: (f: File) => Promise<{ tipo: "imagem" | "video"; url: string }>; mudar: (p: Partial<Bloco>) => void; inserirPassos: (passos: string[]) => void; onChecklist?: (itens: string[]) => void }) {
+  const [texto, setTexto] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<null | "capa" | "transcrever" | "passos">(null);
+  const capa = useRef<HTMLInputElement>(null);
+  const t = texto ?? b.transcricao ?? "";
+  const rodar = async (o: "capa" | "transcrever" | "passos", fn: () => Promise<void>) => { setOcupado(o); try { await fn(); } catch (e) { toast.error((e as Error).message); } finally { setOcupado(null); } };
+  return (
+    <div className="mt-1 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" disabled={!!ocupado} onClick={() => capa.current?.click()} className="inline-flex items-center gap-1 rounded-full bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink"><ImageIcon className="h-3.5 w-3.5" />{ocupado === "capa" ? "enviando…" : b.capa ? "Trocar capa" : "Colocar capa"}</button>
+        {b.capa && <button type="button" onClick={() => mudar({ capa: null })} className="text-[11px] text-ink-soft underline">tirar capa</button>}
+        <input ref={capa} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void rodar("capa", async () => { const r = await subir(f); if (r.tipo !== "imagem") throw new Error("A capa precisa ser uma imagem."); mudar({ capa: r.url }); }); }} />
+      </div>
+      <details className="rounded-xl border border-line bg-canvas/60 px-3 py-2" open={!!b.transcricao}>
+        <summary className="cursor-pointer text-xs font-semibold text-ink-muted"><Captions className="mr-1 inline h-3.5 w-3.5" />Transcrição e passo a passo{b.transcricao ? ` · ${b.transcricao.length.toLocaleString("pt-BR")} caracteres` : ""}</summary>
+        <Textarea value={t} onChange={(e) => setTexto(e.target.value)} onBlur={() => { if (texto != null && texto !== (b.transcricao ?? "")) mudar({ transcricao: texto || null }); }} placeholder="Cole aqui a transcrição do vídeo (ou transcreva automaticamente)…" className="mt-2 min-h-[90px] text-xs" />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {b.tipo === "video" && b.url?.startsWith("/files/") && <Button size="sm" variant="outline" className="h-8" loading={ocupado === "transcrever"} disabled={!!ocupado} onClick={() => rodar("transcrever", async () => { const r = await api.post<{ texto: string }>("/api/conteudo/transcrever", { url: b.url }); setTexto(r.texto); mudar({ transcricao: r.texto }); toast.success("Vídeo transcrito."); })}><Captions className="h-3.5 w-3.5" />Transcrever automaticamente</Button>}
+          <Button size="sm" className="h-8" loading={ocupado === "passos"} disabled={!!ocupado || t.trim().length < 40} onClick={() => rodar("passos", async () => {
+            if (texto != null && texto !== (b.transcricao ?? "")) mudar({ transcricao: texto });
+            const r = await api.post<{ passos: string[]; checklist: string[]; origem: "ia" | "heuristica" }>("/api/conteudo/passos", { texto: t, titulo });
+            inserirPassos(r.passos); if (r.checklist.length) onChecklist?.(r.checklist);
+            toast.success(`${r.passos.length} passos e ${r.checklist.length} itens de checklist ${r.origem === "ia" ? "gerados pela IA" : "separados da transcrição (sem IA: revise)"}.`);
+          })}><Wand2 className="h-3.5 w-3.5" />Gerar passo a passo e checklist</Button>
+        </div>
+      </details>
     </div>
   );
 }
@@ -176,7 +209,7 @@ export function TarefaEditor({ tarefaId, podeEditar, telaCheia }: { tarefaId: st
       <Field label="Objetivo e estratégia"><Textarea value={desc ?? t.descricao ?? ""} disabled={!podeEditar} onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null && desc !== (t.descricao ?? "")) mfit.mutate({ descricao: desc }); }} className="min-h-[60px]" placeholder="Por que fazer isso agora e o que o cliente ganha com isso." /></Field>
       <section>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Passo a passo</p>
-        {podeEditar ? <BlocosEditor chave={t.id} blocos={t.blocos ?? []} onSalvar={(b) => mfit.mutate({ blocos: b })} subir={subir} /> : <BlocosView blocos={t.blocos ?? []} />}
+        {podeEditar ? <BlocosEditor chave={t.id} titulo={t.titulo} blocos={t.blocos ?? []} onSalvar={(b) => mfit.mutate({ blocos: b })} subir={subir} onChecklist={(itens) => setPassos([...t.passos, ...itens.map((texto) => ({ texto, feito: false }))].slice(0, 20))} /> : <BlocosView blocos={t.blocos ?? []} />}
       </section>
       <section>
         <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">Checklist · {t.passos.filter((p) => p.feito).length}/{t.passos.length}</p>

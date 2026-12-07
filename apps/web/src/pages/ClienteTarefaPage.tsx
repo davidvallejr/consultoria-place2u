@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, LoadError, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
+import { TemaBotao } from "@/components/TemaBotao";
 import { Checklist, MidiaView, RESP_TXT, type Tarefa } from "@/components/PlanoAcao";
 import { ANDAMENTO_TXT, BlocosView, type Bloco } from "@/components/TarefaPagina";
 
@@ -25,7 +26,7 @@ export default function ClienteTarefaPage() {
   const minha = t?.responsavel === "cliente";
   return (
     <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3"><Logo /><Link to={voltar} className="ml-auto inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu plano</Link></div></header>
+      <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3"><Logo /><TemaBotao className="ml-auto" /><Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu plano</Link></div></header>
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-6">
         {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !t ? <Spinner /> : (
           <article className="card space-y-5 p-6">

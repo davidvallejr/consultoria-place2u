@@ -23,7 +23,7 @@
   .sem-barra { @apply overflow-x-auto overscroll-x-contain; scrollbar-width: none; -ms-overflow-style: none; }
   .sem-barra::-webkit-scrollbar { display: none; }
   .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
-  .hatch { background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.08) 0 6px, transparent 6px 12px); }
+  .hatch { background-image: repeating-linear-gradient(-45deg, rgb(var(--c-ink) / .08) 0 6px, transparent 6px 12px); }
 }
 
 /* Chico, o macaco-prego (mascote vindo da agenda do Matheus) */

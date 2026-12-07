@@ -14,6 +14,7 @@ import { MESES_LONGOS, addDays, parseDate, todayISO } from "@/lib/format";
 import { Avatar, Badge, LoadError, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { DetalheEvento, ehOcupado } from "@/components/EventoDialogs";
 import { cn } from "@/lib/cn";
+import { usePersonalizar } from "@/components/PersonalizarTela";
 
 const SEM = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 type Aba = "agora" | "proximas" | "feitas" | "sem_confirmacao" | "amanha";
@@ -21,6 +22,7 @@ type Grupo = "todos" | "consultor" | "especialista" | "gestao" | `canal:${Canal}
 
 export default function HojePage() {
   const me = useMe();
+  const { ve, botao } = usePersonalizar("inicio", [{ id: "canais", label: "Canais (gestão)" }, { id: "numeros", label: "Números do dia" }, { id: "pendencias", label: "Pendências" }, { id: "compromissos", label: "Compromissos" }]);
   const today = todayISO();
   const q = useQuery({ queryKey: ["hoje", today], queryFn: () => api.get<Agenda>(`/api/agenda?de=${today}&dias=2`), refetchInterval: 60_000 });
   const [aba, setAba] = useState<Aba>("agora");
@@ -62,14 +64,16 @@ export default function HojePage() {
   return (
     <div className="page py-6">
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
+      <div className="float-right mt-1">{botao}</div>
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {q.error ? <div className="mt-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !q.data ? <div className="mt-10"><Spinner /></div> : (
         <>
-          {me.data?.isAdmin && <CanaisResumo />}
+          {me.data?.isAdmin && ve("canais") && <CanaisResumo />}
           {/* números do dia, como os "stat" da agenda do Matheus */}
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {ve("numeros") && <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[[hoje.length, "reuniões hoje"], [listas.agora.length, "em andamento"], [listas.sem_confirmacao.length, "sem confirmação"], [totalPend, "pendências"]].map(([n, l]) => <div key={String(l)} className="card px-4 py-3"><b className="block text-[28px] font-bold leading-tight">{n}</b><small className="text-[13px] font-semibold text-ink-muted">{l}</small></div>)}
-          </div>
+          </div>}
+          {ve("compromissos") && <>
           <div className="mt-8 flex items-end justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold tracking-tight">Seus compromissos</h2>
@@ -85,7 +89,7 @@ export default function HojePage() {
               </MenuContent>
             </Menu>
           </div>
-          {totalPend > 0 && (
+          {ve("pendencias") && totalPend > 0 && (
             <div className="mt-4 rounded-2xl border border-amber-900 bg-amber-950/50">
               <button type="button" onClick={() => setVerPend(!verPend)} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold"><AlertTriangle className="h-4 w-4 text-amber-300" />{totalPend} pendência(s) que pedem sua atenção<ChevronDown className={cn("ml-auto h-4 w-4 text-ink-muted transition", verPend && "rotate-180")} /></button>
               {verPend && pend.data && (
@@ -132,6 +136,7 @@ export default function HojePage() {
               })}
             </div>
           )}
+          </>}
         </>
       )}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />

@@ -15,8 +15,10 @@ export const tarefasMfitRoutes = new Hono();
 type Row = Record<string, any>;
 const passoSchema = z.object({ texto: z.string().trim().min(1).max(200), feito: z.boolean().default(false) });
 /** bloco da página estilo Notion */
-export const blocoSchema = z.object({ id: z.string().max(40), tipo: z.enum(["texto", "titulo", "passo", "imagem", "video", "link", "aviso"]), texto: z.string().max(5000).optional(), url: z.string().max(500).optional(), legenda: z.string().max(200).nullable().optional() });
-export const blocosSchema = z.array(blocoSchema).max(80);
+export const blocoSchema = z.object({ id: z.string().max(40), tipo: z.enum(["texto", "titulo", "passo", "imagem", "video", "link", "aviso"]), texto: z.string().max(5000).optional(), url: z.string().max(500).optional(), legenda: z.string().max(200).nullable().optional(),
+  capa: z.string().max(500).nullable().optional(),          // capa do vídeo (imagem) — fica claro do que se trata antes de dar play
+  transcricao: z.string().max(60_000).nullable().optional() }); // transcrição do vídeo (base do passo a passo)
+export const blocosSchema = z.array(blocoSchema).max(80).refine((bs) => JSON.stringify(bs).length < 400_000, "Conteúdo grande demais.");
 const ultimoConteudo = new Map<string, number>(); // ponytail: debounce em memória (1 registro de conteúdo por tarefa/minuto); some no restart, o que só gera um elo a mais
 
 /** grava o arquivo da tarefa (imagem/vídeo até 300 MB) e devolve tipo + url pública */

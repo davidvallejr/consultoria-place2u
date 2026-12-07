@@ -16,6 +16,7 @@ import { linkSala } from "./sala.service.ts";
 import { clientIp } from "../lib/auth.ts";
 import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.ts";
 import { midiasDe } from "./tarefas-mfit.routes.ts";
+import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -132,6 +133,16 @@ app.post(`${p}/tarefa/:id/vista`, async (c) => {
   if (!r.contrato) throw notFound("Nenhum contrato ativo.");
   const [t] = await sql<Row[]>`SELECT t.id FROM tarefas t WHERE t.id = ${c.req.param("id")} AND t.contrato_id = ${r.contrato.id}`;
   if (t) await registrarSemFalhar(t.id, "vista", autorCliente(r), meta(c), null, { umPorDia: true });
+  return c.json({ ok: true });
+});
+/** Aulas e cursos liberados para o cliente (incluso no contrato ativo ou liberado avulso). */
+app.get(`${p}/cursos`, async (c) => { const r = await resolver(c); return c.json({ items: await cursosDoCliente(r.cliente.id, !!r.contrato) }); });
+app.get(`${p}/cursos/:id`, async (c) => { const r = await resolver(c); return c.json(await cursoDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))); });
+app.get(`${p}/aulas/:id`, async (c) => { const r = await resolver(c); return c.json(await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))); });
+app.post(`${p}/aulas/:id/concluir`, async (c) => {
+  const r = await resolver(c);
+  const b = await body(c, z.object({ feita: z.boolean() }));
+  await concluirAula(r.cliente.id, !!r.contrato, c.req.param("id"), b.feita);
   return c.json({ ok: true });
 });
 /** Relatório do que foi orientado e entregue (sem os dados de auditoria). */

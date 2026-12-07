@@ -1,0 +1,72 @@
+/** Curso para o cliente (/c/:token/curso/:id ou /meu/curso/:id): módulos e aulas à esquerda, aula com vídeo e passo a passo. */
+import { useEffect } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
+import { api } from "@/lib/api";
+import { Button, LoadError, Spinner } from "@/components/ui";
+import { Logo } from "@/components/Logo";
+import { TemaBotao } from "@/components/TemaBotao";
+import { MidiaView, type Midia } from "@/components/PlanoAcao";
+import { BlocosView, type Bloco } from "@/components/TarefaPagina";
+import { cn } from "@/lib/cn";
+
+interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; concluida: boolean }[] }[] }
+interface AulaCliente { id: string; titulo: string; descricao: string | null; blocos: Bloco[]; passos: string[]; midias: Midia[]; concluida_em: string | null }
+
+export default function ClienteCursoPage() {
+  const { token = "", id = "" } = useParams();
+  const [sp, setSp] = useSearchParams();
+  const qc = useQueryClient();
+  const base = token ? `/api/public/c/${token}` : "/api/cliente";
+  const voltar = token ? `/c/${token}` : "/meu";
+  const q = useQuery({ queryKey: ["cliente-curso", token, id], queryFn: () => api.get<CursoCliente>(`${base}/cursos/${id}`) });
+  const ordem = (q.data?.modulos ?? []).flatMap((m) => m.aulas);
+  const aulaId = sp.get("aula") ?? q.data?.progresso.proxima ?? ordem[0]?.id ?? null;
+  const aula = useQuery({ queryKey: ["cliente-aula", token, aulaId], enabled: !!aulaId, queryFn: () => api.get<AulaCliente>(`${base}/aulas/${aulaId}`) });
+  useEffect(() => { window.scrollTo({ top: 0 }); }, [aulaId]);
+  const i = ordem.findIndex((a) => a.id === aulaId), proxima = ordem[i + 1];
+  const concluir = useMutation({
+    mutationFn: (feita: boolean) => api.post(`${base}/aulas/${aulaId}/concluir`, { feita }),
+    onSuccess: (_r, feita) => { qc.invalidateQueries({ queryKey: ["cliente-curso", token, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", token, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", token] }); if (feita) { toast.success("Aula concluída! 🎉"); if (proxima) setSp({ aula: proxima.id }); } },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const a = aula.data, k = q.data;
+  return (
+    <div className="min-h-dvh bg-canvas">
+      <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3"><Logo /><TemaBotao className="ml-auto" /><Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu painel</Link></div></header>
+      {q.error ? <div className="mx-auto max-w-3xl p-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !k ? <Spinner /> : (
+        <main className="mx-auto grid max-w-6xl gap-5 px-4 py-6 lg:grid-cols-[300px_1fr]">
+          <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+            <div className="card p-4">
+              <p className="font-semibold">{k.titulo}</p>
+              <div className="mt-2 flex items-center gap-2 text-xs text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div>
+            </div>
+            <nav className="card max-h-[70vh] space-y-3 overflow-y-auto p-3">
+              {k.modulos.map((m) => (
+                <div key={m.id}>
+                  <p className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{m.titulo}</p>
+                  {m.aulas.map((x) => <button key={x.id} type="button" onClick={() => setSp({ aula: x.id })} className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-canvas", x.id === aulaId && "bg-canvas font-semibold")}>{x.concluida ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> : <Circle className="h-4 w-4 shrink-0 text-ink-soft" />}<span className="flex-1">{x.titulo}</span></button>)}
+                </div>
+              ))}
+            </nav>
+          </aside>
+          <article className="card min-w-0 space-y-5 p-6">
+            {!aulaId ? <p className="text-sm text-ink-muted">Este curso ainda não tem aulas.</p> : !a ? <Spinner /> : <>
+              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className="text-2xl font-bold tracking-tight">{a.titulo}</h1></div>
+              {a.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{a.descricao}</p>}
+              <BlocosView blocos={a.blocos ?? []} />
+              {a.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{a.midias.map((m, j) => <MidiaView key={j} m={m} />)}</div>}
+              {a.passos?.length > 0 && <section className="rounded-2xl border border-line p-4"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Ao final, confira</p><ul className="space-y-1 text-sm">{a.passos.map((p, j) => <li key={j} className="flex gap-2"><span className="text-ink-soft">{j + 1}.</span>{p}</li>)}</ul></section>}
+              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+                <Button variant={a.concluida_em ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate(!a.concluida_em)}><CheckCircle2 className="h-4 w-4" />{a.concluida_em ? "Marcar como não vista" : "Concluí esta aula"}</Button>
+                {proxima && <Button variant="ghost" className="ml-auto" onClick={() => setSp({ aula: proxima.id })}>Próxima: {proxima.titulo}<ChevronRight className="h-4 w-4" /></Button>}
+              </div>
+            </>}
+          </article>
+        </main>
+      )}
+    </div>
+  );
+}

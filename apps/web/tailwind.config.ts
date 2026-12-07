@@ -1,4 +1,40 @@
 import type { Config } from "tailwindcss";
+import colors from "tailwindcss/colors";
+import plugin from "tailwindcss/plugin";
+
+type Escala = Record<string, string>;
+const SHADES = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
+const SAND = ["50", "100", "200", "300", "400", "500"];
+const CORAL = ["50", "100", "500", "600", "700", "900", "950"];
+const v = (nome: string) => `rgb(var(--c-${nome}) / <alpha-value>)`;
+const escala = (nome: string, shades = SHADES) => Object.fromEntries(shades.map((s) => [s, v(`${nome}-${s}`)]));
+const rgb = (hex: string) => { const h = hex.replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(" "); };
+/** no claro as tintas se espelham: 950 (fundo escuro) ↔ 50 (fundo claro), 300 (texto claro) ↔ 700 (texto escuro) */
+const espelho = (e: Escala): Escala => Object.fromEntries(SHADES.map((s) => [s, e[String(1000 - Number(s) === 0 ? 50 : 1000 - Number(s))] ?? e[s]!]));
+const vars = (nome: string, e: Escala) => Object.fromEntries(Object.entries(e).map(([s, hex]) => [`--c-${nome}-${s}`, rgb(hex)]));
+
+/** Tema escuro (padrão) e claro: mesmos nomes de classe, só as variáveis mudam. */
+const TEMAS = {
+  escuro: {
+    brand: { 50: "#2a1a10", 100: "#3b2214", 200: "#52301b", 300: "#7a3f1a", 400: "#a53a00", 500: "#c24400", 600: "#ed5300", 700: "#ff6f21", 800: "#ff8b4d", 900: "#ffb68f", 950: "#ffd4bd" },
+    sand: { 50: "#1c1a17", 100: "#2a2520", 200: "#3d352b", 300: "#5c4d3a", 400: "#8a7050", 500: "#c9a875" },
+    coral: { 50: "#2a1410", 100: "#3d1a12", 500: "#f0573c", 600: "#ff6b50", 700: "#ff8a74", 900: "#3d1a12", 950: "#2a1410" },
+    emerald: colors.emerald, amber: colors.amber, sky: colors.sky, violet: colors.violet,
+    base: { ink: "#fafafa", "ink-muted": "#a3a3a3", "ink-soft": "#737373", line: "#2a2a2a", canvas: "#0a0a0a", surface: "#171717" },
+  },
+  claro: {
+    brand: { 50: "#fff4ed", 100: "#ffe6d5", 200: "#ffd0b0", 300: "#ffb185", 400: "#ff8f55", 500: "#ff7a33", 600: "#ea580c", 700: "#ff6f21", 800: "#c2410c", 900: "#9a3412", 950: "#7c2d12" },
+    sand: { 50: "#faf8f5", 100: "#f3efe8", 200: "#e6ddd0", 300: "#cdbba2", 400: "#a8895f", 500: "#8a6a3d" },
+    coral: { 50: "#fff1ee", 100: "#ffe1da", 500: "#e5482d", 600: "#d63d22", 700: "#b8321b", 900: "#ffe1da", 950: "#fff1ee" },
+    emerald: espelho(colors.emerald), amber: espelho(colors.amber), sky: espelho(colors.sky), violet: espelho(colors.violet),
+    base: { ink: "#171717", "ink-muted": "#525252", "ink-soft": "#8a8a8a", line: "#e7e5e4", canvas: "#f5f5f4", surface: "#ffffff" },
+  },
+};
+const cssDo = (t: (typeof TEMAS)["escuro"]) => ({
+  ...vars("brand", t.brand as Escala), ...vars("sand", t.sand as Escala), ...vars("coral", t.coral as Escala),
+  ...vars("emerald", t.emerald as Escala), ...vars("amber", t.amber as Escala), ...vars("sky", t.sky as Escala), ...vars("violet", t.violet as Escala),
+  ...Object.fromEntries(Object.entries(t.base).map(([k, hex]) => [`--c-${k}`, rgb(hex)])),
+});
 
 /** Tokens da marca. Componentes usam só estes nomes (nada de hex solto no código). */
 export default {
@@ -6,16 +42,12 @@ export default {
   theme: {
     extend: {
       fontFamily: { sans: ["system-ui", "-apple-system", '"Inter Variable"', "Inter", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
+      // cores por variável CSS: tema escuro (padrão, como o app.place2u.com.br) e claro (html[data-tema="claro"]) — ver TEMAS abaixo
       colors: {
-        // tema escuro do app.place2u.com.br: a escala "brand" é a laranja da marca invertida para tintas escuras
-        // (bg-brand-50 = tinta escura, text-brand-900 = laranja claro, bg-brand-700 = botão laranja #ff6f21)
-        brand: { 50: "#2a1a10", 100: "#3b2214", 200: "#52301b", 300: "#7a3f1a", 400: "#a53a00", 500: "#c24400", 600: "#ed5300", 700: "#ff6f21", 800: "#ff8b4d", 900: "#ffb68f", 950: "#ffd4bd" },
-        sand: { 50: "#1c1a17", 100: "#2a2520", 200: "#3d352b", 300: "#5c4d3a", 400: "#8a7050", 500: "#c9a875" },
-        coral: { 50: "#2a1410", 100: "#3d1a12", 500: "#f0573c", 600: "#ff6b50", 700: "#ff8a74", 900: "#3d1a12", 950: "#2a1410" },
-        ink: { DEFAULT: "#fafafa", muted: "#a3a3a3", soft: "#737373" },
-        line: "#2a2a2a",
-        canvas: "#0a0a0a",
-        surface: "#171717",
+        brand: escala("brand"), sand: escala("sand", SAND), coral: escala("coral", CORAL),
+        emerald: escala("emerald"), amber: escala("amber"), sky: escala("sky"), violet: escala("violet"),
+        ink: { DEFAULT: v("ink"), muted: v("ink-muted"), soft: v("ink-soft") },
+        line: v("line"), canvas: v("canvas"), surface: v("surface"),
         // canais
         airbnb: "#ff385c", booking: "#1a56db", vrbo: "#7c3aed", direto: "#0d9488",
       },
@@ -31,5 +63,5 @@ export default {
       animation: { "fade-in": "fade-in .18s ease-out" },
     },
   },
-  plugins: [],
+  plugins: [plugin(({ addBase }) => addBase({ ":root": { ...cssDo(TEMAS.escuro), colorScheme: "dark" }, 'html[data-tema="claro"]': { ...cssDo(TEMAS.claro), colorScheme: "light" } }))],
 } satisfies Config;

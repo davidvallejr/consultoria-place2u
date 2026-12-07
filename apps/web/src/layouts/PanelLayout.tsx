@@ -9,6 +9,7 @@ import { CalendarDays, ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, useMe } from "@/lib/session";
+import { TemaBotao } from "@/components/TemaBotao";
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
@@ -61,6 +62,7 @@ export default function PanelLayout() {
                 {me.data.especialistaId && <><MenuSeparator /><Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda e Google</MenuItem></Link></>}
                 {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
                 <MenuSeparator />
+                <div className="px-1"><TemaBotao comTexto className="w-full justify-start rounded-xl px-2" /></div>
                 <MenuItem icon={LogOut} danger onSelect={logout}>Sair</MenuItem>
               </MenuContent>
             </Menu>
