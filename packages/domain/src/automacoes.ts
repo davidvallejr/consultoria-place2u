@@ -10,7 +10,8 @@ export type Evento =
   | "reuniao.depois"              // relativo ao fim (+1 h): como foi, próximo passo
   | "escalacao.marcada" | "treinamento.marcado" | "gravacao.marcada"
   | "gravacao.pendente" | "tarefa.atrasada" | "cota.parada"
-  | "contrato.pendente" | "contrato.assinado"; // assinatura eletrônica do contrato (portada do fork)
+  | "contrato.pendente" | "contrato.assinado" // assinatura eletrônica do contrato (portada do fork)
+  | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao"; // deveres de casa do plano no WhatsApp do cliente
 
 export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }> = {
   "reuniao.marcada": { nome: "Reunião marcada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_sala", "link_cliente", "titulo"] },
@@ -27,6 +28,9 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "cota.parada": { nome: "Contrato sem reunião no mês (dia 20+)", grupo: "Rotina", variaveis: ["consultor", "empresa", "mes", "cota"] },
   "contrato.pendente": { nome: "Contrato aguardando assinatura", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_contrato"] },
   "contrato.assinado": { nome: "Contrato assinado", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_verificacao", "link_cliente"] },
+  "licao.enviada": { nome: "Plano aprovado: deveres de casa enviados", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
+  "licao.lembrete": { nome: "Dever de casa vencendo ou atrasado (9h)", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
+  "licao.antes_reuniao": { nome: "Antes da próxima reunião: concluir os deveres", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "quantidade", "lista", "link_cliente"] },
 };
 export const DESTINOS: Record<Destino, string> = { cliente: "Cliente (WhatsApp)", consultor: "Quem conduz (WhatsApp)", participantes: "Participantes (WhatsApp)", gestor: "Gestores (WhatsApp)", discord: "Canal do Discord" };
 
@@ -100,5 +104,24 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "contrato_assinado_cliente", nome: "Contrato assinado (cliente)", ativo: true, evento: "contrato.assinado", para: "cliente",
     mensagem: "✅ Contrato {{codigo}} assinado, {{cliente}}! Guarde o código de verificação: {{link_verificacao}}\nSeu link para marcar reuniões e acompanhar o plano: {{link_cliente}}" },
   { id: "contrato_assinado_consultor", nome: "Contrato assinado (consultor)", ativo: true, evento: "contrato.assinado", para: "consultor", mensagem: "✍️ {{empresa}} assinou o contrato {{codigo}}. Já está ativo na sua carteira." },
+  { id: "licao_enviada_cliente", nome: "Deveres de casa do plano (cliente)", ativo: true, evento: "licao.enviada", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, aqui está o seu plano depois da reunião com {{consultor}} 📋\n\nSeus deveres de casa ({{quantidade}}):\n{{lista}}\n\nCada um tem o passo a passo e o checklist. Marque o que for concluindo — na próxima reunião revisamos juntos.\nPainel completo: {{link_cliente}}" },
+  { id: "licao_lembrete_cliente", nome: "Lembrete de dever de casa vencendo/atrasado (cliente)", ativo: true, evento: "licao.lembrete", para: "cliente", respeita_janela: true,
+    mensagem: "Bom dia, {{cliente}}! ⏳ {{quantidade}} dever(es) de casa vencendo ou atrasado(s):\n{{lista}}\n\nConcluir antes de avançar para o próximo passo faz toda a diferença no resultado. Qualquer dúvida, fale com {{consultor}}." },
+  { id: "licao_antes_reuniao_cliente", nome: "Antes da reunião: concluir os deveres (cliente, 24 h antes)", ativo: true, evento: "licao.antes_reuniao", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, nossa reunião é {{data}} às {{hora}}. Antes dela, conclua o que ficou combinado ({{quantidade}}):\n{{lista}}\n\nAssim usamos o encontro para avançar, e não para repetir. Painel: {{link_cliente}}" },
   { id: "cota_parada_discord", nome: "Contrato sem reunião no mês (Discord)", ativo: true, evento: "cota.parada", para: "discord", mensagem: "📉 {{empresa}} sem reunião em {{mes}} ({{cota}}/mês, {{consultor}})." },
 ];
+
+// ── deveres de casa no WhatsApp
+export interface LicaoItem { id: string; titulo: string; prazo: string | Date | null; status: string; responsavel: string }
+const diaIso = (d: string | Date | null) => (d == null ? null : (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10));
+/** Deveres do cliente que vencem em até `dias` dias (ou já venceram). */
+export function licoesParaLembrar<T extends LicaoItem>(ts: T[], hoje: string, dias = 2): T[] {
+  const limite = new Date(Date.parse(`${hoje}T12:00:00Z`) + dias * 86400_000).toISOString().slice(0, 10);
+  return ts.filter((t) => t.status === "aberta" && t.responsavel === "cliente" && diaIso(t.prazo) != null && diaIso(t.prazo)! <= limite);
+}
+/** "1. Título (até 12/12)\n   link" — um por linha, com o link do passo a passo. */
+export function listaLicoes(ts: LicaoItem[], link: (id: string) => string, hoje?: string): string {
+  return ts.map((t, i) => { const d = diaIso(t.prazo); const quando = d ? ` (${hoje && d < hoje ? "atrasado desde" : "até"} ${d.slice(8, 10)}/${d.slice(5, 7)})` : ""; return `${i + 1}. ${t.titulo}${quando}\n   ${link(t.id)}`; }).join("\n");
+}

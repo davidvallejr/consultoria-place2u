@@ -8,6 +8,8 @@ import { addDaysIso, todaySP, TREINOS_PADRAO } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
+import { blocosSchema, salvarArquivo } from "./tarefas-mfit.routes.ts";
+import { autorDe, registrarSemFalhar, type Autor } from "./evidencias.service.ts";
 
 export const treinosRoutes = new Hono();
 export const tarefaParaTreinoRoutes = new Hono();
@@ -15,7 +17,7 @@ type Row = Record<string, any>;
 const RESP = ["especialista", "cliente", "equipe", "sistema"] as const;
 const midia = z.object({ tipo: z.enum(["imagem", "video", "link"]), url: z.string().max(500), legenda: z.string().max(200).nullable().optional() });
 const schema = z.object({ titulo: z.string().trim().min(3).max(160), frente: z.string().trim().max(40).nullable().optional(), descricao: z.string().trim().max(2000).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
-  responsavel: z.enum(RESP).default("cliente"), prazo_dias: z.number().int().min(1).max(90).default(7), tema_id: z.string().max(10).nullable().optional(), canal: z.string().max(10).nullable().optional(), nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), midias: z.array(midia).max(20).optional(), ativo: z.boolean().optional(),
+  responsavel: z.enum(RESP).default("cliente"), prazo_dias: z.number().int().min(1).max(90).default(7), tema_id: z.string().max(10).nullable().optional(), canal: z.string().max(10).nullable().optional(), nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), midias: z.array(midia).max(20).optional(), blocos: blocosSchema.optional(), ativo: z.boolean().optional(),
   fase: z.enum(["kickoff", "implantacao", "mes1", "mes2", "continuo", "churn", "reativacao"]).nullable().optional(), semana: z.number().int().min(1).max(52).nullable().optional(),
   nichos: z.array(z.string().trim().max(60)).max(30).nullable().optional(), ufs: z.array(z.string().trim().toUpperCase().max(14)).max(32).nullable().optional(), faixas: z.array(z.enum(["zero", "ate_10k", "10k_50k", "50k_200k", "acima_200k"])).max(5).nullable().optional(), fonte: z.string().trim().max(400).nullable().optional() });
 
@@ -31,7 +33,7 @@ treinosRoutes.get("/", async (c) => { semMarketing(c); return c.json({ items: aw
 treinosRoutes.post("/", async (c) => {
   semMarketing(c);
   const b = await body(c, schema);
-  const [r] = await sql<Row[]>`INSERT INTO treinos ${sql({ ...b, id: randomUUID(), passos: sql.json(b.passos), midias: sql.json(b.midias ?? []), criado_por: c.get("viewer").userId } as Row)} RETURNING *`;
+  const [r] = await sql<Row[]>`INSERT INTO treinos ${sql({ ...b, id: randomUUID(), passos: sql.json(b.passos), midias: sql.json(b.midias ?? []), blocos: sql.json((b.blocos ?? []) as never), criado_por: c.get("viewer").userId } as Row)} RETURNING *`;
   return c.json(r, 201);
 });
 treinosRoutes.patch("/:id", async (c) => {
@@ -40,6 +42,7 @@ treinosRoutes.patch("/:id", async (c) => {
   const campos: Row = { ...b, atualizado_em: sql`now()` };
   if (b.passos) campos.passos = sql.json(b.passos);
   if (b.midias) campos.midias = sql.json(b.midias);
+  if (b.blocos) campos.blocos = sql.json(b.blocos as never);
   const [r] = await sql<Row[]>`UPDATE treinos SET ${sql(campos)} WHERE id = ${c.req.param("id")} RETURNING *`;
   if (!r) throw notFound("Treino não encontrado.");
   return c.json(r);
@@ -78,23 +81,31 @@ treinosRoutes.delete("/:id/midias/:i", async (c) => {
   return c.json({ ok: true });
 });
 /** Aplicar a um contrato: vira tarefa com checklist e mídias copiadas (arquivos do treino continuam servidos pelo mesmo caminho). */
+/** Arquivo de um bloco do passo a passo do treino (a aula): grava e devolve a url. */
+treinosRoutes.post("/:id/arquivo", async (c) => {
+  semMarketing(c);
+  const [t] = await sql<Row[]>`SELECT id FROM treinos WHERE id = ${c.req.param("id")}`;
+  if (!t) throw notFound("Treino não encontrado.");
+  return c.json(await salvarArquivo((await c.req.formData()).get("arquivo"), "treinos", t.id), 201);
+});
 treinosRoutes.post("/:id/aplicar", async (c) => {
   const v = c.get("viewer"); semMarketing(c);
-  const b = await body(c, z.object({ contrato_id: z.string().uuid(), responsavel: z.enum(RESP).optional(), prazo: z.string().optional() }));
+  const b = await body(c, z.object({ contrato_id: z.string().uuid(), responsavel: z.enum(RESP).optional(), prazo: z.string().optional(), evento_id: z.string().uuid().optional() }));
   const [t] = await sql<Row[]>`SELECT * FROM treinos WHERE id = ${c.req.param("id")} AND ativo`;
   if (!t) throw notFound("Treino não encontrado.");
   const [k] = await sql<Row[]>`SELECT id, especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
   if (!k) throw notFound("Contrato não encontrado.");
   if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
-  const tarefa_id = await aplicarTreino(t, k.id, b);
+  const tarefa_id = await aplicarTreino(t, k.id, { ...b, por: autorDe(v) });
   return c.json({ tarefa_id }, 201);
 });
 /** Treino → tarefa do contrato (checklist zerado, mídias copiadas, usos +1). Devolve o id da tarefa. */
-export async function aplicarTreino(t: Row, contratoId: string, o: { responsavel?: string; prazo?: string } = {}) {
-  const [tarefa] = await sql<Row[]>`INSERT INTO tarefas (contrato_id, titulo, descricao, responsavel, prazo, frente, passos, tema_id, treino_id)
-    VALUES (${contratoId}, ${t.titulo}, ${t.descricao}, ${o.responsavel ?? t.responsavel}, ${o.prazo ?? addDaysIso(todaySP(), t.prazo_dias)}, ${t.frente}, ${sql.json((t.passos as string[]).map((texto) => ({ texto, feito: false })))}, ${t.tema_id}, ${t.id}) RETURNING id`;
+export async function aplicarTreino(t: Row, contratoId: string, o: { responsavel?: string; prazo?: string; evento_id?: string; por?: Autor } = {}) {
+  const [tarefa] = await sql<Row[]>`INSERT INTO tarefas (contrato_id, titulo, descricao, responsavel, prazo, frente, passos, tema_id, treino_id, blocos, evento_id)
+    VALUES (${contratoId}, ${t.titulo}, ${t.descricao}, ${o.responsavel ?? t.responsavel}, ${o.prazo ?? addDaysIso(todaySP(), t.prazo_dias)}, ${t.frente}, ${sql.json((t.passos as string[]).map((texto) => ({ texto, feito: false })))}, ${t.tema_id}, ${t.id}, ${sql.json((t.blocos ?? []) as never)}, ${o.evento_id ?? null}) RETURNING id`;
   for (const [i, m] of ((t.midias ?? []) as Row[]).entries()) await sql`INSERT INTO tarefa_midias (tarefa_id, tipo, url, legenda, ordem) VALUES (${tarefa.id}, ${m.tipo}, ${m.url}, ${m.legenda ?? null}, ${i})`;
   await sql`UPDATE treinos SET usos = usos + 1 WHERE id = ${t.id}`;
+  await registrarSemFalhar(tarefa.id, "criada", o.por ?? { tipo: "sistema", nome: null }, { treino_id: t.id, responsavel: o.responsavel ?? t.responsavel }, o.evento_id ?? null);
   return tarefa.id as string;
 }
 /** Tarefa existente vira treino da biblioteca (com checklist e mídias). */
@@ -104,8 +115,8 @@ tarefaParaTreinoRoutes.post("/:id/salvar-como-treino", async (c) => {
   if (!t) throw notFound("Tarefa não encontrada.");
   if (v.papel === "especialista" && v.especialistaId !== t.especialista_id) throw new AppError(403, "Tarefa de outro consultor.");
   const midias = await sql<Row[]>`SELECT tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ${t.id} ORDER BY ordem`;
-  const [r] = await sql<Row[]>`INSERT INTO treinos (id, titulo, frente, descricao, passos, responsavel, prazo_dias, tema_id, nivel, midias, criado_por)
-    VALUES (${randomUUID()}, ${t.titulo}, ${t.frente}, ${t.descricao}, ${sql.json((t.passos as { texto: string }[]).map((p) => p.texto))}, ${t.responsavel}, 7, ${t.tema_id}, ${t.nivel}, ${sql.json(midias as never)}, ${v.userId}) RETURNING *`;
+  const [r] = await sql<Row[]>`INSERT INTO treinos (id, titulo, frente, descricao, passos, responsavel, prazo_dias, tema_id, nivel, midias, blocos, criado_por)
+    VALUES (${randomUUID()}, ${t.titulo}, ${t.frente}, ${t.descricao}, ${sql.json((t.passos as { texto: string }[]).map((p) => p.texto))}, ${t.responsavel}, 7, ${t.tema_id}, ${t.nivel}, ${sql.json(midias as never)}, ${sql.json((t.blocos ?? []) as never)}, ${v.userId}) RETURNING *`;
   await sql`UPDATE tarefas SET treino_id = ${r.id} WHERE id = ${t.id}`;
   return c.json(r, 201);
 });

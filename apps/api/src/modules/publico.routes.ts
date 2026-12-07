@@ -13,6 +13,9 @@ import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
 import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
+import { clientIp } from "../lib/auth.ts";
+import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.ts";
+import { midiasDe } from "./tarefas-mfit.routes.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -61,6 +64,8 @@ async function slotsDoContrato(k: Row, de: string, ate: string, ignorar?: string
 publicoRoutes.use("/c/*", rateLimit("publico-cliente", 120, 60_000));
 
 type Resolver = (c: Context) => Promise<{ cliente: Row; contrato: Row | null }>;
+const autorCliente = (r: { cliente: Row }): Autor => ({ tipo: "cliente", nome: r.cliente.nome ?? r.cliente.empresa ?? null });
+const meta = (c: Context) => ({ ip: clientIp(c), navegador: (c.req.header("user-agent") ?? "").slice(0, 160) || null });
 /** registra as rotas do cliente num app com um prefixo: "/c/:token" (público) ou "" (área logada) */
 function registrar(app: Hono, p: string, resolver: Resolver) {
 
@@ -71,7 +76,7 @@ app.get(p || "/", async (c) => {
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
     WHERE ev.contrato_id = ${k.id} AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
-  const tarefas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.passos, t.frente, t.prioridade, tr.fase FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id WHERE t.contrato_id = ${k.id} AND t.status <> 'cancelada' ORDER BY t.status = 'aberta' DESC, t.prioridade, t.prazo NULLS LAST`;
+  const tarefas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.andamento, t.passos, t.frente, t.prioridade, t.concluida_em, jsonb_array_length(t.blocos) AS n_blocos, tr.fase FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id WHERE t.contrato_id = ${k.id} AND t.status <> 'cancelada' ORDER BY t.status = 'aberta' DESC, t.prioridade, t.prazo NULLS LAST`;
   const midias = tarefas.length ? await sql<Row[]>`SELECT tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
   for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   // evolução da conta por canal (diagnóstico registrado a cada reunião) — o cliente vê a própria "avaliação física"
@@ -94,11 +99,14 @@ app.post(`${p}/tarefa/:id/passo`, async (c) => {
   const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const b = await body(c, z.object({ i: z.number().int().min(0).max(19), feito: z.boolean() }));
-  const [t] = await sql<Row[]>`SELECT id, passos FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente'`;
+  const [t] = await sql<Row[]>`SELECT id, passos, status FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente'`;
   if (!t) throw notFound("Tarefa não encontrada.");
   const passos = (t.passos as { texto: string; feito: boolean }[]).map((p, i) => (i === b.i ? { ...p, feito: b.feito } : p));
   const todos = passos.length > 0 && passos.every((p) => p.feito);
   await sql`UPDATE tarefas SET passos = ${sql.json(passos)}, status = CASE WHEN ${todos} THEN 'feita' ELSE 'aberta' END, concluida_em = CASE WHEN ${todos} THEN now() ELSE NULL END WHERE id = ${t.id}`;
+  const quem = autorCliente(await resolver(c));
+  await registrarSemFalhar(t.id, "passo", quem, { passo: b.i + 1, texto: passos[b.i]?.texto ?? null, feito: b.feito, ...meta(c) });
+  if (todos !== (t.status === "feita")) await registrarSemFalhar(t.id, todos ? "concluida" : "reaberta", quem, { pelo_checklist: true, ...meta(c) });
   return c.json({ ok: true, feita: todos });
 });
 app.post(`${p}/tarefa/:id/concluir`, async (c) => {
@@ -107,7 +115,31 @@ app.post(`${p}/tarefa/:id/concluir`, async (c) => {
   const b = await body(c, z.object({ feita: z.boolean() }));
   const [t] = await sql<Row[]>`UPDATE tarefas SET status = ${b.feita ? "feita" : "aberta"}, concluida_em = ${b.feita ? sql`now()` : null} WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente' RETURNING id`;
   if (!t) throw notFound("Tarefa não encontrada.");
+  await registrarSemFalhar(t.id, b.feita ? "concluida" : "reaberta", autorCliente(await resolver(c)), meta(c));
   return c.json({ ok: true });
+});
+/** Página da tarefa para o cliente (blocos, checklist, mídias) — qualquer responsável, só leitura; marcar só nas dele. */
+app.get(`${p}/tarefa/:id`, async (c) => {
+  const { contrato: k } = await resolver(c);
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const [t] = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status, andamento, passos, blocos, frente, prioridade, concluida_em FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND status <> 'cancelada'`;
+  if (!t) throw notFound("Tarefa não encontrada.");
+  return c.json({ ...t, midias: await midiasDe([t.id]) });
+});
+/** O cliente abriu a página da tarefa (prova de que viu a orientação) — um registro por tarefa por dia. */
+app.post(`${p}/tarefa/:id/vista`, async (c) => {
+  const r = await resolver(c);
+  if (!r.contrato) throw notFound("Nenhum contrato ativo.");
+  const [t] = await sql<Row[]>`SELECT t.id FROM tarefas t WHERE t.id = ${c.req.param("id")} AND t.contrato_id = ${r.contrato.id}`;
+  if (t) await registrarSemFalhar(t.id, "vista", autorCliente(r), meta(c), null, { umPorDia: true });
+  return c.json({ ok: true });
+});
+/** Relatório do que foi orientado e entregue (sem os dados de auditoria). */
+app.get(`${p}/relatorio`, async (c) => {
+  const { contrato: k } = await resolver(c);
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  const q = query(c, z.object({ de: date.optional(), ate: date.optional() }));
+  return c.json(await relatorio(k.id, q));
 });
 
 app.get(`${p}/slots`, async (c) => {

@@ -19,8 +19,13 @@ export async function guiaDaReuniao(eventoId: string) {
   const [ant] = ev.cliente_id ? await sql<Row[]>`SELECT ev.id, ev.inicio, p.resumo, p.termometro, p.licao_de_casa, p.proximos_passos, p.pontos_positivos, p.pontos_atencao, p.temas_abordados, p.temas_proxima, p.onde_paramos, p.aprovado_em
     FROM eventos ev JOIN planos p ON p.evento_id = ev.id WHERE ev.cliente_id = ${ev.cliente_id} AND ev.id <> ${ev.id} AND ev.inicio < ${ev.inicio} ORDER BY ev.inicio DESC LIMIT 1` : [];
   // lição de casa = tarefas do cliente nos contratos dele: abertas + feitas nos últimos 45 dias (para mostrar o que entregou)
-  const tarefas = ev.cliente_id ? await sql<Row[]>`SELECT t.id, t.titulo, t.responsavel, t.prazo, t.status, t.concluida_em FROM tarefas t JOIN contratos k ON k.id = t.contrato_id
-    WHERE k.cliente_id = ${ev.cliente_id} AND t.status <> 'cancelada' AND (t.status = 'aberta' OR t.concluida_em > now() - interval '45 days') ORDER BY t.responsavel = 'cliente' DESC, t.status = 'aberta' DESC, t.prazo NULLS LAST` : [];
+  // + a revisão feita NESTA reunião (o consultor bate o checklist: feito · parcial · não fez · revisitar)
+  const todas = ev.cliente_id ? await sql<Row[]>`SELECT t.id, t.titulo, t.responsavel, t.prazo, t.status, t.andamento, t.concluida_em, t.evento_id, t.passos,
+      (SELECT jsonb_build_object('resultado', g.dados->>'resultado', 'observacao', g.dados->>'observacao', 'em', g.em) FROM tarefa_registros g WHERE g.tarefa_id = t.id AND g.tipo = 'revisada' AND g.evento_id = ${ev.id} ORDER BY g.seq DESC LIMIT 1) AS revisao
+    FROM tarefas t JOIN contratos k ON k.id = t.contrato_id
+    WHERE k.cliente_id = ${ev.cliente_id} AND t.status <> 'cancelada' AND (t.status = 'aberta' OR t.concluida_em > now() - interval '45 days' OR t.evento_id = ${ev.id}) ORDER BY t.responsavel = 'cliente' DESC, t.status = 'aberta' DESC, t.prazo NULLS LAST` : [];
+  const nesta = todas.filter((t) => t.evento_id === ev.id);
+  const tarefas = todas.filter((t) => t.evento_id !== ev.id);
   const doCliente = tarefas.filter((t) => t.responsavel === "cliente");
   const entregou = { feitas: doCliente.filter((t) => t.status === "feita").length, total: doCliente.length, atrasadas: doCliente.filter((t) => t.status === "aberta" && t.prazo && String(t.prazo).slice(0, 10) < new Date().toISOString().slice(0, 10)).length };
   const [diag] = ev.contrato_id ? await sql<Row[]>`SELECT canal, vendas, reputacao, anuncios, acos, nota, observacao, registrado_em FROM diagnosticos WHERE contrato_id = ${ev.contrato_id} ORDER BY registrado_em DESC, criado_em DESC LIMIT 1` : [];
@@ -31,7 +36,7 @@ export async function guiaDaReuniao(eventoId: string) {
     evento: { id: ev.id, titulo: ev.titulo, inicio: ev.inicio, fim: ev.fim, tipo: ev.tipo, status: ev.status, anotacoes: ev.anotacoes, contrato_id: ev.contrato_id },
     cliente: ev.cliente_id ? { id: ev.cliente_id, nome: ev.cliente_nome, empresa: ev.empresa, nivel: ev.nivel, canais, onde_paramos: ev.onde_paramos, contrato_tipo: ev.contrato_tipo } : null,
     anterior: ant ? { evento_id: ant.id, inicio: ant.inicio, resumo: ant.resumo, termometro: ant.termometro, licao_de_casa: ant.licao_de_casa ?? [], proximos_passos: ant.proximos_passos ?? [], pontos_positivos: ant.pontos_positivos ?? [], pontos_atencao: ant.pontos_atencao ?? [], aprovado: !!ant.aprovado_em } : null,
-    tarefas, entregou,
+    tarefas, entregou, nesta_reuniao: nesta,
     temas_sugeridos: sugeridos.slice(0, 5).map((s) => ({ ...s, tema: T.temaPorId(s.id) })).filter((s) => s.tema),
     temas_feitos: feitos, ultimo_diagnostico: diag ?? null,
   };

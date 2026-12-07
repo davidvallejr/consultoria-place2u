@@ -2,21 +2,18 @@
  * Plano de ação estilo MFIT: cada tarefa é um "treino" — frente de trabalho, prioridade, responsável, prazo, checklist de
  * passos e passo a passo em imagens/vídeos (upload ou link). Quadro agrupado por frente com progresso; clique abre a ficha.
  */
-import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { BookmarkPlus, CheckCircle2, Film, Image as ImageIcon, Link2, Plus, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, Film, Image as ImageIcon } from "lucide-react";
 import { temas as T } from "@place2u/domain";
-import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
-import { Badge, Button, Dialog, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
+import { Badge, Dialog } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { TarefaEditor, type Andamento, type Bloco } from "@/components/TarefaPagina";
 
 export type Resp = "especialista" | "cliente" | "equipe" | "sistema";
 export const RESP_TXT: Record<Resp, string> = { especialista: "consultor", cliente: "cliente", equipe: "equipe Place2u", sistema: "sistema" };
 export interface Passo { texto: string; feito: boolean }
 export interface Midia { id?: string; tipo: "imagem" | "video" | "link"; url: string; legenda: string | null }
-export interface Tarefa { id: string; titulo: string; descricao?: string | null; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada"; passos: Passo[]; frente: string | null; prioridade: number; midias: Midia[] }
+export interface Tarefa { id: string; titulo: string; descricao?: string | null; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada"; passos: Passo[]; frente: string | null; prioridade: number; midias: Midia[]; andamento?: Andamento; blocos?: Bloco[]; n_blocos?: number; concluida_em?: string | null; ultima_revisao?: { resultado: string; em: string; observacao: string | null } | null }
 const PRIO = { 1: { t: "alta", tone: "bg-coral-950 text-coral-700 ring-coral-900" }, 2: { t: "normal", tone: "bg-surface text-ink-muted ring-line" }, 3: { t: "baixa", tone: "bg-surface text-ink-muted ring-line" } } as Record<number, { t: string; tone: string }>;
 export const progresso = (t: Tarefa) => (t.status === "feita" ? 100 : t.passos?.length ? Math.round((100 * t.passos.filter((p) => p.feito).length) / t.passos.length) : 0);
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -75,55 +72,11 @@ export function PlanoAcao({ tarefas, onAbrir, titulo = "Plano de ação" }: { ta
   );
 }
 
-/** Ficha do treino (equipe): edita tudo, sobe imagens/vídeos, cola links, monta o checklist */
+/** Página da tarefa na lateral (equipe): o editor estilo Notion; "Abrir como página" leva a /tarefas/:id. */
 export function TarefaDialog({ tarefaId, onClose, podeEditar }: { tarefaId: string | null; onClose: () => void; podeEditar: boolean }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["tarefa", tarefaId], enabled: !!tarefaId, queryFn: () => api.get<Tarefa>(`/api/tarefas/${tarefaId}`) });
-  const t = q.data;
-  const [novoPasso, setNovoPasso] = useState("");
-  const [link, setLink] = useState({ url: "", legenda: "" });
-  const [legendaArq, setLegendaArq] = useState("");
-  const [desc, setDesc] = useState<string | null>(null);
-  useEffect(() => { setNovoPasso(""); setLink({ url: "", legenda: "" }); setDesc(null); }, [tarefaId]);
-  const inval = () => { qc.invalidateQueries({ queryKey: ["tarefa", tarefaId] }); qc.invalidateQueries({ queryKey: ["ficha-cliente"] }); qc.invalidateQueries({ queryKey: ["pos"] }); qc.invalidateQueries({ queryKey: ["guia"] }); };
-  const mfit = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/tarefas/${tarefaId}/mfit`, b), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
-  const geral = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/tarefas/${tarefaId}`, b), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
-  const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); if (legendaArq.trim()) fd.append("legenda", legendaArq.trim()); return api.post(`/api/tarefas/${tarefaId}/midias`, fd); }, onSuccess: () => { toast.success("Mídia adicionada."); setLegendaArq(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
-  const colar = useMutation({ mutationFn: () => api.post(`/api/tarefas/${tarefaId}/midias`, { url: link.url.trim(), legenda: link.legenda.trim() || null }), onSuccess: () => { setLink({ url: "", legenda: "" }); inval(); }, onError: (e) => toast.error((e as Error).message) });
-  const apagar = useMutation({ mutationFn: (mid: string) => api.del(`/api/tarefas/${tarefaId}/midias/${mid}`), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
-  const salvarTreino = useMutation({ mutationFn: () => api.post(`/api/tarefas/${tarefaId}/salvar-como-treino`), onSuccess: () => { toast.success("Salvo na biblioteca de treinos."); qc.invalidateQueries({ queryKey: ["treinos"] }); }, onError: (e) => toast.error((e as Error).message) });
-  const setPassos = (passos: Passo[]) => mfit.mutate({ passos });
   return (
-    <Dialog open={!!tarefaId} onOpenChange={(v) => !v && onClose()} side size="md" title={t?.titulo ?? "Tarefa"} description={t ? `${RESP_TXT[t.responsavel] ?? t.responsavel}${t.prazo ? ` · até ${dayMonth(String(t.prazo).slice(0, 10))}` : ""}` : undefined}
-      footer={t && podeEditar ? <><Button variant="ghost" className="mr-auto" loading={salvarTreino.isPending} onClick={() => salvarTreino.mutate()} title="Guardar como modelo reaproveitável"><BookmarkPlus className="h-4 w-4" />Salvar como treino</Button><Button variant="ghost" onClick={onClose}>Fechar</Button><Button variant={t.status === "feita" ? "outline" : "primary"} loading={geral.isPending} onClick={() => geral.mutate({ status: t.status === "feita" ? "aberta" : "feita" })}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluir treino"}</Button></> : undefined}>
-      {!t ? <Spinner /> : (
-        <div className="space-y-4 text-sm">
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Frente"><Select value={t.frente ?? ""} disabled={!podeEditar} onChange={(e) => mfit.mutate({ frente: e.target.value || null })} className="h-9 text-xs"><option value="">Geral</option>{T.FRENTES.map((f) => <option key={f} value={f}>{f}</option>)}</Select></Field>
-            <Field label="Prioridade"><Select value={t.prioridade} disabled={!podeEditar} onChange={(e) => mfit.mutate({ prioridade: Number(e.target.value) })} className="h-9 text-xs"><option value={1}>alta</option><option value={2}>normal</option><option value={3}>baixa</option></Select></Field>
-            <Field label="Responsável"><Select value={t.responsavel} disabled={!podeEditar} onChange={(e) => geral.mutate({ responsavel: e.target.value })} className="h-9 text-xs">{(Object.keys(RESP_TXT) as Resp[]).map((r) => <option key={r} value={r}>{RESP_TXT[r]}</option>)}</Select></Field>
-            <Field label="Prazo"><Input type="date" value={t.prazo ? String(t.prazo).slice(0, 10) : ""} disabled={!podeEditar} onChange={(e) => geral.mutate({ prazo: e.target.value || null })} className="h-9 text-xs" /></Field>
-          </div>
-          <Field label="Como fazer (descrição)"><Textarea value={desc ?? t.descricao ?? ""} disabled={!podeEditar} onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null && desc !== (t.descricao ?? "")) mfit.mutate({ descricao: desc }); }} className="min-h-[56px] text-sm" placeholder="O objetivo deste treino e o que o cliente ganha com ele." /></Field>
-          <section>
-            <p className="mb-1.5 text-xs font-semibold uppercase text-ink-soft">Checklist · {t.passos.filter((p) => p.feito).length}/{t.passos.length}</p>
-            <Checklist passos={t.passos} onToggle={podeEditar ? (i, feito) => setPassos(t.passos.map((p, j) => (j === i ? { ...p, feito } : p))) : undefined} />
-            {podeEditar && <div className="mt-2 flex gap-2"><Input value={novoPasso} onChange={(e) => setNovoPasso(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && novoPasso.trim()) { setPassos([...t.passos, { texto: novoPasso.trim(), feito: false }]); setNovoPasso(""); } }} placeholder="Novo passo (Enter adiciona)" className="h-9 text-sm" /><Button size="sm" variant="outline" className="h-9" disabled={!novoPasso.trim()} onClick={() => { setPassos([...t.passos, { texto: novoPasso.trim(), feito: false }]); setNovoPasso(""); }}><Plus className="h-4 w-4" /></Button></div>}
-            {podeEditar && t.passos.length > 0 && <button type="button" className="mt-1 text-[11px] text-ink-muted underline" onClick={() => setPassos(t.passos.slice(0, -1))}>remover o último passo</button>}
-          </section>
-          <section>
-            <p className="mb-1.5 text-xs font-semibold uppercase text-ink-soft">Passo a passo em imagens e vídeos · {t.midias.length}</p>
-            {t.midias.length > 0 && <div className="grid grid-cols-2 gap-2">{t.midias.map((m) => <div key={m.id} className="relative"><MidiaView m={m} compacto />{podeEditar && <button type="button" aria-label="Remover" onClick={() => apagar.mutate(m.id!)} className="absolute right-1 top-1 rounded-full bg-surface/90 p-1 text-coral-600 shadow"><Trash2 className="h-3.5 w-3.5" /></button>}</div>)}</div>}
-            {podeEditar && (
-              <div className="mt-2 space-y-2 rounded-2xl bg-canvas p-3">
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line bg-surface px-3 py-2 text-xs font-semibold hover:border-brand-300"><Upload className="h-4 w-4" />{subir.isPending ? "Enviando…" : "Subir imagem ou vídeo"}<input type="file" accept="image/*,video/*" className="hidden" disabled={subir.isPending} onChange={(e) => { const f = e.target.files?.[0]; if (f) subir.mutate(f); e.target.value = ""; }} /></label>
-                <Input value={legendaArq} onChange={(e) => setLegendaArq(e.target.value)} placeholder="Legenda do próximo arquivo (opcional)" className="h-8 text-xs" />
-                <div className="flex gap-2"><Input value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} placeholder="Link de vídeo (YouTube, Loom, Drive)" className="h-8 text-xs" /><Input value={link.legenda} onChange={(e) => setLink({ ...link, legenda: e.target.value })} placeholder="Legenda" className="h-8 w-32 text-xs" /><Button size="sm" variant="outline" className="h-8" disabled={!/^https?:\/\//.test(link.url.trim())} loading={colar.isPending} onClick={() => colar.mutate()}><Link2 className="h-3.5 w-3.5" /></Button></div>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+    <Dialog open={!!tarefaId} onOpenChange={(v) => !v && onClose()} side size="lg" title="Tarefa do plano">
+      {tarefaId && <TarefaEditor tarefaId={tarefaId} podeEditar={podeEditar} />}
     </Dialog>
   );
 }

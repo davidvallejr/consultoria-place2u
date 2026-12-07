@@ -17,9 +17,10 @@ import { KeyRound, Route } from "lucide-react";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { ContratoAssinatura } from "@/components/ContratoAssinatura";
-import { PlanoAcao, TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
+import { TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
+import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
-import { Dumbbell } from "lucide-react";
+import { Dumbbell, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 interface Ficha {
@@ -44,6 +45,15 @@ export default function ClientePage() {
   const [buscaTreino, setBuscaTreino] = useState("");
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
+  const enviarLicoes = useMutation({ mutationFn: (contratoId: string) => api.post<{ enviados: number }>(`/api/contratos/${contratoId}/enviar-licoes`, {}), onSuccess: (r) => toast.success(`${r.enviados} dever(es) de casa na fila do WhatsApp do cliente.`), onError: (e) => toast.error((e as Error).message) });
+  const mover = useMutation({
+    mutationFn: async ({ t, c }: { t: Tarefa; c: "a_fazer" | "fazendo" | "revisar" | "feito" }) => {
+      if (c === "feito") return api.patch(`/api/tarefas/${t.id}`, { status: "feita" });
+      if (t.status === "feita") await api.patch(`/api/tarefas/${t.id}`, { status: "aberta" });
+      return api.patch(`/api/tarefas/${t.id}/mfit`, { andamento: c });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }), onError: (e) => toast.error((e as Error).message),
+  });
   const mfit = useMutation({ mutationFn: (b: { nivel?: T.Nivel | null; onde_paramos?: string | null; cnpj?: string | null; nicho?: string | null; uf?: string | null; faturamento_medio?: number | null }) => api.patch(`/api/clientes/${id}/mfit`, b), onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }, onError: (e) => toast.error((e as Error).message) });
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
@@ -106,8 +116,16 @@ export default function ClientePage() {
             )}
           </Card>
           <Card className="p-5">
-            {me.data?.papel !== "marketing" && contratos.some((k) => k.status === "ativo") && <div className="float-right"><Button size="sm" variant="outline" onClick={() => setEscolherTreino(true)}><Dumbbell className="h-4 w-4" />Treino da biblioteca</Button></div>}
-            <PlanoAcao tarefas={tarefas} onAbrir={(t) => setTarefaAberta(t.id)} />
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <h2 className="mr-auto font-semibold">Plano do cliente <span className="text-sm font-normal text-ink-muted">· {feitas} de {tarefas.length} feitas</span></h2>
+              {me.data?.papel !== "marketing" && ativo?.status === "ativo" && <>
+                <Button size="sm" variant="outline" loading={enviarLicoes.isPending} onClick={() => enviarLicoes.mutate(ativo.id)} title="Manda os deveres de casa abertos para o WhatsApp do cliente"><Send className="h-4 w-4" />Enviar ao cliente</Button>
+                <Button size="sm" variant="outline" onClick={() => setEscolherTreino(true)}><Dumbbell className="h-4 w-4" />Treino da biblioteca</Button>
+                <Link to={`/contratos/${ativo.id}/dossie`} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs font-semibold text-ink-muted hover:bg-canvas" title="Linha do tempo com provas: orientado, enviado, visto, marcado, revisado"><ShieldCheck className="h-4 w-4" />Dossiê</Link>
+              </>}
+            </div>
+            {ativo ? <PlanoVisoes tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
+              : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
         </div>
         <div className="space-y-4">

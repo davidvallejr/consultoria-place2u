@@ -10,6 +10,8 @@ import { env } from "../env.ts";
 import { AppError } from "../lib/http.ts";
 import { avisar } from "./avisos.service.ts";
 import { guiaDaReuniao, guiaEmTexto } from "./guia.service.ts";
+import { registrarSemFalhar } from "./evidencias.service.ts";
+import { enviarLicoes } from "./licoes.service.ts";
 
 type Row = Record<string, any>;
 export type Responsavel = "especialista" | "cliente" | "equipe" | "sistema";
@@ -114,8 +116,11 @@ export async function aprovarPlano(planoId: string, usuarioId: string) {
   if (p.aprovado_em) throw new AppError(409, "Plano já aprovado.");
   const hoje = todaySP();
   const passos: Passo[] = [...(p.proximos_passos as Passo[]), ...((p.licao_de_casa ?? []) as (string | Licao)[]).map((x) => (typeof x === "string" ? { titulo: x } : x)).map((x) => ({ titulo: x.titulo, responsavel: "cliente" as Responsavel, prazo_dias: 7, frente: x.frente ?? null, passos: x.passos ?? [] }))];
+  const criadas: string[] = [];
   await sql.begin(async (tx) => {
-    for (const passo of passos) await tx`INSERT INTO tarefas (contrato_id, plano_id, titulo, responsavel, prazo, frente, passos) VALUES (${p.contrato_id}, ${p.id}, ${passo.titulo}, ${passo.responsavel}, ${addDaysIso(hoje, passo.prazo_dias ?? 7)}, ${passo.frente ?? null}, ${tx.json((passo.passos ?? []).map((texto) => ({ texto, feito: false })))})`;
+    for (const passo of passos) { const [t] = await tx<Row[]>`INSERT INTO tarefas (contrato_id, plano_id, titulo, responsavel, prazo, frente, passos, evento_id) VALUES (${p.contrato_id}, ${p.id}, ${passo.titulo}, ${passo.responsavel}, ${addDaysIso(hoje, passo.prazo_dias ?? 7)}, ${passo.frente ?? null}, ${tx.json((passo.passos ?? []).map((texto) => ({ texto, feito: false })))}, ${p.evento_id}) RETURNING id`; criadas.push(t.id); }
+    // tarefas puxadas pelo "+" na pauta da reunião entram neste plano
+    await tx`UPDATE tarefas SET plano_id = ${p.id} WHERE evento_id = ${p.evento_id} AND plano_id IS NULL`;
     await tx`UPDATE planos SET aprovado_em = now(), aprovado_por = ${usuarioId} WHERE id = ${p.id}`;
     if (p.cliente_id) {
       const dia = String(p.inicio instanceof Date ? p.inicio.toISOString() : p.inicio).slice(0, 10);
@@ -123,6 +128,11 @@ export async function aprovarPlano(planoId: string, usuarioId: string) {
       await tx`UPDATE clientes SET temas_feitos = ${tx.json(feitos as never)} || temas_feitos, onde_paramos = coalesce(${p.onde_paramos || null}, onde_paramos) WHERE id = ${p.cliente_id}`;
     }
   });
+  const [quem] = await sql<Row[]>`SELECT nome FROM usuarios WHERE id = ${usuarioId}`;
+  for (const id of criadas) await registrarSemFalhar(id, "criada", { tipo: "consultor", nome: quem?.nome ?? null }, { plano_id: p.id }, p.evento_id);
+  // deveres de casa do cliente (do plano e da pauta desta reunião) vão para o WhatsApp dele
+  const doCliente = await sql<Row[]>`SELECT id FROM tarefas WHERE evento_id = ${p.evento_id} AND responsavel = 'cliente' AND status = 'aberta'`;
+  if (doCliente.length) void enviarLicoes(p.contrato_id, doCliente.map((t) => t.id)).catch((e) => console.error("[licoes]", (e as Error).message));
   void enviarAoRad(p).catch((e) => console.error("[rad]", (e as Error).message));
   return passos.length;
 }

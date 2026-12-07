@@ -20,7 +20,7 @@ interface Pos {
   contrato_id: string | null;
   gravacao: { id: string; fonte: "meet" | "upload"; arquivo_url: string | null; drive_file_id: string | null; drive_link: string | null; status: "aguardando" | "transcrevendo" | "pronta" | "falhou"; erro: string | null; transcricao: string | null; transcricao_len: number | null } | null;
   plano: { id: string; resumo: string; decisoes: string[]; proximos_passos: Passo[]; licao_de_casa: (string | { titulo: string; frente?: string | null; passos?: string[] })[]; onde_paramos: string | null; pontos_positivos: string[]; pontos_atencao: string[]; temas_abordados: string[]; temas_proxima: { id: string; motivo: string }[]; versao: number; aprovado_em: string | null; termometro: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[] } | null } | null;
-  tarefas: { id: string; titulo: string; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada" }[];
+  tarefas: { id: string; titulo: string; responsavel: Resp; prazo: string | null; status: "aberta" | "feita" | "cancelada"; evento_id?: string | null }[];
 }
 const GRAV_TXT = { aguardando: "Aguardando gravação", transcrevendo: "Transcrevendo…", pronta: "Transcrição pronta", falhou: "Falhou" };
 
@@ -42,7 +42,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
     mutationFn: () => api.patch(`/api/planos/${q.data!.plano!.id}`, { resumo: edit!.resumo, decisoes: edit!.decisoes.split("\n").map((s) => s.trim()).filter(Boolean), proximos_passos: edit!.passos.filter((p) => p.titulo.trim()), licao_de_casa: edit!.licao.split("\n").map((s) => s.trim()).filter(Boolean), onde_paramos: edit!.onde.trim() || null }),
     onSuccess: () => { toast.success("Plano salvo."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message),
   });
-  const aprovar = useMutation({ mutationFn: () => api.post<{ tarefas: number }>(`/api/planos/${q.data!.plano!.id}/aprovar`), onSuccess: (r) => { toast.success(`Plano aprovado: ${r.tarefas} tarefa(s) criada(s). O cliente já vê no link dele.`); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const aprovar = useMutation({ mutationFn: () => api.post<{ tarefas: number }>(`/api/planos/${q.data!.plano!.id}/aprovar`), onSuccess: (r) => { toast.success(`Plano aprovado: ${r.tarefas} tarefa(s) criada(s). O cliente já vê no painel e recebe os deveres de casa no WhatsApp.`); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const tarefa = useMutation({ mutationFn: (x: { id: string; status: "aberta" | "feita" }) => api.patch(`/api/tarefas/${x.id}`, { status: x.status }), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
   if (!q.data) return <Spinner />;
   const { gravacao: g, plano: p, tarefas } = q.data;
@@ -102,6 +102,7 @@ export function PosReuniao({ eventoId, podeEditar }: { eventoId: string; podeEdi
             {((p.pontos_positivos ?? []).length > 0 || (p.pontos_atencao ?? []).length > 0) && <div className="grid gap-2 text-xs sm:grid-cols-2"><div className="rounded-xl bg-emerald-950/50 p-2"><b className="text-emerald-300">👍 Pontos positivos</b><ul className="list-disc pl-4">{(p.pontos_positivos ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div><div className="rounded-xl bg-coral-950 p-2"><b className="text-coral-700">⚠ Pontos de atenção</b><ul className="list-disc pl-4">{(p.pontos_atencao ?? []).map((x, i) => <li key={i}>{x}</li>)}</ul></div></div>}
             {(p.temas_abordados ?? []).length > 0 && <p className="text-xs"><b>🏷 Temas abordados:</b> {p.temas_abordados.map((id) => T.temaPorId(id)?.titulo ?? id).join(" · ")}</p>}
             {(p.temas_proxima ?? []).length > 0 && <p className="text-xs"><b>💡 Para a próxima:</b> {p.temas_proxima.map((x) => `${T.temaPorId(x.id)?.titulo ?? x.id} (${x.motivo})`).join(" · ")}</p>}
+            {tarefas.some((t) => t.evento_id === eventoId) && <div className="text-xs"><p className="font-semibold">➕ Montado na pauta desta reunião</p><ul className="mt-1 space-y-1">{tarefas.filter((t) => t.evento_id === eventoId).map((t) => <li key={t.id} className="flex items-center gap-2"><Badge>{RESP_TXT[t.responsavel] ?? t.responsavel}</Badge><span className="flex-1">{t.titulo}</span></li>)}</ul></div>}
             {podeEditar && !p.aprovado_em && (
               <div className="flex gap-2 pt-1">
                 <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ resumo: p.resumo, decisoes: p.decisoes.join("\n"), passos: p.proximos_passos.map((x) => ({ ...x })), licao: (p.licao_de_casa ?? []).map((d) => (typeof d === "string" ? d : d.titulo)).join("\n"), onde: p.onde_paramos ?? "" })}>Editar</Button>

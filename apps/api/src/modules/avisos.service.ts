@@ -76,6 +76,8 @@ export async function rodadaAvisos() {
       for (const k of sem) await emitirRotina("cota.parada", `cota:${k.id}:${mes}`, { consultor: k.especialista, empresa: k.cliente, mes: `${mes.slice(5)}/${mes.slice(0, 4)}`, cota: k.reunioes_por_mes }, { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.especialista }] });
     }
   }
+  // deveres de casa do plano no WhatsApp do cliente (24 h antes da reunião; 9h vencendo/atrasados)
+  await (await import("./licoes.service.ts")).rodadaLicoes(horaSPAgora());
   // job com erro → Discord (direto, sem fluxo)
   const jobs = await sql<Row[]>`SELECT job, iniciado_em, erro FROM job_runs WHERE status = 'erro' AND job NOT IN ('avisos','automacoes')`;
   for (const j of jobs) await avisar(`job:${j.job}:${new Date(j.iniciado_em).getTime()}`, `🛑 Job ${j.job} falhou: ${j.erro}`, { discord: true });

@@ -10,6 +10,9 @@ import { FASES, addDaysIso, faixaFaturamento, faseDoContrato, normalizarNicho, r
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { aplicarTreino } from "./treinos.routes.ts";
+import { autorDe, relatorio } from "./evidencias.service.ts";
+import { enviarLicoes } from "./licoes.service.ts";
+import { isIsoDate } from "@place2u/domain";
 
 export const processoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -56,7 +59,25 @@ processoRoutes.post("/:id/processo/aplicar", async (c) => {
     // prazo: a semana do treino contada do início do contrato, nunca antes de hoje + prazo
     const pelaSemana = t.semana ? addDaysIso(inicio, (t.semana - 1) * 7 + t.prazo_dias) : null;
     const prazo = pelaSemana && pelaSemana > addDaysIso(hoje, t.prazo_dias) ? pelaSemana : addDaysIso(hoje, t.prazo_dias);
-    ids.push(await aplicarTreino(t, k.id, { prazo }));
+    ids.push(await aplicarTreino(t, k.id, { prazo, por: autorDe(c.get("viewer")) }));
   }
   return c.json({ aplicados: ids.length, tarefa_ids: ids }, 201);
+});
+
+/** Relatório do plano (o que foi orientado e entregue no período). `dossie=1`: trilha completa + conferência da corrente de provas. */
+processoRoutes.get("/:id/relatorio", async (c) => {
+  const k = await contratoDoViewer(c);
+  const de = c.req.query("de"), ate = c.req.query("ate");
+  if ((de && !isIsoDate(de)) || (ate && !isIsoDate(ate))) throw new AppError(422, "Período inválido (AAAA-MM-DD).");
+  const [cl] = await sql<Row[]>`SELECT cl.nome, cl.empresa, cl.cnpj, k.inicio, k.fim, k.tipo, e.nome AS consultor FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id WHERE k.id = ${k.id}`;
+  return c.json({ contrato: { id: k.id, ...cl }, gerado_em: new Date().toISOString(), ...(await relatorio(k.id, { de: de || undefined, ate: ate || undefined, completo: c.req.query("dossie") === "1" })) });
+});
+/** Botão "Enviar ao cliente": deveres de casa abertos (ou os escolhidos) no WhatsApp dele. */
+processoRoutes.post("/:id/enviar-licoes", async (c) => {
+  const k = await contratoDoViewer(c);
+  const b = await body(c, z.object({ tarefas: z.array(z.string().uuid()).max(50).optional() }));
+  const n = await enviarLicoes(k.id, b.tarefas);
+  if (n === -1) throw new AppError(422, "Cliente sem WhatsApp cadastrado. Preencha o telefone na ficha.");
+  if (!n) throw new AppError(422, "Nenhum dever de casa em aberto para enviar.");
+  return c.json({ ok: true, enviados: n });
 });

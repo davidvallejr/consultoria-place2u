@@ -12,6 +12,7 @@ import { enviarWhatsApp } from "./whatsapp.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { registrarMensagem, conversaDoContato } from "./conversas.service.ts";
+import { registrarSemFalhar } from "./evidencias.service.ts";
 
 type Row = Record<string, any>;
 const fmtData = (iso: string | Date) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit" });
@@ -90,13 +91,13 @@ export async function agendarRelativos(eventoId: string) {
 }
 
 /** Rotina (gravação pendente, tarefas atrasadas, cota parada): texto do fluxo + variáveis prontas, chave própria. */
-export async function emitirRotina(evento: Evento, chave: string, vars: Record<string, unknown>, fones: Partial<Record<Destino, { fone: string | null; nome: string }[]>>) {
+export async function emitirRotina(evento: Evento, chave: string, vars: Record<string, unknown>, fones: Partial<Record<Destino, { fone: string | null; nome: string }[]>>, ref: { contrato_id: string; tarefas: string[] } | null = null) {
   for (const a of await automacoes(evento)) {
     if (!a.ativo) continue;
     const destinos = a.para === "discord" ? [{ fone: "discord", nome: "Discord" }] : fones[a.para] ?? [];
     for (const d of destinos) {
       if (!d.fone) continue;
-      await sql`INSERT INTO fila (automacao_id, chave, canal, destino, destino_nome, agendado_para, texto) VALUES (${a.id}, ${`${a.id}:${chave}:${d.fone}`}, ${a.para === "discord" ? "discord" : "whatsapp"}, ${d.fone}, ${d.nome}, ${a.respeita_janela ? dentroDaJanela(new Date()) : new Date()}, ${preencher(a.mensagem, vars)}) ON CONFLICT (chave) DO NOTHING`;
+      await sql`INSERT INTO fila (automacao_id, chave, canal, destino, destino_nome, agendado_para, texto, ref) VALUES (${a.id}, ${`${a.id}:${chave}:${d.fone}`}, ${a.para === "discord" ? "discord" : "whatsapp"}, ${d.fone}, ${d.nome}, ${a.respeita_janela ? dentroDaJanela(new Date()) : new Date()}, ${preencher(a.mensagem, vars)}, ${ref ? sql.json(ref as never) : null}) ON CONFLICT (chave) DO NOTHING`;
     }
   }
 }
@@ -114,6 +115,11 @@ export async function modoAutomacoes(): Promise<"simulacao" | "real"> {
 }
 export async function definirModo(modo: "simulacao" | "real") {
   await sql`INSERT INTO config (chave, valor) VALUES ('automacoes_modo', ${sql.json(modo as never)}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;
+}
+
+/** Orientação que saiu para o cliente → prova em cada tarefa citada (texto exato, número, fluxo). */
+async function provaDoEnvio(f: Row, texto: string, simulado: boolean) {
+  for (const id of (f.ref?.tarefas ?? []) as string[]) await registrarSemFalhar(id, "orientacao_enviada", { tipo: "sistema", nome: `WhatsApp · ${f.automacao_id}` }, { texto, destino: f.destino, canal: f.canal, fluxo: f.automacao_id, simulado });
 }
 
 /** Envia o que está devido. Revalida o compromisso na hora (cancelado → cancela; cliente confirmou → "sem confirmação" cai). */
@@ -136,6 +142,7 @@ export async function processarFila(limite = 30) {
     if (modo === "simulacao") {
       if (f.canal === "whatsapp") { const cv = await conversaDoContato(f.destino, f.destino_nome); await registrarMensagem(cv.id, { direcao: "nota", conteudo: texto, status: "simulada", autor_nome: `Simulação · ${f.automacao_id}` }); }
       await sql`UPDATE fila SET status = 'simulado', enviado_em = now(), texto = ${texto} WHERE id = ${f.id}`; resumo.simulados++;
+      await provaDoEnvio(f, texto, true);
       continue;
     }
     try {
@@ -146,6 +153,7 @@ export async function processarFila(limite = 30) {
         await registrarMensagem(cv.id, { direcao: "saida", conteudo: texto, status: "enviada", autor_nome: `Automação · ${f.automacao_id}`, wa_id: waId });
       }
       await sql`UPDATE fila SET status = 'enviado', enviado_em = now(), texto = ${texto}, erro = NULL WHERE id = ${f.id}`; resumo.enviados++;
+      await provaDoEnvio(f, texto, false);
     } catch (e) {
       const msg = (e as Error).message.slice(0, 300);
       const t = (f.tentativas ?? 0) + 1, prox = proximaTentativa(t);

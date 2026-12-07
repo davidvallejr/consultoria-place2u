@@ -1,7 +1,7 @@
 /** Depois da reunião: gravação, plano e tarefas (GET /eventos/:id/pos, POST /eventos/:id/gravacao, POST /eventos/:id/plano, PATCH /planos/:id, POST /planos/:id/aprovar, /tarefas). */
 import { Hono } from "hono";
 import { z } from "zod";
-import { isIsoDate } from "@place2u/domain";
+import { addDaysIso, isIsoDate, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -9,6 +9,8 @@ import { audit } from "../lib/audit.ts";
 import { subirGravacao } from "./gravacoes.service.ts";
 import { aprovarPlano, gerarPlano, lerAoVivo } from "./plano.service.ts";
 import { guiaDaReuniao } from "./guia.service.ts";
+import { autorDe, registrarSemFalhar } from "./evidencias.service.ts";
+import { aplicarTreino } from "./treinos.routes.ts";
 
 export const posReuniaoRoutes = new Hono();
 export const planosRoutes = new Hono();
@@ -42,6 +44,22 @@ posReuniaoRoutes.patch("/:id/guia", async (c) => {
 });
 
 /** Upload multipart: campo `arquivo` (áudio/vídeo) e/ou `transcricao` (texto colado). */
+/** "+" da pauta da reunião: puxa um treino da biblioteca ou cria uma tarefa nova no contrato (nasce ligada à reunião, o cliente já vê). */
+posReuniaoRoutes.post("/:id/pauta", async (c) => {
+  const v = c.get("viewer");
+  const ev = await eventoDe(v, c.req.param("id"));
+  if (!ev.contrato_id) throw new AppError(422, "Reunião sem contrato: ligue a um cliente com contrato para montar o plano.");
+  const b = await body(c, z.object({ treino_id: z.string().max(80).optional(), titulo: z.string().trim().min(2).max(200).optional(), responsavel: z.enum(RESP).default("cliente"), prazo: date.nullable().optional(), frente: z.string().trim().max(40).nullable().optional() }));
+  if (b.treino_id) {
+    const [t] = await sql<Row[]>`SELECT * FROM treinos WHERE id = ${b.treino_id} AND ativo`;
+    if (!t) throw notFound("Treino não encontrado.");
+    return c.json({ id: await aplicarTreino(t, ev.contrato_id, { responsavel: b.responsavel, prazo: b.prazo ?? undefined, evento_id: ev.id, por: autorDe(v) }) }, 201);
+  }
+  if (!b.titulo) throw new AppError(422, "Dê um título ao treino novo.");
+  const [t] = await sql<Row[]>`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo, frente, evento_id) VALUES (${ev.contrato_id}, ${b.titulo}, ${b.responsavel}, ${b.prazo ?? addDaysIso(todaySP(), 7)}, ${b.frente ?? null}, ${ev.id}) RETURNING id`;
+  await registrarSemFalhar(t.id, "criada", autorDe(v), { responsavel: b.responsavel }, ev.id);
+  return c.json({ id: t.id }, 201);
+});
 posReuniaoRoutes.post("/:id/gravacao", async (c) => {
   const v = c.get("viewer");
   const ev = await eventoDe(v, c.req.param("id"));
@@ -115,16 +133,18 @@ tarefasRoutes.post("/", async (c) => {
   const b = await body(c, z.object({ contrato_id: z.string().uuid(), titulo: z.string().trim().min(1).max(200), descricao: z.string().trim().max(2000).nullable().optional(), responsavel: z.enum(RESP).default("especialista"), prazo: date.nullable().optional() }));
   if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE id = ${b.contrato_id} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Contrato de outro especialista."); }
   const [t] = await sql<Row[]>`INSERT INTO tarefas ${sql(b as Row)} RETURNING id`;
+  await registrarSemFalhar(t.id, "criada", autorDe(v), { responsavel: b.responsavel, prazo: b.prazo ?? null });
   return c.json({ id: t.id }, 201);
 });
 tarefasRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, z.object({ status: z.enum(["aberta", "feita", "cancelada"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), prazo: date.nullable().optional(), responsavel: z.enum(RESP).optional() }));
-  const [t] = await sql<Row[]>`SELECT t.id, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")}`;
+  const [t] = await sql<Row[]>`SELECT t.id, t.status, t.passos, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")}`;
   if (!t) throw notFound("Tarefa não encontrada.");
   if (v.papel === "especialista" && v.especialistaId !== t.especialista_id) throw new AppError(403, "Tarefa de outro especialista.");
   const campos: Row = { ...b };
   if (b.status) campos.concluida_em = b.status === "feita" ? sql`now()` : null;
   await sql`UPDATE tarefas SET ${sql(campos)} WHERE id = ${t.id}`;
+  if (b.status && b.status !== t.status && b.status !== "cancelada") await registrarSemFalhar(t.id, b.status === "feita" ? "concluida" : "reaberta", autorDe(v), { checklist: (t.passos ?? []).map((p: Row) => p.feito) });
   return c.json({ ok: true });
 });

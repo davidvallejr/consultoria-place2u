@@ -4,12 +4,12 @@
  * antes), planos de ação aprovados e as tarefas dele.
  */
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { FASE_TXT, type Fase } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckCircle2, Video } from "lucide-react";
+import { Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { diaDe, hora } from "@/lib/agenda";
 import { MESES_LONGOS, fullDate, dayMonth, cap } from "@/lib/format";
@@ -18,7 +18,8 @@ import { EscolherHorario } from "@/components/EscolherHorario";
 import { cn } from "@/lib/cn";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { Logo } from "@/components/Logo";
-import { Checklist, MidiaView, RESP_TXT, progresso as pctTreino, type Tarefa } from "@/components/PlanoAcao";
+import { type Tarefa } from "@/components/PlanoAcao";
+import { PlanoVisoes } from "@/components/PlanoVisoes";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -34,6 +35,7 @@ interface Dados {
 export default function ClientePublicoPage() {
   const { token = "" } = useParams();
   const qc = useQueryClient();
+  const nav = useNavigate();
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   const q = useQuery({ queryKey: ["cliente-publico", token], queryFn: () => api.get<Dados>(base) });
@@ -50,9 +52,6 @@ export default function ClientePublicoPage() {
     onSuccess: () => { toast.success("Presença confirmada. Até lá!"); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); },
     onError: (e) => toast.error((e as Error).message),
   });
-  const passo = useMutation({ mutationFn: (x: { id: string; i: number; feito: boolean }) => api.post<{ feita: boolean }>(`${base}/tarefa/${x.id}/passo`, { i: x.i, feito: x.feito }), onSuccess: (r) => { if (r.feita) toast.success("Treino concluído! 🎉"); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); }, onError: (e) => toast.error((e as Error).message) });
-  const concluir = useMutation({ mutationFn: (x: { id: string; feita: boolean }) => api.post(`${base}/tarefa/${x.id}/concluir`, { feita: x.feita }), onSuccess: () => qc.invalidateQueries({ queryKey: ["cliente-publico", token] }), onError: (e) => toast.error((e as Error).message) });
-  const [treino, setTreino] = useState<string | null>(null);
   const cancelar = useMutation({
     mutationFn: (id: string) => api.del(`${base}/reuniao/${id}`),
     onSuccess: () => { toast.success("Reunião cancelada."); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); qc.invalidateQueries({ queryKey: ["escolher-horario"] }); },
@@ -83,7 +82,7 @@ export default function ClientePublicoPage() {
           <section className="card border-brand-300 bg-brand-50 p-6">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-900"><span>Dia {d.processo.dia} do contrato</span><span>·</span><span>{FASE_TXT[d.processo.fase]}</span>{d.progresso != null && <span className="ml-auto normal-case tracking-normal text-ink-muted">{d.progresso}% do plano feito</span>}</div>
             {d.processo.proximo_passo ? (
-              <button type="button" className="mt-2 block w-full text-left" onClick={() => setTreino(d.processo!.proximo_passo!.id)}>
+              <button type="button" className="mt-2 block w-full text-left" onClick={() => nav(token ? `/c/${token}/t/${d.processo!.proximo_passo!.id}` : `/meu/t/${d.processo!.proximo_passo!.id}`)}>
                 <p className="text-sm text-ink-muted">Seu próximo passo</p>
                 <h2 className="text-xl font-bold tracking-tight">{d.processo.proximo_passo.titulo}</h2>
                 <p className="mt-1 text-sm text-ink-muted">{d.processo.proximo_passo.frente ?? "Geral"}{d.processo.proximo_passo.prazo ? ` · até ${dayMonth(d.processo.proximo_passo.prazo)}` : ""} · toque para ver o passo a passo</p>
@@ -153,32 +152,8 @@ export default function ClientePublicoPage() {
         {k && d.tarefas.length > 0 && (
           <section className="card p-6">
             <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold tracking-tight">Seu plano de ação</h2>{d.progresso != null && <><span className="text-sm text-ink-muted">{d.progresso}% concluído</span><div className="h-2 w-32 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div></>}</div>
-            <p className="mt-1 text-sm text-ink-muted">Cada treino tem o passo a passo. Marque o que fez — {k.especialista.nome.split(" ")[0]} acompanha daqui.</p>
-            {[...new Set(d.tarefas.map((t) => t.frente ?? "Geral"))].map((f) => (
-              <div key={f} className="mt-4">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">{f}</p>
-                <div className="space-y-2">
-                  {d.tarefas.filter((t) => (t.frente ?? "Geral") === f).map((t) => { const minha = t.responsavel === "cliente", abertoT = treino === t.id, pct = pctTreino(t); return (
-                    <article key={t.id} className={cn("rounded-2xl border p-3", t.status === "feita" ? "border-emerald-900 bg-emerald-950/50" : "border-line bg-surface")}>
-                      <button type="button" onClick={() => setTreino(abertoT ? null : t.id)} className="flex w-full items-start gap-3 text-left">
-                        <CheckCircle2 className={cn("mt-0.5 h-5 w-5 shrink-0", t.status === "feita" ? "text-emerald-400" : "text-ink-soft")} />
-                        <span className="min-w-0 flex-1"><span className={cn("block font-semibold", t.status === "feita" && "line-through text-ink-muted")}>{t.titulo}</span>
-                          <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted"><Badge>{minha ? "sua tarefa" : RESP_TXT[t.responsavel] === "consultor" ? k.especialista.nome.split(" ")[0] : RESP_TXT[t.responsavel]}</Badge>{t.prazo && <span>até {dayMonth(String(t.prazo).slice(0, 10))}</span>}{t.passos?.length > 0 && <span>{t.passos.filter((p) => p.feito).length}/{t.passos.length} passos</span>}{t.midias?.length > 0 && <span>🎬 {t.midias.length} passo a passo</span>}</span></span>
-                        <span className="text-xs text-ink-soft">{abertoT ? "fechar" : "abrir"}</span>
-                      </button>
-                      {t.passos?.length > 0 && <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div>}
-                      {abertoT && (
-                        <div className="mt-3 space-y-3 border-t border-line pt-3">
-                          {t.descricao && <p className="text-sm">{t.descricao}</p>}
-                          {t.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{t.midias.map((m, i) => <MidiaView key={i} m={m} />)}</div>}
-                          <Checklist passos={t.passos ?? []} onToggle={minha && t.status !== "feita" ? (i, feito) => passo.mutate({ id: t.id, i, feito }) : undefined} />
-                          {minha && <Button size="sm" variant={t.status === "feita" ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate({ id: t.id, feita: t.status !== "feita" })}>{t.status === "feita" ? "Reabrir" : "Concluí este treino"}</Button>}
-                        </div>
-                      )}
-                    </article>); })}
-                </div>
-              </div>
-            ))}
+            <p className="mb-4 mt-1 text-sm text-ink-muted">Clique em cada tarefa para ver o passo a passo e marcar o checklist. Conclua os deveres antes da próxima reunião — {k.especialista.nome.split(" ")[0]} revisa com você.</p>
+            <PlanoVisoes tarefas={d.tarefas} chave={`cli-${token || "meu"}`} relatorioUrl={`${base}/relatorio`} nomeConsultor={k.especialista.nome.split(" ")[0]} onAbrir={(t) => nav(token ? `/c/${token}/t/${t.id}` : `/meu/t/${t.id}`)} />
           </section>
         )}
       </main>
