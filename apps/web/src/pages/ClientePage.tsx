@@ -24,6 +24,7 @@ import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
 import { Dumbbell, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { FuncionariosCard, VideosAssistidos, type Funcionario } from "@/components/VideosCliente";
+import { JornadaEditor } from "@/components/Jornada";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[] };
@@ -48,7 +49,7 @@ export default function ClientePage() {
   const [buscaTreino, setBuscaTreino] = useState("");
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
-  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
+  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
   const enviarLicoes = useMutation({ mutationFn: (contratoId: string) => api.post<{ enviados: number }>(`/api/contratos/${contratoId}/enviar-licoes`, {}), onSuccess: (r) => toast.success(`${r.enviados} dever(es) de casa na fila do WhatsApp do cliente.`), onError: (e) => toast.error((e as Error).message) });
   const mover = useMutation({
     mutationFn: async ({ t, c }: { t: Tarefa; c: "a_fazer" | "fazendo" | "revisar" | "feito" }) => {
@@ -62,7 +63,8 @@ export default function ClientePage() {
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   const { cliente: cl, contratos, reunioes, tarefas, diagnosticos } = q.data;
-  const ativo = contratos.find((k) => k.status === "ativo") ?? contratos[0];
+  // o mesmo contrato que o painel do cliente usa: o ativo mais recente (assim plano e jornada editados aqui são os que ele vê)
+  const ativo = contratos.filter((k) => k.status === "ativo").sort((a, b) => String((b as { criado_em?: string }).criado_em ?? "").localeCompare(String((a as { criado_em?: string }).criado_em ?? "")))[0] ?? contratos[0];
   const agora = new Date().toISOString();
   const proximas = reunioes.filter((r) => r.status === "marcado" && r.fim >= agora).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const passadas = reunioes.filter((r) => !proximas.includes(r));
@@ -143,6 +145,7 @@ export default function ClientePage() {
               : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
           </>}
+          {ve("jornada") && ativo && me.data?.papel !== "marketing" && <JornadaEditor contratoId={ativo.id} linkCliente={cl.link} gestao={!!(me.data?.isAdmin || me.data?.papel === "head")} />}
           {ve("videos") && me.data?.papel !== "marketing" && <VideosAssistidos clienteId={id} />}
         </div>
         <div className="space-y-4">

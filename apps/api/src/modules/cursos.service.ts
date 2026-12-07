@@ -9,16 +9,18 @@ async function aulasDe(cursoIds: string[]) {
     WHERE m.curso_id = ANY(${cursoIds}) ORDER BY m.ordem, a.ordem` : [];
 }
 export async function cursosDoCliente(clienteId: string, contratoAtivo: boolean) {
-  const todos = await sql<Row[]>`SELECT k.id, k.titulo, k.descricao, k.capa_url, k.publicado, k.incluso_no_contrato, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso
-    FROM cursos k WHERE k.publicado ORDER BY k.ordem, k.criado_em`;
-  const vis = todos.filter((k) => podeVerCurso(k as never, { contrato_ativo: contratoAtivo, avulso: k.avulso }));
+  const todos = await sql<Row[]>`SELECT k.id, k.titulo, k.descricao, k.capa_url, k.capa_vertical_url, k.secao, k.publicado, k.incluso_no_contrato, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso,
+    EXISTS (SELECT 1 FROM jornada_itens j JOIN curso_aulas a ON a.id = j.aula_id JOIN curso_modulos m ON m.id = a.modulo_id JOIN contratos kk ON kk.id = j.contrato_id WHERE m.curso_id = k.id AND kk.cliente_id = ${clienteId}) AS fixado
+    FROM cursos k ORDER BY k.ordem, k.criado_em`;
+  // aula fixada pelo consultor na jornada do cliente libera o curso dela para ele (mesmo em rascunho ou fora do contrato)
+  const vis = todos.filter((k) => k.fixado || podeVerCurso(k as never, { contrato_ativo: contratoAtivo, avulso: k.avulso }));
   const aulas = await aulasDe(vis.map((k) => k.id));
   const feitas = (await sql<Row[]>`SELECT aula_id FROM curso_progresso WHERE cliente_id = ${clienteId}`).map((r) => r.aula_id as string);
-  return vis.map(({ publicado, incluso_no_contrato, avulso, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) }));
+  return vis.map(({ publicado, incluso_no_contrato, avulso, fixado, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) }));
 }
 export async function cursoDoCliente(clienteId: string, contratoAtivo: boolean, cursoId: string) {
-  const [k] = await sql<Row[]>`SELECT k.*, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso FROM cursos k WHERE k.id = ${cursoId}`;
-  if (!k || !podeVerCurso(k as never, { contrato_ativo: contratoAtivo, avulso: k.avulso })) throw notFound("Curso não disponível.");
+  const [k] = await sql<Row[]>`SELECT k.*, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso, EXISTS (SELECT 1 FROM jornada_itens j JOIN curso_aulas a ON a.id = j.aula_id JOIN curso_modulos m ON m.id = a.modulo_id JOIN contratos kk ON kk.id = j.contrato_id WHERE m.curso_id = k.id AND kk.cliente_id = ${clienteId}) AS fixado FROM cursos k WHERE k.id = ${cursoId}`;
+  if (!k || !(k.fixado || podeVerCurso(k as never, { contrato_ativo: contratoAtivo, avulso: k.avulso }))) throw notFound("Curso não disponível.");
   const modulos = await sql<Row[]>`SELECT id, titulo FROM curso_modulos WHERE curso_id = ${k.id} ORDER BY ordem, titulo`;
   const aulas = await aulasDe([k.id]);
   const feitas = new Set((await sql<Row[]>`SELECT aula_id FROM curso_progresso WHERE cliente_id = ${clienteId} AND aula_id = ANY(${aulas.map((a) => a.id)})`).map((r) => r.aula_id as string));

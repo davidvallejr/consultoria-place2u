@@ -22,6 +22,8 @@ import { TemaBotao } from "@/components/TemaBotao";
 import { type Tarefa } from "@/components/PlanoAcao";
 import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
+import { BarraJornada, JornadaCliente, type JornadaJ } from "@/components/Jornada";
+import { Award } from "lucide-react";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -38,10 +40,13 @@ export default function ClientePublicoPage() {
   const { token = "" } = useParams();
   const qc = useQueryClient();
   const nav = useNavigate();
-  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Suas aulas" }, { id: "plano", label: "Seu plano de ação" }]);
+  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   const q = useQuery({ queryKey: ["cliente-publico", token], queryFn: () => api.get<Dados>(base) });
+  // área de membros: a escola (capa, logo, cor) e a jornada que o consultor montou para este cliente
+  const escola = useQuery({ queryKey: ["cliente-escola"], queryFn: () => api.get<{ nome: string; capa_url: string | null; logo_url: string | null; cor: string }>(`${base}/escola`), staleTime: 300_000 });
+  const jornada = useQuery({ queryKey: ["cliente-jornada", token], queryFn: () => api.get<JornadaJ | null>(`${base}/jornada`) });
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ inicio: string; meet_link: string | null; link_sala?: string | null } | null>(null);
@@ -68,10 +73,19 @@ export default function ClientePublicoPage() {
   const proximas = d.reunioes.filter((r) => r.status === "marcado" && r.fim >= new Date().toISOString()).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const passadas = d.reunioes.filter((r) => !proximas.includes(r));
   return (
-    <div className="min-h-dvh bg-canvas">
+    <div className="min-h-dvh bg-canvas" style={{ ["--escola" as string]: escola.data?.cor ?? "#ff6f21" }}>
       <header className="border-b border-line bg-canvas"><div className="page flex h-14 items-center gap-2"><Logo /><TemaBotao className="ml-auto" />{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</div></header>
       <main className="page space-y-6 py-8">
-        <section className="card p-6">
+        <section className="card overflow-hidden p-0">
+          {/* topo da escola, como na área de membros da Kiwify: capa larga + logo + a barra da jornada */}
+          <div className="relative min-h-[150px] bg-[#0a0a0a] bg-cover bg-center text-white" style={escola.data?.capa_url ? { backgroundImage: `url(${escola.data.capa_url})` } : undefined}>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+            <div className="relative flex min-h-[150px] flex-col justify-end gap-3 p-5">
+              <div className="flex items-center gap-3">{escola.data?.logo_url && <img src={escola.data.logo_url} alt="" className="h-14 w-14 rounded-full border-2 border-white/80 object-cover" />}<p className="text-sm font-semibold opacity-90">{escola.data?.nome ?? "Place2u"}</p></div>
+              {jornada.data && jornada.data.resumo.obrigatorios > 0 && <BarraJornada j={jornada.data} linkCert={jornada.data.certificado ? `/certificado/${jornada.data.certificado.codigo}` : undefined} />}
+            </div>
+          </div>
+          <div className="p-6">
           <div className="float-right">{botao}</div><h1 className="text-2xl font-bold tracking-tight">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
           {!k ? <p className="mt-2 text-ink-muted">Você não tem um contrato ativo no momento. Fale com a Place2u.</p> : (
             <>
@@ -79,7 +93,24 @@ export default function ClientePublicoPage() {
               <p className={cn("mt-1 text-sm", restantes ? "text-emerald-400" : "text-amber-300")}>{restantes ? `Ainda pode marcar ${restantes} neste mês.` : "Cota do mês usada; o próximo mês abre dia 01."}</p>
             </>
           )}
+          </div>
         </section>
+
+        {jornada.data?.certificado && (
+          <section className="card flex flex-wrap items-center gap-3 border-amber-400/40 p-5">
+            <Award className="h-8 w-8 text-amber-400" />
+            <div className="min-w-0 flex-1"><p className="font-semibold">Seu certificado está pronto</p><p className="text-sm text-ink-muted">Código de verificação <span className="font-mono">{jornada.data.certificado.codigo}</span></p></div>
+            <Link to={`/certificado/${jornada.data.certificado.codigo}`} className="inline-flex items-center rounded-full bg-[var(--escola)] px-4 py-2 text-sm font-semibold text-white">Ver e imprimir</Link>
+          </section>
+        )}
+
+        {ve("jornada") && jornada.data && jornada.data.etapas.some((e) => e.itens.length) && (
+          <section className="card p-6">
+            <h2 className="text-lg font-semibold tracking-tight">Sua jornada</h2>
+            <p className="mb-4 mt-1 text-sm text-ink-muted">O caminho que {jornada.data.contrato.consultor.split(" ")[0]} montou para você, etapa por etapa. Os obrigatórios são o mínimo necessário para colocar em prática o que foi combinado — e para o seu certificado.</p>
+            <JornadaCliente j={jornada.data} linkItem={(i) => (i.tipo === "tarefa" ? (token ? `/c/${token}/t/${i.ref_id}` : `/meu/t/${i.ref_id}`) : `${token ? `/c/${token}` : "/meu"}/curso/${i.curso_id}?aula=${i.ref_id}`)} />
+          </section>
+        )}
 
         {ve("proximo") && k && d.processo && (
           <section className="card border-brand-300 bg-brand-50 p-6">
@@ -175,21 +206,25 @@ export default function ClientePublicoPage() {
   );
 }
 
-/** Aulas e cursos liberados para o cliente, com progresso. */
+/** Biblioteca (o cliente pode assistir tudo): cursos por seção, em pôster vertical como na escola da Kiwify. */
 function SuasAulas({ base, token }: { base: string; token: string }) {
-  const q = useQuery({ queryKey: ["cliente-cursos", token], queryFn: () => api.get<{ items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number } }[] }>(`${base}/cursos`) });
+  const q = useQuery({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; progresso: { feitas: number; total: number; pct: number } }[] }>(`${base}/cursos`) });
   if (!q.data?.items.length) return null;
+  const secoes = [...new Set(q.data.items.map((k) => k.secao || "Cursos"))];
   return (
     <section className="card p-6">
-      <h2 className="text-lg font-semibold tracking-tight">Suas aulas</h2>
-      <p className="mb-4 mt-1 text-sm text-ink-muted">Vídeos com o passo a passo de cada processo. Assista no seu ritmo e marque o que já viu.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {q.data.items.map((k) => (
-          <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className="overflow-hidden rounded-2xl border border-line bg-surface transition hover:border-brand-300">
-            {k.capa_url ? <img src={k.capa_url} alt="" className="aspect-video w-full object-cover" /> : <div className="aspect-video w-full bg-canvas" />}
-            <div className="space-y-1.5 p-3"><p className="font-semibold">{k.titulo}</p><div className="flex items-center gap-2 text-xs text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total} aulas</div></div>
-          </Link>
-        ))}
+      <h2 className="text-lg font-semibold tracking-tight">Biblioteca de aulas</h2>
+      <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você. Assista no seu ritmo — o vídeo conta o que foi assistido de verdade.</p>
+      <div className="space-y-5">{secoes.map((sec) => (
+        <div key={sec}>
+          <p className="mb-2 font-semibold">{sec}</p>
+          <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">{q.data!.items.filter((k) => (k.secao || "Cursos") === sec).map((k) => (
+            <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className="w-40 shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:shadow-pop sm:w-44">
+              <div className="aspect-[2/3] bg-canvas">{k.capa_vertical_url || k.capa_url ? <img src={(k.capa_vertical_url || k.capa_url)!} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center p-3 text-center text-sm font-semibold text-ink-muted">{k.titulo}</div>}</div>
+              <div className="space-y-1.5 p-2.5"><p className="line-clamp-2 text-sm font-semibold leading-snug">{k.titulo}</p><div className="flex items-center gap-2 text-[11px] text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-[var(--escola,#ff6f21)]" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div></div>
+            </Link>))}
+          </div>
+        </div>))}
       </div>
     </section>
   );

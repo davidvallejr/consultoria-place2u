@@ -17,7 +17,7 @@ import { FiltrosConteudo } from "@/components/FiltrosConteudo";
 import type { Treino } from "@/pages/TreinosPage";
 
 interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean }
-interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
+interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
 
 export default function CursoPage() {
   const { id = "" } = useParams();
@@ -34,6 +34,7 @@ export default function CursoPage() {
   const erro = (e: unknown) => toast.error((e as Error).message);
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/cursos/${id}`, b), onSuccess: inval, onError: erro });
   const capa = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post(`/api/cursos/${id}/capa`, fd); }, onSuccess: inval, onError: erro });
+  const poster = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post(`/api/cursos/${id}/capa?vertical=1`, fd); }, onSuccess: inval, onError: erro });
   const novoModulo = useMutation({ mutationFn: () => api.post(`/api/cursos/${id}/modulos`, { titulo: `Módulo ${(q.data?.modulos.length ?? 0) + 1}` }), onSuccess: inval, onError: erro });
   const renomear = useMutation({ mutationFn: (x: { mid: string; titulo: string }) => api.patch(`/api/cursos/modulos/${x.mid}`, { titulo: x.titulo }), onSuccess: inval, onError: erro });
   const tirarModulo = useMutation({ mutationFn: (mid: string) => api.del(`/api/cursos/modulos/${mid}`), onSuccess: inval, onError: erro });
@@ -58,6 +59,15 @@ export default function CursoPage() {
             <div className="space-y-3 p-5">
               {gestao ? <Input value={titulo ?? k.titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={() => { if (titulo && titulo.trim() !== k.titulo) patch.mutate({ titulo: titulo.trim() }); }} className="h-11 border-transparent bg-transparent px-0 text-2xl font-bold hover:border-line" /> : <h1 className="text-2xl font-bold">{k.titulo}</h1>}
               {gestao ? <Textarea value={desc ?? k.descricao ?? ""} onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null && desc !== (k.descricao ?? "")) patch.mutate({ descricao: desc || null }); }} placeholder="Para quem é o curso e o que a pessoa sai sabendo fazer." className="min-h-[60px]" /> : k.descricao && <p className="text-sm text-ink-muted">{k.descricao}</p>}
+              {gestao && (
+                <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+                  <label className="relative block w-20 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-line bg-canvas" title="Pôster vertical (2:3) da escola">
+                    {k.capa_vertical_url ? <img src={k.capa_vertical_url} alt="" className="aspect-[2/3] w-full object-cover" /> : <span className="flex aspect-[2/3] items-center justify-center p-1 text-center text-[10px] text-ink-muted">{poster.isPending ? "enviando…" : "pôster 2:3"}</span>}
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) poster.mutate(f); }} />
+                  </label>
+                  <Field label="Seção na escola" hint="Agrupa os cursos na área do cliente, como na Kiwify (ex.: A Rota do Sucesso do E-commerce)."><Input defaultValue={k.secao ?? ""} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (k.secao ?? "")) patch.mutate({ secao: v || null }); }} className="h-9 w-72" /></Field>
+                </div>
+              )}
             </div>
           </Card>
           {k.modulos.map((m, mi) => (

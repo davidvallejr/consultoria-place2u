@@ -1,0 +1,103 @@
+/**
+ * Jornada do cliente: tarefas do plano (responsável cliente) + aulas fixadas pelo consultor, por etapa, com o mínimo
+ * necessário (obrigatórios) e o progresso de vídeo de quem está vendo. Escola (capa, logo, cor, modelo do certificado)
+ * e o certificado da consultoria, congelado com hash e verificável pelo código.
+ */
+import { randomBytes } from "node:crypto";
+import { contrato as C, faseDoContrato, jornada as J, todaySP, video as V, type Fase } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { AppError, notFound } from "../lib/http.ts";
+import type { Quem } from "./video.service.ts";
+
+type Row = Record<string, any>;
+const dia = (d: unknown) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
+
+/** capa do item: a capa do 1º vídeo, a miniatura do YouTube ou nada */
+function capaDe(blocos: Row[] | null): string | null {
+  for (const b of blocos ?? []) {
+    if (b.capa) return b.capa;
+    const f = (b.tipo === "video" || b.tipo === "link") ? V.fonteDoVideo(b.url, b.tipo) : null;
+    if (f?.tipo === "youtube") return `https://i.ytimg.com/vi/${f.id}/hqdefault.jpg`;
+  }
+  return null;
+}
+
+export async function jornadaDoContrato(contratoId: string, quem: Quem | null = null) {
+  const [k] = await sql<Row[]>`SELECT k.id, k.inicio, k.fim, k.status, k.tipo, k.cliente_id, e.nome AS consultor FROM contratos k JOIN especialistas e ON e.id = k.especialista_id WHERE k.id = ${contratoId}`;
+  if (!k) throw notFound("Contrato não encontrado.");
+  const hoje = todaySP(), atual = faseDoContrato(dia(k.inicio), hoje);
+  const [tarefas, ajustes] = await Promise.all([
+    sql<Row[]>`SELECT t.id, t.titulo, t.status, t.blocos, t.evento_id, t.criado_em, t.prazo, tr.fase AS fase_treino FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id
+      WHERE t.contrato_id = ${k.id} AND t.responsavel = 'cliente' AND t.status <> 'cancelada'`,
+    sql<Row[]>`SELECT j.*, a.id AS aula, m.curso_id, tr.titulo AS aula_titulo, tr.blocos AS aula_blocos, tr.fase AS aula_fase, (cp.aula_id IS NOT NULL) AS aula_feita
+      FROM jornada_itens j LEFT JOIN curso_aulas a ON a.id = j.aula_id LEFT JOIN curso_modulos m ON m.id = a.modulo_id LEFT JOIN treinos tr ON tr.id = a.treino_id
+      LEFT JOIN curso_progresso cp ON cp.aula_id = j.aula_id AND cp.cliente_id = ${k.cliente_id} WHERE j.contrato_id = ${k.id}`,
+  ]);
+  const ajusteDe = new Map(ajustes.filter((a) => a.tarefa_id).map((a) => [a.tarefa_id as string, a]));
+  const refs = [...tarefas.map((t) => t.id), ...ajustes.filter((a) => a.aula_id).map((a) => a.aula_id)];
+  const eventos = new Map((await sql<Row[]>`SELECT id, inicio FROM eventos WHERE id = ANY(${[...tarefas.map((t) => t.evento_id), ...ajustes.map((a) => a.evento_id)].filter(Boolean)})`).map((e) => [e.id, e.inicio]));
+  // quanto de vídeo quem está vendo já assistiu em cada página (somando os vídeos dela)
+  const vistos = quem && refs.length ? await sql<Row[]>`SELECT ref_id, sum(assistido_s) AS a, sum(duracao_s) AS d FROM video_views WHERE quem = ${quem.quem} AND ref_id = ANY(${refs}) GROUP BY ref_id` : [];
+  const pctDe = (id: string) => { const v = vistos.find((x) => x.ref_id === id); return v ? V.percentual(Number(v.a), Number(v.d)) : null; };
+  const faseQuando = (d: unknown) => faseDoContrato(dia(k.inicio), dia(d));
+  const itens = [
+    ...tarefas.map((t) => { const a = ajusteDe.get(t.id); const ev = a?.evento_id ?? t.evento_id;
+      return { chave: `tarefa:${t.id}`, tipo: "tarefa" as const, ref_id: t.id as string, curso_id: null as string | null, titulo: t.titulo as string, capa: capaDe(t.blocos), n_videos: V.videosDosBlocos(t.blocos).length,
+        fase: (a?.fase ?? J.etapaDoItem(t.fase_treino, faseQuando(t.criado_em))) as Fase, ordem: a?.ordem ?? 0, obrigatorio: a?.obrigatorio ?? true, cumprido: t.status === "feita", prazo: t.prazo ? dia(t.prazo) : null,
+        abordado_em: ev ? eventos.get(ev) ?? null : null, evento_id: ev ?? null, motivo: a?.motivo ?? null, pct_video: pctDe(t.id) }; }),
+    ...ajustes.filter((a) => a.aula_id).map((a) => ({ chave: `aula:${a.aula_id}`, tipo: "aula" as const, ref_id: a.aula_id as string, curso_id: a.curso_id as string, titulo: a.aula_titulo as string, capa: capaDe(a.aula_blocos), n_videos: V.videosDosBlocos(a.aula_blocos).length,
+      fase: (a.fase ?? J.etapaDoItem(a.aula_fase, faseQuando(a.criado_em))) as Fase, ordem: a.ordem, obrigatorio: a.obrigatorio, cumprido: !!a.aula_feita, prazo: null as string | null,
+      abordado_em: a.evento_id ? eventos.get(a.evento_id) ?? null : null, evento_id: a.evento_id ?? null, motivo: a.motivo ?? null, pct_video: pctDe(a.aula_id) })),
+  ];
+  const resumo = J.resumoJornada(itens);
+  const etapas = J.ETAPAS.map((e) => ({ id: e.id, label: e.label, curto: e.curto, descricao: e.descricao, estado: J.estadoEtapa(e.id, atual),
+    itens: itens.filter((i) => i.fase === e.id).sort((a, b) => Number(b.obrigatorio) - Number(a.obrigatorio) || a.ordem - b.ordem || a.titulo.localeCompare(b.titulo)) }));
+  const [cert] = await sql<Row[]>`SELECT codigo, emitido_em FROM certificados WHERE contrato_id = ${k.id}`;
+  return { contrato: { id: k.id, inicio: dia(k.inicio), fim: dia(k.fim), status: k.status, tipo: k.tipo, consultor: k.consultor }, fase_atual: atual, etapas, resumo,
+    certificado: cert ? { codigo: cert.codigo, emitido_em: cert.emitido_em } : null, apto: J.aptoCertificado({ resumo, fim: dia(k.fim), status: k.status, hoje }) };
+}
+
+/** fixa/ajusta um item (aula da biblioteca ou ajuste de uma tarefa): upsert pelo par contrato × referência */
+export async function salvarItem(contratoId: string, b: { tipo: "tarefa" | "aula"; ref_id: string; fase?: string | null; ordem?: number; obrigatorio?: boolean; evento_id?: string | null; motivo?: string | null }, por: string) {
+  if (b.tipo === "tarefa") { const [t] = await sql`SELECT 1 FROM tarefas WHERE id = ${b.ref_id} AND contrato_id = ${contratoId}`; if (!t) throw notFound("Tarefa não encontrada neste contrato."); }
+  else { const [a] = await sql`SELECT 1 FROM curso_aulas WHERE id = ${b.ref_id}`; if (!a) throw notFound("Aula não encontrada."); }
+  if (b.evento_id) { const [e] = await sql`SELECT 1 FROM eventos WHERE id = ${b.evento_id} AND contrato_id = ${contratoId}`; if (!e) throw notFound("Reunião não é deste contrato."); }
+  const col = b.tipo === "tarefa" ? "tarefa_id" : "aula_id";
+  const campos: Row = {};
+  for (const k of ["fase", "ordem", "obrigatorio", "evento_id", "motivo"] as const) if (b[k] !== undefined) campos[k] = b[k];
+  await sql`INSERT INTO jornada_itens ${sql({ contrato_id: contratoId, tipo: b.tipo, [col]: b.ref_id, criado_por: por, ...campos })}
+    ON CONFLICT (contrato_id, ${sql(col)}) DO ${Object.keys(campos).length ? sql`UPDATE SET ${sql(campos)}` : sql`NOTHING`}`;
+}
+
+// ── escola (config única): capa, logo, nome, cor e o modelo do certificado
+export interface Escola { nome: string; capa_url: string | null; logo_url: string | null; cor: string; certificado: J.ModeloCertificado }
+export async function escola(): Promise<Escola> {
+  const [c] = await sql<{ valor: Partial<Escola> }[]>`SELECT valor FROM config WHERE chave = 'escola'`;
+  const v = c?.valor ?? {};
+  return { nome: v.nome ?? "Place2u", capa_url: v.capa_url ?? null, logo_url: v.logo_url ?? null, cor: v.cor ?? "#ff6f21", certificado: { ...J.MODELO_CERTIFICADO, ...(v.certificado ?? {}) } };
+}
+export async function salvarEscola(e: Escola) {
+  await sql`INSERT INTO config (chave, valor) VALUES ('escola', ${sql.json(e as never)}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;
+}
+
+// ── certificado
+export async function emitirCertificado(contratoId: string, por: { userId: string; gestao: boolean }, excecao: string | null) {
+  const j = await jornadaDoContrato(contratoId);
+  if (!j.apto.apto && !(por.gestao && excecao)) throw new AppError(409, `Ainda não dá para emitir: ${j.apto.motivo}${por.gestao ? " A gestão pode emitir com exceção, informando o motivo." : ""}`);
+  const [k] = await sql<Row[]>`SELECT cl.nome, cl.empresa, cl.cnpj FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.id = ${contratoId}`;
+  const [{ s }] = await sql<{ s: string | null }[]>`SELECT sum(v.assistido_s)::text AS s FROM video_views v JOIN contratos k ON k.cliente_id = v.cliente_id WHERE k.id = ${contratoId}`;
+  const e = await escola();
+  const codigo = C.codigoVerificacao(randomBytes(12));
+  const dados = { cliente: k!.nome, empresa: k!.empresa || k!.nome, cnpj: k!.cnpj ?? null, consultoria: j.contrato.tipo === "assessoria" ? "Assessoria" : "Consultoria", inicio: j.contrato.inicio, fim: j.contrato.fim, consultor: j.contrato.consultor,
+    itens: j.resumo.cumpridos, horas: J.horasTxt(Number(s ?? 0)), modelo: e.certificado, escola: { nome: e.nome, logo_url: e.logo_url } };
+  const hash = C.sha256Hex(C.jsonCanonico({ codigo, ...dados }));
+  await sql`INSERT INTO certificados ${sql({ codigo, contrato_id: contratoId, dados: sql.json(dados as never), hash, emitido_por: por.userId, motivo_excecao: j.apto.apto ? null : excecao })}
+    ON CONFLICT (contrato_id) DO UPDATE SET codigo = EXCLUDED.codigo, dados = EXCLUDED.dados, hash = EXCLUDED.hash, emitido_por = EXCLUDED.emitido_por, emitido_em = now(), motivo_excecao = EXCLUDED.motivo_excecao`;
+  return { codigo };
+}
+/** página pública: o certificado congelado + a conferência do hash (adulteração no banco aparece como inválido) */
+export async function certificadoPublico(codigo: string) {
+  const [c] = await sql<Row[]>`SELECT * FROM certificados WHERE codigo = ${codigo.toUpperCase()}`;
+  if (!c) throw notFound("Certificado não encontrado. Confira o código.");
+  return { codigo: c.codigo, emitido_em: c.emitido_em, dados: c.dados, hash: c.hash, valido: C.sha256Hex(C.jsonCanonico({ codigo: c.codigo, ...c.dados })) === c.hash };
+}

@@ -30,6 +30,7 @@ import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
+import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
 import { conteudoRoutes } from "./modules/conteudo.routes.ts";
 import { duvidasRoutes } from "./modules/duvidas.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
@@ -83,6 +84,8 @@ panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em míd
 panel.route("/tarefas", tarefaParaTreinoRoutes);
 panel.route("/treinos", treinosRoutes); // biblioteca de treinos
 panel.route("/cursos", cursosRoutes); // aulas e cursos (módulos de treinos)
+panel.route("/jornada", jornadaRoutes); // jornada do cliente (o consultor monta o caminho) e certificado
+panel.route("/escola", escolaRoutes); // escola: capa, logo, cor e modelo do certificado
 panel.route("/aprender", aprenderRoutes); // modo aluno da equipe (novatos): aulas com vídeo medido
 panel.route("/duvidas", duvidasRoutes); // dúvidas frequentes dos grupos do WhatsApp
 panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
@@ -97,12 +100,14 @@ app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
+app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria
 app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin }); });
 app.route("/api", panel);
 
 // gravações enviadas à mão (só quem está logado)
 app.use("/files/treinos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
+app.use("/files/escola/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // capa, logo e fundo do certificado
 app.use("/files/cursos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // capas dos cursos
 app.use("/files/tarefas/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // passo a passo das tarefas: o cliente abre sem login (nome aleatório)
 app.use("/files/gravacoes/*", requireAuth, serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));

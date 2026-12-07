@@ -93,7 +93,7 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
             </li>); })}</ul>
         </Bloco>
       )}
-      {ve("pauta") && g.cliente && g.evento.contrato_id && <PautaDeHoje eventoId={eventoId} nesta={g.nesta_reuniao ?? []} podeEditar={podeEditar} onAbrir={setAberta} onMudou={inval} />}
+      {ve("pauta") && g.cliente && g.evento.contrato_id && <PautaDeHoje eventoId={eventoId} contratoId={g.evento.contrato_id} nesta={g.nesta_reuniao ?? []} podeEditar={podeEditar} onAbrir={setAberta} onMudou={inval} />}
       {ve("temas") && g.temas_sugeridos.length > 0 && (
         <Bloco icon={Lightbulb} titulo={<>💡 Temas sugeridos para hoje{falados.size > 0 && <span className="ml-auto normal-case text-emerald-400">{[...falados].filter((id) => g.temas_sugeridos.some((s) => s.id === id)).length} já falados</span>}</>}>
           <ul className="space-y-1.5">{g.temas_sugeridos.map((s) => <li key={s.id} className={cn("rounded-xl border px-2.5 py-1.5", falados.has(s.id) ? "border-emerald-900 bg-emerald-950/50" : "border-line bg-surface")}><span className="font-semibold">{falados.has(s.id) ? "✓ " : ""}{s.tema.titulo}</span><span className="text-ink-muted"> — {s.motivo}</span>{!compacto && <p className="mt-0.5 text-[12px] text-ink-muted">{s.tema.resumo}</p>}</li>)}</ul>
@@ -108,8 +108,15 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
 
 interface TreinoLista { id: string; titulo: string; frente: string | null; responsavel: string; passos: string[]; usos: number }
 /** "+" da pauta: puxa um treino da biblioteca ou cria um novo — nasce no plano do cliente, ligado a esta reunião. */
-function PautaDeHoje({ eventoId, nesta, podeEditar, onAbrir, onMudou }: { eventoId: string; nesta: GuiaTarefa[]; podeEditar: boolean; onAbrir: (id: string) => void; onMudou: () => void }) {
-  const [modo, setModo] = useState<null | "biblioteca" | "novo">(null);
+function PautaDeHoje({ eventoId, contratoId, nesta, podeEditar, onAbrir, onMudou }: { eventoId: string; contratoId: string; nesta: GuiaTarefa[]; podeEditar: boolean; onAbrir: (id: string) => void; onMudou: () => void }) {
+  const [modo, setModo] = useState<null | "biblioteca" | "novo" | "aula">(null);
+  // aula para assistir: fixa na jornada do cliente como obrigatória, "abordada nesta reunião" — vira mínimo necessário
+  const aulas = useQuery({ queryKey: ["jornada-aulas"], enabled: modo === "aula", queryFn: () => api.get<{ items: { id: string; curso: string; modulo: string; titulo: string }[] }>("/api/jornada/aulas") });
+  const fixar = useMutation({
+    mutationFn: (aula: string) => api.put(`/api/jornada/contrato/${contratoId}/item`, { tipo: "aula", ref_id: aula, obrigatorio: true, evento_id: eventoId }),
+    onSuccess: () => { toast.success("Aula na jornada do cliente: obrigatória, abordada nesta reunião."); setModo(null); setBusca(""); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const [busca, setBusca] = useState("");
   const [novo, setNovo] = useState({ titulo: "", responsavel: "cliente" });
   const treinos = useQuery({ queryKey: ["treinos"], enabled: modo === "biblioteca", queryFn: () => api.get<{ items: TreinoLista[] }>("/api/treinos") });
@@ -125,7 +132,15 @@ function PautaDeHoje({ eventoId, nesta, podeEditar, onAbrir, onMudou }: { evento
       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase text-ink-soft"><ListPlus className="h-3.5 w-3.5" />Pauta de hoje · plano novo</p>
       {nesta.length > 0 ? <ul className="mb-2 space-y-1">{nesta.map((t) => <li key={t.id}><button type="button" onClick={() => onAbrir(t.id)} className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-left hover:border-brand-300"><span className="flex-1 font-medium">{t.titulo}</span><Badge>{t.responsavel === "cliente" ? "cliente" : t.responsavel === "especialista" ? "consultor" : t.responsavel}</Badge>{t.passos?.length > 0 && <span className="text-[11px] text-ink-soft">{t.passos.length} itens</span>}</button></li>)}</ul>
         : <p className="mb-2 text-[12px] text-ink-muted">O que for combinado hoje vira tarefa com passo a passo e checklist — o cliente já vê no painel dele.</p>}
-      {podeEditar && !modo && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setModo("biblioteca")}><Plus className="h-4 w-4" />Da biblioteca</Button><Button size="sm" variant="outline" onClick={() => setModo("novo")}><Plus className="h-4 w-4" />Criar novo</Button></div>}
+      {podeEditar && !modo && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setModo("biblioteca")}><Plus className="h-4 w-4" />Da biblioteca</Button><Button size="sm" variant="outline" onClick={() => setModo("novo")}><Plus className="h-4 w-4" />Criar novo</Button><Button size="sm" variant="outline" onClick={() => setModo("aula")}><Plus className="h-4 w-4" />Aula para assistir</Button></div>}
+      {modo === "aula" && (
+        <div className="space-y-2">
+          <div className="flex gap-2"><Input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar aula (título ou curso)" className="h-8 text-xs" /><Button size="sm" variant="ghost" onClick={() => setModo(null)}>Cancelar</Button></div>
+          {aulas.isLoading ? <Spinner /> : <ul className="max-h-64 space-y-1 overflow-y-auto">{(aulas.data?.items ?? []).filter((a) => !busca || norm(`${a.titulo} ${a.curso} ${a.modulo}`).includes(norm(busca))).slice(0, 30).map((a) => (
+            <li key={a.id}><button type="button" disabled={fixar.isPending} onClick={() => fixar.mutate(a.id)} className="w-full rounded-xl border border-line bg-surface px-2.5 py-1.5 text-left text-xs hover:border-brand-300"><b>{a.titulo}</b><span className="block text-ink-muted">{a.curso} · {a.modulo}</span></button></li>))}
+          </ul>}
+        </div>
+      )}
       {modo === "biblioteca" && (
         <div className="space-y-2">
           <div className="flex gap-2"><Input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar treino (título ou frente)" className="h-8 text-xs" /><Button size="sm" variant="ghost" onClick={() => setModo(null)}>Fechar</Button></div>

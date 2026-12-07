@@ -42,7 +42,7 @@ cursosRoutes.get("/:id", async (c) => {
 });
 cursosRoutes.patch("/:id", async (c) => {
   gerir(c.get("viewer"));
-  const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160).optional(), descricao: z.string().trim().max(2000).nullable().optional(), publicado: z.boolean().optional(), incluso_no_contrato: z.boolean().optional(), capa_url: z.string().max(500).nullable().optional() }));
+  const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160).optional(), descricao: z.string().trim().max(2000).nullable().optional(), publicado: z.boolean().optional(), incluso_no_contrato: z.boolean().optional(), capa_url: z.string().max(500).nullable().optional(), capa_vertical_url: z.string().max(500).nullable().optional(), secao: z.string().trim().max(80).nullable().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const [k] = await sql<Row[]>`UPDATE cursos SET ${sql({ ...b, atualizado_em: sql`now()` } as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
   if (!k) throw notFound("Curso não encontrado.");
@@ -59,7 +59,9 @@ cursosRoutes.post("/:id/capa", async (c) => {
   const id = c.req.param("id");
   const r = await salvarArquivo((await c.req.formData()).get("arquivo"), "cursos", id);
   if (r.tipo !== "imagem") throw new AppError(422, "A capa precisa ser uma imagem.");
-  await sql`UPDATE cursos SET capa_url = ${r.url}, atualizado_em = now() WHERE id = ${id}`;
+  // ?vertical=1 → pôster 2:3 da escola; sem → capa 16:9
+  if (c.req.query("vertical")) await sql`UPDATE cursos SET capa_vertical_url = ${r.url}, atualizado_em = now() WHERE id = ${id}`;
+  else await sql`UPDATE cursos SET capa_url = ${r.url}, atualizado_em = now() WHERE id = ${id}`;
   return c.json(r, 201);
 });
 

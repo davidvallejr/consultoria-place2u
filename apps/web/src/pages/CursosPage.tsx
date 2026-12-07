@@ -7,6 +7,7 @@ import { GraduationCap, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Badge, Button, Empty, Input, LoadError, PageHeader, Spinner } from "@/components/ui";
+import { EscolaEditor } from "@/components/EscolaEditor";
 
 export interface CursoResumo { id: string; titulo: string; descricao: string | null; capa_url: string | null; publicado: boolean; incluso_no_contrato: boolean; modulos: number; aulas: number; avulsos: number }
 
@@ -35,6 +36,7 @@ export default function CursosPage() {
           ))}
         </div>
       )}
+      {gestao && <div className="mt-8"><EscolaEditor /></div>}
     </div>
   );
 }

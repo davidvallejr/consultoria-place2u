@@ -28,7 +28,7 @@ async function aula(v: Viewer, id: string): Promise<Row> {
 
 aprenderRoutes.get("/cursos", async (c) => {
   const v = c.get("viewer");
-  const ks = await sql<Row[]>`SELECT k.id, k.titulo, k.descricao, k.capa_url, k.publicado FROM cursos k WHERE ${visivel(v)} ORDER BY k.ordem, k.criado_em`;
+  const ks = await sql<Row[]>`SELECT k.id, k.titulo, k.descricao, k.capa_url, k.capa_vertical_url, k.secao, k.publicado FROM cursos k WHERE ${visivel(v)} ORDER BY k.ordem, k.criado_em`;
   const aulas = await aulasDe(ks.map((k) => k.id)), feitas = await feitasDe(v.userId);
   return c.json({ items: ks.map((k) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), [...feitas]) })) });
 });

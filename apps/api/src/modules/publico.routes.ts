@@ -18,6 +18,7 @@ import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.
 import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
+import { escola, jornadaDoContrato } from "./jornada.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -173,6 +174,14 @@ app.post(`${p}/video`, rateLimit("video", 40, 60_000), async (c) => {
     trechos: z.array(z.tuple([z.number().min(0).max(86400), z.number().min(0).max(86400)])).max(200).default([]) }));
   return c.json(await batimento(r.cliente.id, quemDe(c, r), b.fonte, b.ref_id, await blocosDe(c, r, b.fonte, b.ref_id), b));
 });
+/** Jornada do cliente (o caminho que o consultor montou) e a escola (capa, logo, cor) — a área de membros dele. */
+app.get(`${p}/jornada`, async (c) => {
+  const r = await resolver(c);
+  if (!r.contrato) return c.json(null);
+  const j = await jornadaDoContrato(r.contrato.id, quemDe(c, r));
+  return c.json({ ...j, apto: { apto: j.apto.apto } }); // o motivo detalhado fica para a equipe
+});
+app.get(`${p}/escola`, async (c) => { const e = await escola(); return c.json({ nome: e.nome, capa_url: e.capa_url, logo_url: e.logo_url, cor: e.cor }); });
 /** Relatório do que foi orientado e entregue (sem os dados de auditoria). */
 app.get(`${p}/relatorio`, async (c) => {
   const { contrato: k } = await resolver(c);
