@@ -29,6 +29,7 @@ import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fi
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
+import { aprenderRoutes } from "./modules/aprender.routes.ts";
 import { conteudoRoutes } from "./modules/conteudo.routes.ts";
 import { duvidasRoutes } from "./modules/duvidas.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
@@ -82,6 +83,7 @@ panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em míd
 panel.route("/tarefas", tarefaParaTreinoRoutes);
 panel.route("/treinos", treinosRoutes); // biblioteca de treinos
 panel.route("/cursos", cursosRoutes); // aulas e cursos (módulos de treinos)
+panel.route("/aprender", aprenderRoutes); // modo aluno da equipe (novatos): aulas com vídeo medido
 panel.route("/duvidas", duvidasRoutes); // dúvidas frequentes dos grupos do WhatsApp
 panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
 panel.route("/eventos", diagnosticoEventoRoutes);

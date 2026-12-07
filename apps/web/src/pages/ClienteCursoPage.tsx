@@ -1,6 +1,6 @@
-/** Curso para o cliente (/c/:token/curso/:id ou /meu/curso/:id): módulos e aulas à esquerda, aula com vídeo e passo a passo. */
+/** Curso para o cliente (/c/:token/curso/:id ou /meu/curso/:id) e para a equipe (/aprender/curso/:id, novatos): módulos e aulas à esquerda, aula com vídeo medido e passo a passo. */
 import { useEffect } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
@@ -19,23 +19,25 @@ export default function ClienteCursoPage() {
   const { token = "", id = "" } = useParams();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
-  const base = token ? `/api/public/c/${token}` : "/api/cliente";
-  const voltar = token ? `/c/${token}` : "/meu";
-  const q = useQuery({ queryKey: ["cliente-curso", token, id], queryFn: () => api.get<CursoCliente>(`${base}/cursos/${id}`) });
+  const equipe = useLocation().pathname.startsWith("/aprender");
+  const base = equipe ? "/api/aprender" : token ? `/api/public/c/${token}` : "/api/cliente";
+  const voltar = equipe ? "/aprender" : token ? `/c/${token}` : "/meu";
+  const q = useQuery({ queryKey: ["cliente-curso", base, id], queryFn: () => api.get<CursoCliente>(`${base}/cursos/${id}`) });
   const ordem = (q.data?.modulos ?? []).flatMap((m) => m.aulas);
   const aulaId = sp.get("aula") ?? q.data?.progresso.proxima ?? ordem[0]?.id ?? null;
-  const aula = useQuery({ queryKey: ["cliente-aula", token, aulaId], enabled: !!aulaId, queryFn: () => api.get<AulaCliente>(`${base}/aulas/${aulaId}`) });
+  const aula = useQuery({ queryKey: ["cliente-aula", base, aulaId], enabled: !!aulaId, queryFn: () => api.get<AulaCliente>(`${base}/aulas/${aulaId}`) });
   useEffect(() => { window.scrollTo({ top: 0 }); }, [aulaId]);
   const i = ordem.findIndex((a) => a.id === aulaId), proxima = ordem[i + 1];
   const concluir = useMutation({
     mutationFn: (feita: boolean) => api.post(`${base}/aulas/${aulaId}/concluir`, { feita }),
-    onSuccess: (_r, feita) => { qc.invalidateQueries({ queryKey: ["cliente-curso", token, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", token, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", token] }); if (feita) { toast.success("Aula concluída! 🎉"); if (proxima) setSp({ aula: proxima.id }); } },
+    onSuccess: (_r, feita) => { qc.invalidateQueries({ queryKey: ["cliente-curso", base, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", base, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", base] }); if (feita) { toast.success("Aula concluída! 🎉"); if (proxima) setSp({ aula: proxima.id }); } },
     onError: (e) => toast.error((e as Error).message),
   });
   const a = aula.data, k = q.data;
   return (
-    <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3"><Logo /><TemaBotao className="ml-auto" /><Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu painel</Link></div></header>
+    <div className={equipe ? "" : "min-h-dvh bg-canvas"}>
+      {equipe ? <div className="mx-auto max-w-6xl px-4 pt-4"><Link to={voltar} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Minhas aulas</Link></div>
+        : <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3"><Logo /><TemaBotao className="ml-auto" /><Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu painel</Link></div></header>}
       {q.error ? <div className="mx-auto max-w-3xl p-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !k ? <Spinner /> : (
         <main className="mx-auto grid max-w-6xl gap-5 px-4 py-6 lg:grid-cols-[300px_1fr]">
           <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">

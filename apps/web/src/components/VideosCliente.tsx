@@ -38,20 +38,24 @@ export function FuncionariosCard({ clienteId, funcionarios, onMudou }: { cliente
   );
 }
 
-interface Visto { id: string; fonte: "tarefa" | "aula"; titulo: string; pagina: string | null; pessoa: string | null; vinculo: "dono" | "funcionario" | null; duracao_s: string; assistido_s: string; posicao_s: string; velocidade_max: string; sessoes: number; batimentos_recusados: number; tentativas_sem_ver: number; primeiro_em: string; ultimo_em: string; concluido_em: string | null; avisado_em: string | null }
+export interface Visto { id: string; fonte: "tarefa" | "aula"; titulo: string; pagina: string | null; pessoa: string | null; vinculo: "dono" | "funcionario" | null; duracao_s: string; assistido_s: string; posicao_s: string; velocidade_max: string; sessoes: number; batimentos_recusados: number; tentativas_sem_ver: number; primeiro_em: string; ultimo_em: string; concluido_em: string | null; avisado_em: string | null }
 export function VideosAssistidos({ clienteId }: { clienteId: string }) {
   const q = useQuery({ queryKey: ["videos-cliente", clienteId], queryFn: () => api.get<{ items: Visto[] }>(`/api/clientes/${clienteId}/videos`) });
+  return <TabelaVideos items={q.data?.items} carregando={q.isLoading} />;
+}
+/** a mesma tabela serve para o cliente (dono e funcionários) e para a equipe (novatos) */
+export function TabelaVideos({ items, carregando, titulo = "Vídeos: quem assistiu" }: { items?: Visto[]; carregando?: boolean; titulo?: string }) {
   const [pessoa, setPessoa] = useState("");
-  const itens = (q.data?.items ?? []).filter((x) => !pessoa || x.pessoa === pessoa);
-  const pessoas = [...new Set((q.data?.items ?? []).map((x) => x.pessoa ?? "?"))];
+  const itens = (items ?? []).filter((x) => !pessoa || x.pessoa === pessoa);
+  const pessoas = [...new Set((items ?? []).map((x) => x.pessoa ?? "?"))];
   return (
     <Card className="p-5">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="flex items-center gap-2 font-semibold"><Film className="h-[18px] w-[18px] text-ink-muted" />Vídeos: quem assistiu</h2>
+        <h2 className="flex items-center gap-2 font-semibold"><Film className="h-[18px] w-[18px] text-ink-muted" />{titulo}</h2>
         {pessoas.length > 1 && <Select value={pessoa} onChange={(e) => setPessoa(e.target.value)} className="ml-auto h-8 w-auto text-xs"><option value="">Todas as pessoas</option>{pessoas.map((p) => <option key={p} value={p}>{p}</option>)}</Select>}
       </div>
       <p className="mb-3 text-xs text-ink-muted">Conta só o que foi assistido de verdade (sem pular, no máximo 1,5x). Concluído = pelo menos 85%.</p>
-      {!itens.length ? <p className="text-sm text-ink-muted">{q.isLoading ? "…" : "Ninguém abriu um vídeo ainda."}</p> : (
+      {!itens.length ? <p className="text-sm text-ink-muted">{carregando ? "…" : "Ninguém abriu um vídeo ainda."}</p> : (
         <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
           <thead><tr className="text-left text-xs text-ink-muted"><th className="py-1 pr-2 font-medium">Pessoa</th><th className="pr-2 font-medium">Vídeo</th><th className="pr-2 font-medium">Assistido</th><th className="pr-2 font-medium">Parou em</th><th className="pr-2 font-medium">Acessos</th><th className="font-medium">Alertas</th></tr></thead>
           <tbody>{itens.map((x) => { const d = Number(x.duracao_s), a = Number(x.assistido_s), pct = V.percentual(a, d); return (

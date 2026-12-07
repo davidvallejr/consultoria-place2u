@@ -34,6 +34,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
     { to: "/duvidas", label: "Dúvidas frequentes", icon: MessageCircleQuestion, ve: naoMkt, busca: "grupos whatsapp atendimento perguntas dos clientes ranking o que criar de aula" },
     { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
+    { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, busca: "novatos treinamento assistir aula onboarding da equipe aprender" },
   ] },
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, busca: "consultor especialista escalação treinamento carteira" },
