@@ -32,3 +32,16 @@ describe("biblioteca: filtros e passos", () => {
     expect(r.passos).toEqual(["Primeiro acesse o painel do Mercado Livre.", "Depois clique em Vendas e escolha Perguntas.", "Confira cada pergunta e responda em até uma hora."]);
   });
 });
+
+import { serveMomento } from "./treinos.ts";
+describe("do zero × já vende", () => {
+  it("faixa manda; sem faixa, vale a etapa", () => {
+    expect(serveMomento({ fase: "implantacao" }, "zero")).toBe(true);
+    expect(serveMomento({ fase: "implantacao" }, "vende")).toBe(false);
+    expect(serveMomento({ fase: "mes2" }, "zero")).toBe(false);
+    expect(serveMomento({ fase: "kickoff" }, "vende")).toBe(true);
+    expect(serveMomento({ fase: "mes2", faixas: ["zero", "ate_10k"] }, "zero")).toBe(true);
+    expect(serveMomento({ fase: "mes1", faixas: ["50k_200k"] }, "zero")).toBe(false);
+    expect(serveMomento({ fase: null }, "zero")).toBe(true);
+  });
+});

@@ -144,3 +144,17 @@ export function treinoServe(t: Pick<TreinoPadrao, "nichos" | "ufs" | "faixas" | 
 import { TREINOS_PROCESSO } from "./treinos-processo.ts";
 /** biblioteca completa que entra no boot: base MFIT + processo dos playbooks + vitórias (ids únicos) */
 export const TREINOS_PADRAO: TreinoPadrao[] = [...new Map([...TREINOS_BASE, ...TREINOS_PROCESSO, ...TREINOS_VITORIAS].map((t) => [t.id, t])).values()];
+
+/**
+ * Momento do seller para a biblioteca: "do zero" (ainda não vende: kickoff, liberação da conta, primeiros anúncios) ×
+ * "já vende" (otimizar e escalar: mês 1 em diante). A faixa de faturamento, quando o treino tem, manda; sem faixa, vale a etapa.
+ */
+export const MOMENTOS = [{ id: "zero", label: "Do zero", dica: "Ainda não vende: abrir e liberar a conta, primeiros anúncios." }, { id: "vende", label: "Já vende", dica: "Já tem vendas: otimizar, anunciar melhor e escalar." }] as const;
+export type Momento = (typeof MOMENTOS)[number]["id"];
+const FASES_ZERO: (Fase | null)[] = ["kickoff", "implantacao", "mes1"], FASES_VENDE: (Fase | null)[] = ["kickoff", "mes1", "mes2", "continuo", "churn", "reativacao"];
+export function serveMomento(t: { fase: Fase | null; faixas?: FaixaFaturamento[] | null }, m: Momento): boolean {
+  if (t.faixas?.length) return m === "zero" ? t.faixas.includes("zero") : t.faixas.some((f) => f !== "zero");
+  return !t.fase || (m === "zero" ? FASES_ZERO : FASES_VENDE).includes(t.fase);
+}
+/** etapas que fazem sentido para cada momento (os atalhos que aparecem depois de escolher) */
+export const ETAPAS_DO_MOMENTO: Record<Momento, Fase[]> = { zero: ["kickoff", "implantacao", "mes1"], vende: ["mes1", "mes2", "continuo", "churn"] };

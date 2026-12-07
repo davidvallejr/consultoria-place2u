@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Dumbbell, Link2, Plus, Trash2, Upload } from "lucide-react";
-import { FAIXAS, FAIXA_TXT, FASES, FASE_TXT, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo } from "@place2u/domain";
+import { Dumbbell, Link2, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ETAPAS_DO_MOMENTO, FAIXAS, FAIXA_TXT, FASES, FASE_TXT, MOMENTOS, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
 import { Classificacao, FiltrosConteudo } from "@/components/FiltrosConteudo";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -41,6 +41,8 @@ export default function TreinosPage() {
   const [fase, setFase] = useState<"" | Fase | "sem">("");
   const [quem, setQuem] = useState<"" | "cliente" | "equipe">("");
   const [filtro, setFiltro] = useState<FiltroConteudo>({});
+  const [momento, setMomento] = useState<"" | Momento>("");
+  const [avancado, setAvancado] = useState(false);
   const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
   const [aplicar, setAplicar] = useState<Treino | null>(null);
   // vindo de Dúvidas frequentes → "Criar treino/aula": abre o formulário já preenchido (tipo, erro, canal, exemplos)
@@ -57,21 +59,38 @@ export default function TreinosPage() {
   const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<Midia>(`/api/treinos/${edit!.id}/midias`, fd); }, onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const colar = useMutation({ mutationFn: () => api.post<Midia>(`/api/treinos/${edit!.id}/midias`, { url: link.trim() }), onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); setLink(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const errosUsados = [...new Set((q.data?.items ?? []).flatMap((t) => t.erros ?? []))].sort();
-  const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
+  const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!momento || serveMomento(t, momento)) && (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
   const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
   const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
     <div className="page py-6">
       <PageHeader title="Biblioteca de treinos" subtitle="O processo de treinamento da Place2u em treinos: deveres de casa do cliente e rotina da equipe, por fase da jornada e segmentados por nicho, região e faixa de faturamento. Vieram dos playbooks e das vitórias; edite e crie os seus." actions={me.data?.papel !== "marketing" && <Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button>} />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar treino…" className="h-10 w-64" />
-        <div className="sem-barra flex gap-1">{["", ...frentes].map((f) => <button key={f} type="button" onClick={() => setFrente(f)} className={cn("chip h-10 px-3 text-xs", frente === f && "chip-on")}>{f || "Todas as frentes"}</button>)}</div>
-      </div>
-      <div className="mb-4"><FiltrosConteudo f={filtro} onChange={setFiltro} erros={errosUsados} /></div>
-      {/* processo de treinamento: fases da jornada + de quem é o treino */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="sem-barra flex gap-1">{([["", "Todas as fases"], ...FASES.map((f) => [f.id, f.curto] as [string, string]), ["sem", "Sem fase"]] as [string, string][]).map(([v, n]) => <button key={v} type="button" onClick={() => setFase(v as typeof fase)} className={cn("chip h-9 px-3 text-xs", fase === v && "chip-on")}>{n}{v && v !== "sem" && <span className="text-ink-soft">{(q.data?.items ?? []).filter((t) => t.fase === v).length}</span>}</button>)}</div>
-        <div className="ml-auto inline-flex gap-1 rounded-full bg-surface p-1">{([["", "Todos"], ["cliente", "Deveres de casa"], ["equipe", "Rotina da equipe"]] as const).map(([v, n]) => <button key={v} type="button" onClick={() => setQuem(v)} className={cn("rounded-full px-3 py-1.5 text-xs font-semibold", quem === v ? "bg-ink text-canvas" : "text-ink-muted hover:text-ink")}>{n}</button>)}</div>
+      {/* simples por padrão: o momento do seller + busca; o resto mora em "Filtros avançados" */}
+      <div className="mb-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full bg-surface p-1 ring-1 ring-line">{([["", "Todos"], ...MOMENTOS.map((m) => [m.id, m.label])] as [string, string][]).map(([v, n]) => (
+            <button key={v} type="button" onClick={() => { setMomento(v as typeof momento); setFase(""); }} className={cn("h-10 rounded-full px-5 text-sm font-semibold transition", momento === v ? "bg-brand-600 text-white shadow-soft" : "text-ink-muted hover:text-ink")}>{n}</button>))}
+          </div>
+          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar treino…" className="h-11 min-w-[200px] flex-1" />
+          {(() => { const n = (frente ? 1 : 0) + (fase && !(momento && ETAPAS_DO_MOMENTO[momento].includes(fase as Fase)) ? 1 : 0) + (quem ? 1 : 0) + (filtro.publicos?.length ?? 0) + (filtro.canais?.length ?? 0) + (filtro.tipo ? 1 : 0) + (filtro.erro ? 1 : 0);
+            return <Button variant={avancado || n ? "primary" : "outline"} onClick={() => setAvancado(!avancado)}><SlidersHorizontal className="h-4 w-4" />Filtros avançados{n ? ` (${n})` : ""}</Button>; })()}
+        </div>
+        {momento && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-sm text-ink-muted">{MOMENTOS.find((m) => m.id === momento)?.dica}</span>
+            {ETAPAS_DO_MOMENTO[momento].map((f) => <button key={f} type="button" onClick={() => setFase(fase === f ? "" : f)} className={cn("chip h-8 px-3 text-xs", fase === f && "chip-on")}>{FASES.find((x) => x.id === f)?.curto}</button>)}
+          </div>
+        )}
+        {avancado && (
+          <div className="card space-y-3 p-4">
+            <div className="flex flex-wrap items-center gap-1"><span className="mr-1 w-16 text-[11px] font-semibold uppercase text-ink-soft">Frente</span>{["", ...frentes].map((f) => <button key={f} type="button" onClick={() => setFrente(f)} className={cn("chip h-8 px-3 text-xs", frente === f && "chip-on")}>{f || "Todas"}</button>)}</div>
+            <div className="flex flex-wrap items-center gap-1"><span className="mr-1 w-16 text-[11px] font-semibold uppercase text-ink-soft">Etapa</span>{([["", "Todas"], ...FASES.map((f) => [f.id, f.curto] as [string, string]), ["sem", "Sem fase"]] as [string, string][]).map(([v, n]) => <button key={v} type="button" onClick={() => setFase(v as typeof fase)} className={cn("chip h-8 px-3 text-xs", fase === v && "chip-on")}>{n}{v && v !== "sem" && <span className="text-ink-soft">{(q.data?.items ?? []).filter((t) => t.fase === v).length}</span>}</button>)}</div>
+            <div className="flex flex-wrap items-center gap-1"><span className="mr-1 w-16 text-[11px] font-semibold uppercase text-ink-soft">De quem</span>{([["", "Todos"], ["cliente", "Deveres de casa"], ["equipe", "Rotina da equipe"]] as const).map(([v, n]) => <button key={v} type="button" onClick={() => setQuem(v)} className={cn("chip h-8 px-3 text-xs", quem === v && "chip-on")}>{n}</button>)}</div>
+            <FiltrosConteudo f={filtro} onChange={setFiltro} erros={errosUsados} />
+            <button type="button" className="text-xs text-ink-muted underline" onClick={() => { setFrente(""); setFase(""); setQuem(""); setFiltro({}); }}>limpar os filtros avançados</button>
+          </div>
+        )}
+        <p className="text-xs text-ink-soft">{itens.length} treino(s)</p>
       </div>
       {fase && fase !== "sem" && <p className="mb-3 text-sm text-ink-muted">{FASES.find((f) => f.id === fase)?.descricao}</p>}
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
