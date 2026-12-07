@@ -5,7 +5,7 @@
  */
 import { NavLink, Outlet, Navigate, useLocation, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, LogOut } from "lucide-react";
+import { CalendarDays, ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, useMe } from "@/lib/session";
@@ -58,6 +58,7 @@ export default function PanelLayout() {
               </MenuTrigger>
               <MenuContent className="w-72">
                 <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.email} · {PAPEL_TXT[me.data.papel]}</div></div>
+                {me.data.especialistaId && <><MenuSeparator /><Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda e Google</MenuItem></Link></>}
                 {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
                 <MenuSeparator />
                 <MenuItem icon={LogOut} danger onSelect={logout}>Sair</MenuItem>

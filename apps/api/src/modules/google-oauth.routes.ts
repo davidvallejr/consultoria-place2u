@@ -28,10 +28,10 @@ googleOAuthRoutes.post("/conectar", async (c) => {
 
 googleOAuthPublicRoutes.get("/callback", async (c) => {
   const q = query(c, z.object({ code: z.string().optional(), state: z.string().optional(), error: z.string().optional() }));
-  const volta = (msg: string) => c.redirect(`${env.PUBLIC_URL}/especialistas?google=${encodeURIComponent(msg)}`);
-  if (q.error || !q.code || !q.state) return volta("cancelado");
-  const [st] = await sql<{ valor: { especialista_id: string; em: number } }[]>`DELETE FROM config WHERE chave = ${"oauth-state:" + q.state} RETURNING valor`;
-  if (!st || Date.now() - st.valor.em > 15 * 60_000) return volta("expirado");
+  const [st] = q.state ? await sql<{ valor: { especialista_id: string; em: number } }[]>`DELETE FROM config WHERE chave = ${"oauth-state:" + q.state} RETURNING valor` : [];
+  const volta = (msg: string) => c.redirect(`${env.PUBLIC_URL}${st ? `/especialistas/${st.valor.especialista_id}` : "/hoje"}?google=${encodeURIComponent(msg)}`);
+  if (q.error || !q.code || !st) return volta("cancelado");
+  if (Date.now() - st.valor.em > 15 * 60_000) return volta("expirado");
   try {
     const { tokens, email } = await trocarCodigoAgenda(q.code);
     if (!tokens.refresh_token) return volta("sem-refresh");

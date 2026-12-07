@@ -104,6 +104,14 @@ export default function EspecialistaPage() {
 /** Cada pessoa pluga a própria agenda Google (OAuth): os compromissos dela entram como ocupado no painel e o sync lê a agenda. */
 function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especialistaId: string; souEu: boolean; conectado: boolean; email: string | null }) {
   const qc = useQueryClient();
+  // volta do Google: ?google=ok | cancelado | expirado | sem-refresh | erro
+  useEffect(() => {
+    const r = new URLSearchParams(location.search).get("google");
+    if (!r) return;
+    const MSG: Record<string, string> = { ok: "Agenda Google conectada. Seus compromissos já bloqueiam o horário no painel.", cancelado: "Conexão cancelada no Google.", expirado: "O link de conexão expirou. Clique em Conectar de novo.", "sem-refresh": "O Google não liberou acesso contínuo: remova o acesso do app em myaccount.google.com → Segurança → Apps de terceiros e conecte de novo.", erro: "Não deu para conectar a agenda. Tente de novo." };
+    (r === "ok" ? toast.success : toast.error)(MSG[r] ?? MSG.erro!);
+    history.replaceState(null, "", location.pathname);
+  }, []);
   const st = useQuery({ queryKey: ["google", "status"], queryFn: () => api.get<{ disponivel: boolean; workspace: boolean }>("/api/google/status") });
   const conectar = useMutation({ mutationFn: () => api.post<{ url: string }>("/api/google/conectar"), onSuccess: (r) => { location.href = r.url; }, onError: (e) => toast.error((e as Error).message) });
   const desconectar = useMutation({ mutationFn: () => api.del(`/api/google/conectar/${especialistaId}`), onSuccess: () => { toast.success("Agenda desconectada."); qc.invalidateQueries({ queryKey: ["especialista", especialistaId] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); }, onError: (e) => toast.error((e as Error).message) });
@@ -117,7 +125,7 @@ function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especia
         </div>
         {conectado ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">conectada</Badge> : workspace ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">pelo Workspace</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">não conectada</Badge>}
         {souEu && !conectado && <Button size="sm" loading={conectar.isPending} disabled={st.data ? !st.data.disponivel : true} onClick={() => conectar.mutate()}>Conectar minha agenda Google</Button>}
-        {conectado && (souEu || true) && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar esta agenda Google?")) desconectar.mutate(); }}>Desconectar</Button>}
+        {conectado && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar esta agenda Google?")) desconectar.mutate(); }}>Desconectar</Button>}
       </div>
       {st.data && !st.data.disponivel && <p className="mt-2 text-xs text-ink-soft">Conexão por pessoa desligada no servidor: faltam GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET no .env.</p>}
     </section>

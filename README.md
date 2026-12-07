@@ -55,6 +55,21 @@ na empresa, importado do CRM; não muda permissão.
   escopos calendar.readonly + calendar.freebusy + userinfo.email. Os compromissos pessoais viram "Ocupado" na linha dela e o painel
   recusa marcar em cima (conflito), o que vale para gravações de conteúdo, reuniões de cliente, 1:1 e reuniões de direção.
 
+#### Criar o app OAuth no Google Cloud (uma vez, ~10 min)
+1. [console.cloud.google.com](https://console.cloud.google.com) → seletor de projeto → **Novo projeto** "Place2u Agenda" (ou use o projeto da Service Account).
+2. **APIs e serviços → Biblioteca** → "Google Calendar API" → **Ativar**.
+3. **Google Auth Platform → Branding** (tela de consentimento): nome do app "Place2u", e-mail de suporte e e-mail do desenvolvedor.
+   Não suba logo agora (logo exige verificação da marca). Domínio autorizado: o da produção quando houver.
+4. **Público**: tipo **Externo** (a equipe usa gmail.com). Enquanto testa, adicione os e-mails da equipe em **Usuários de teste**.
+5. **Acesso a dados → Adicionar escopos**: `.../auth/calendar.readonly`, `.../auth/calendar.freebusy`, `.../auth/userinfo.email`.
+6. **Clientes → Criar cliente** → tipo **Aplicativo da Web** → nome "Place2u painel" → **URIs de redirecionamento autorizados**:
+   `http://localhost:5183/api/public/google/callback` (local) e `https://<domínio da produção>/api/public/google/callback`.
+7. Copie o **ID do cliente** e a **Chave secreta** para o `.env` (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`) e reinicie a API.
+8. Teste: entre com uma pessoa da equipe → menu da conta → **Minha agenda e Google** → **Conectar minha agenda Google** → permitir.
+   Como o app não é verificado, o Google mostra "O Google não verificou este app": **Avançado → Acessar Place2u**. Volta com "conectada".
+9. Quando todos tiverem testado: **Público → Publicar app** (em produção). Em modo de teste o Google **derruba a conexão a cada 7 dias**;
+   publicado e sem verificação, vale para até 100 pessoas com o aviso acima — suficiente para a equipe.
+
 ## PlaceMeet (sala de vídeo própria)
 
 Toda reunião nasce com `/sala/<codigo>` (vai no convite do Google, nos lembretes e no link do cliente). Na sala, a equipe tem o copiloto
