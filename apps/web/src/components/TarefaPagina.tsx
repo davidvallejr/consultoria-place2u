@@ -13,6 +13,8 @@ import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { PlayerMedido, type Medir } from "@/components/PlayerMedido";
+import { video } from "@place2u/domain";
 import { Checklist, MidiaView, RESP_TXT, embedDe, type Passo, type Resp, type Tarefa } from "@/components/PlanoAcao";
 
 export type TipoBloco = "texto" | "titulo" | "passo" | "imagem" | "video" | "link" | "aviso";
@@ -20,7 +22,7 @@ export interface Bloco { id: string; tipo: TipoBloco; texto?: string; url?: stri
 export type Andamento = "a_fazer" | "fazendo" | "revisar";
 export const ANDAMENTO_TXT: Record<Andamento, string> = { a_fazer: "A fazer", fazendo: "Fazendo", revisar: "Revisar" };
 export interface Registro { seq: number; tipo: string; por_tipo: string; por_nome: string | null; em: string; dados: Record<string, any>; hash: string }
-export const ROTULO_REGISTRO: Record<string, string> = { criada: "Orientação criada", conteudo: "Orientação atualizada", orientacao_enviada: "Enviada no WhatsApp", vista: "Cliente abriu o passo a passo", passo: "Passo marcado", concluida: "Concluída", reaberta: "Reaberta", revisada: "Revisada no encontro" };
+export const ROTULO_REGISTRO: Record<string, string> = { criada: "Orientação criada", conteudo: "Orientação atualizada", orientacao_enviada: "Orientação enviada ao cliente", vista: "Cliente abriu o passo a passo", passo: "Passo marcado", concluida: "Concluída", reaberta: "Reaberta", revisada: "Revisada no encontro", video_assistido: "Assistiu o vídeo (85%+)", video_incompleto: "Tentou concluir sem assistir o vídeo" };
 export const RESULTADO_TXT: Record<string, { t: string; tone: string; ic: string }> = {
   feito: { t: "feito", tone: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", ic: "✅" }, parcial: { t: "parcial", tone: "bg-amber-950/50 text-amber-300 ring-amber-900", ic: "◐" },
   nao_feito: { t: "não fez", tone: "bg-coral-950 text-coral-700 ring-coral-900", ic: "✗" }, revisitar: { t: "revisitar", tone: "bg-sky-950/50 text-sky-300 ring-sky-900", ic: "↺" },
@@ -29,7 +31,8 @@ const novoId = () => Math.random().toString(36).slice(2, 10);
 const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Passo a passo só leitura (cliente e quem não edita). */
-export function BlocosView({ blocos }: { blocos: Bloco[] }) {
+/** `medir`: na tela do cliente os vídeos usam o player medido (sem pular, até 1,5x, 85% para concluir). */
+export function BlocosView({ blocos, medir }: { blocos: Bloco[]; medir?: Medir }) {
   let n = 0;
   if (!blocos?.length) return null;
   return (
@@ -39,6 +42,7 @@ export function BlocosView({ blocos }: { blocos: Bloco[] }) {
         if (b.tipo === "texto") return <p key={b.id} className="whitespace-pre-wrap text-sm leading-relaxed">{b.texto}</p>;
         if (b.tipo === "aviso") return <p key={b.id} className="flex gap-2 rounded-2xl border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{b.texto}</span></p>;
         if (b.tipo === "passo") { n++; return <div key={b.id} className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{n}</span><p className="flex-1 whitespace-pre-wrap pt-1 text-sm leading-relaxed">{b.texto}</p></div>; }
+        if (b.url && medir && (b.tipo === "video" || b.tipo === "link") && video.fonteDoVideo(b.url, b.tipo)) return <PlayerMedido key={b.id} bloco={{ ...b, url: b.url }} medir={medir} />;
         if (b.url) return <MidiaView key={b.id} m={{ tipo: b.tipo === "imagem" ? "imagem" : b.tipo === "video" ? "video" : "link", url: b.url, legenda: b.legenda ?? null, capa: b.capa ?? null }} />;
         return null;
       })}

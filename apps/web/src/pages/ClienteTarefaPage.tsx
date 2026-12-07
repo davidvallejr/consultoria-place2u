@@ -39,7 +39,7 @@ export default function ClienteTarefaPage() {
               </div>
             </div>
             {t.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{t.descricao}</p>}
-            <BlocosView blocos={t.blocos ?? []} />
+            <BlocosView blocos={t.blocos ?? []} medir={{ base, fonte: "tarefa", ref_id: t.id }} />
             {t.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{t.midias.map((m, i) => <MidiaView key={i} m={m} />)}</div>}
             {t.passos?.length > 0 && (
               <section className="rounded-2xl border border-line p-4">

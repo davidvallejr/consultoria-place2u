@@ -14,7 +14,7 @@ const codigos = new Map<string, { hash: string; expira: number; tentativas: numb
 export const ultimoCodigoLoginTeste = new Map<string, string>();
 
 export async function pedirCodigoLogin(email: string) {
-  const [u] = await sql<{ id: string; ativo: boolean; telefone: string | null }[]>`SELECT u.id, u.ativo, coalesce(e.telefone, cl.telefone) AS telefone FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id LEFT JOIN clientes cl ON cl.id = u.cliente_id WHERE u.email = ${email}`;
+  const [u] = await sql<{ id: string; ativo: boolean; telefone: string | null }[]>`SELECT u.id, u.ativo, coalesce(e.telefone, CASE WHEN u.vinculo = 'dono' THEN cl.telefone END) AS telefone FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id LEFT JOIN clientes cl ON cl.id = u.cliente_id WHERE u.email = ${email}`;
   if (!u || !u.ativo) return; // resposta igual para quem não tem conta
   const ja = codigos.get(u.id);
   if (ja && Date.now() - ja.enviado < 60_000) throw new AppError(429, "Já mandamos um código há pouco. Espere um minuto.");

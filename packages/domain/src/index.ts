@@ -7,3 +7,4 @@ export * from "./treinos.ts";
 export * from "./cursos.ts";
 export * from "./duvidas.ts";
 export * as crm from "./crm.ts";
+export * as video from "./video.ts";

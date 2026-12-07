@@ -5,7 +5,7 @@
  *  - A fila tem chave única (fluxo + compromisso + destino): nunca repete. Falhou → tenta de novo em 2, 10 e 30 min.
  *  - Cada envio ao WhatsApp entra na conversa do contato (caixa de Mensagens).
  */
-import { AUTOMACOES_PADRAO, EVENTOS, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
+import { AUTOMACOES_PADRAO, EVENTOS, canalDe, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { enviarWhatsApp } from "./whatsapp.service.ts";
@@ -13,6 +13,7 @@ import { linkSala } from "./sala.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { registrarMensagem, conversaDoContato } from "./conversas.service.ts";
 import { registrarSemFalhar } from "./evidencias.service.ts";
+import { enviarEmail } from "./email.service.ts";
 
 type Row = Record<string, any>;
 const fmtData = (iso: string | Date) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit" });
@@ -32,7 +33,7 @@ export async function automacoes(evento?: Evento): Promise<Automacao[]> {
 
 /** Variáveis e telefones de um compromisso. */
 export async function contexto(eventoId: string) {
-  const [ev] = await sql<Row[]>`SELECT ev.*, e.nome AS dono_nome, e.telefone AS dono_fone, e.funcao AS dono_funcao, cl.nome AS cliente_nome, cl.empresa, cl.telefone AS cliente_fone, cl.token_publico
+  const [ev] = await sql<Row[]>`SELECT ev.*, e.nome AS dono_nome, e.telefone AS dono_fone, e.funcao AS dono_funcao, cl.nome AS cliente_nome, cl.empresa, cl.telefone AS cliente_fone, cl.email AS cliente_email, cl.token_publico
     FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id LEFT JOIN clientes cl ON cl.id = ev.cliente_id WHERE ev.id = ${eventoId}`;
   if (!ev) return null;
   const parts = ev.participantes?.length ? await sql<Row[]>`SELECT id, nome, telefone, funcao FROM especialistas WHERE id = ANY(${ev.participantes})` : [];
@@ -45,6 +46,7 @@ export async function contexto(eventoId: string) {
   };
   const fones: Record<Destino, { fone: string | null; nome: string }[]> = {
     cliente: [{ fone: telefoneWhats(ev.cliente_fone), nome: ev.cliente_nome ?? "cliente" }],
+    cliente_email: [{ fone: ev.cliente_email ?? null, nome: ev.cliente_nome ?? "cliente" }],
     consultor: [{ fone: telefoneWhats(ev.dono_fone), nome: ev.dono_nome }],
     participantes: [{ fone: telefoneWhats(ev.dono_fone), nome: ev.dono_nome }, ...parts.map((p) => ({ fone: telefoneWhats(p.telefone), nome: p.nome }))],
     gestor: gestores.map((g) => ({ fone: telefoneWhats(g.telefone), nome: g.nome })),
@@ -59,7 +61,7 @@ async function enfileirar(a: Automacao, eventoId: string | null, quando: Date, f
   for (const d of fones) {
     if (!d.fone) continue;
     const [r] = await sql`INSERT INTO fila (automacao_id, evento_id, chave, canal, destino, destino_nome, agendado_para)
-      VALUES (${a.id}, ${eventoId}, ${`${a.id}:${eventoId ?? "-"}${sufixo}:${d.fone}`}, ${a.para === "discord" ? "discord" : "whatsapp"}, ${d.fone}, ${d.nome}, ${q}) ON CONFLICT (chave) DO NOTHING RETURNING id`;
+      VALUES (${a.id}, ${eventoId}, ${`${a.id}:${eventoId ?? "-"}${sufixo}:${d.fone}`}, ${canalDe(a.para)}, ${d.fone}, ${d.nome}, ${q}) ON CONFLICT (chave) DO NOTHING RETURNING id`;
     if (r) n++;
   }
   return n;
@@ -97,7 +99,7 @@ export async function emitirRotina(evento: Evento, chave: string, vars: Record<s
     const destinos = a.para === "discord" ? [{ fone: "discord", nome: "Discord" }] : fones[a.para] ?? [];
     for (const d of destinos) {
       if (!d.fone) continue;
-      await sql`INSERT INTO fila (automacao_id, chave, canal, destino, destino_nome, agendado_para, texto, ref) VALUES (${a.id}, ${`${a.id}:${chave}:${d.fone}`}, ${a.para === "discord" ? "discord" : "whatsapp"}, ${d.fone}, ${d.nome}, ${a.respeita_janela ? dentroDaJanela(new Date()) : new Date()}, ${preencher(a.mensagem, vars)}, ${ref ? sql.json(ref as never) : null}) ON CONFLICT (chave) DO NOTHING`;
+      await sql`INSERT INTO fila (automacao_id, chave, canal, destino, destino_nome, agendado_para, texto, ref) VALUES (${a.id}, ${`${a.id}:${chave}:${d.fone}`}, ${canalDe(a.para)}, ${d.fone}, ${d.nome}, ${a.respeita_janela ? dentroDaJanela(new Date()) : new Date()}, ${preencher(a.mensagem, vars)}, ${ref ? sql.json(ref as never) : null}) ON CONFLICT (chave) DO NOTHING`;
     }
   }
 }
@@ -119,13 +121,13 @@ export async function definirModo(modo: "simulacao" | "real") {
 
 /** Orientação que saiu para o cliente → prova em cada tarefa citada (texto exato, número, fluxo). */
 async function provaDoEnvio(f: Row, texto: string, simulado: boolean) {
-  for (const id of (f.ref?.tarefas ?? []) as string[]) await registrarSemFalhar(id, "orientacao_enviada", { tipo: "sistema", nome: `WhatsApp · ${f.automacao_id}` }, { texto, destino: f.destino, canal: f.canal, fluxo: f.automacao_id, simulado });
+  for (const id of (f.ref?.tarefas ?? []) as string[]) await registrarSemFalhar(id, "orientacao_enviada", { tipo: "sistema", nome: `${f.canal === "email" ? "E-mail" : f.canal === "discord" ? "Discord" : "WhatsApp"} · ${f.automacao_id}` }, { texto, destino: f.destino, canal: f.canal, fluxo: f.automacao_id, simulado });
 }
 
 /** Envia o que está devido. Revalida o compromisso na hora (cancelado → cancela; cliente confirmou → "sem confirmação" cai). */
 export async function processarFila(limite = 30) {
   const modo = await modoAutomacoes();
-  const devidos = await sql<Row[]>`SELECT f.*, a.mensagem, a.evento, a.ativo FROM fila f JOIN automacoes a ON a.id = f.automacao_id WHERE f.status = 'agendado' AND f.agendado_para <= now() ORDER BY f.agendado_para LIMIT ${limite}`;
+  const devidos = await sql<Row[]>`SELECT f.*, a.mensagem, a.evento, a.ativo, a.nome AS automacao_nome FROM fila f JOIN automacoes a ON a.id = f.automacao_id WHERE f.status = 'agendado' AND f.agendado_para <= now() ORDER BY f.agendado_para LIMIT ${limite}`;
   const resumo = { enviados: 0, simulados: 0, cancelados: 0, erros: 0, modo };
   for (const f of devidos) {
     const cancelar = async (motivo: string) => { await sql`UPDATE fila SET status = 'cancelado', erro = ${motivo} WHERE id = ${f.id}`; resumo.cancelados++; };
@@ -147,6 +149,7 @@ export async function processarFila(limite = 30) {
     }
     try {
       if (f.canal === "discord") await discord(texto);
+      else if (f.canal === "email") await enviarEmail(f.destino, `Place2u · ${f.automacao_nome}`, texto);
       else {
         const waId = await enviarWhatsApp(f.destino, texto);
         const cv = await conversaDoContato(f.destino, f.destino_nome);

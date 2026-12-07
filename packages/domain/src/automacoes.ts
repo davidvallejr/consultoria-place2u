@@ -2,7 +2,9 @@
  * Motor de automações (mesmo desenho do Litoral Reservas: gatilho → espera → ação). Regras puras:
  * catálogo de eventos com variáveis, fluxos padrão, preenchimento do texto, janela de envio, tentativas e leitura das respostas.
  */
-export type Destino = "cliente" | "consultor" | "participantes" | "gestor" | "discord";
+export type Destino = "cliente" | "cliente_email" | "consultor" | "participantes" | "gestor" | "discord";
+/** canal pelo destino: Discord, e-mail do cliente ou WhatsApp */
+export const canalDe = (para: Destino) => (para === "discord" ? "discord" : para === "cliente_email" ? "email" : "whatsapp") as "discord" | "email" | "whatsapp";
 export type Evento =
   | "reuniao.marcada" | "reuniao.remarcada" | "reuniao.cancelada"
   | "reuniao.lembrete"            // relativo ao início (deslocamento em horas: -24, -1)
@@ -11,7 +13,8 @@ export type Evento =
   | "escalacao.marcada" | "treinamento.marcado" | "gravacao.marcada"
   | "gravacao.pendente" | "tarefa.atrasada" | "cota.parada"
   | "contrato.pendente" | "contrato.assinado" // assinatura eletrônica do contrato (portada do fork)
-  | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao"; // deveres de casa do plano no WhatsApp do cliente
+  | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao" // deveres de casa do plano no WhatsApp do cliente
+  | "video.incompleto"; // vídeo aberto e não assistido até o fim (ou "concluí" sem ter visto 85%)
 
 export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }> = {
   "reuniao.marcada": { nome: "Reunião marcada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_sala", "link_cliente", "titulo"] },
@@ -30,9 +33,10 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "contrato.assinado": { nome: "Contrato assinado", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_verificacao", "link_cliente"] },
   "licao.enviada": { nome: "Plano aprovado: deveres de casa enviados", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
   "licao.lembrete": { nome: "Dever de casa vencendo ou atrasado (9h)", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
+  "video.incompleto": { nome: "Vídeo não assistido até o fim", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "pessoa", "video", "percentual", "assistido", "duracao", "parou_em", "motivo", "link_cliente"] },
   "licao.antes_reuniao": { nome: "Antes da próxima reunião: concluir os deveres", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "quantidade", "lista", "link_cliente"] },
 };
-export const DESTINOS: Record<Destino, string> = { cliente: "Cliente (WhatsApp)", consultor: "Quem conduz (WhatsApp)", participantes: "Participantes (WhatsApp)", gestor: "Gestores (WhatsApp)", discord: "Canal do Discord" };
+export const DESTINOS: Record<Destino, string> = { cliente: "Cliente (WhatsApp)", cliente_email: "Cliente (e-mail)", consultor: "Quem conduz (WhatsApp)", participantes: "Participantes (WhatsApp)", gestor: "Gestores (WhatsApp)", discord: "Canal do Discord" };
 
 export interface Automacao {
   id: string; nome: string; ativo: boolean; evento: Evento;
@@ -111,6 +115,10 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "licao_antes_reuniao_cliente", nome: "Antes da reunião: concluir os deveres (cliente, 24 h antes)", ativo: true, evento: "licao.antes_reuniao", para: "cliente", respeita_janela: true,
     mensagem: "{{cliente}}, nossa reunião é {{data}} às {{hora}}. Antes dela, conclua o que ficou combinado ({{quantidade}}):\n{{lista}}\n\nAssim usamos o encontro para avançar, e não para repetir. Painel: {{link_cliente}}" },
   { id: "cota_parada_discord", nome: "Contrato sem reunião no mês (Discord)", ativo: true, evento: "cota.parada", para: "discord", mensagem: "📉 {{empresa}} sem reunião em {{mes}} ({{cota}}/mês, {{consultor}})." },
+  // vídeo medido: nascem DESLIGADOS — o gestor liga canal por canal em Automações
+  { id: "video_incompleto_cliente", nome: "Vídeo não assistido até o fim (WhatsApp do cliente)", ativo: false, evento: "video.incompleto", para: "cliente", respeita_janela: true, mensagem: "{{cliente}}, registramos que {{pessoa}} abriu o vídeo “{{video}}” e assistiu {{percentual}}% ({{assistido}} de {{duracao}}), parando em {{parou_em}}. {{motivo}}\nSem assistir até o fim não dá para absorver o conteúdo — e o acompanhamento fica registrado no seu painel. Para concluir é preciso assistir pelo menos 85%: {{link_cliente}}" },
+  { id: "video_incompleto_email", nome: "Vídeo não assistido até o fim (e-mail do cliente)", ativo: false, evento: "video.incompleto", para: "cliente_email", respeita_janela: true, mensagem: "Olá, {{cliente}}.\n\nRegistramos que {{pessoa}} abriu o vídeo “{{video}}” e assistiu {{percentual}}% ({{assistido}} de {{duracao}}), parando em {{parou_em}}. {{motivo}}\n\nSem assistir até o fim não dá para absorver o conteúdo. Estamos registrando o acompanhamento no seu painel, e o vídeo só conta como concluído com pelo menos 85% assistido.\n\nContinue de onde parou: {{link_cliente}}\n\nEquipe Place2u" },
+  { id: "video_incompleto_discord", nome: "Vídeo não assistido até o fim (Discord)", ativo: false, evento: "video.incompleto", para: "discord", mensagem: "🎬 {{empresa}} · {{pessoa}}: “{{video}}” {{percentual}}% ({{assistido}} de {{duracao}}), parou em {{parou_em}}. {{motivo}}" },
 ];
 
 // ── deveres de casa no WhatsApp

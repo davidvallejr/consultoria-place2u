@@ -56,7 +56,7 @@ export default function ClienteCursoPage() {
             {!aulaId ? <p className="text-sm text-ink-muted">Este curso ainda não tem aulas.</p> : !a ? <Spinner /> : <>
               <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className="text-2xl font-bold tracking-tight">{a.titulo}</h1></div>
               {a.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{a.descricao}</p>}
-              <BlocosView blocos={a.blocos ?? []} />
+              <BlocosView blocos={a.blocos ?? []} medir={{ base, fonte: "aula", ref_id: a.id }} />
               {a.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{a.midias.map((m, j) => <MidiaView key={j} m={m} />)}</div>}
               {a.passos?.length > 0 && <section className="rounded-2xl border border-line p-4"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Ao final, confira</p><ul className="space-y-1 text-sm">{a.passos.map((p, j) => <li key={j} className="flex gap-2"><span className="text-ink-soft">{j + 1}.</span>{p}</li>)}</ul></section>}
               <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">

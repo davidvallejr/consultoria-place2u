@@ -33,6 +33,9 @@ const schema = z.object({
   /** CRM Place2u (crm.place2u.com.br): chave da API "SDR IA" (secret SDR_AI_API_KEY do CRM). Vazio = o fechamento fica guardado na fila, nada sai. */
   CRM_URL: z.string().url().default("https://crm.place2u.com.br"),
   CRM_API_KEY: z.string().optional().or(z.literal("")),
+  /** e-mail das automações (ex.: smtps://usuario:senha@smtp.gmail.com:465) e o remetente */
+  SMTP_URL: z.string().optional().or(z.literal("")),
+  SMTP_FROM: z.string().optional().or(z.literal("")),
   RAD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")), // plano aprovado → RAD (Health Score)
 });
 

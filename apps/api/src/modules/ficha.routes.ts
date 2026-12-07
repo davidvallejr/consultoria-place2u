@@ -12,6 +12,8 @@ import { randomBytes } from "node:crypto";
 import { env } from "../env.ts";
 import { linkPublico } from "./clientes.routes.ts";
 import { linkSala } from "./sala.service.ts";
+import { videosDoCliente } from "./video.service.ts";
+import { audit } from "../lib/audit.ts";
 
 export const fichaClientesRoutes = new Hono();
 export const diagnosticosContratoRoutes = new Hono();
@@ -60,9 +62,10 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   const midias = tarefas.length ? await sql<Row[]>`SELECT id, tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
   for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   const diagnosticos = await sql<Row[]>`SELECT * FROM diagnosticos WHERE contrato_id = ANY(${ids}) ORDER BY registrado_em, criado_em`;
-  const [acesso] = await sql<Row[]>`SELECT email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id}`;
+  const [acesso] = await sql<Row[]>`SELECT email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'dono'`;
+  const funcionarios = await sql<Row[]>`SELECT id, nome, email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'funcionario' ORDER BY nome`;
   return c.json({
-    cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null,
+    cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null, funcionarios,
     contratos, tarefas, diagnosticos,
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), drive_link: r.drive_link ?? (r.drive_file_id ? `https://drive.google.com/file/d/${r.drive_file_id}/view` : null) })),
   });
@@ -99,8 +102,8 @@ fichaClientesRoutes.post("/:id/acesso", async (c) => {
   const [outro] = await sql<Row[]>`SELECT id FROM usuarios WHERE email = ${email} AND cliente_id IS DISTINCT FROM ${id}`;
   if (outro) throw new AppError(409, "Este e-mail já é de outro usuário.");
   const senha = randomBytes(6).toString("base64url"); // 8 caracteres; o cliente troca depois ou entra pelo código no WhatsApp
-  await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id) VALUES (${email}, ${cl.nome}, ${await hashPassword(senha)}, 'cliente', ${id})
-    ON CONFLICT (cliente_id) DO UPDATE SET email = EXCLUDED.email, senha_hash = EXCLUDED.senha_hash, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL`;
+  await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id, vinculo) VALUES (${email}, ${cl.nome}, ${await hashPassword(senha)}, 'cliente', ${id}, 'dono')
+    ON CONFLICT (cliente_id) WHERE vinculo = 'dono' DO UPDATE SET email = EXCLUDED.email, senha_hash = EXCLUDED.senha_hash, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL`;
   return c.json({ email, senha, link: `${env.PUBLIC_URL}/entrar` }, 201);
 });
 fichaClientesRoutes.delete("/:id/acesso", async (c) => {
@@ -109,6 +112,34 @@ fichaClientesRoutes.delete("/:id/acesso", async (c) => {
   await sql`UPDATE usuarios SET ativo = false WHERE cliente_id = ${id}`;
   await sql`DELETE FROM sessoes WHERE usuario_id IN (SELECT id FROM usuarios WHERE cliente_id = ${id})`;
   return c.json({ ok: true });
+});
+
+/** Funcionários do cliente: cada um com o próprio login, para medir quem assistiu cada vídeo. Senha temporária volta uma vez. */
+fichaClientesRoutes.post("/:id/funcionarios", async (c) => {
+  const v = c.get("viewer"); const id = c.req.param("id");
+  await podeMexerNoCliente(v, id);
+  const b = await body(c, z.object({ nome: z.string().trim().min(2, "Diga o nome.").max(120), email: z.string().trim().toLowerCase().email("E-mail inválido.") }));
+  const [cl] = await sql<Row[]>`SELECT id FROM clientes WHERE id = ${id}`;
+  if (!cl) throw notFound("Cliente não encontrado.");
+  const [outro] = await sql<Row[]>`SELECT id, cliente_id, vinculo FROM usuarios WHERE email = ${b.email}`;
+  if (outro && !(outro.cliente_id === id && outro.vinculo === "funcionario")) throw new AppError(409, "Este e-mail já é de outro usuário.");
+  const senha = randomBytes(6).toString("base64url");
+  if (outro) await sql`UPDATE usuarios SET nome = ${b.nome}, senha_hash = ${await hashPassword(senha)}, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL WHERE id = ${outro.id}`;
+  else await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id, vinculo) VALUES (${b.email}, ${b.nome}, ${await hashPassword(senha)}, 'cliente', ${id}, 'funcionario')`;
+  await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: id, acao: "funcionario_acesso", depois: { email: b.email, nome: b.nome } });
+  return c.json({ email: b.email, senha, link: `${env.PUBLIC_URL}/entrar` }, 201);
+});
+fichaClientesRoutes.delete("/:id/funcionarios/:uid", async (c) => {
+  const v = c.get("viewer"); const id = c.req.param("id");
+  await podeMexerNoCliente(v, id);
+  await sql`UPDATE usuarios SET ativo = false WHERE id = ${c.req.param("uid")} AND cliente_id = ${id} AND vinculo = 'funcionario'`;
+  await sql`DELETE FROM sessoes WHERE usuario_id = ${c.req.param("uid")}`;
+  return c.json({ ok: true });
+});
+/** Quem do cliente abriu cada vídeo, quando, quanto assistiu de verdade e onde parou. */
+fichaClientesRoutes.get("/:id/videos", async (c) => {
+  await podeMexerNoCliente(c.get("viewer"), c.req.param("id"));
+  return c.json({ items: await videosDoCliente(c.req.param("id")) });
 });
 
 // ── diagnóstico por canal

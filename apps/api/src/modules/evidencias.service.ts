@@ -8,7 +8,7 @@ import { sql } from "../db.ts";
 import type { Viewer } from "../lib/auth.ts";
 
 type Row = Record<string, any>;
-export type TipoRegistro = "criada" | "conteudo" | "orientacao_enviada" | "vista" | "passo" | "concluida" | "reaberta" | "revisada";
+export type TipoRegistro = "criada" | "conteudo" | "orientacao_enviada" | "vista" | "passo" | "concluida" | "reaberta" | "revisada" | "video_assistido" | "video_incompleto";
 export interface Autor { tipo: "consultor" | "cliente" | "sistema"; nome: string | null }
 export const autorDe = (v: Viewer | null | undefined): Autor => (v ? { tipo: v.papel === "cliente" ? "cliente" : "consultor", nome: v.nome } : { tipo: "sistema", nome: null });
 

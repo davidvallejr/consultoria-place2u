@@ -17,6 +17,7 @@ import { clientIp } from "../lib/auth.ts";
 import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.ts";
 import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
+import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -67,6 +68,12 @@ publicoRoutes.use("/c/*", rateLimit("publico-cliente", 120, 60_000));
 type Resolver = (c: Context) => Promise<{ cliente: Row; contrato: Row | null }>;
 const autorCliente = (r: { cliente: Row }): Autor => ({ tipo: "cliente", nome: r.cliente.nome ?? r.cliente.empresa ?? null });
 const meta = (c: Context) => ({ ip: clientIp(c), navegador: (c.req.header("user-agent") ?? "").slice(0, 160) || null });
+/** quem está do outro lado: o login (dono/funcionário) na área logada; no link público, "link" (sem nome) */
+const quemDe = (c: Context, r: { cliente: Row }): Quem => {
+  const v = (c.get as (k: string) => { userId: string; nome: string } | undefined)("viewer");
+  return v ? { quem: v.userId, usuario_id: v.userId, nome: v.nome } : { quem: "link", usuario_id: null, nome: `${r.cliente.nome ?? r.cliente.empresa ?? "cliente"} (link do painel)` };
+};
+const blocosDaTarefa = async (id: string, contratoId: string) => { const [t] = await sql<Row[]>`SELECT blocos FROM tarefas WHERE id = ${id} AND contrato_id = ${contratoId}`; if (!t) throw notFound("Tarefa não encontrada."); return t.blocos ?? []; };
 /** registra as rotas do cliente num app com um prefixo: "/c/:token" (público) ou "" (área logada) */
 function registrar(app: Hono, p: string, resolver: Resolver) {
 
@@ -103,7 +110,8 @@ app.post(`${p}/tarefa/:id/passo`, async (c) => {
   const [t] = await sql<Row[]>`SELECT id, passos, status FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente'`;
   if (!t) throw notFound("Tarefa não encontrada.");
   const passos = (t.passos as { texto: string; feito: boolean }[]).map((p, i) => (i === b.i ? { ...p, feito: b.feito } : p));
-  const todos = passos.length > 0 && passos.every((p) => p.feito);
+  let todos = passos.length > 0 && passos.every((p) => p.feito);
+  if (todos && t.status !== "feita") { const r = await resolver(c); try { await exigirAssistidos(r.cliente, quemDe(c, r), "tarefa", t.id, await blocosDaTarefa(t.id, k.id)); } catch (e) { if (e instanceof AppError && e.status === 422) todos = false; else throw e; } }
   await sql`UPDATE tarefas SET passos = ${sql.json(passos)}, status = CASE WHEN ${todos} THEN 'feita' ELSE 'aberta' END, concluida_em = CASE WHEN ${todos} THEN now() ELSE NULL END WHERE id = ${t.id}`;
   const quem = autorCliente(await resolver(c));
   await registrarSemFalhar(t.id, "passo", quem, { passo: b.i + 1, texto: passos[b.i]?.texto ?? null, feito: b.feito, ...meta(c) });
@@ -114,6 +122,7 @@ app.post(`${p}/tarefa/:id/concluir`, async (c) => {
   const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");
   const b = await body(c, z.object({ feita: z.boolean() }));
+  if (b.feita) { const r = await resolver(c); await exigirAssistidos(r.cliente, quemDe(c, r), "tarefa", c.req.param("id"), await blocosDaTarefa(c.req.param("id"), k.id)); }
   const [t] = await sql<Row[]>`UPDATE tarefas SET status = ${b.feita ? "feita" : "aberta"}, concluida_em = ${b.feita ? sql`now()` : null} WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente' RETURNING id`;
   if (!t) throw notFound("Tarefa não encontrada.");
   await registrarSemFalhar(t.id, b.feita ? "concluida" : "reaberta", autorCliente(await resolver(c)), meta(c));
@@ -142,8 +151,27 @@ app.get(`${p}/aulas/:id`, async (c) => { const r = await resolver(c); return c.j
 app.post(`${p}/aulas/:id/concluir`, async (c) => {
   const r = await resolver(c);
   const b = await body(c, z.object({ feita: z.boolean() }));
+  if (b.feita) await exigirAssistidos(r.cliente, quemDe(c, r), "aula", c.req.param("id"), (await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))).blocos as never);
   await concluirAula(r.cliente.id, !!r.contrato, c.req.param("id"), b.feita);
   return c.json({ ok: true });
+});
+/** Player medido: estado ao abrir (de onde continuar, até onde pode voltar) e batimentos com os trechos assistidos. */
+const blocosDe = async (c: Context, r: { cliente: Row; contrato: Row | null }, fonte: "tarefa" | "aula", id: string) => {
+  if (fonte === "aula") return (await aulaDoCliente(r.cliente.id, !!r.contrato, id)).blocos as never;
+  if (!r.contrato) throw notFound("Nenhum contrato ativo.");
+  return blocosDaTarefa(id, r.contrato.id);
+};
+const fonteRef = z.object({ fonte: z.enum(["tarefa", "aula"]), ref_id: z.string().uuid() });
+app.get(`${p}/video`, async (c) => {
+  const r = await resolver(c); const q = await query(c, fonteRef);
+  await blocosDe(c, r, q.fonte, q.ref_id); // confere o acesso
+  return c.json({ items: await estadosDe(q.fonte, q.ref_id, quemDe(c, r)) });
+});
+app.post(`${p}/video`, rateLimit("video", 40, 60_000), async (c) => {
+  const r = await resolver(c);
+  const b = await body(c, fonteRef.extend({ bloco_id: z.string().min(1).max(80), duracao: z.number().min(0).max(86400), posicao: z.number().min(0).max(86400), velocidade: z.number().min(0.25).max(4).default(1),
+    trechos: z.array(z.tuple([z.number().min(0).max(86400), z.number().min(0).max(86400)])).max(200).default([]) }));
+  return c.json(await batimento(r.cliente.id, quemDe(c, r), b.fonte, b.ref_id, await blocosDe(c, r, b.fonte, b.ref_id), b));
 });
 /** Relatório do que foi orientado e entregue (sem os dados de auditoria). */
 app.get(`${p}/relatorio`, async (c) => {

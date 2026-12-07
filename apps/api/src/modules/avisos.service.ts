@@ -78,6 +78,7 @@ export async function rodadaAvisos() {
   }
   // deveres de casa do plano no WhatsApp do cliente (24 h antes da reunião; 9h vencendo/atrasados)
   await (await import("./licoes.service.ts")).rodadaLicoes(horaSPAgora());
+  if (horaSPAgora() === 9) await (await import("./video.service.ts")).rodadaVideos(); // vídeo aberto e largado no meio há 24 h
   // job com erro → Discord (direto, sem fluxo)
   const jobs = await sql<Row[]>`SELECT job, iniciado_em, erro FROM job_runs WHERE status = 'erro' AND job NOT IN ('avisos','automacoes')`;
   for (const j of jobs) await avisar(`job:${j.job}:${new Date(j.iniciado_em).getTime()}`, `🛑 Job ${j.job} falhou: ${j.erro}`, { discord: true });
