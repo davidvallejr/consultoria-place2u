@@ -12,6 +12,7 @@ import { body, notFound, AppError } from "../lib/http.ts";
 import { aplicarTreino } from "./treinos.routes.ts";
 import { autorDe, relatorio } from "./evidencias.service.ts";
 import { enviarLicoes } from "./licoes.service.ts";
+import { salvarItem } from "./jornada.service.ts";
 import { isIsoDate } from "@place2u/domain";
 
 export const processoRoutes = new Hono();
@@ -59,7 +60,10 @@ processoRoutes.post("/:id/processo/aplicar", async (c) => {
     // prazo: a semana do treino contada do início do contrato, nunca antes de hoje + prazo
     const pelaSemana = t.semana ? addDaysIso(inicio, (t.semana - 1) * 7 + t.prazo_dias) : null;
     const prazo = pelaSemana && pelaSemana > addDaysIso(hoje, t.prazo_dias) ? pelaSemana : addDaysIso(hoje, t.prazo_dias);
-    ids.push(await aplicarTreino(t, k.id, { prazo, por: autorDe(c.get("viewer")) }));
+    const id = await aplicarTreino(t, k.id, { prazo, por: autorDe(c.get("viewer")) });
+    // aplicado em lote pelo processo = recomendado na jornada; obrigatório é o que o consultor combina com o cliente
+    if (t.responsavel === "cliente") await salvarItem(k.id, { tipo: "tarefa", ref_id: id, obrigatorio: false }, c.get("viewer").userId);
+    ids.push(id);
   }
   return c.json({ aplicados: ids.length, tarefa_ids: ids }, 201);
 });
