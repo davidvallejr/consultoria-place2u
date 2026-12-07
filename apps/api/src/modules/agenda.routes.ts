@@ -4,7 +4,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { addDaysIso, isIsoDate, slotsLivres, TIPOS_EVENTO, TIPO_TXT, horaSP, type Intervalo, type Janelas, type TipoEvento } from "@place2u/domain";
+import { addDaysIso, crm as CRM, isIsoDate, slotsLivres, TIPOS_EVENTO, TIPO_TXT, horaSP, type Intervalo, type Janelas, type TipoEvento } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -12,6 +12,7 @@ import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
 import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
+import { env } from "../env.ts";
 
 export const agendaRoutes = new Hono();
 export const eventosRoutes = new Hono();
@@ -21,7 +22,7 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.leitura_ao_vivo, ev.leitura_em`;
+  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.leitura_ao_vivo, ev.leitura_em, ev.crm`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** todo mundo enxerga todas as linhas (o painel é único); o que muda é o que cada um edita e quanto detalhe vê */
@@ -84,7 +85,17 @@ const criar = z.object({
   contrato_id: z.string().uuid().nullable().optional(),
   /** outros membros da equipe (escalação: o consultor que pediu; treinamento: os consultores) */
   participantes: z.array(z.string().uuid()).max(20).default([]),
+  /** fechamento: link do negócio (/deal/:id) ou do lead (/lead/:id) no CRM, e o e-mail do lead para o convite */
+  crm_link: z.string().trim().max(300).optional(),
+  crm_email: z.string().trim().email("E-mail do lead inválido.").max(200).optional().or(z.literal("")),
 });
+/** link do CRM → { deal_id | lead_id, link }; vazio = null; texto sem id = erro (o closer colou a página errada) */
+function crmDoLink(link: string | undefined, email?: string) {
+  if (!link) return null;
+  const alvo = CRM.alvoDoLinkCRM(link);
+  if (!alvo) throw new AppError(422, "Cole o link do negócio ou do lead no CRM (…/deal/<id> ou …/lead/<id>).");
+  return { ...alvo, link: CRM.linkCRM(env.CRM_URL, alvo), ...(email ? { email } : {}) };
+}
 
 function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
   if (v.agendaDeTodos) return;
@@ -135,12 +146,13 @@ eventosRoutes.post("/", async (c) => {
     : b.tipo === "treinamento" ? `[Place2u] Treinamento — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
     : `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && b.tipo === "reuniao_cliente" ? "pendente" : "confirmado", participantes: parts })} RETURNING id, sala`;
+  const crm = b.tipo === "fechamento" ? crmDoLink(b.crm_link, b.crm_email || undefined) : null;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && b.tipo === "reuniao_cliente" ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso: string | null = null;
   try {
-    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), b.tipo === "reuniao_cliente" || b.tipo === "escalacao" ? cli?.email : null].filter(Boolean) as string[] });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), b.tipo === "reuniao_cliente" || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null].filter(Boolean) as string[] });
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
   void emitir(b.tipo === "escalacao" ? "escalacao.marcada" : b.tipo === "treinamento" ? "treinamento.marcado" : b.tipo === "gravacao" ? "gravacao.marcada" : "reuniao.marcada", ev.id);
@@ -149,7 +161,7 @@ eventosRoutes.post("/", async (c) => {
 
 eventosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
-  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }).optional(), duracao_min: z.number().int().min(15).max(480).optional(), status: z.enum(["marcado", "realizado", "cancelado", "faltou"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), confirmacao: z.enum(["pendente", "confirmado", "recusado"]).optional() }));
+  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }).optional(), duracao_min: z.number().int().min(15).max(480).optional(), status: z.enum(["marcado", "realizado", "cancelado", "faltou"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), confirmacao: z.enum(["pendente", "confirmado", "recusado"]).optional(), crm_link: z.string().trim().max(300).optional() }));
   const [ev] = await sql<Row[]>`SELECT ev.*, e.email_google FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: altere lá.");
@@ -158,6 +170,7 @@ eventosRoutes.patch("/:id", async (c) => {
   if (b.status) campos.status = b.status;
   if (b.titulo) campos.titulo = b.titulo;
   if (b.confirmacao) campos.confirmacao = b.confirmacao;
+  if (b.crm_link !== undefined && ev.tipo === "fechamento") { const c2 = crmDoLink(b.crm_link || undefined); campos.crm = c2 ? sql.json({ ...(ev.crm ?? {}), deal_id: undefined, lead_id: undefined, ...c2 }) : null; }
   if (b.inicio || b.duracao_min) {
     const inicio = new Date(b.inicio ?? ev.inicio).toISOString();
     const dur = b.duracao_min ?? Math.round((new Date(ev.fim).getTime() - new Date(ev.inicio).getTime()) / 60_000);

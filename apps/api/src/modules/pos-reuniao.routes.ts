@@ -1,7 +1,7 @@
 /** Depois da reunião: gravação, plano e tarefas (GET /eventos/:id/pos, POST /eventos/:id/gravacao, POST /eventos/:id/plano, PATCH /planos/:id, POST /planos/:id/aprovar, /tarefas). */
 import { Hono } from "hono";
 import { z } from "zod";
-import { addDaysIso, isIsoDate, todaySP } from "@place2u/domain";
+import { addDaysIso, crm as CRM, isIsoDate, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -11,6 +11,8 @@ import { aprovarPlano, gerarPlano, lerAoVivo } from "./plano.service.ts";
 import { guiaDaReuniao } from "./guia.service.ts";
 import { autorDe, registrarSemFalhar } from "./evidencias.service.ts";
 import { aplicarTreino } from "./treinos.routes.ts";
+import { crmConfigurado, enviarPendentes, enviosDoEvento, etapasCRM, fecharReuniao } from "./crm.service.ts";
+import { env } from "../env.ts";
 
 export const posReuniaoRoutes = new Hono();
 export const planosRoutes = new Hono();
@@ -83,6 +85,50 @@ posReuniaoRoutes.post("/:id/copiloto", async (c) => {
   const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
   const b = await body(c, z.object({ texto: z.string().trim().min(40, "Ainda há pouca fala para ler.").max(200_000) }));
   return c.json(await lerAoVivo(ev.id, b.texto));
+});
+
+// ── fechamento (closer × lead) → CRM
+/** O que já foi decidido e o que vai (ou foi) para o CRM nesta reunião. */
+posReuniaoRoutes.get("/:id/crm", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  return c.json({ configurado: crmConfigurado(), crm: ev.crm, envios: await enviosDoEvento(ev.id) });
+});
+posReuniaoRoutes.get("/:id/crm/etapas", async (c) => {
+  await eventoDe(c.get("viewer"), c.req.param("id"));
+  return c.json(crmConfigurado() ? await etapasCRM() : { funnels: [] });
+});
+const fechar = z.object({
+  resultado: z.enum(Object.keys(CRM.RESULTADOS_FECHAMENTO) as [CRM.ResultadoFechamento, ...CRM.ResultadoFechamento[]]),
+  motivo: z.string().trim().max(500).nullable().optional(),
+  proximo_passo: z.string().trim().max(300).nullable().optional(),
+  retorno_em: z.string().datetime({ offset: true }).nullable().optional(),
+  stage_id: z.string().uuid().nullable().optional(),
+  valor: z.number().min(0).max(100_000_000).nullable().optional(),
+  /** colar o link do CRM na hora de encerrar, se não foi colado ao marcar */
+  crm_link: z.string().trim().max(300).optional(),
+  enviar: z.boolean().default(false),
+});
+posReuniaoRoutes.post("/:id/fechamento", async (c) => {
+  const v = c.get("viewer");
+  const ev = await eventoDe(v, c.req.param("id"));
+  const { crm_link, enviar, ...f } = await body(c, fechar);
+  if (f.resultado === "perdido" && !f.motivo) throw new AppError(422, "Diga o motivo da perda: é o que o time comercial usa para ajustar a abordagem.");
+  if (crm_link) {
+    const alvo = CRM.alvoDoLinkCRM(crm_link);
+    if (!alvo) throw new AppError(422, "Cole o link do negócio ou do lead no CRM (…/deal/<id> ou …/lead/<id>).");
+    await sql`UPDATE eventos SET crm = ${sql.json({ ...(ev.crm ?? {}), deal_id: undefined, lead_id: undefined, ...alvo, link: CRM.linkCRM(env.CRM_URL, alvo) } as never)} WHERE id = ${ev.id}`;
+  }
+  const r = await fecharReuniao(ev.id, f, v.nome);
+  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "fechamento", depois: r.fechamento });
+  const envios = enviar && crmConfigurado() ? await enviarPendentes(ev.id) : await enviosDoEvento(ev.id);
+  return c.json({ ...r, configurado: crmConfigurado(), envios }, 201);
+});
+posReuniaoRoutes.post("/:id/crm/enviar", async (c) => {
+  const v = c.get("viewer");
+  const ev = await eventoDe(v, c.req.param("id"));
+  const envios = await enviarPendentes(ev.id);
+  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "crm_enviar", depois: { status: envios.map((x) => `${x.acao}:${x.status}`) } });
+  return c.json({ envios });
 });
 
 const RESP = ["especialista", "cliente", "equipe", "sistema"] as const;

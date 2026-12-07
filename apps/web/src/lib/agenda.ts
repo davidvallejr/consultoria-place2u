@@ -1,5 +1,5 @@
 /** Tipos e rótulos compartilhados pelas telas da agenda (espelham packages/domain). */
-export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento";
+export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento";
 export type Funcao = "consultor" | "especialista";
 /** cargos como no CRM da Place2u (Gestão → Usuários) */
 export const CARGOS = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Consultor", "Analista", "Closer"] as const;
@@ -13,20 +13,21 @@ export const TIPOS: { value: TipoEvento; label: string; cor: string }[] = [
   { value: "gravacao", label: "Gravação de conteúdo", cor: "#6d28d9" },
   { value: "escalacao", label: "Escalação (ajuda do especialista)", cor: "#dc2626" },
   { value: "treinamento", label: "Treinamento de consultores", cor: "#0891b2" },
+  { value: "fechamento", label: "Fechamento (closer × lead)", cor: "#16a34a" },
   { value: "interno", label: "Interno", cor: "#475569" },
   { value: "pessoal", label: "Pessoal / ocupado", cor: "#9ca3af" },
 ];
 export const TIPO = Object.fromEntries(TIPOS.map((t) => [t.value, t])) as Record<TipoEvento, (typeof TIPOS)[number]>;
 /** Categoria que pinta o chip e alimenta o filtro: o tipo do CONTRATO manda (reunião de um contrato de assessoria é laranja). */
-export type Categoria = "consultoria" | "assessoria" | "gravacao" | "escalacao" | "treinamento" | "interno" | "pessoal";
+export type Categoria = "consultoria" | "assessoria" | "gravacao" | "escalacao" | "treinamento" | "fechamento" | "interno" | "pessoal";
 export const CATEGORIAS: { value: Categoria; label: string; cor: string }[] = [
   { value: "consultoria", label: "Consultoria", cor: AZUL }, { value: "assessoria", label: "Assessoria", cor: LARANJA },
-  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "escalacao", label: "Escalação", cor: "#dc2626" }, { value: "treinamento", label: "Treinamento", cor: "#0891b2" },
+  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "escalacao", label: "Escalação", cor: "#dc2626" }, { value: "treinamento", label: "Treinamento", cor: "#0891b2" }, { value: "fechamento", label: "Fechamento", cor: "#16a34a" },
   { value: "interno", label: "Interno", cor: "#475569" }, { value: "pessoal", label: "Pessoal", cor: "#9ca3af" },
 ];
 export function categoriaDe(e: { tipo: TipoEvento; contrato_tipo?: string | null; origem?: string }): Categoria {
   if (e.tipo === "pessoal" || e.origem === "google_busy") return "pessoal";
-  if (e.tipo === "escalacao" || e.tipo === "treinamento") return e.tipo;
+  if (e.tipo === "escalacao" || e.tipo === "treinamento" || e.tipo === "fechamento") return e.tipo;
   if (e.contrato_tipo === "assessoria" || e.tipo === "assessoria") return "assessoria";
   if (e.contrato_tipo === "consultoria" || e.tipo === "reuniao_cliente" || e.tipo === "encontro_consultoria") return "consultoria";
   return e.tipo === "gravacao" ? "gravacao" : "interno";
@@ -53,6 +54,8 @@ export interface Evento {
   confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; contrato_canais?: Canal[] | null; sala: string | null; participantes?: string[];
   /** última leitura do copiloto ao vivo (termômetro) e quando foi */
   leitura_ao_vivo?: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sugestao?: string; riscos?: string[] } | null; leitura_em?: string | null;
+  /** fechamento: negócio/lead do CRM e, depois de encerrar, o resultado */
+  crm?: { deal_id?: string; lead_id?: string; link?: string; email?: string; fechamento?: { resultado: string; versao: number } } | null;
 }
 
 /** "HH:mm" em São Paulo */

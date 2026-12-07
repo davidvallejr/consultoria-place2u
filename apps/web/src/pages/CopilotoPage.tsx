@@ -14,6 +14,7 @@ import { hora, type Evento } from "@/lib/agenda";
 import { Button, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { GuiaReuniao } from "@/components/GuiaReuniao";
+import { EncerrarFechamento, EnviosCRM, RoteiroFechamento } from "@/components/FechamentoCRM";
 
 interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[]; origem?: "ia" | "heuristica" }
 const COR = { vendendo: "#047857", neutro: "#b45309", perdendo: "#dd3c20" };
@@ -21,13 +22,14 @@ const INTERVALO_MS = 90_000, MIN_NOVOS = 200;
 
 /** O copiloto em si (transcrição + termômetro). `compacto` = dentro da sala PlaceMeet (sem cabeçalho e sem link do Meet). */
 export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
-  const ev = useQuery({ queryKey: ["evento", id], queryFn: () => api.get<Evento>(`/api/eventos/${id}`), enabled: !compacto });
+  const ev = useQuery({ queryKey: ["evento", id], queryFn: () => api.get<Evento>(`/api/eventos/${id}`) });
   const suportado = typeof window !== "undefined" && ("webkitSpeechRecognition" in window || "SpeechRecognition" in window);
   const rec = useRef<any>(null);
   const [gravando, setGravando] = useState(false);
   const [texto, setTexto] = useState("");
   const [parcial, setParcial] = useState("");
   const [leitura, setLeitura] = useState<Leitura | null>(null);
+  const [fechar, setFechar] = useState(false);
   const [historico, setHistorico] = useState<{ em: string; nota: number }[]>([]);
   const ultimoLido = useRef(0);
   const ler = useMutation({
@@ -37,7 +39,7 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
   });
   const encerrar = useMutation({
     mutationFn: () => { const fd = new FormData(); fd.append("transcricao", texto.trim()); return api.post(`/api/eventos/${id}/gravacao`, fd); },
-    onSuccess: () => toast.success("Transcrição salva. O plano de ação está sendo gerado — veja no painel da reunião."),
+    onSuccess: () => toast.success(ev.data?.tipo === "fechamento" ? "Transcrição salva na reunião." : "Transcrição salva. O plano de ação está sendo gerado — veja no painel da reunião."),
     onError: (e) => toast.error((e as Error).message),
   });
 
@@ -67,16 +69,17 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
   }, [gravando, texto, ler]);
 
   const e = ev.data;
+  const venda = e?.tipo === "fechamento";
   return (
     <div className={compacto ? "space-y-3" : "page py-5"}>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {!compacto && <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl font-bold tracking-tight">Copiloto ao vivo</h1>
+          <h1 className="truncate text-xl font-bold tracking-tight">{venda ? "Coach de fechamento" : "Copiloto ao vivo"}</h1>
           <p className="truncate text-sm text-ink-muted">{e ? `${e.titulo.replace(/^\[Place2u\]\s*/, "")} · ${hora(e.inicio)}–${hora(e.fim)}` : ev.isLoading ? "…" : "Reunião não encontrada."}</p>
         </div>}
         {!compacto && e?.meet_link && <a href={e.meet_link} target="_blank" rel="noreferrer" className="chip h-9">Abrir Meet</a>}
         {!gravando ? <Button onClick={iniciar} disabled={!suportado}><Mic className="h-4 w-4" />Começar a ouvir</Button> : <Button variant="outline" onClick={parar}><MicOff className="h-4 w-4" />Pausar</Button>}
-        <Button variant="dark" disabled={texto.trim().length < 40} loading={encerrar.isPending} onClick={() => { parar(); if (confirm("Encerrar e salvar a transcrição como gravação desta reunião?")) encerrar.mutate(); }}><Square className="h-4 w-4" />Encerrar e gerar plano</Button>
+        <Button variant="dark" disabled={texto.trim().length < 40} loading={encerrar.isPending} onClick={() => { parar(); if (venda) { if (texto.trim().length >= 40) encerrar.mutate(); setFechar(true); } else if (confirm("Encerrar e salvar a transcrição como gravação desta reunião?")) encerrar.mutate(); }}><Square className="h-4 w-4" />{venda ? "Encerrar e registrar no CRM" : "Encerrar e gerar plano"}</Button>
       </div>
       {!suportado && <p className="mb-4 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">Este navegador não transcreve áudio. Use o Chrome ou o Edge.</p>}
       {!compacto && <p className="mb-4 text-xs text-ink-muted">Capta pelo microfone: sem fone de ouvido, o som do cliente sai no alto-falante e entra também. Avise o cliente que a reunião está sendo transcrita.</p>}
@@ -111,10 +114,13 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
               ))}
             </>
           )}
-          <section className="card p-4"><p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Guia da reunião</p><GuiaReuniao eventoId={id} texto={texto} compacto /></section>
+          {venda ? <section className="card p-4"><p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Roteiro do fechamento</p><RoteiroFechamento texto={texto} /></section>
+            : <section className="card p-4"><p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Guia da reunião</p><GuiaReuniao eventoId={id} texto={texto} compacto /></section>}
+          {venda && <EnviosCRM eventoId={id} />}
           <p className="text-xs text-ink-soft">Nada fica salvo até você clicar em “Encerrar”.{!compacto && <> <Link to="/agenda" className="underline">Voltar à agenda</Link></>}</p>
         </aside>
       </div>
+      {venda && <EncerrarFechamento eventoId={id} aberto={fechar} onClose={() => setFechar(false)} sugestaoProximo={leitura?.proximo_passo} temLink={!!(e?.crm?.deal_id || e?.crm?.lead_id)} />}
     </div>
   );
 }

@@ -30,6 +30,9 @@ const schema = z.object({
   LIVEKIT_API_SECRET: z.string().optional().or(z.literal("")),
   /** plano de ação por IA (passo 7) */
   ANTHROPIC_API_KEY: z.string().optional().or(z.literal("")),
+  /** CRM Place2u (crm.place2u.com.br): chave da API "SDR IA" (secret SDR_AI_API_KEY do CRM). Vazio = o fechamento fica guardado na fila, nada sai. */
+  CRM_URL: z.string().url().default("https://crm.place2u.com.br"),
+  CRM_API_KEY: z.string().optional().or(z.literal("")),
   RAD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")), // plano aprovado → RAD (Health Score)
 });
 

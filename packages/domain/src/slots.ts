@@ -5,9 +5,9 @@
  */
 import { addDaysIso } from "./dates.ts";
 
-export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento";
-export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento"];
-export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Treinamento" };
+export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento";
+export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento", "fechamento"];
+export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Treinamento", fechamento: "Fechamento" };
 /** Equipe: consultor atende o cliente (reunião, cota, link); especialista resolve problemas (escalação) e treina consultores. */
 export type Funcao = "consultor" | "especialista";
 export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
@@ -49,7 +49,8 @@ export function slotsLivres(p: {
   const out: Intervalo[] = [];
   for (let dia = p.de; dia <= p.ate; dia = addDaysIso(dia, 1)) {
     for (const f of p.janelas[diaSemanaDe(dia)] ?? []) {
-      if (!f.tipos.includes(p.tipo)) continue;
+      // ponytail: fechamento usa as janelas de reunião com cliente (closer não tem janela própria)
+      if (!f.tipos.includes(p.tipo) && !(p.tipo === "fechamento" && f.tipos.includes("reuniao_cliente"))) continue;
       const fimJanela = new Date(horaSP(dia, f.fim)).getTime();
       for (let ini = new Date(horaSP(dia, f.ini)).getTime(); ini + p.duracaoMin * 60_000 <= fimJanela; ini += passo * 60_000) {
         const fim = ini + p.duracaoMin * 60_000;

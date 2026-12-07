@@ -82,6 +82,7 @@ export async function subirGravacao(eventoId: string, arquivo: File | null, tran
     ON CONFLICT (evento_id) DO UPDATE SET fonte = 'upload', arquivo_url = coalesce(EXCLUDED.arquivo_url, gravacoes.arquivo_url), transcricao = coalesce(EXCLUDED.transcricao, gravacoes.transcricao),
       transcricao_em = coalesce(EXCLUDED.transcricao_em, gravacoes.transcricao_em), status = EXCLUDED.status, erro = EXCLUDED.erro`;
   if (caminho) void enviarParaDrive(eventoId, { caminho, mime: arquivo!.type || "application/octet-stream" }); // em segundo plano; a linha já existe
+  if (pronta && ev.tipo === "fechamento") return { status }; // venda: sem plano de ação; a transcrição fica como prova
   if (pronta) { void gerarPlano(eventoId).catch((e) => console.error("[plano]", eventoId, (e as Error).message)); return { status }; }
   if (whisper && caminho) {
     void transcrever(caminho).then(async (texto) => {

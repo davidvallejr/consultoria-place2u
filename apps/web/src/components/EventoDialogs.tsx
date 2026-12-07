@@ -26,7 +26,7 @@ export function Chip({ e, onClick, compacto }: { e: Evento; onClick?: () => void
   const cor = corDe(e);
   const pendente = !ocupado && e.confirmacao === "pendente" && e.status === "marcado" && !!e.cliente_id;
   const recusou = e.confirmacao === "recusado";
-  const texto = ocupado ? "Ocupado" : e.cliente_nome && e.tipo === "reuniao_cliente" ? (e.cliente_empresa ?? e.cliente_nome) : e.titulo.replace(/^\[Place2u\]\s*/, "").replace(/^(Reunião|Gravação|Encontro|Assessoria|Interno) [—·] /, "");
+  const texto = ocupado ? "Ocupado" : e.cliente_nome && e.tipo === "reuniao_cliente" ? (e.cliente_empresa ?? e.cliente_nome) : e.titulo.replace(/^\[Place2u\]\s*/, "").replace(/^(Reunião|Gravação|Encontro|Assessoria|Interno|Fechamento) [—·] /, "");
   return (
     <button type="button" onClick={(ev) => { ev.stopPropagation(); onClick?.(); }} disabled={!onClick}
       title={`${hora(e.inicio)}–${hora(e.fim)} · ${e.titulo}${pendente ? " · aguardando confirmação do cliente" : recusou ? " · cliente recusou" : ""}`}
@@ -78,6 +78,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           </div>
           {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
           {(e.tipo === "escalacao" || e.tipo === "treinamento") && <p className="text-ink-muted">{e.tipo === "escalacao" ? "Escalação: o consultor leva um problema do cliente para o especialista." : "Treinamento do especialista para consultores."}</p>}
+          {e.tipo === "fechamento" && <p className="text-ink-muted">Fechamento com lead: o coach acompanha a conversa na sala e, ao encerrar, o resultado vai para o negócio no CRM.{e.crm?.link ? <> <a href={e.crm.link} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">Abrir no CRM</a></> : " Sem negócio do CRM ligado ainda: cole o link ao encerrar."}{e.crm?.fechamento ? ` · Encerrada: ${e.crm.fechamento.resultado}` : ""}</p>}
           {e.cliente_nome && <p><span className="text-ink-muted">Cliente: </span><b>{e.cliente_empresa ?? e.cliente_nome}</b>{e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>}
           {!ehOcupado(e) && e.sala && e.status === "marcado" && (
             <div className="flex flex-wrap items-center gap-2">
@@ -88,7 +89,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           {!ehOcupado(e) && e.cliente_id && ["reuniao_cliente", "encontro_consultoria", "assessoria"].includes(e.tipo) && me.data?.papel !== "marketing" && (
             <details open={e.status === "marcado"} className="rounded-2xl border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">📋 Guia da reunião</summary><div className="mt-3"><GuiaReuniao eventoId={e.id} compacto podeEditar={!!(me.data?.isAdmin || me.data?.especialistaId === e.especialista_id)} /></div></details>
           )}
-          {!ehOcupado(e) && e.tipo === "reuniao_cliente" && e.status === "marcado" && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />Copiloto ao vivo</Link>}
+          {!ehOcupado(e) && (e.tipo === "reuniao_cliente" || (e.tipo === "fechamento" && !e.crm?.fechamento)) && e.status !== "cancelado" && (e.status === "marcado" || e.tipo === "fechamento") && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />{e.tipo === "fechamento" ? "Coach de fechamento" : "Copiloto ao vivo"}</Link>}
           {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>
             : !ehOcupado(e) && e.tipo !== "pessoal" && !e.sala && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
           {podeEditar && e.cliente_id && e.confirmacao !== "confirmado" && <Button size="sm" variant="outline" loading={patch.isPending} onClick={() => patch.mutate({ confirmacao: "confirmado" })}>Marcar como confirmada pelo cliente</Button>}
@@ -118,7 +119,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
   const me = useMe();
   const qc = useQueryClient();
   const marketing = me.data?.papel === "marketing";
-  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[] }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [] });
+  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[]; crm_link?: string; crm_email?: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [] });
   const dono = especialistas.find((x) => x.id === f.especialista_id);
   const ehEsp = dono?.funcao === "especialista";
   const consultores = especialistas.filter((x) => x.funcao !== "especialista");
@@ -138,7 +139,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
     queryFn: () => api.get<{ slots: { inicio: string; fim: string }[] }>(`/api/slots?especialista=${f.especialista_id}&tipo=${f.tipo}&duracao=${f.duracao}&de=${f.dia}&ate=${f.dia}`),
   });
   const criar = useMutation({
-    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (f.tipo === "reuniao_cliente" || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes }),
+    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (f.tipo === "reuniao_cliente" || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes, ...(f.tipo === "fechamento" ? { crm_link: f.crm_link?.trim() || undefined, crm_email: f.crm_email?.trim() || undefined } : {}) }),
     onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -166,7 +167,13 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
             </Select>
           </Field>
         )}
-        <Field label="Título" hint={f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — cliente × especialista”." : "Ex.: Reels “3 erros no Mercado Livre”."}>
+        {f.tipo === "fechamento" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Negócio no CRM" hint="Cole o link do negócio (…/deal/…) ou do lead (…/lead/…). Pode ficar para o encerramento."><Input value={f.crm_link ?? ""} placeholder="https://crm.place2u.com.br/deal/…" onChange={(e) => setF({ ...f, crm_link: e.target.value })} /></Field>
+            <Field label="E-mail do lead" hint="Recebe o convite com o link da sala."><Input type="email" value={f.crm_email ?? ""} onChange={(e) => setF({ ...f, crm_email: e.target.value })} /></Field>
+          </div>
+        )}
+        <Field label="Título" hint={f.tipo === "fechamento" ? "Ex.: Fechamento — Loja da Maria (nome do lead e da loja)." : f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — cliente × especialista”." : "Ex.: Reels “3 erros no Mercado Livre”."}>
           <Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
         <div>
           <p className="label">Horários livres</p>
