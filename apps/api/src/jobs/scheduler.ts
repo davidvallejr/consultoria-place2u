@@ -10,6 +10,7 @@ import { buscarGravacoes } from "../modules/gravacoes.service.ts";
 import { rodadaAvisos } from "../modules/avisos.service.ts";
 import { gerarRituais } from "../modules/rituais.service.ts";
 import { processarFila } from "../modules/automacao.service.ts";
+import { apagarVencidas } from "../modules/duvidas.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
@@ -19,7 +20,7 @@ const JOBS: Job[] = [
   { name: "automacoes", everyMs: 30_000, run: () => processarFila(30) }, // fila de envios (WhatsApp/Discord) das automações
   { name: "avisos", everyMs: 5 * 60_000, run: () => rodadaAvisos() }, // WhatsApp/Discord: lembretes 24 h e 1 h, gravação pendente, atrasos (9h), cota parada, job com erro
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas
-  { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; } },
+  { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; await apagarVencidas(); } }, // + retenção das mensagens dos grupos (LGPD),
 ];
 
 const lockKey = (name: string) => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };

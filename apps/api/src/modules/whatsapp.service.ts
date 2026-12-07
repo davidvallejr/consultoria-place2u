@@ -2,6 +2,7 @@
  * WhatsApp "como no Litoral": sessão igual ao WhatsApp Web (biblioteca Baileys), pareada por QR Code no painel (/whatsapp).
  * Uma sessão só (o número da Place2u), credenciais em data/whatsapp. Reconecta sozinha em queda de rede; logout no celular
  * apaga as credenciais e volta a pedir QR. Só envia texto (é o que os avisos precisam).
+ * Grupos: mensagens de texto dos grupos marcados em /duvidas entram em mensagens_grupo (duvidas.service), o resto é ignorado.
  */
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -49,7 +50,15 @@ export async function conectarWhatsApp(): Promise<void> {
     for (const m of ev.messages ?? []) {
       try {
         const jid: string = m.key?.remoteJid ?? "";
-        if (!jid || m.key?.fromMe || !jid.endsWith("@s.whatsapp.net")) continue; // grupos, status e ecos ficam de fora
+        if (!jid || m.key?.fromMe) continue; // ecos ficam de fora
+        if (jid.endsWith("@g.us")) { // grupo: só texto (sem mídia nem legenda), e só se o grupo estiver marcado
+          const texto: string = m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? "";
+          const autor: string = m.key?.participantPn ?? m.key?.participant ?? "";
+          const { aoReceberNoGrupo } = await import("./duvidas.service.ts");
+          if (texto) await aoReceberNoGrupo({ grupo: jid, texto, autor_nome: m.pushName ?? null, autor_fone: autor.endsWith("@s.whatsapp.net") ? autor.split("@")[0]!.split(":")[0]! : null, wa_id: m.key?.id ?? null });
+          continue;
+        }
+        if (!jid.endsWith("@s.whatsapp.net")) continue; // status e canais ficam de fora
         const texto: string = m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? m.message?.imageMessage?.caption ?? "";
         const fone = (m.key?.senderPn ?? jid).split("@")[0].split(":")[0].replace(/\D/g, "");
         if (!fone) continue;
@@ -65,6 +74,7 @@ export async function conectarWhatsApp(): Promise<void> {
       jaConectou = true;
       s.status = "conectado"; s.qr = null; s.erro = null; s.numero = String(sock.user?.id ?? "").split(":")[0].split("@")[0] || null;
       console.log(`[whatsapp] conectado como ${s.numero}`);
+      void gruposDoWhatsApp().then(async (gs) => (await import("./duvidas.service.ts")).sincronizarGrupos(gs)).catch((e) => console.error("[whatsapp grupos]", (e as Error).message));
     }
     if (u.connection === "close") {
       const saiu = u.lastDisconnect?.error?.output?.statusCode === DisconnectReason?.loggedOut;
@@ -99,4 +109,12 @@ export async function enviarWhatsApp(destino: string, texto: string): Promise<st
   if (!r?.exists) throw new Error(`O número ${destino} não tem WhatsApp.`);
   const msg = await sock.sendMessage(r.jid, { text: texto });
   return msg?.key?.id ?? null;
+}
+
+/** Grupos em que o número da Place2u participa. */
+export async function gruposDoWhatsApp(): Promise<{ jid: string; nome: string }[]> {
+  const sock = sessao?.status === "conectado" ? sessao.sock : null;
+  if (!sock) throw new Error("WhatsApp desconectado: conecte o número em Configurações › WhatsApp.");
+  const gs: Record<string, { id: string; subject?: string }> = await sock.groupFetchAllParticipating();
+  return Object.values(gs).map((g) => ({ jid: g.id, nome: g.subject || g.id }));
 }

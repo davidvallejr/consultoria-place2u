@@ -4,7 +4,7 @@
  * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
-import { Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import type { Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** palavras extras para a busca do menu */ busca?: string }
@@ -32,6 +32,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/contratos", label: "Contratos", icon: FileSignature, ve: naoMkt, busca: "cota do mês link do cliente consultoria assessoria" },
     { to: "/clientes", label: "Clientes", icon: Users, ve: gestao, busca: "cadastro empresa telefone notion" },
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
+    { to: "/duvidas", label: "Dúvidas frequentes", icon: MessageCircleQuestion, ve: naoMkt, busca: "grupos whatsapp atendimento perguntas dos clientes ranking o que criar de aula" },
     { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
   ] },
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [

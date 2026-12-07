@@ -5,3 +5,4 @@ export * as contrato from "./contrato.ts";
 export * as temas from "./temas.ts";
 export * from "./treinos.ts";
 export * from "./cursos.ts";
+export * from "./duvidas.ts";

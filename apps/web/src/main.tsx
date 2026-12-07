@@ -16,6 +16,7 @@ const qc = new QueryClient({
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
+const DuvidasPage = lazy(() => import("@/pages/DuvidasPage"));
 const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const MesPage = lazy(() => import("@/pages/MesPage"));
 const ClientesPage = lazy(() => import("@/pages/ClientesPage"));
@@ -80,6 +81,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="clientes" element={<ClientesPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />
               <Route path="treinos" element={<TreinosPage />} />
+              <Route path="duvidas" element={<DuvidasPage />} />
               <Route path="tarefas/:id" element={<TarefaPage />} />
               <Route path="cursos" element={<CursosPage />} />
               <Route path="cursos/:id" element={<CursoPage />} />

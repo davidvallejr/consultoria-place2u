@@ -2,7 +2,8 @@
  * Biblioteca de treinos (MFIT): modelos de tarefa com frente, checklist e passo a passo em imagens/vídeos, reaproveitáveis
  * entre clientes. 20 vêm com o sistema; a equipe edita, cria e aplica a um contrato.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Dumbbell, Link2, Plus, Trash2, Upload } from "lucide-react";
@@ -42,6 +43,9 @@ export default function TreinosPage() {
   const [filtro, setFiltro] = useState<FiltroConteudo>({});
   const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
   const [aplicar, setAplicar] = useState<Treino | null>(null);
+  // vindo de Dúvidas frequentes → "Criar treino/aula": abre o formulário já preenchido (tipo, erro, canal, exemplos)
+  const loc = useLocation(); const nav = useNavigate();
+  useEffect(() => { const novo = (loc.state as { novo?: Partial<typeof VAZIO> } | null)?.novo; if (novo) { setEdit({ ...VAZIO, ...novo }); nav(".", { replace: true, state: null }); } }, [loc.state, nav]);
   const [novoPasso, setNovoPasso] = useState("");
   const [link, setLink] = useState("");
   const inval = () => qc.invalidateQueries({ queryKey: ["treinos"] });
