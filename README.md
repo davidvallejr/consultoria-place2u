@@ -61,7 +61,8 @@ na empresa, importado do CRM; não muda permissão.
 3. **Google Auth Platform → Branding** (tela de consentimento): nome do app "Place2u", e-mail de suporte e e-mail do desenvolvedor.
    Não suba logo agora (logo exige verificação da marca). Domínio autorizado: o da produção quando houver.
 4. **Público**: tipo **Externo** (a equipe usa gmail.com). Enquanto testa, adicione os e-mails da equipe em **Usuários de teste**.
-5. **Acesso a dados → Adicionar escopos**: `.../auth/calendar.readonly`, `.../auth/calendar.freebusy`, `.../auth/userinfo.email`.
+5. **Acesso a dados → Adicionar escopos**: `.../auth/calendar.readonly`, `.../auth/calendar.freebusy`, `.../auth/userinfo.email`,
+   `openid` e `.../auth/userinfo.profile` (os dois últimos são do **Entrar com Google**).
 6. **Clientes → Criar cliente** → tipo **Aplicativo da Web** → nome "Place2u painel" → **URIs de redirecionamento autorizados**:
    `http://localhost:5183/api/public/google/callback` (local) e `https://<domínio da produção>/api/public/google/callback`.
 7. Copie o **ID do cliente** e a **Chave secreta** para o `.env` (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`) e reinicie a API.
@@ -69,6 +70,14 @@ na empresa, importado do CRM; não muda permissão.
    Como o app não é verificado, o Google mostra "O Google não verificou este app": **Avançado → Acessar Place2u**. Volta com "conectada".
 9. Quando todos tiverem testado: **Público → Publicar app** (em produção). Em modo de teste o Google **derruba a conexão a cada 7 dias**;
    publicado e sem verificação, vale para até 100 pessoas com o aviso acima — suficiente para a equipe.
+
+#### Entrar com Google
+O mesmo app OAuth liga também o botão **Entrar com Google** na tela de login: sem variável nova e sem outro redirect (usa o mesmo
+`PUBLIC_URL/api/public/google/callback`). Só entra quem já tem usuário ativo: o e-mail do Google, verificado pelo Google, precisa ser o
+login da pessoa ou o e-mail Google da ficha dela. Ninguém se cadastra pelo Google, e dois usuários com o mesmo e-mail = ninguém entra.
+O callback chega no endereço global e deixa um tíquete de 2 minutos que só o navegador que começou o login (cookie `p2u_glogin`) troca
+por sessão, já no endereço da consultoria (white label). Sem `GOOGLE_OAUTH_CLIENT_ID/SECRET` o botão não aparece. Fluxo em
+`apps/api/src/modules/google-login.service.ts`.
 
 ## PlaceMeet (sala de vídeo própria)
 

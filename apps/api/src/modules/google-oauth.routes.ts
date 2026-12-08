@@ -10,7 +10,8 @@ import { env } from "../env.ts";
 import { AppError, query } from "../lib/http.ts";
 import { newToken } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
-import { googleAtivo, limparCacheOAuth, oauthAtivo, trocarCodigoAgenda, urlConectarAgenda } from "./google.service.ts";
+import { emailDoLoginGoogle, googleAtivo, limparCacheOAuth, oauthAtivo, trocarCodigoAgenda, urlConectarAgenda } from "./google.service.ts";
+import { PREFIXO_STATE, PREFIXO_TICKET, STATE_VALIDADE_MS, usuarioDoEmailGoogle, type ErroLoginGoogle } from "./google-login.service.ts";
 
 export const googleOAuthRoutes = new Hono();       // /api/google (logado)
 export const googleOAuthPublicRoutes = new Hono(); // /api/public/google (callback)
@@ -36,6 +37,9 @@ googleOAuthPublicRoutes.get("/callback", async (c) => {
   return comTenant(t, () => callback(c, q));
 });
 async function callback(c: Context, q: { code?: string; state?: string; error?: string }) {
+  // mesmo redirect para os dois usos: state de "Entrar com Google" → passo 2 do login (google-login.service.ts)
+  const [login] = q.state ? await sql<{ valor: { em: number; volta: string | null } }[]>`DELETE FROM config WHERE chave = ${PREFIXO_STATE + q.state} RETURNING valor` : [];
+  if (login) return callbackLogin(c, q, login.valor);
   const [st] = q.state ? await sql<{ valor: { especialista_id: string; em: number } }[]>`DELETE FROM config WHERE chave = ${"oauth-state:" + q.state} RETURNING valor` : [];
   const volta = (msg: string) => c.redirect(`${urlBase()}${st ? `/especialistas/${st.valor.especialista_id}` : "/hoje"}?google=${encodeURIComponent(msg)}`);
   if (q.error || !q.code || !st) return volta("cancelado");
@@ -48,6 +52,24 @@ async function callback(c: Context, q: { code?: string; state?: string; error?: 
     await audit(sql, { origem: "google", entidade: "especialista", entidadeId: st.valor.especialista_id, acao: "conectar_agenda", depois: { email } });
     return c.redirect(`${urlBase()}/especialistas/${st.valor.especialista_id}?google=ok`);
   } catch (e) { console.error("[google] oauth callback:", (e as Error).message); return volta("erro"); }
+}
+
+/** Login: confere o id_token e deixa um tíquete de 2 min que só o navegador com o cookie do state troca por sessão (no endereço da consultoria). */
+async function callbackLogin(c: Context, q: { code?: string; state?: string; error?: string }, st: { em: number; volta: string | null }) {
+  const para = (erro: ErroLoginGoogle) => c.redirect(`${urlBase()}/entrar?erro=${erro}`);
+  if (q.error || !q.code) return para("google-cancelado");
+  if (Date.now() - st.em > STATE_VALIDADE_MS) return para("google-expirado");
+  try {
+    const email = await emailDoLoginGoogle(q.code);
+    const u = email ? await usuarioDoEmailGoogle(email) : null;
+    if (!u) {
+      await audit(sql, { origem: "google", entidade: "usuario", acao: "login_google_negado", depois: { email } });
+      return para("google-sem-conta");
+    }
+    const ticket = newToken(24);
+    await sql`INSERT INTO config (chave, valor) VALUES (${PREFIXO_TICKET + ticket}, ${sql.json({ usuario_id: u.id, papel: u.papel, state: q.state!, volta: st.volta, em: Date.now() })})`;
+    return c.redirect(`${urlBase()}/api/auth/google/concluir?t=${ticket}`);
+  } catch (e) { console.error("[google] login callback:", (e as Error).message); return para("google-erro"); }
 }
 
 /** a própria pessoa ou o gestor desconecta */

@@ -43,6 +43,19 @@ export async function trocarCodigoAgenda(code: string): Promise<{ tokens: Record
   const info = await google.oauth2({ version: "v2", auth: cli }).userinfo.get().catch(() => null);
   return { tokens: tokens as Record<string, unknown>, email: info?.data.email?.toLowerCase() ?? null };
 }
+
+// ── Entrar com Google: o mesmo app OAuth (e o mesmo redirect) da agenda, só com openid/email; não guarda token nenhum
+const ESCOPOS_LOGIN = ["openid", "email", "profile"];
+export const urlEntrarComGoogle = (state: string) => clienteOAuth().generateAuthUrl({ scope: ESCOPOS_LOGIN, state, prompt: "select_account" });
+/** troca o code pelo id_token, confere a assinatura e o público (nosso client id) e devolve o e-mail — só se o Google o verificou */
+export async function emailDoLoginGoogle(code: string): Promise<string | null> {
+  const cli = clienteOAuth();
+  const { tokens } = await cli.getToken(code);
+  if (!tokens.id_token) return null;
+  const t = await cli.verifyIdToken({ idToken: tokens.id_token, audience: env.GOOGLE_OAUTH_CLIENT_ID! });
+  const p = t.getPayload();
+  return p?.email && p.email_verified ? p.email.toLowerCase() : null;
+}
 let cacheOAuth: { em: number; porEmail: Map<string, Record<string, unknown>> } | null = null;
 /** e-mail → tokens OAuth das pessoas que conectaram a própria agenda (cache 60 s) */
 async function tokensPorEmail(): Promise<Map<string, Record<string, unknown>>> {

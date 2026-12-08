@@ -1,9 +1,14 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
-import { sql } from "../db.ts";
+import { sql, tenantAtual } from "../db.ts";
+import { env, isProd } from "../env.ts";
 import { body, AppError } from "../lib/http.ts";
-import { checkPassword, createSession, destroySession, hashPassword, requireAuth, sameOriginWrites } from "../lib/auth.ts";
+import { checkPassword, createSession, destroySession, hashPassword, newToken, requireAuth, sameOriginWrites } from "../lib/auth.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
+import { audit } from "../lib/audit.ts";
+import { oauthAtivo, urlEntrarComGoogle } from "./google.service.ts";
+import { COOKIE_LOGIN_GOOGLE, destinoAposLogin, PREFIXO_STATE, PREFIXO_TICKET, STATE_VALIDADE_MS, TICKET_VALIDADE_MS, voltaSegura, type ErroLoginGoogle } from "./google-login.service.ts";
 
 export const authRoutes = new Hono();
 
@@ -35,6 +40,40 @@ authRoutes.post("/codigo/entrar", rateLimit("login-codigo-entrar", 15, 10 * 60_0
   const { conferirCodigoLogin } = await import("./login-codigo.service.ts");
   await createSession(c, await conferirCodigoLogin(b.email, b.codigo));
   return c.json({ ok: true });
+});
+
+// ── Entrar com Google (passos 1 e 3; o 2 é o callback em google-oauth.routes.ts). Fluxo e regras em google-login.service.ts.
+const cookieLogin = { httpOnly: true, secure: isProd || env.PUBLIC_URL.startsWith("https://"), sameSite: "Lax" as const, path: "/api/auth/google" };
+const paraLogin = (c: Context, erro: ErroLoginGoogle) => c.redirect(`/entrar?erro=${erro}`);
+
+authRoutes.get("/google/status", (c) => c.json({ login: oauthAtivo() }));
+
+authRoutes.get("/google", rateLimit("login-google", 20, 10 * 60_000), async (c) => {
+  if (!oauthAtivo()) return paraLogin(c, "google-desligado");
+  // white label: o slug no state leva o callback (endereço global) de volta ao schema desta consultoria
+  const state = `${tenantAtual().slug}.${newToken(24)}`;
+  // faxina: logins começados e não terminados (state e tíquetes velhos)
+  await sql`DELETE FROM config WHERE (chave LIKE ${PREFIXO_STATE + "%"} OR chave LIKE ${PREFIXO_TICKET + "%"}) AND atualizado_em < now() - interval '1 hour'`;
+  await sql`INSERT INTO config (chave, valor) VALUES (${PREFIXO_STATE + state}, ${sql.json({ em: Date.now(), volta: voltaSegura(c.req.query("volta")) })})`;
+  setCookie(c, COOKIE_LOGIN_GOOGLE, state, { ...cookieLogin, maxAge: STATE_VALIDADE_MS / 1000 });
+  return c.redirect(urlEntrarComGoogle(state));
+});
+
+authRoutes.get("/google/concluir", rateLimit("login-google-concluir", 20, 10 * 60_000), async (c) => {
+  const ticket = c.req.query("t") ?? "";
+  const cookie = getCookie(c, COOKIE_LOGIN_GOOGLE);
+  deleteCookie(c, COOKIE_LOGIN_GOOGLE, { path: cookieLogin.path });
+  const [t] = ticket ? await sql<{ valor: { usuario_id: string; papel: string; state: string; volta: string | null; em: number } }[]>`
+    DELETE FROM config WHERE chave = ${PREFIXO_TICKET + ticket} RETURNING valor` : [];
+  // o tíquete só vale no mesmo navegador que começou (cookie com o state) e por 2 minutos
+  if (!t || !cookie || t.valor.state !== cookie) return paraLogin(c, "google-erro");
+  if (Date.now() - t.valor.em > TICKET_VALIDADE_MS) return paraLogin(c, "google-expirado");
+  const [u] = await sql<{ id: string; papel: string }[]>`SELECT id, papel FROM usuarios WHERE id = ${t.valor.usuario_id} AND ativo`;
+  if (!u) return paraLogin(c, "google-sem-conta");
+  await sql`UPDATE usuarios SET tentativas_erradas = 0, bloqueado_ate = NULL, ultimo_login = now() WHERE id = ${u.id}`;
+  await createSession(c, u.id);
+  await audit(sql, { userId: u.id, origem: "google", entidade: "usuario", entidadeId: u.id, acao: "login_google" });
+  return c.redirect(destinoAposLogin(u.papel, t.valor.volta));
 });
 
 authRoutes.post("/logout", sameOriginWrites, async (c) => {
