@@ -8,7 +8,7 @@ import { body, notFound, AppError } from "../lib/http.ts";
 import { requireAdmin } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
-import { urlBase } from "../plataforma/consultorias.service.ts";
+import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
 
 export const clientesRoutes = new Hono();
@@ -32,6 +32,7 @@ clientesRoutes.get("/", async (c) => {
 });
 
 clientesRoutes.post("/", async (c) => {
+  await conferirLimite("clientes"); // limite do plano da consultoria
   const v = c.get("viewer"); requireAdmin(v);
   const b = await body(c, clienteSchema);
   const [r] = await sql<Row[]>`INSERT INTO clientes ${sql(b as Row)} RETURNING id, token_publico`;

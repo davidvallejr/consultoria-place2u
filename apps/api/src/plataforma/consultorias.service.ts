@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { plataforma as P, todaySP } from "@place2u/domain";
 import { comTenant, ehCasa, PLACE2U, sqlPlataforma, tenantAtual, type Tenant } from "../db.ts";
 import { env } from "../env.ts";
+import { AppError } from "../lib/http.ts";
 import { migrate } from "../migrate.ts";
 
 type Row = Record<string, any>;
@@ -101,3 +102,27 @@ export async function criarConsultoria(o: { slug: string; nome: string; plano: s
 export const adaptar = (texto: string) => { const t = tenantAtual(); return P.adaptarTexto(texto, { nome: t.nome, segmento: t.segmento, casa: ehCasa() }); };
 /** prefixo dos títulos dos compromissos no Google ("[Place2u] Reunião — …"); nas outras consultorias, sem prefixo */
 export const prefixoTitulo = () => (ehCasa() ? "[Place2u] " : "");
+
+// ── planos e módulos
+let planosCache: { em: number; itens: { id: string; nome: string; modulos: string[]; ordem: number; preco_centavos: number; limite_equipe: number | null; limite_clientes: number | null; link_checkout: string | null; oferta_vallepay: string | null; ativo: boolean }[] } | null = null;
+export async function planos() {
+  if (planosCache && Date.now() - planosCache.em < 60_000) return planosCache.itens;
+  const itens = await sqlPlataforma().unsafe(`SELECT * FROM plataforma.planos ORDER BY ordem`) as never;
+  planosCache = { em: Date.now(), itens };
+  return planosCache.itens;
+}
+export const esquecerPlanos = () => { planosCache = null; };
+/** middleware: a rota só responde se o plano da consultoria libera o módulo (a Place2u tem tudo) */
+export const exigeModulo = (m: P.Modulo) => async (_c: unknown, next: () => Promise<void>) => {
+  if (P.temModulo(tenantAtual().modulos, m)) return next();
+  const p = P.planoQueLibera(await planos(), m);
+  throw new AppError(403, `${P.MODULOS[m]}: disponível ${p ? `no plano ${p.nome}` : "num plano superior"}. Fale com o suporte ou faça o upgrade.`, "modulo_bloqueado");
+};
+/** limite do plano (equipe com login, clientes cadastrados) — lança antes de criar */
+export async function conferirLimite(qual: "equipe" | "clientes") {
+  const t = tenantAtual(), lim = qual === "equipe" ? t.limites.equipe : t.limites.clientes;
+  if (lim == null || ehCasa()) return;
+  const { sql } = await import("../db.ts");
+  const [{ n }] = qual === "equipe" ? await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM usuarios WHERE papel <> 'cliente' AND ativo` : await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM clientes`;
+  if (!P.dentroDoLimite(n, lim)) throw new AppError(403, `Seu plano permite até ${lim} ${qual === "equipe" ? "pessoas na equipe" : "clientes"}. Faça o upgrade para cadastrar mais.`, "limite_do_plano");
+}

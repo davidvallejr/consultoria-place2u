@@ -5,6 +5,7 @@ import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { hashPassword, requireAdmin } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
+import { conferirLimite } from "../plataforma/consultorias.service.ts";
 
 export const especialistasRoutes = new Hono();
 
@@ -59,6 +60,7 @@ const criar = z.object({
 especialistasRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
   const b = await body(c, criar);
+  if (b.senha) await conferirLimite("equipe"); // limite do plano da consultoria
   const id = await sql.begin(async (tx) => {
     let usuario_id: string | null = null;
     if (b.senha) {
@@ -88,6 +90,7 @@ especialistasRoutes.patch("/:id", async (c) => {
     const campos: Record<string, unknown> = { ...resto };
     if (papel && antes.usuario_id) await tx`UPDATE usuarios SET papel = ${papel} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;
     if (janelas) campos.janelas = tx.json(janelas as never);
+    if (senha && !antes.usuario_id) await conferirLimite("equipe");
     if (senha) {
       const [u] = await tx`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${resto.email_google ?? antes.email_google}, ${resto.nome ?? antes.nome}, ${await hashPassword(senha)}, ${papel ?? 'especialista'})
         ON CONFLICT (email) DO UPDATE SET senha_hash = EXCLUDED.senha_hash, ativo = true, papel = coalesce(${papel ?? null}, usuarios.papel) RETURNING id`;

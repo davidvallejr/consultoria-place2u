@@ -10,7 +10,7 @@ import { env, isProd } from "./env.ts";
 import { comTenant, ehCasa, fecharPools, sql, tenantAtual } from "./db.ts";
 import { migrate, migratePlataforma } from "./migrate.ts";
 import { consultoriaRoutes } from "./plataforma/consultoria.routes.ts";
-import { consultoriaDoHost, consultoriasEmUso, liberada, prefixoArquivos, provisionar } from "./plataforma/consultorias.service.ts";
+import { consultoriaDoHost, consultoriasEmUso, exigeModulo, liberada, prefixoArquivos, provisionar } from "./plataforma/consultorias.service.ts";
 import { toHttpError } from "./lib/http.ts";
 import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
 import { startScheduler } from "./jobs/scheduler.ts";
@@ -75,6 +75,11 @@ app.get("/api/health", async (c) => {
 // ── API do painel (login obrigatório)
 const panel = new Hono();
 panel.use("*", requireAuth, sameOriginWrites);
+// white label: o que o plano da consultoria não libera responde 403 "disponível no plano X" (a Place2u tem tudo)
+for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsapp"], ["/conversas/*", "whatsapp"], ["/ia/*", "ia"], ["/conteudo/*", "ia"],
+  ["/eventos/:id/copiloto", "ia"], ["/eventos/:id/plano", "ia"], ["/clientes/:id/funcionarios", "funcionarios"], ["/clientes/:id/funcionarios/*", "funcionarios"],
+  ["/clientes/:id/videos", "funcionarios"], ["/jornada/contrato/:id/consumo", "funcionarios"], ["/contratos/:id/assinatura", "assinatura"], ["/contratos/:id/assinatura/*", "assinatura"],
+  ["/eventos/:id/fechamento", "fechamento"], ["/eventos/:id/crm", "fechamento"], ["/eventos/:id/crm/*", "fechamento"], ["/duvidas/*", "duvidas"]] as const) panel.use(rota, exigeModulo(m));
 panel.route("/especialistas", especialistasRoutes);
 panel.route("/agenda", agendaRoutes);
 panel.route("/eventos", posReuniaoRoutes); // /eventos/:id/pos, /gravacao, /plano
