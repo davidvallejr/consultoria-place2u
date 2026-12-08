@@ -138,7 +138,7 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
   return (
     <div className="relative flex h-full flex-col">
-      {checkout && !equipe && !minimizado && <div className="absolute inset-0 z-40 overflow-y-auto"><CheckoutPlacePay token={checkout} naCall onFechar={() => setMinimizado(true)} /></div>}
+      {checkout && !equipe && !minimizado && <div className="pointer-events-none absolute inset-0 z-40"><CheckoutPlacePay token={checkout} naCall onFechar={() => setMinimizado(true)} /></div>}
       {checkout && !equipe && minimizado && <button type="button" onClick={() => setMinimizado(false)} className="absolute left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-full bg-white px-5 py-2 text-sm font-bold text-ink shadow-xl">💳 Seu pagamento está aberto · tocar para ver</button>}
       {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}
       <div className={cn("grid flex-1 gap-2 p-2", cols)}>

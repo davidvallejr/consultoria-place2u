@@ -55,7 +55,7 @@ export default function SalaPage() {
   );
   const equipe = !!d.eu?.podeCopiloto;
   return (
-    <div className="flex h-dvh flex-col bg-ink text-white lg:flex-row">
+    <div className="flex h-dvh flex-col bg-[#0a0a0a] text-white lg:flex-row">
       <div className="min-h-0 flex-1">
         {p2p ? <SalaP2P codigo={codigo} nome={d.eu ? null : nome} ice={d.ice} eventoId={e.id} equipe={equipe} consente={!d.eu && consente} onSair={() => setSaiu(true)} /> : (
           <LiveKitRoom serverUrl={d.url!} token={token!} connect video audio onDisconnected={() => setSaiu(true)} data-lk-theme="default" style={{ height: "100%" }}>
@@ -80,7 +80,7 @@ function AbasEquipe({ eventoId, p2p }: { eventoId: string; p2p: boolean }) {
     <>
       <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-4 grid grid-cols-2 gap-1 border-b border-line bg-surface p-2">
         {(["copiloto", "placepay"] as const).map((a) => (
-          <button key={a} type="button" onClick={() => setAba(a)} className={`rounded-lg py-2 text-sm font-semibold transition ${aba === a ? "bg-ink text-white" : "text-ink-muted hover:text-ink"}`}>
+          <button key={a} type="button" onClick={() => setAba(a)} className={`rounded-lg py-2 text-sm font-semibold transition ${aba === a ? "bg-ink text-canvas" : "text-ink-muted hover:text-ink"}`}>
             {a === "copiloto" ? "Copiloto" : <>Place<b>Pay</b> · fechar</>}
           </button>
         ))}

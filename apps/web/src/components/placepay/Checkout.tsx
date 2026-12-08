@@ -43,8 +43,10 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
   return (
     <Moldura naCall={naCall} onFechar={onFechar} tema={t} imagens={d.imagens} categoria={d.categoria}>
       {/* cabeçalho */}
-      <div className="relative overflow-hidden px-6 pb-5 pt-6" style={{ background: t.gradiente, color: t.tinta }}>
-        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[.18em] opacity-80">
+      <div className="relative overflow-hidden px-6 pb-5 pt-6" style={{ color: t.tinta }}>
+        <div aria-hidden className="absolute inset-0" style={{ background: t.gradiente, opacity: naCall ? 0.82 : 1 }} />
+        <div className="relative">
+        <div className={cn("flex items-center justify-between text-[11px] font-semibold uppercase tracking-[.18em] opacity-80", naCall && "pr-9")}>
           <span>Place2u{t.canais.length ? ` · ${t.nome}` : ""}</span>
           <span className="flex items-center gap-1"><Lock className="h-3 w-3" />Place<b>Pay</b></span>
         </div>
@@ -53,9 +55,10 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
         {d.descricao && <p className="mt-1 text-sm opacity-80">{d.descricao}</p>}
         <p className="mt-3 text-4xl font-black tracking-tight">{brl(d.total_centavos)}</p>
         <p className="text-xs opacity-75">{d.forma_rotulo}</p>
+        </div>
       </div>
 
-      <div className="space-y-5 bg-[#0E0E16] px-6 py-6 text-white">
+      <div className={cn("space-y-5 px-6 py-6 text-white", naCall ? "bg-[#0E0E16]/65" : "bg-[#0E0E16]")}>
         {pago ? <Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} /> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
           <>
             {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
@@ -87,15 +90,39 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
   );
 }
 
+/** Fora da chamada: página cheia. Na chamada: vidro translúcido sem cobrir a pessoa — gaveta na metade de baixo no celular
+ *  (arrastar para baixo minimiza), cartão no canto direito no computador. O resto da tela deixa clicar na chamada. */
 function Moldura({ children, naCall, onFechar, tema, imagens = [], categoria = "geral" }: { children: React.ReactNode; naCall: boolean; onFechar?: () => void; tema?: VisaoPP["tema"]; imagens?: VisaoPP["imagens"]; categoria?: string }) {
+  const inicioY = useRef<number | null>(null);
+  const [arrasto, setArrasto] = useState(0);
+  const estilo = <style>{`@keyframes pp-entra{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}@keyframes pp-sobe{from{transform:translateY(100%)}to{transform:none}}`}</style>;
+  const fechar = onFechar && <button type="button" onClick={onFechar} aria-label="Voltar à chamada" className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/25 text-white backdrop-blur hover:bg-black/40"><X className="h-4 w-4" /></button>;
+  if (naCall) return (
+    <div className="pointer-events-none flex h-full w-full items-end justify-center pb-[72px] md:items-center md:justify-end md:px-6 md:pb-6">
+      {tema && <Losangos imagens={imagens} categoria={categoria} tema={tema} className="hidden opacity-50 md:block" />}
+      {estilo}
+      <div className="pointer-events-auto relative z-10 flex max-h-[58dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] shadow-[0_-20px_60px_-20px_rgba(0,0,0,.6)] ring-1 ring-white/15 backdrop-blur-[6px] md:max-h-[calc(100%-1rem)] md:w-[380px] md:rounded-[28px] md:shadow-[0_30px_80px_-20px_rgba(0,0,0,.7)]"
+        style={{ animation: "pp-sobe .45s cubic-bezier(.2,.8,.2,1)", transform: arrasto ? `translateY(${arrasto}px)` : undefined, transition: arrasto ? "none" : "transform .25s" }}>
+        {/* alça: arrastar para baixo minimiza (celular) */}
+        <div className="absolute inset-x-0 top-0 z-20 flex h-6 touch-none justify-center pt-2 md:hidden"
+          onTouchStart={(e) => { inicioY.current = e.touches[0].clientY; }}
+          onTouchMove={(e) => { if (inicioY.current != null) setArrasto(Math.max(0, e.touches[0].clientY - inicioY.current)); }}
+          onTouchEnd={() => { if (arrasto > 80) onFechar?.(); setArrasto(0); inicioY.current = null; }}>
+          <span className="h-1.5 w-12 rounded-full bg-white/50" />
+        </div>
+        {fechar}
+        <div className="overflow-y-auto overscroll-contain">{children}</div>
+      </div>
+    </div>
+  );
   return (
-    <div className={cn("relative flex min-h-full w-full items-center justify-center overflow-y-auto px-4 py-10", naCall ? "bg-black/55 backdrop-blur-md" : "min-h-dvh")}
-      style={!naCall ? { background: tema ? `radial-gradient(1200px 600px at 20% 0%, ${tema.primaria}33, transparent), radial-gradient(900px 500px at 100% 100%, ${tema.secundaria}33, transparent), #08080D` : "#08080D" } : undefined}>
+    <div className="relative flex min-h-dvh w-full items-center justify-center overflow-y-auto px-4 py-10"
+      style={{ background: tema ? `radial-gradient(1200px 600px at 20% 0%, ${tema.primaria}33, transparent), radial-gradient(900px 500px at 100% 100%, ${tema.secundaria}33, transparent), #08080D` : "#08080D" }}>
       {tema && <Losangos imagens={imagens} categoria={categoria} tema={tema} className="hidden md:block" />}
       <div className="relative z-10 w-full max-w-md overflow-hidden rounded-[28px] shadow-[0_40px_120px_-20px_rgba(0,0,0,.8)] ring-1 ring-white/10"
         style={{ animation: "pp-entra .6s cubic-bezier(.2,.8,.2,1)" }}>
-        <style>{`@keyframes pp-entra{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}`}</style>
-        {onFechar && <button type="button" onClick={onFechar} aria-label="Voltar à chamada" className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/25 text-white backdrop-blur hover:bg-black/40"><X className="h-4 w-4" /></button>}
+        {estilo}
+        {fechar}
         {children}
       </div>
       {tema && <Losangos imagens={imagens} categoria={categoria} tema={tema} className="md:hidden opacity-40" />}
