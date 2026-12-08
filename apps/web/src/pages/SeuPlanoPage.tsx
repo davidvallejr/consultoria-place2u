@@ -1,8 +1,10 @@
 /** Seu plano (admin de uma consultoria do white label): o que o plano libera, o que falta e o botão para mudar de plano. */
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Check, Lock } from "lucide-react";
 import { api } from "@/lib/api";
-import { Card, LoadError, PageHeader, Spinner } from "@/components/ui";
+import { Button, Card, Input, LoadError, PageHeader, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 interface Plano { id: string; nome: string; preco_centavos: number; modulos: string[]; limite_equipe: number | null; limite_clientes: number | null; ordem: number; checkout: string | null }
@@ -28,6 +30,7 @@ export default function SeuPlanoPage() {
             <span className={tem ? "" : "text-ink-muted"}>{nome}{!tem && p && <span className="block text-xs">Disponível no plano {p.nome}</span>}</span></li>; })}
         </ul>
       </Card>
+      <SeuDominio liberado={d.modulos.includes("*") || d.modulos.includes("dominio")} plano={primeiroQueLibera("dominio")?.nome ?? null} />
       <div className="grid gap-4 md:grid-cols-3">{d.planos.map((p) => (
         <Card key={p.id} className={cn("flex flex-col p-5", p.id === d.atual && "ring-2 ring-brand-500")}>
           <p className="text-lg font-semibold">{p.nome}</p>
@@ -39,5 +42,38 @@ export default function SeuPlanoPage() {
         </Card>))}
       </div>
     </div>
+  );
+}
+
+interface Dominio { casa: boolean; dominio: string | null; verificado_em: string | null; cname: string; subdominio: string }
+/** Seu domínio: o endereço da plataforma agora e, no plano certo, o domínio da própria empresa (CNAME + verificar). */
+function SeuDominio({ liberado, plano }: { liberado: boolean; plano: string | null }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["dominio"], enabled: liberado, queryFn: () => api.get<Dominio>("/api/consultoria/dominio") });
+  const [d, setD] = useState<string | null>(null);
+  const salvar = useMutation({ mutationFn: () => api.put("/api/consultoria/dominio", { dominio: (d ?? "").trim() || null }), onSuccess: () => { toast.success("Domínio salvo. Agora aponte o CNAME e verifique."); setD(null); void qc.invalidateQueries({ queryKey: ["dominio"] }); }, onError: (e) => toast.error((e as Error).message) });
+  const verificar = useMutation({ mutationFn: () => api.post("/api/consultoria/dominio/verificar", {}), onSuccess: () => { toast.success("Domínio verificado: já pode usar."); void qc.invalidateQueries({ queryKey: ["dominio"] }); }, onError: (e) => toast.error((e as Error).message) });
+  const x = q.data;
+  return (
+    <Card className="mb-6 p-5">
+      <h2 className="mb-1 font-semibold">Seu domínio</h2>
+      {!liberado ? <p className="text-sm text-ink-muted">Hoje você usa o endereço da plataforma. Usar o domínio da sua empresa (ex.: treinamentos.suaempresa.com.br) está disponível {plano ? `no plano ${plano}` : "num plano superior"}.</p>
+        : !x ? <Spinner /> : (
+        <div className="space-y-3 text-sm">
+          <p className="text-ink-muted">Endereço na plataforma: <b className="text-ink">{x.subdominio}</b>{x.dominio && x.verificado_em ? <> e também <b className="text-ink">{x.dominio}</b>.</> : "."}</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-[240px] flex-1"><span className="label">Domínio da sua empresa</span><Input value={d ?? x.dominio ?? ""} onChange={(e) => setD(e.target.value)} placeholder="treinamentos.suaempresa.com.br" /></label>
+            <Button loading={salvar.isPending} disabled={d == null} onClick={() => salvar.mutate()}>Salvar</Button>
+          </div>
+          {x.dominio && !x.verificado_em && (
+            <ol className="list-decimal space-y-1 rounded-xl bg-canvas p-4 pl-8">
+              <li>No painel de DNS do seu domínio, crie um registro <b>CNAME</b> para <b>{x.dominio.split(".")[0]}</b> apontando para <b className="break-all">{x.cname}</b>.</li>
+              <li>Espere a mudança valer (de minutos a algumas horas).</li>
+              <li><Button size="sm" variant="outline" loading={verificar.isPending} onClick={() => verificar.mutate()}>Verificar agora</Button></li>
+            </ol>)}
+          {x.dominio && x.verificado_em && <p className="font-semibold text-emerald-400">Verificado. Os links enviados aos clientes já saem com {x.dominio}.</p>}
+        </div>
+      )}
+    </Card>
   );
 }

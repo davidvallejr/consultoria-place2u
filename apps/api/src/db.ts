@@ -26,6 +26,8 @@ export interface Tenant {
   plano: string | null; segmento: string | null;
   /** módulos liberados pelo plano ("*" = tudo) e limites (equipe, clientes) */
   modulos: string[]; limites: { equipe?: number | null; clientes?: number | null };
+  /** white label: para quem a plataforma serve (clientes, equipe) e o domínio próprio verificado */
+  usos?: string[]; dominio?: string | null;
 }
 export const PLACE2U: Tenant = { slug: "place2u", schema: "public", nome: "Place2u", status: "ativa", plano: null, segmento: "marketplace", modulos: ["*"], limites: {} };
 

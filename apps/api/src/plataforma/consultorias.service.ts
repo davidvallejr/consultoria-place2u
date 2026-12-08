@@ -14,7 +14,8 @@ const dominio = () => (env.PLATAFORMA_DOMINIO || "localhost").toLowerCase();
 
 function paraTenant(r: Row): Tenant {
   return { slug: r.slug, schema: P.schemaDoSlug(r.slug), nome: r.nome, status: r.status, plano: r.plano, segmento: r.segmento,
-    modulos: r.modulos ?? [], limites: { equipe: r.limite_equipe ?? null, clientes: r.limite_clientes ?? null } };
+    modulos: r.modulos ?? [], limites: { equipe: r.limite_equipe ?? null, clientes: r.limite_clientes ?? null },
+    usos: r.usos ?? ["clientes", "equipe"], dominio: r.dominio_verificado_em ? r.dominio_proprio : null };
 }
 const SELECT = `SELECT c.*, p.modulos, p.limite_equipe, p.limite_clientes FROM plataforma.consultorias c LEFT JOIN plataforma.planos p ON p.id = c.plano`;
 
@@ -30,10 +31,26 @@ export async function consultoriaPorSlug(slug: string) {
   return t;
 }
 
-/** Host → consultoria. `<slug>.DOMINIO` é uma consultoria (ou null se não existe); qualquer outro host é a Place2u. */
+/** domínio próprio verificado → slug (cache de 30 s, como o resto) */
+let cacheDominios: { em: number; mapa: Map<string, string> } | null = null;
+async function slugDoDominio(host: string) {
+  if (!cacheDominios || Date.now() - cacheDominios.em > 30_000) {
+    const rs = await sqlPlataforma().unsafe(`SELECT slug, dominio_proprio FROM plataforma.consultorias WHERE dominio_verificado_em IS NOT NULL AND dominio_proprio IS NOT NULL`);
+    cacheDominios = { em: Date.now(), mapa: new Map(rs.map((r) => [r.dominio_proprio as string, r.slug as string])) };
+  }
+  return cacheDominios.mapa.get(host) ?? null;
+}
+export const esquecerDominios = () => { cacheDominios = null; };
+
+/**
+ * Host → consultoria: primeiro o domínio próprio verificado (host exato), depois `<slug>.DOMINIO` (null se não existe);
+ * qualquer outro host é a Place2u.
+ */
 export async function consultoriaDoHost(host: string | undefined) {
   const h = (host ?? "").split(":")[0]!.toLowerCase();
   const d = dominio();
+  const proprio = await slugDoDominio(h);
+  if (proprio) return consultoriaPorSlug(proprio);
   if (!h.endsWith(`.${d}`)) return PLACE2U;
   const sub = h.slice(0, -(d.length + 1));
   if (!sub || sub.includes(".") || P.RESERVADOS.has(sub)) return PLACE2U;
@@ -52,6 +69,7 @@ export async function consultoriasEmUso(): Promise<Tenant[]> {
 export function urlBase(t: Tenant = tenantAtual()): string {
   if (t.schema === "public") return env.PUBLIC_URL;
   const u = new URL(env.PUBLIC_URL);
+  if (t.dominio) return `https://${t.dominio}`; // domínio próprio verificado: os links saem com a marca do cliente
   u.hostname = `${t.slug}.${dominio()}`;
   return u.origin;
 }
@@ -125,4 +143,11 @@ export async function conferirLimite(qual: "equipe" | "clientes") {
   const { sql } = await import("../db.ts");
   const [{ n }] = qual === "equipe" ? await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM usuarios WHERE papel <> 'cliente' AND ativo` : await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM clientes`;
   if (!P.dentroDoLimite(n, lim)) throw new AppError(403, `Seu plano permite até ${lim} ${qual === "equipe" ? "pessoas na equipe" : "clientes"}. Faça o upgrade para cadastrar mais.`, "limite_do_plano");
+}
+
+// ── domínio próprio
+export const dominioDaPlataforma = dominio;
+/** confere o CNAME do domínio (resolver injetável para teste) */
+export async function verificarCname(d: string, resolver: (h: string) => Promise<string[]> = async (h) => (await import("node:dns")).promises.resolveCname(h)) {
+  try { return P.cnameConfere(await resolver(d), dominio()); } catch { return false; }
 }

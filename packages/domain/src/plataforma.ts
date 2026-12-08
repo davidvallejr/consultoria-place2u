@@ -25,7 +25,9 @@ export const MODULOS = {
   setores: "Conteúdo por setor e playbooks",
   fechamento: "Coach de fechamento (vendas)",
   duvidas: "Dúvidas dos grupos de WhatsApp",
-  integracoes: "Integrações (CRM, webhooks) e domínio próprio",
+  integracoes: "Integrações (CRM, webhooks)",
+  trilhas: "Trilhas de integração da equipe e certificado por curso",
+  dominio: "Domínio próprio (ex.: treinamentos.suaempresa.com.br)",
 } as const;
 export type Modulo = keyof typeof MODULOS;
 export const temModulo = (liberados: readonly string[], m: Modulo) => liberados.includes("*") || liberados.includes(m);
@@ -56,7 +58,8 @@ export function eventoDaVallePay(evento: string): EventoPagamento | null {
 // ── espaço em branco: a consultoria compradora não vê a marca nem a metodologia da Place2u
 export const SEGMENTOS = [
   { id: "marketplace", label: "Marketplace e e-commerce" }, { id: "gestao", label: "Gestão empresarial" }, { id: "financeiro", label: "Financeiro" },
-  { id: "mentoria", label: "Mentoria e programa de acompanhamento" }, { id: "outro", label: "Outro tipo de consultoria" },
+  { id: "mentoria", label: "Mentoria e programa de acompanhamento" }, { id: "treinamento", label: "Treinamento e onboarding de equipe" },
+  { id: "outro", label: "Outro tipo de consultoria" },
 ] as const;
 export type Segmento = (typeof SEGMENTOS)[number]["id"];
 /**
@@ -92,9 +95,41 @@ export const MODELOS_SEGMENTO: Record<Segmento, { titulo: string; fase: "kickoff
     { titulo: "Plano de ação dos 30 dias", fase: "implantacao", descricao: "As ações da primeira etapa, com prazo.", passos: ["Escolher 3 ações para os próximos 30 dias", "Colocar prazo em cada uma", "Combinar como prestar contas"], prazo_dias: 7 },
     { titulo: "Diário de execução", fase: "mes1", descricao: "Registrar o que foi feito e o que aprendeu.", passos: ["Anotar o que fez a cada dia", "Marcar o que travou", "Levar os aprendizados para o encontro"], prazo_dias: 7 },
   ],
+  treinamento: [
+    { titulo: "Boas-vindas e história da empresa", fase: "kickoff", descricao: "De onde a empresa veio, o que ela faz e para quem.", passos: ["Assistir ao vídeo de boas-vindas", "Ler a história da empresa", "Anotar uma pergunta para o primeiro encontro"], prazo_dias: 2 },
+    { titulo: "Cultura e jeito de trabalhar", fase: "implantacao", descricao: "Valores, combinados e como as decisões são tomadas.", passos: ["Assistir à aula de cultura", "Conhecer os combinados do time", "Saber a quem recorrer em cada assunto"], prazo_dias: 5 },
+    { titulo: "Ferramentas, acessos e o processo do seu setor", fase: "mes1", descricao: "Tudo o que você usa no dia a dia e o passo a passo do seu trabalho.", passos: ["Conferir todos os acessos", "Assistir ao processo do seu setor", "Fazer a primeira entrega acompanhado"], prazo_dias: 10 },
+  ],
   outro: [
     { titulo: "Diagnóstico inicial", fase: "kickoff", descricao: "Entender o ponto de partida do cliente.", passos: ["Responder o questionário inicial", "Enviar os números principais", "Listar os 3 maiores desafios"], prazo_dias: 3 },
     { titulo: "Plano dos primeiros 30 dias", fase: "implantacao", descricao: "O que será feito no primeiro mês e por quem.", passos: ["Definir 3 prioridades", "Combinar responsáveis e prazos", "Marcar a reunião de revisão"], prazo_dias: 7 },
     { titulo: "Acompanhamento semanal", fase: "mes1", descricao: "Prestar contas toda semana.", passos: ["Atualizar o que foi feito", "Registrar bloqueios", "Trazer dúvidas para a reunião"], prazo_dias: 7 },
   ],
 };
+
+
+// ── modo de uso: entregar para clientes, treinar a própria equipe, ou os dois
+export const USOS = [
+  { id: "clientes", label: "Entregar consultoria, mentoria ou acompanhamento para clientes" },
+  { id: "equipe", label: "Treinar e integrar a própria equipe" },
+] as const;
+export type Uso = (typeof USOS)[number]["id"];
+/** o que é só do uso "clientes" (contratos, clientes, mensagens, dúvidas e a jornada do cliente) */
+export const ITENS_DE_CLIENTES = ["/contratos", "/clientes", "/mensagens", "/duvidas", "/automacoes", "/whatsapp"] as const;
+/** a rota aparece no menu para esses usos? (sem usos informados = os dois, como a Place2u) */
+export const menuDoUso = (usos: readonly string[] | null | undefined, rota: string) =>
+  !usos?.length || usos.includes("clientes") || !ITENS_DE_CLIENTES.some((r) => rota === r || rota.startsWith(`${r}/`));
+
+// ── domínio próprio: o cliente aponta um CNAME para entrada.<domínio da plataforma>
+/** "https://Treinamentos.Empresa.com.br/" → "treinamentos.empresa.com.br" */
+export const normalizarDominio = (texto: string) => texto.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "").replace(/\.$/, "");
+export function problemaNoDominio(d: string, dominioPlataforma: string): string | null {
+  if (!/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(d)) return "Use um endereço como treinamentos.suaempresa.com.br.";
+  if (d === dominioPlataforma || d.endsWith(`.${dominioPlataforma}`)) return "Esse endereço já é da plataforma. Use um domínio da sua empresa.";
+  if (d.split(".").length < 3) return "Use um subdomínio (ex.: treinamentos.suaempresa.com.br), não o domínio principal.";
+  return null;
+}
+export const alvoCname = (dominioPlataforma: string) => `entrada.${dominioPlataforma}`;
+/** o CNAME do domínio aponta para a entrada da plataforma? (resposta do DNS, com ou sem o ponto final) */
+export const cnameConfere = (respostas: readonly string[], dominioPlataforma: string) =>
+  respostas.some((r) => r.toLowerCase().replace(/\.$/, "") === alvoCname(dominioPlataforma));

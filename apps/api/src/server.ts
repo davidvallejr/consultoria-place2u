@@ -80,7 +80,7 @@ panel.use("*", requireAuth, sameOriginWrites);
 for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsapp"], ["/conversas/*", "whatsapp"], ["/ia/*", "ia"], ["/conteudo/*", "ia"],
   ["/eventos/:id/copiloto", "ia"], ["/eventos/:id/plano", "ia"], ["/clientes/:id/funcionarios", "funcionarios"], ["/clientes/:id/funcionarios/*", "funcionarios"],
   ["/clientes/:id/videos", "funcionarios"], ["/jornada/contrato/:id/consumo", "funcionarios"], ["/contratos/:id/assinatura", "assinatura"], ["/contratos/:id/assinatura/*", "assinatura"],
-  ["/eventos/:id/fechamento", "fechamento"], ["/eventos/:id/crm", "fechamento"], ["/eventos/:id/crm/*", "fechamento"], ["/duvidas/*", "duvidas"]] as const) panel.use(rota, exigeModulo(m));
+  ["/consultoria/dominio", "dominio"], ["/consultoria/dominio/*", "dominio"], ["/eventos/:id/fechamento", "fechamento"], ["/eventos/:id/crm", "fechamento"], ["/eventos/:id/crm/*", "fechamento"], ["/duvidas/*", "duvidas"]] as const) panel.use(rota, exigeModulo(m));
 panel.route("/especialistas", especialistasRoutes);
 panel.route("/agenda", agendaRoutes);
 panel.route("/eventos", posReuniaoRoutes); // /eventos/:id/pos, /gravacao, /plano

@@ -50,8 +50,9 @@ A mesma base do painel da Place2u, vendida para outras consultorias, assessorias
 
 ## Infra (produção)
 
-- **DNS curinga:** `*.<domínio>` apontando para o servidor. Exemplo: `*.place2uconsultoria.com.br`.
-- **TLS curinga:** Caddy ou Traefik com desafio DNS.
+- **Endereço das consultorias:** `PLATAFORMA_DOMINIO=consultoria.platedigital.com.br`. Cada consultoria fica em `<nome>.consultoria.platedigital.com.br` (o resolvedor aceita domínio de vários níveis).
+- **DNS:** `*.consultoria.platedigital.com.br` e `entrada.consultoria.platedigital.com.br` apontando para o servidor.
+- **TLS:** curinga com desafio DNS para `*.consultoria.platedigital.com.br`, ou certificado sob demanda (abaixo), que também serve os domínios próprios.
 - **Proxy:** precisa repassar o `Host` original (ou `X-Forwarded-Host`).
 - **Variáveis:**
   - `PLATAFORMA_DOMINIO=<domínio>`
@@ -61,6 +62,30 @@ A mesma base do painel da Place2u, vendida para outras consultorias, assessorias
 - **Arquivos:** os uploads de cada consultoria ficam em `UPLOAD_DIR/t/<slug>`. O WhatsApp de cada uma fica em `data/whatsapp-t/<slug>`.
 - **Google:** o OAuth por pessoa usa um callback global (o `state` leva o slug). Não é preciso registrar um redirect por consultoria.
 - **Desenvolvimento:** `http://<slug>.localhost:5183` já funciona sem configurar nada.
+
+## Domínio próprio do cliente
+
+1. **Configurar o domínio (módulo `dominio`, plano Escala):**
+   - Em **Seu plano › Seu domínio**, o admin informa, por exemplo, `treinamentos.empresa.com.br`.
+   - Ele cria um CNAME desse nome para `entrada.consultoria.platedigital.com.br` e clica em **Verificar**. A API confere o CNAME pelo DNS.
+2. **Depois de verificado:**
+   - A consultoria responde também nesse host.
+   - Os links enviados (WhatsApp, e-mail, convites) passam a sair com o domínio dele.
+3. **Certificado:**
+   - O Caddy emite o certificado na primeira visita, sob demanda.
+   - Antes de emitir, ele pergunta à API, e a API só libera domínio próprio verificado ou subdomínio de uma consultoria que existe.
+
+```caddy
+{
+  on_demand_tls {
+    ask http://127.0.0.1:3110/api/plataforma/tls-permitido
+  }
+}
+https:// {
+  tls { on_demand }
+  reverse_proxy 127.0.0.1:3110
+}
+```
 
 ## Criar uma consultoria à mão
 

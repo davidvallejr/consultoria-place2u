@@ -45,3 +45,23 @@ describe("espaço em branco", () => {
     for (const ms of Object.values(MODELOS_SEGMENTO)) expect(ms.length).toBe(3);
   });
 });
+
+import { cnameConfere, menuDoUso, normalizarDominio, problemaNoDominio } from "./plataforma.ts";
+describe("modo de uso e domínio próprio", () => {
+  it("só equipe esconde o que é de cliente", () => {
+    expect(menuDoUso(["equipe"], "/contratos")).toBe(false);
+    expect(menuDoUso(["equipe"], "/clientes/123")).toBe(false);
+    expect(menuDoUso(["equipe"], "/aprender")).toBe(true);
+    expect(menuDoUso(["clientes", "equipe"], "/contratos")).toBe(true);
+    expect(menuDoUso(undefined, "/duvidas")).toBe(true);
+  });
+  it("domínio do cliente", () => {
+    expect(normalizarDominio("https://Treinamentos.Empresa.com.br/painel")).toBe("treinamentos.empresa.com.br");
+    expect(problemaNoDominio("treinamentos.empresa.com.br", "consultoria.platedigital.com.br")).toBeNull();
+    expect(problemaNoDominio("empresa.com", "consultoria.platedigital.com.br")).toContain("subdomínio");
+    expect(problemaNoDominio("x.consultoria.platedigital.com.br", "consultoria.platedigital.com.br")).toContain("plataforma");
+    expect(problemaNoDominio("não é domínio", "consultoria.platedigital.com.br")).not.toBeNull();
+    expect(cnameConfere(["entrada.consultoria.platedigital.com.br."], "consultoria.platedigital.com.br")).toBe(true);
+    expect(cnameConfere(["outra.coisa.com"], "consultoria.platedigital.com.br")).toBe(false);
+  });
+});

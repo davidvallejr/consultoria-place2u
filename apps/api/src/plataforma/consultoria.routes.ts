@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { plataforma as P } from "@place2u/domain";
 import { ehCasa, sql, sqlPlataforma, tenantAtual } from "../db.ts";
 import { body, AppError } from "../lib/http.ts";
-import { esquecerCache } from "./consultorias.service.ts";
+import { dominioDaPlataforma, esquecerCache, esquecerDominios, verificarCname } from "./consultorias.service.ts";
 
 export const consultoriaRoutes = new Hono();
 
@@ -48,4 +48,33 @@ consultoriaRoutes.put("/assistente", async (c) => {
   const b = await body(c, z.object({ nome: z.string().trim().min(2, "Use pelo menos 2 letras.").max(24, "Até 24 letras.") }));
   await sql`INSERT INTO config (chave, valor) VALUES ('assistente', ${sql.json({ nome: b.nome })}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;
   return c.json({ nome: b.nome });
+});
+
+// ── domínio próprio (ex.: treinamentos.suaempresa.com.br): o admin informa, aponta o CNAME e verifica
+const consultoriaRow = async () => (await sqlPlataforma().unsafe(`SELECT id, slug, dominio_proprio, dominio_verificado_em FROM plataforma.consultorias WHERE slug = $1`, [tenantAtual().slug]))[0];
+consultoriaRoutes.get("/dominio", async (c) => {
+  if (ehCasa()) return c.json({ casa: true });
+  const r = await consultoriaRow();
+  return c.json({ casa: false, dominio: r?.dominio_proprio ?? null, verificado_em: r?.dominio_verificado_em ?? null, cname: P.alvoCname(dominioDaPlataforma()), subdominio: `${tenantAtual().slug}.${dominioDaPlataforma()}` });
+});
+consultoriaRoutes.put("/dominio", async (c) => {
+  if (!c.get("viewer").isAdmin) throw new AppError(403, "Só o administrador configura o domínio.");
+  if (ehCasa()) throw new AppError(400, "A Place2u usa o domínio atual.");
+  const b = await body(c, z.object({ dominio: z.string().trim().max(253).nullable() }));
+  const d = b.dominio ? P.normalizarDominio(b.dominio) : null;
+  if (d) { const erro = P.problemaNoDominio(d, dominioDaPlataforma()); if (erro) throw new AppError(422, erro); }
+  const [outra] = d ? await sqlPlataforma().unsafe(`SELECT 1 FROM plataforma.consultorias WHERE dominio_proprio = $1 AND slug <> $2`, [d, tenantAtual().slug]) : [];
+  if (outra) throw new AppError(409, "Esse domínio já está em uso em outra conta.");
+  await sqlPlataforma().unsafe(`UPDATE plataforma.consultorias SET dominio_proprio = $1, dominio_verificado_em = NULL WHERE slug = $2`, [d, tenantAtual().slug]);
+  esquecerCache(); esquecerDominios();
+  return c.json({ dominio: d, cname: P.alvoCname(dominioDaPlataforma()) });
+});
+consultoriaRoutes.post("/dominio/verificar", async (c) => {
+  if (!c.get("viewer").isAdmin) throw new AppError(403, "Só o administrador configura o domínio.");
+  const r = await consultoriaRow();
+  if (!r?.dominio_proprio) throw new AppError(422, "Informe o domínio antes de verificar.");
+  if (!(await verificarCname(r.dominio_proprio))) throw new AppError(422, `O DNS de ${r.dominio_proprio} ainda não aponta para ${P.alvoCname(dominioDaPlataforma())}. A mudança pode levar algumas horas para valer.`);
+  await sqlPlataforma().unsafe(`UPDATE plataforma.consultorias SET dominio_verificado_em = now() WHERE id = $1`, [r.id]);
+  esquecerCache(); esquecerDominios();
+  return c.json({ ok: true, dominio: r.dominio_proprio });
 });

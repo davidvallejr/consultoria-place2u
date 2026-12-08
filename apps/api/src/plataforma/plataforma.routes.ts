@@ -72,6 +72,19 @@ plataformaPublicRoutes.get("/upgrade", async (c) => {
   const itens = (await planos()).filter((p) => p.ativo).map(({ oferta_vallepay, link_checkout, ...p }) => ({ ...p, checkout: r ? checkoutDe(link_checkout, r.id) : null }));
   return c.json({ casa: false, atual: t.plano, limites: t.limites, modulos: t.modulos, planos: itens, nomes: P.MODULOS });
 });
+/**
+ * Pergunta do Caddy (`on_demand_tls { ask … }`) antes de emitir certificado: 200 só para domínio próprio verificado ou
+ * subdomínio de uma consultoria que existe — ninguém consegue tirar certificado de domínio alheio pela plataforma.
+ */
+plataformaPublicRoutes.get("/tls-permitido", async (c) => {
+  const d = P.normalizarDominio(c.req.query("domain") ?? "");
+  const base = (env.PLATAFORMA_DOMINIO || "localhost").toLowerCase();
+  const [proprio] = await db().unsafe(`SELECT 1 FROM plataforma.consultorias WHERE dominio_proprio = $1 AND dominio_verificado_em IS NOT NULL AND status IN ('ativa','aguardando','suspensa')`, [d]);
+  if (proprio) return c.body(null, 200);
+  const sub = d.endsWith(`.${base}`) ? d.slice(0, -(base.length + 1)) : "";
+  if (sub && !sub.includes(".") && (sub === "entrada" || (await consultoriaPorSlug(sub)))) return c.body(null, 200);
+  return c.body(null, 404);
+});
 /** Webhook da VallePay: assinatura conferida, idempotente pela entrega; pago ativa (ou troca de plano), cancelado/reembolso suspende. */
 plataformaPublicRoutes.post("/vallepay", async (c) => {
   const corpo = await c.req.text();
