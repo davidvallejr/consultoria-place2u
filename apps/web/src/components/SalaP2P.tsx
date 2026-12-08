@@ -11,11 +11,15 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { LeituraExpressao } from "@/components/LeituraExpressao";
+import { medirVoz, salaAoVivo } from "@/lib/sala-ao-vivo";
 
-interface Par { id: string; nome: string; equipe: boolean; pc: RTCPeerConnection; stream: MediaStream }
-interface Props { codigo: string; nome: string | null; ice: RTCIceServer[]; eventoId: string; equipe: boolean; onSair: () => void }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream }
+/** consente: o convidado autorizou a leitura automática (fala, voz e expressão) — sem isso, nada dele é analisado */
+interface Props { codigo: string; nome: string | null; ice: RTCIceServer[]; eventoId: string; equipe: boolean; consente?: boolean; onSair: () => void }
 
-export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) {
+export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false, onSair }: Props) {
+  const [leituraLigada, setLeituraLigada] = useState(consente);
+  const [conectado, setConectado] = useState(false);
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [pares, setPares] = useState<Record<string, Par>>({});
   const [mic, setMic] = useState(true); const [cam, setCam] = useState(true); const [tela, setTela] = useState(false);
@@ -35,7 +39,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
       if (!vivo) { stream.getTracks().forEach((t) => t.stop()); return; }
       localRef.current = stream; setLocal(stream);
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const sock = new WebSocket(`${proto}://${location.host}/api/public/sala/${codigo}/sinal${nome ? `?nome=${encodeURIComponent(nome)}` : ""}`);
+      const qs = new URLSearchParams(); if (nome) qs.set("nome", nome); if (consente) qs.set("consente", "1");
+      const sock = new WebSocket(`${proto}://${location.host}/api/public/sala/${codigo}/sinal${qs.size ? `?${qs}` : ""}`);
+      sock.onopen = () => setConectado(true);
       ws.current = sock;
       sock.onmessage = async (ev) => {
         const m = JSON.parse(ev.data);
@@ -43,6 +49,8 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
         else if (m.t === "entrou") await criarPar(m.par, false);
         else if (m.t === "saiu") fecharPar(m.id);
         else if (m.t === "sinal") await aoSinal(m.de, m.dados);
+        else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
+        else if (m.t === "consente") { const p = paresRef.current[m.id]; if (p) { p.consente = !!m.valor; atualizar(); } }
       };
       sock.onclose = () => { if (vivo) setErro("Conexão com a sala caiu. Recarregue a página."); };
     })();
@@ -52,10 +60,10 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
 
   const enviar = (para: string, dados: unknown) => ws.current?.send(JSON.stringify({ t: "sinal", para, dados }));
   function atualizar() { setPares({ ...paresRef.current }); }
-  async function criarPar(info: { id: string; nome: string; equipe: boolean }, iniciar: boolean) {
+  async function criarPar(info: { id: string; nome: string; equipe: boolean; consente?: boolean }, iniciar: boolean) {
     const pc = new RTCPeerConnection({ iceServers: ice });
     const stream = new MediaStream();
-    const par: Par = { ...info, pc, stream };
+    const par: Par = { ...info, consente: !!info.consente, pc, stream };
     paresRef.current[info.id] = par; atualizar();
     for (const t of localRef.current?.getTracks() ?? []) pc.addTrack(t, localRef.current!);
     pc.ontrack = (e) => { stream.addTrack(e.track); atualizar(); };
@@ -88,6 +96,23 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
   function sair() { ws.current?.close(); onSair(); }
 
   const lista = Object.values(pares);
+  // leitura ao vivo (equipe): voz dos dois lados e rosto do cliente — só de quem consentiu
+  const cliente = lista.find((p) => !p.equipe && p.consente);
+  const audioCliente = cliente?.stream.getAudioTracks().length ?? 0;
+  useEffect(() => (equipe && local ? medirVoz(local, "consultor") : undefined), [equipe, local]);
+  useEffect(() => (equipe && cliente && audioCliente ? medirVoz(cliente.stream, "cliente") : undefined), [equipe, cliente?.id, audioCliente]); // eslint-disable-line react-hooks/exhaustive-deps
+  // convidado que consentiu: transcreve a própria fala no navegador e manda o texto à equipe (grátis; sai rotulado "Cliente")
+  useEffect(() => {
+    if (equipe || !leituraLigada || !conectado) return;
+    const SR = (window as any).webkitSpeechRecognition ?? (window as any).SpeechRecognition; if (!SR) return;
+    const r = new SR(); let ativo = true;
+    r.lang = "pt-BR"; r.continuous = true; r.interimResults = false;
+    r.onresult = (e: any) => { let t = ""; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript + " "; if (t.trim()) ws.current?.send(JSON.stringify({ t: "fala", texto: t.trim() })); };
+    r.onend = () => { if (ativo) try { r.start(); } catch { /* já rodando */ } };
+    try { r.start(); } catch { /* sem permissão */ }
+    return () => { ativo = false; try { r.stop(); } catch { /* parado */ } };
+  }, [equipe, leituraLigada, conectado]);
+  function desligarLeitura() { setLeituraLigada(false); ws.current?.send(JSON.stringify({ t: "consente", valor: false })); }
   const n = lista.length + 1;
   const cols = n <= 1 ? "grid-cols-1" : n <= 4 ? "grid-cols-2" : "grid-cols-3";
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
@@ -99,7 +124,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, onSair }: Props) 
         {lista.map((p) => <Tile key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} semCam={!p.stream.getVideoTracks().some((t) => t.enabled)} />)}
         {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-surface/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
       </div>
-      {equipe && lista.filter((p) => !p.equipe).slice(0, 1).map((p) => <div key={p.id} className="px-2 pb-1"><LeituraExpressao stream={p.stream} nome={p.nome} /></div>)}
+      {equipe && cliente && <div key={cliente.id} className="px-2 pb-1"><LeituraExpressao stream={cliente.stream} nome={cliente.nome} /></div>}
+      {equipe && lista.some((p) => !p.equipe && !p.consente) && <p className="px-3 pb-1 text-[11px] text-white/60">O convidado não autorizou a leitura automática: o termômetro usa só a sua fala.</p>}
+      {!equipe && leituraLigada && <p className="px-3 pb-1 text-[11px] text-white/70">🔎 Leitura automática ligada (você autorizou) — fala, voz e expressão, para melhorar o atendimento. <button type="button" className="underline" onClick={desligarLeitura}>Desligar</button></p>}
       <div className="flex items-center justify-center gap-2 border-t border-surface/10 p-3">
         <Botao on={mic} onClick={alternarMic} Icon={Mic} IconOff={MicOff} label="Microfone" />
         <Botao on={cam} onClick={alternarCam} Icon={Video} IconOff={VideoOff} label="Câmera" />

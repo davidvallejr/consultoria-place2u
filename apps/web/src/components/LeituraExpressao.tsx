@@ -2,9 +2,12 @@
  * Leitura de expressão do cliente no vídeo (só na tela do consultor): MediaPipe Face Landmarker roda no navegador sobre o
  * stream remoto e devolve "blendshapes" (sorriso, sobrancelha franzida, olhar, boca aberta). Daí sai uma leitura simples:
  * atento · sorrindo · tenso · distraído, com a linha do tempo. É heurística de rosto, não leitura de mente — soma ao termômetro da fala.
+ * Também mede piscadas, lábios pressionados e a inclinação da cabeça (acenos "sim" / balanços "não") e entrega as amostras ao
+ * termômetro (lib/sala-ao-vivo) — só números. Só roda com o consentimento do cliente (a sala decide).
  * ponytail: modelo e lib via CDN (jsDelivr + storage do Google); nada é gravado nem enviado ao servidor.
  */
 import { useEffect, useRef, useState } from "react";
+import { salaAoVivo } from "@/lib/sala-ao-vivo";
 
 type Estado = "carregando" | "sem_rosto" | "atento" | "sorrindo" | "tenso" | "distraido" | "erro";
 const TXT: Record<Estado, { t: string; cor: string }> = {
@@ -26,19 +29,28 @@ export function LeituraExpressao({ stream, nome }: { stream: MediaStream | null;
       try {
         const mod: any = await import(/* @vite-ignore */ `${CDN}/vision_bundle.mjs`);
         const files = await mod.FilesetResolver.forVisionTasks(`${CDN}/wasm`);
-        lm = await mod.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODELO }, runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true });
+        lm = await mod.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: MODELO }, runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
         if (!vivo) return;
+        let tick = 0, anterior: Estado = "carregando";
         timer = setInterval(() => {
           const v = video.current; if (!v || v.readyState < 2 || !v.videoWidth) return;
           const r = lm.detectForVideo(v, performance.now());
           const bs: { categoryName: string; score: number }[] = r?.faceBlendshapes?.[0]?.categories ?? [];
-          if (!bs.length) { setEstado("sem_rosto"); setHistorico((h) => [...h.slice(-59), "sem_rosto"]); return; }
+          const mostrar = ++tick % 5 === 0; // amostra a ~7/s (acenos e piscadas), desenha a ~1,3/s
+          if (!bs.length) { salaAoVivo.rosto({ t: Date.now(), presente: false, sorriso: 0, tensao: 0, fora: false, piscando: false, labios: 0, pitch: 0, yaw: 0 }); if (mostrar) { setEstado("sem_rosto"); setHistorico((h) => [...h.slice(-59), "sem_rosto"]); } return; }
           const g = (n: string) => bs.find((b) => b.categoryName === n)?.score ?? 0;
           const sorriso = (g("mouthSmileLeft") + g("mouthSmileRight")) / 2, tensao = (g("browDownLeft") + g("browDownRight")) / 2, fala = g("jawOpen");
           const fora = Math.max(g("eyeLookOutLeft"), g("eyeLookOutRight"), g("eyeLookInLeft"), g("eyeLookInRight"), g("eyeLookDownLeft"), g("eyeLookDownRight")) > 0.6;
           const e: Estado = sorriso > 0.45 ? "sorrindo" : tensao > 0.45 ? "tenso" : fora ? "distraido" : "atento";
+          // cabeça: matriz 4x4 (coluna) → pitch (acena) e yaw (balança), em graus
+          const m: number[] | undefined = r?.facialTransformationMatrixes?.[0]?.data;
+          const pitch = m ? (Math.atan2(m[6], m[10]) * 180) / Math.PI : 0, yaw = m ? (Math.asin(Math.max(-1, Math.min(1, -m[2]))) * 180) / Math.PI : 0;
+          salaAoVivo.rosto({ t: Date.now(), presente: true, sorriso, tensao, fora, piscando: (g("eyeBlinkLeft") + g("eyeBlinkRight")) / 2 > 0.5, labios: (g("mouthPressLeft") + g("mouthPressRight")) / 2, pitch, yaw });
+          if (!mostrar) return;
+          if (e !== anterior && (e === "tenso" || e === "sorrindo" || e === "distraido")) salaAoVivo.marcarMomento(e === "tenso" ? "Testa franzida" : e === "sorrindo" ? "Sorriso" : "Olhar fora da tela");
+          anterior = e;
           setSinais({ sorriso, tensao, fala }); setEstado(e); setHistorico((h) => [...h.slice(-59), e]);
-        }, 700);
+        }, 140);
       } catch (err) { console.warn("[expressão]", err); if (vivo) setEstado("erro"); }
     })();
     return () => { vivo = false; if (timer) clearInterval(timer); try { lm?.close(); } catch { /* já fechado */ } };

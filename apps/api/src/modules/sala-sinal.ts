@@ -2,7 +2,9 @@
  * PlaceMeet nativo — sinalização WebRTC (quando não há LiveKit): os navegadores conversam ponto a ponto; a API só troca
  * ofertas/respostas/candidatos ICE entre quem está na mesma sala. Nada de mídia passa por aqui.
  *  ws://…/api/public/sala/<codigo>/sinal?nome=…   (equipe: cookie de sessão identifica)
- *  mensagens: {t:"bem-vindo", eu, pares:[{id,nome,equipe}]} · {t:"entrou", par} · {t:"saiu", id} · {t:"sinal", de, dados}
+ *  mensagens: {t:"bem-vindo", eu, pares:[{id,nome,equipe,consente}]} · {t:"entrou", par} · {t:"saiu", id} · {t:"sinal", de, dados}
+ *  leitura ao vivo: ?consente=1 = o convidado autorizou a leitura automática (fala, voz e expressão);
+ *   {t:"fala", texto} → só para a equipe, e só de quem consentiu · {t:"consente", valor} → muda e avisa a sala
  *  ponytail: malha P2P serve bem até ~4 pessoas (reunião de cliente). Sala grande/gravação de vídeo composto = LiveKit.
  */
 import type { Server as HttpServer } from "node:http";
@@ -10,7 +12,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { sql } from "../db.ts";
 import { loadViewer, COOKIE } from "../lib/auth.ts";
 
-interface Par { id: string; nome: string; equipe: boolean; ws: WebSocket }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; ws: WebSocket }
+const info = (p: Par) => ({ id: p.id, nome: p.nome, equipe: p.equipe, consente: p.consente });
 const salas = new Map<string, Map<string, Par>>();
 const envia = (ws: WebSocket, m: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
 
@@ -28,13 +31,15 @@ export function ligarSinalizacao(server: HttpServer) {
     const nome = (v?.nome ?? url.searchParams.get("nome") ?? "Convidado").slice(0, 80);
     wss.handleUpgrade(req, socket, head, (ws) => {
       const sala = salas.get(codigo) ?? new Map<string, Par>(); salas.set(codigo, sala);
-      const eu: Par = { id: Math.random().toString(36).slice(2, 10), nome, equipe: !!v, ws };
-      envia(ws, { t: "bem-vindo", eu: { id: eu.id, nome, equipe: eu.equipe }, pares: [...sala.values()].map((p) => ({ id: p.id, nome: p.nome, equipe: p.equipe })) });
-      for (const p of sala.values()) envia(p.ws, { t: "entrou", par: { id: eu.id, nome, equipe: eu.equipe } });
+      const eu: Par = { id: Math.random().toString(36).slice(2, 10), nome, equipe: !!v, consente: url.searchParams.get("consente") === "1", ws };
+      envia(ws, { t: "bem-vindo", eu: info(eu), pares: [...sala.values()].map(info) });
+      for (const p of sala.values()) envia(p.ws, { t: "entrou", par: info(eu) });
       sala.set(eu.id, eu);
       ws.on("message", (raw) => {
         let msg: any; try { msg = JSON.parse(String(raw)); } catch { return; }
         if (msg?.t === "sinal" && typeof msg.para === "string") { const alvo = sala.get(msg.para); if (alvo) envia(alvo.ws, { t: "sinal", de: eu.id, dados: msg.dados }); }
+        else if (msg?.t === "fala" && typeof msg.texto === "string" && (eu.consente || eu.equipe)) { const texto = msg.texto.slice(0, 2000); for (const p of sala.values()) if (p.equipe && p !== eu) envia(p.ws, { t: "fala", de: eu.id, nome: eu.nome, texto }); }
+        else if (msg?.t === "consente" && typeof msg.valor === "boolean") { eu.consente = msg.valor; for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "consente", id: eu.id, valor: eu.consente }); }
       });
       ws.on("close", () => { sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (!sala.size) salas.delete(codigo); });
     });

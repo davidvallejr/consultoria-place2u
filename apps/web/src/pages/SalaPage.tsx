@@ -29,6 +29,7 @@ export default function SalaPage() {
   const [token, setToken] = useState<string | null>(null);
   const [saiu, setSaiu] = useState(false);
   const [entrouP2P, setEntrouP2P] = useState(false);
+  const [consente, setConsente] = useState(false);
   const entrar = useMutation({ mutationFn: () => api.post<{ token: string; url: string }>(`/api/public/sala/${codigo}/token`, info.data?.eu ? {} : { nome }), onSuccess: (r) => setToken(r.token), onError: (e) => toast.error((e as Error).message) });
   useEffect(() => { if (info.data?.eu && info.data.modo === "livekit" && !token && !entrar.isPending) entrar.mutate(); }, [info.data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (info.error) return <Tela><p className="text-coral-700">{(info.error as Error).message}</p></Tela>;
@@ -45,6 +46,8 @@ export default function SalaPage() {
           <Field label="Seu nome"><Input value={nome} onChange={(x) => setNome(x.target.value)} autoFocus required minLength={2} /></Field>
           <Button type="submit" size="lg" className="w-full" loading={entrar.isPending}>Entrar na reunião</Button>
           <p className="text-xs text-ink-muted">Ao entrar, o navegador vai pedir câmera e microfone. A reunião pode ser gravada e transcrita para o plano de ação.</p>
+          {p2p && <label className="flex items-start gap-2 text-xs text-ink-muted"><input type="checkbox" className="mt-0.5" checked={consente} onChange={(x) => setConsente(x.target.checked)} />
+            <span>Autorizo a <b>leitura automática</b> desta reunião (minha fala, tom de voz e expressões), feita durante a chamada para ajudar o atendimento. As imagens não são gravadas nem enviadas; só indicadores. Posso desligar a qualquer momento.</span></label>}
         </form>
       )}
     </Tela>
@@ -53,7 +56,7 @@ export default function SalaPage() {
   return (
     <div className="flex h-dvh flex-col bg-ink text-white lg:flex-row">
       <div className="min-h-0 flex-1">
-        {p2p ? <SalaP2P codigo={codigo} nome={d.eu ? null : nome} ice={d.ice} eventoId={e.id} equipe={equipe} onSair={() => setSaiu(true)} /> : (
+        {p2p ? <SalaP2P codigo={codigo} nome={d.eu ? null : nome} ice={d.ice} eventoId={e.id} equipe={equipe} consente={!d.eu && consente} onSair={() => setSaiu(true)} /> : (
           <LiveKitRoom serverUrl={d.url!} token={token!} connect video audio onDisconnected={() => setSaiu(true)} data-lk-theme="default" style={{ height: "100%" }}>
             <VideoConference />
             {equipe && <GravadorAudio eventoId={e.id} />}

@@ -2,7 +2,11 @@
  * Copiloto ao vivo (/copiloto/:eventoId): abre ao lado do Meet. O navegador transcreve o áudio (Web Speech API, pt-BR, só no
  * Chrome/Edge) e a cada ~2 min a IA devolve o termômetro (vendendo/neutro/perdendo), objeções e o que falar agora.
  * "Encerrar" salva a transcrição como gravação da reunião → plano de ação é gerado.
- *  ponytail: pega o microfone, então capta o cliente pelo alto-falante (sem fone de ouvido). Captura do áudio da aba fica para depois.
+ * Dentro da sala PlaceMeet: já sabe o OBJETIVO da reunião antes de começar (assessoria · consultoria · venda · sucesso do cliente),
+ * começa a ouvir sozinho, rotula "Consultor:"/"Cliente:" (o cliente que autorizou transcreve a própria fala no navegador dele) e
+ * manda junto os sinais não verbais medidos (voz dos dois lados, rosto do cliente) — só números. A IA entra poucas vezes por
+ * reunião (modo econômico, decidido no servidor); entre uma e outra a leitura é por regras, de graça.
+ *  ponytail: fora da sala, pega só o microfone (o cliente entra pelo alto-falante, sem rótulo).
  */
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -15,14 +19,21 @@ import { Button, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { GuiaReuniao } from "@/components/GuiaReuniao";
 import { EncerrarFechamento, EnviosCRM, RoteiroFechamento } from "@/components/FechamentoCRM";
+import { salaAoVivo } from "@/lib/sala-ao-vivo";
 
-interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[]; origem?: "ia" | "heuristica" }
+interface Pilar { k: string; rotulo: string; nota: number; evidencia: string | null; dica: string; garantir: string }
+interface Leitura { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sinais: string[]; riscos: string[]; objecoes: string[]; sugestao: string; proximo_passo: string; cumprindo_objetivo?: boolean; falta?: string[]; origem?: "ia" | "heuristica";
+  objetivo?: string; rotulo_objetivo?: string; formula?: string; pilares?: Pilar[]; gatilhos?: { usados: string[]; faltando: { rotulo: string; exemplo: string }[] }; percepcao?: string[]; ia_em?: string | null; ia_chamadas?: number }
+interface Objetivo { objetivo: string; escolhido: boolean; rotulo: string; formula: string; nota: string; pilares: { k: string; rotulo: string; garantir: string }[]; opcoes: { k: string; rotulo: string; formula: string }[]; ia: { provedor: string | null; max_por_reuniao: number; gasto_hoje_usd: number; teto_usd: number } }
 const COR = { vendendo: "#047857", neutro: "#b45309", perdendo: "#dd3c20" };
 const INTERVALO_MS = 90_000, MIN_NOVOS = 200;
+const corNota = (n: number) => (n >= 60 ? COR.vendendo : n >= 40 ? COR.neutro : COR.perdendo);
 
 /** O copiloto em si (transcrição + termômetro). `compacto` = dentro da sala PlaceMeet (sem cabeçalho e sem link do Meet). */
 export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
   const ev = useQuery({ queryKey: ["evento", id], queryFn: () => api.get<Evento>(`/api/eventos/${id}`) });
+  const obj = useQuery({ queryKey: ["objetivo-reuniao", id], queryFn: () => api.get<Objetivo>(`/api/eventos/${id}/objetivo`) });
+  const trocarObjetivo = useMutation({ mutationFn: (o: string | null) => api.put(`/api/eventos/${id}/objetivo`, { objetivo: o }), onSuccess: () => { void obj.refetch(); toast.success("Objetivo da reunião atualizado."); } });
   const suportado = typeof window !== "undefined" && ("webkitSpeechRecognition" in window || "SpeechRecognition" in window);
   const rec = useRef<any>(null);
   const [gravando, setGravando] = useState(false);
@@ -33,7 +44,7 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
   const [historico, setHistorico] = useState<{ em: string; nota: number }[]>([]);
   const ultimoLido = useRef(0);
   const ler = useMutation({
-    mutationFn: (t: string) => api.post<Leitura>(`/api/eventos/${id}/copiloto`, { texto: t }),
+    mutationFn: (t: string) => api.post<Leitura>(`/api/eventos/${id}/copiloto`, { texto: t, nao_verbal: compacto ? salaAoVivo.agregar() : null }),
     onSuccess: (r) => { setLeitura(r); setHistorico((h) => [...h, { em: new Date().toISOString(), nota: r.nota }]); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -50,7 +61,7 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
     r.onresult = (e: any) => {
       let fim = "", meio = "";
       for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) fim += t + " "; else meio += t; }
-      if (fim) setTexto((x) => x + fim);
+      if (fim) setTexto((x) => x + (compacto ? `Consultor: ${fim.trim()}\n` : fim));
       setParcial(meio);
     };
     r.onerror = (e: any) => { if (e.error !== "no-speech") toast.error(`Microfone: ${e.error}`); };
@@ -61,12 +72,21 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
   useEffect(() => () => { rec.current?.stop(); rec.current = null; }, []);
   // dentro da sala PlaceMeet começa a ouvir sozinho: a leitura em tempo real não pode depender de alguém lembrar de clicar
   useEffect(() => { if (compacto && suportado && !rec.current) { try { iniciar(); } catch { /* sem microfone: o botão continua lá */ } } }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // leitura periódica: a cada 2 min se houver fala nova suficiente
+  // na sala: a fala do cliente (transcrita no navegador dele) entra rotulada
+  useEffect(() => (compacto ? salaAoVivo.ouvirFalaCliente((nome, t) => setTexto((x) => `${x}Cliente (${nome.split(" ")[0]}): ${t}\n`)) : undefined), [compacto]);
+  const textoRef = useRef(""), lendo = useRef(false);
+  useEffect(() => { textoRef.current = texto; salaAoVivo.trecho(texto); }, [texto]);
+  useEffect(() => { lendo.current = ler.isPending; }, [ler.isPending]);
+  // leitura periódica a cada 90 s com fala nova (ou, na sala, com sinais de rosto/voz). Refs: o relógio não reinicia a cada frase.
   useEffect(() => {
-    if (!gravando) return;
-    const t = setInterval(() => { if (texto.length - ultimoLido.current >= MIN_NOVOS && !ler.isPending) { ultimoLido.current = texto.length; ler.mutate(texto); } }, INTERVALO_MS);
+    if (!gravando && !compacto) return;
+    const t = setInterval(() => {
+      const tx = textoRef.current, novo = tx.length - ultimoLido.current >= MIN_NOVOS;
+      if (lendo.current || !(novo || (compacto && salaAoVivo.temSinais() && (tx.length >= 40 || salaAoVivo.agregar())))) return;
+      ultimoLido.current = tx.length; ler.mutate(tx);
+    }, INTERVALO_MS);
     return () => clearInterval(t);
-  }, [gravando, texto, ler]);
+  }, [gravando, compacto]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const e = ev.data;
   const venda = e?.tipo === "fechamento";
@@ -90,13 +110,38 @@ export function Copiloto({ id, compacto }: { id: string; compacto?: boolean }) {
           <div className="mt-2"><Button size="sm" variant="outline" loading={ler.isPending} disabled={texto.length < 40} onClick={() => { ultimoLido.current = texto.length; ler.mutate(texto); }}><Sparkles className="h-3.5 w-3.5 text-brand-600" />Ler agora</Button></div>
         </section>
         <aside className="space-y-3">
+          {obj.data && (
+            <section className="card p-4">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-semibold uppercase text-ink-soft">Objetivo da reunião</p>
+                <select aria-label="Objetivo da reunião" value={obj.data.escolhido ? obj.data.objetivo : ""} onChange={(x) => trocarObjetivo.mutate(x.target.value || null)} className="ml-auto h-7 rounded-lg border border-line bg-surface px-1.5 text-xs">
+                  <option value="">Automático ({obj.data.rotulo})</option>
+                  {obj.data.opcoes.map((o) => <option key={o.k} value={o.k}>{o.rotulo}</option>)}
+                </select>
+              </div>
+              <p className="mt-1 text-sm font-bold">{leitura?.rotulo_objetivo ?? obj.data.rotulo} = {leitura?.formula ?? obj.data.formula}</p>
+              <ul className="mt-2 space-y-1.5">
+                {(leitura?.pilares ?? obj.data.pilares.map((p) => ({ ...p, nota: -1, evidencia: null, dica: "" }))).map((p) => (
+                  <li key={p.k} className="text-xs">
+                    <div className="flex items-center gap-2"><span className="w-36 shrink-0 font-semibold">{p.rotulo}</span>
+                      {p.nota >= 0 ? <><div className="h-2 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full" style={{ width: `${p.nota}%`, background: corNota(p.nota) }} /></div><span className="w-7 text-right tabular-nums">{p.nota}</span></> : <span className="text-ink-soft">{p.garantir}</span>}</div>
+                    {p.nota >= 0 && p.nota < 45 && p.dica && <p className="ml-36 mt-0.5 pl-2 text-ink-muted">→ {p.dica}</p>}
+                  </li>))}
+              </ul>
+              {leitura?.gatilhos && <p className="mt-2 text-xs"><b className="text-emerald-400">Gatilhos usados:</b> {leitura.gatilhos.usados.join(", ") || "nenhum ainda"}{leitura.gatilhos.faltando[0] && <> · <b>tente:</b> {leitura.gatilhos.faltando[0].rotulo} — {leitura.gatilhos.faltando[0].exemplo}</>}</p>}
+              <p className="mt-2 text-[11px] text-ink-soft">{obj.data.ia.provedor ? `IA econômica: no máximo ${obj.data.ia.max_por_reuniao} leituras por reunião${leitura?.ia_em ? ` · última às ${hora(leitura.ia_em)} (${leitura.ia_chamadas ?? 0}/${obj.data.ia.max_por_reuniao})` : " · a 1ª vem por volta dos 7 min"}; no intervalo, leitura por regras (grátis).` : "Leitura por regras (grátis). Com a chave da IA, ela entra algumas vezes por reunião."}</p>
+            </section>
+          )}
+          {!!leitura?.percepcao?.length && (
+            <section className="card p-4"><p className="text-xs font-semibold uppercase text-sky-300">Percepção (rosto, voz e ritmo — pistas, não certezas)</p><ul className="mt-1 list-disc space-y-1 pl-4 text-sm">{leitura.percepcao.map((x, i) => <li key={i}>{x}</li>)}</ul></section>
+          )}
           <section className="card p-5">
             <p className="text-xs font-semibold uppercase text-ink-soft">Termômetro</p>
             {!leitura ? <p className="mt-2 text-sm text-ink-muted">{ler.isPending ? <Spinner /> : "Sem leitura ainda."}</p> : (
               <>
                 <div className="mt-1 flex items-center gap-2"><span className="text-3xl font-bold tabular-nums" style={{ color: COR[leitura.leitura] }}>{leitura.nota}</span><span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: COR[leitura.leitura] }}>{leitura.leitura}</span></div>
                 <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full transition-all" style={{ width: `${leitura.nota}%`, background: COR[leitura.leitura] }} /></div>
-                {leitura.origem === "heuristica" && <p className="mt-1 text-[11px] text-ink-soft">leitura por palavras-chave — o gestor liga a IA em Configurações › Inteligência artificial</p>}
+                <p className="mt-1 text-[11px] text-ink-soft">{leitura.origem === "ia" ? "regras + leitura recente da IA" : "leitura por regras (fala + sinais)"}</p>
                 {historico.length > 1 && <div className="mt-2 flex h-8 items-end gap-0.5">{historico.slice(-20).map((h, i) => <div key={i} className="flex-1 rounded-sm" title={`${hora(h.em)} · ${h.nota}`} style={{ height: `${Math.max(8, h.nota)}%`, background: h.nota >= 60 ? COR.vendendo : h.nota >= 40 ? COR.neutro : COR.perdendo }} />)}</div>}
               </>
             )}

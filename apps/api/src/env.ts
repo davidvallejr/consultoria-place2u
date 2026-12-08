@@ -30,6 +30,15 @@ const schema = z.object({
   LIVEKIT_API_SECRET: z.string().optional().or(z.literal("")),
   /** plano de ação por IA (passo 7) */
   ANTHROPIC_API_KEY: z.string().optional().or(z.literal("")),
+  /** leitura ao vivo econômica: OpenAI (padrão gpt-5-mini), chamada poucas vezes por reunião, com teto diário em US$ */
+  OPENAI_API_KEY: z.string().optional().or(z.literal("")),
+  OPENAI_MODEL: z.string().default("gpt-5-mini"),
+  OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+  /** preço por 1 milhão de tokens (US$) — só para o teto diário; ajuste se a tabela mudar */
+  OPENAI_PRECO_ENTRADA: z.coerce.number().default(0.25),
+  OPENAI_PRECO_CACHE: z.coerce.number().default(0.025),
+  OPENAI_PRECO_SAIDA: z.coerce.number().default(2),
+  IA_VIVO_TETO_USD_DIA: z.coerce.number().default(3),
   /** CRM Place2u (crm.place2u.com.br): chave da API "SDR IA" (secret SDR_AI_API_KEY do CRM). Vazio = o fechamento fica guardado na fila, nada sai. */
   CRM_URL: z.string().url().default("https://crm.place2u.com.br"),
   CRM_API_KEY: z.string().optional().or(z.literal("")),

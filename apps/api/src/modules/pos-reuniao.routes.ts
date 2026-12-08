@@ -1,13 +1,14 @@
 /** Depois da reunião: gravação, plano e tarefas (GET /eventos/:id/pos, POST /eventos/:id/gravacao, POST /eventos/:id/plano, PATCH /planos/:id, POST /planos/:id/aprovar, /tarefas). */
 import { Hono } from "hono";
 import { z } from "zod";
-import { addDaysIso, crm as CRM, isIsoDate, todaySP } from "@place2u/domain";
+import { addDaysIso, crm as CRM, isIsoDate, reuniao as reuniaoD, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { subirGravacao } from "./gravacoes.service.ts";
-import { aprovarPlano, gerarPlano, lerAoVivo } from "./plano.service.ts";
+import { aprovarPlano, gerarPlano } from "./plano.service.ts";
+import { gastoIAHoje, lerAoVivoPorObjetivo, MAX_IA_POR_REUNIAO, provedorVivo } from "./ao-vivo.service.ts";
 import { guiaDaReuniao } from "./guia.service.ts";
 import { autorDe, registrarSemFalhar } from "./evidencias.service.ts";
 import { aplicarTreino } from "./treinos.routes.ts";
@@ -81,10 +82,34 @@ posReuniaoRoutes.post("/:id/plano", async (c) => {
 });
 
 /** Copiloto ao vivo: transcrição parcial → termômetro + sugestão (nada é gravado; o "Encerrar" da tela manda a transcrição inteira para /gravacao). */
+const voz = z.object({ fala_pct: z.number(), maior_monologo_s: z.number(), energia: z.number(), energia_tendencia: z.number(), tom_variacao: z.number() });
+const naoVerbal = z.object({
+  janela_s: z.number(), consultor: voz.optional(), cliente: voz.optional(), interrupcoes: z.number().optional(), silencios_longos: z.number().optional(),
+  rosto: z.object({ presente_pct: z.number(), sorriso_pct: z.number(), tensao_pct: z.number(), fora_pct: z.number(), acenos: z.number(), negacoes: z.number(), piscadas_min: z.number(), labios_pct: z.number() }).optional(),
+  momentos: z.array(z.object({ sinal: z.string().max(120), trecho: z.string().max(300) })).max(6).optional(),
+}).nullable().optional();
 posReuniaoRoutes.post("/:id/copiloto", async (c) => {
   const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
-  const b = await body(c, z.object({ texto: z.string().trim().min(40, "Ainda há pouca fala para ler.").max(200_000) }));
-  return c.json(await lerAoVivo(ev.id, b.texto));
+  const b = await body(c, z.object({ texto: z.string().trim().max(200_000).default(""), nao_verbal: naoVerbal }));
+  if (b.texto.length < 40 && !b.nao_verbal) throw new AppError(422, "Ainda há pouca fala para ler.");
+  return c.json(await lerAoVivoPorObjetivo(ev.id, b.texto, b.nao_verbal ?? null));
+});
+/** O objetivo da reunião ANTES de começar: o que ela tem de entregar (pilares) e como a IA está ligada (custo do dia). */
+posReuniaoRoutes.get("/:id/objetivo", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  const [x] = await sql<Record<string, any>[]>`SELECT ev.objetivo, ev.tipo, ev.titulo, k.tipo AS contrato_tipo FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE ev.id = ${ev.id}`;
+  const o = reuniaoD.objetivoDaReuniao({ objetivo: x?.objetivo, evento_tipo: x?.tipo, contrato_tipo: x?.contrato_tipo, titulo: x?.titulo });
+  const d = reuniaoD.OBJETIVOS[o], p = await provedorVivo(), g = await gastoIAHoje();
+  return c.json({ objetivo: o, escolhido: !!x?.objetivo, rotulo: d.rotulo, formula: d.formula, nota: d.nota, pilares: d.pilares.map((p) => ({ k: p.k, rotulo: p.rotulo, garantir: p.garantir })),
+    opcoes: reuniaoD.OBJETIVOS_LISTA.map((k) => ({ k, rotulo: reuniaoD.OBJETIVOS[k].rotulo, formula: reuniaoD.OBJETIVOS[k].formula })),
+    ia: { provedor: p?.tipo ?? null, max_por_reuniao: MAX_IA_POR_REUNIAO, gasto_hoje_usd: g.usd, teto_usd: g.teto } });
+});
+/** Trocar o objetivo (consultor da reunião ou gestor). null = volta a deduzir pelo tipo/contrato. */
+posReuniaoRoutes.put("/:id/objetivo", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  const b = await body(c, z.object({ objetivo: z.enum(["assessoria", "consultoria", "venda", "sucesso"]).nullable() }));
+  await sql`UPDATE eventos SET objetivo = ${b.objetivo} WHERE id = ${ev.id}`;
+  return c.json({ ok: true });
 });
 
 // ── fechamento (closer × lead) → CRM
