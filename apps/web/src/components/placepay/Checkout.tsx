@@ -1,0 +1,217 @@
+/**
+ * O checkout do PlacePay (o que o cliente vê): no link /pp/:token e por cima do vídeo na reunião.
+ * Nas cores do canal do cliente (Mercado Livre, Amazon, Shopee; dois canais = mesclado), com os losangos da categoria dele.
+ * Pix (QR na tela, copia-e-cola, "já paguei") ou cartão (Mercado Pago, parcelas com/sem juros que o SERVIDOR calculou).
+ * Atualiza sozinho a cada 4 s até aprovar.
+ */
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronDown, Copy, CreditCard, Lock, QrCode, X } from "lucide-react";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { Losangos } from "./Losangos";
+
+export interface VisaoPP {
+  codigo: string; produto: string; descricao: string | null; nome: string; total_centavos: number; forma: string; forma_rotulo: string; status: string;
+  tema: { primaria: string; tinta: string; secundaria: string; fundo: string; gradiente: string; canais: string[]; nome: string };
+  categoria: string; imagens: { url: string; titulo: string | null }[]; confirmacao: "manual" | "mercadopago";
+  cobrancas: { codigo: string; n: number; tipo: string; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; meio_fixo: string | null }[];
+  atual: null | {
+    codigo: string; n: number; de: number; centavos: number; vencimento: string; status: string; meio_fixo: "pix" | "cartao" | null;
+    pix: null | { automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null } | { erro: string };
+    cartao: null | { public_key: string; sem_juros_ate: number; opcoes: { n: number; parcelaCent: number; totalCent: number; jurosCent: number; semJuros: boolean }[] };
+  };
+}
+
+export const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: string; naCall?: boolean; onFechar?: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["pp", token], queryFn: () => api.get<VisaoPP>(`/api/public/placepay/p/${token}`), refetchInterval: (x) => (x.state.data?.status === "pago" ? false : 4000) });
+  const d = q.data;
+  const [meio, setMeio] = useState<"pix" | "cartao">("pix");
+  useEffect(() => { if (d?.atual?.meio_fixo === "cartao" || (d?.atual && !d.atual.pix && d.atual.cartao)) setMeio("cartao"); else if (d?.atual?.meio_fixo === "pix") setMeio("pix"); }, [d?.atual?.codigo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (q.error) return <Moldura naCall={naCall} onFechar={onFechar}><p className="p-8 text-center text-sm text-white/80">{(q.error as Error).message}</p></Moldura>;
+  if (!d) return <Moldura naCall={naCall} onFechar={onFechar}><div className="flex h-64 items-center justify-center"><span className="h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white" /></div></Moldura>;
+
+  const t = d.tema;
+  const pago = d.status === "pago";
+  const a = d.atual;
+  return (
+    <Moldura naCall={naCall} onFechar={onFechar} tema={t} imagens={d.imagens} categoria={d.categoria}>
+      {/* cabeçalho */}
+      <div className="relative overflow-hidden px-6 pb-5 pt-6" style={{ background: t.gradiente, color: t.tinta }}>
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[.18em] opacity-80">
+          <span>Place2u{t.canais.length ? ` · ${t.nome}` : ""}</span>
+          <span className="flex items-center gap-1"><Lock className="h-3 w-3" />Place<b>Pay</b></span>
+        </div>
+        <p className="mt-4 text-sm opacity-80">{d.nome}</p>
+        <h2 className="text-2xl font-bold leading-tight tracking-tight">{d.produto}</h2>
+        {d.descricao && <p className="mt-1 text-sm opacity-80">{d.descricao}</p>}
+        <p className="mt-3 text-4xl font-black tracking-tight">{brl(d.total_centavos)}</p>
+        <p className="text-xs opacity-75">{d.forma_rotulo}</p>
+      </div>
+
+      <div className="space-y-5 bg-[#0E0E16] px-6 py-6 text-white">
+        {pago ? <Aprovado nome={d.nome} /> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
+          <>
+            {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
+            {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}
+            <p className="-mt-2 text-center text-3xl font-bold">{brl(a.centavos)}</p>
+
+            {a.pix && a.cartao && !a.meio_fixo && (
+              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/5 p-1 ring-1 ring-white/10">
+                {(["pix", "cartao"] as const).map((m) => (
+                  <button key={m} type="button" onClick={() => setMeio(m)} className={cn("flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition", meio === m ? "text-[#0E0E16] shadow" : "text-white/70 hover:text-white")}
+                    style={meio === m ? { background: t.primaria, color: t.primaria === "#FFE600" || t.primaria === "#25F4EE" ? "#111" : "#fff" } : undefined}>
+                    {m === "pix" ? <><QrCode className="h-4 w-4" />Pix</> : <><CreditCard className="h-4 w-4" />Cartão</>}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {meio === "pix" && a.pix && ("erro" in a.pix ? <p className="rounded-xl bg-red-500/15 p-3 text-sm text-red-200">{a.pix.erro}</p>
+              : <BlocoPix token={token} codigo={a.codigo} pix={a.pix} emAnalise={a.status === "em_analise"} cor={t.primaria} onAtualiza={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />)}
+            {meio === "cartao" && a.cartao && <BlocoCartao token={token} codigo={a.codigo} cartao={a.cartao} cor={t.primaria} onAtualiza={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />}
+          </>
+        )}
+
+        {d.cobrancas.length > 1 && <Cronograma cobrancas={d.cobrancas} cor={t.primaria} />}
+        <p className="flex items-center justify-center gap-1.5 text-[11px] text-white/40"><Lock className="h-3 w-3" />Pagamento seguro · Place2u · pedido {d.codigo}</p>
+      </div>
+    </Moldura>
+  );
+}
+
+function Moldura({ children, naCall, onFechar, tema, imagens = [], categoria = "geral" }: { children: React.ReactNode; naCall: boolean; onFechar?: () => void; tema?: VisaoPP["tema"]; imagens?: VisaoPP["imagens"]; categoria?: string }) {
+  return (
+    <div className={cn("relative flex min-h-full w-full items-center justify-center overflow-y-auto px-4 py-10", naCall ? "bg-black/55 backdrop-blur-md" : "min-h-dvh")}
+      style={!naCall ? { background: tema ? `radial-gradient(1200px 600px at 20% 0%, ${tema.primaria}33, transparent), radial-gradient(900px 500px at 100% 100%, ${tema.secundaria}33, transparent), #08080D` : "#08080D" } : undefined}>
+      {tema && <Losangos imagens={imagens} categoria={categoria} tema={tema} className="hidden md:block" />}
+      <div className="relative z-10 w-full max-w-md overflow-hidden rounded-[28px] shadow-[0_40px_120px_-20px_rgba(0,0,0,.8)] ring-1 ring-white/10"
+        style={{ animation: "pp-entra .6s cubic-bezier(.2,.8,.2,1)" }}>
+        <style>{`@keyframes pp-entra{from{opacity:0;transform:translateY(24px) scale(.98)}to{opacity:1;transform:none}}`}</style>
+        {onFechar && <button type="button" onClick={onFechar} aria-label="Voltar à chamada" className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/25 text-white backdrop-blur hover:bg-black/40"><X className="h-4 w-4" /></button>}
+        {children}
+      </div>
+      {tema && <Losangos imagens={imagens} categoria={categoria} tema={tema} className="md:hidden opacity-40" />}
+    </div>
+  );
+}
+
+function BlocoPix({ token, codigo, pix, emAnalise, cor, onAtualiza }: { token: string; codigo: string; pix: { automatico: boolean; copia_e_cola: string; qr_svg: string }; emAnalise: boolean; cor: string; onAtualiza: () => void }) {
+  const [copiado, setCopiado] = useState(false);
+  const ja = useMutation({ mutationFn: () => api.post(`/api/public/placepay/p/${token}/ja-paguei`, { codigo }), onSuccess: onAtualiza });
+  return (
+    <div className="space-y-4">
+      <div className="mx-auto w-56 rounded-3xl bg-white p-3 shadow-[0_0_0_6px_rgba(255,255,255,.06)]" dangerouslySetInnerHTML={{ __html: pix.qr_svg }} />
+      <p className="text-center text-sm text-white/70">Abra o app do seu banco, escolha <b className="text-white">Pix › Ler QR Code</b> e aponte para a tela.</p>
+      <button type="button" onClick={async () => { await navigator.clipboard.writeText(pix.copia_e_cola); setCopiado(true); setTimeout(() => setCopiado(false), 2500); }}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-white/10 py-3 text-sm font-semibold ring-1 ring-white/15 transition hover:bg-white/15">
+        {copiado ? <><Check className="h-4 w-4" />Copiado!</> : <><Copy className="h-4 w-4" />Copiar Pix copia-e-cola</>}
+      </button>
+      {pix.automatico ? <p className="flex items-center justify-center gap-2 text-xs text-white/60"><span className="h-2 w-2 animate-pulse rounded-full" style={{ background: cor }} />Confirmação automática em segundos</p>
+        : emAnalise ? <p className="flex items-center justify-center gap-2 rounded-2xl bg-white/5 py-3 text-sm text-white/80"><span className="h-2 w-2 animate-pulse rounded-full" style={{ background: cor }} />Recebemos seu aviso. Confirmando o Pix…</p>
+        : <button type="button" disabled={ja.isPending} onClick={() => ja.mutate()} className="w-full rounded-2xl py-3.5 text-sm font-bold text-[#111] transition hover:brightness-105 disabled:opacity-60" style={{ background: cor }}>Já paguei</button>}
+    </div>
+  );
+}
+
+declare global { interface Window { MercadoPago?: any } }
+function carregarSdkMP(): Promise<void> {
+  if (window.MercadoPago) return Promise.resolve();
+  return new Promise((ok, erro) => { const s = document.createElement("script"); s.src = "https://sdk.mercadopago.com/js/v2"; s.onload = () => ok(); s.onerror = () => erro(new Error("Não consegui carregar o Mercado Pago.")); document.head.appendChild(s); });
+}
+
+function BlocoCartao({ token, codigo, cartao, cor, onAtualiza }: { token: string; codigo: string; cartao: NonNullable<NonNullable<VisaoPP["atual"]>["cartao"]>; cor: string; onAtualiza: () => void }) {
+  const [n, setN] = useState<number | null>(null);
+  const [msg, setMsg] = useState<{ tom: "erro" | "info"; texto: string } | null>(null);
+  const [aberto, setAberto] = useState(true);
+  const caixa = useRef<HTMLDivElement>(null);
+  const brick = useRef<any>(null);
+  const opcao = cartao.opcoes.find((o) => o.n === n) ?? null;
+
+  useEffect(() => {
+    if (!opcao || !caixa.current) return;
+    let vivo = true;
+    const id = `pp-cartao-${codigo}`;
+    caixa.current.id = id;
+    (async () => {
+      try {
+        await carregarSdkMP();
+        if (!vivo) return;
+        const mp = new window.MercadoPago(cartao.public_key, { locale: "pt-BR" });
+        brick.current = await mp.bricks().create("cardPayment", id, {
+          initialization: { amount: opcao.totalCent / 100 },
+          customization: { paymentMethods: { minInstallments: opcao.n, maxInstallments: opcao.n }, visual: { style: { theme: "dark", customVariables: { baseColor: cor } } } },
+          callbacks: {
+            onReady: () => {},
+            onError: () => setMsg({ tom: "erro", texto: "Não consegui abrir o formulário do cartão. Tente o Pix ou recarregue." }),
+            onSubmit: async (f: any) => {
+              setMsg(null);
+              try {
+                const r = await api.post<{ status: string; msg?: string }>(`/api/public/placepay/p/${token}/cartao`, {
+                  codigo, n: opcao.n, card_token: f.token, payment_method_id: f.payment_method_id, issuer_id: f.issuer_id ?? null, email: f.payer?.email, doc_tipo: f.payer?.identification?.type ?? null, doc_numero: f.payer?.identification?.number ?? null,
+                });
+                if (r.status === "aprovado") onAtualiza(); else setMsg({ tom: r.status === "em_analise" ? "info" : "erro", texto: r.msg ?? "Não aprovado." });
+              } catch (e) { setMsg({ tom: "erro", texto: (e as Error).message }); }
+            },
+          },
+        });
+      } catch (e) { setMsg({ tom: "erro", texto: (e as Error).message }); }
+    })();
+    return () => { vivo = false; try { brick.current?.unmount?.(); } catch { /* */ } brick.current = null; };
+  }, [opcao?.n, codigo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="space-y-3">
+      <button type="button" onClick={() => setAberto(!aberto)} className="flex w-full items-center justify-between text-left text-sm text-white/70">
+        <span>{opcao ? <>Em <b className="text-white">{opcao.n}× de {brl(opcao.parcelaCent)}</b>{opcao.semJuros ? " sem juros" : ` · total ${brl(opcao.totalCent)}`}</> : "Em quantas vezes?"}</span>
+        <ChevronDown className={cn("h-4 w-4 transition", aberto && "rotate-180")} />
+      </button>
+      {aberto && (
+        <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+          {cartao.opcoes.map((o) => (
+            <button key={o.n} type="button" onClick={() => { setN(o.n); setAberto(false); }}
+              className={cn("flex w-full items-center justify-between rounded-2xl px-4 py-3 text-sm ring-1 transition", n === o.n ? "bg-white/10 ring-white/40" : "bg-white/[.03] ring-white/10 hover:bg-white/[.07]")}>
+              <span><b>{o.n}×</b> {brl(o.parcelaCent)}</span>
+              {o.semJuros ? <span className="rounded-full px-2 py-0.5 text-[11px] font-bold text-[#111]" style={{ background: cor }}>sem juros</span> : <span className="text-xs text-white/50">total {brl(o.totalCent)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {opcao && <div ref={caixa} className="rounded-2xl bg-white/[.03] p-1" />}
+      {msg && <p className={cn("rounded-xl p-3 text-sm", msg.tom === "erro" ? "bg-red-500/15 text-red-200" : "bg-white/5 text-white/80")}>{msg.texto}</p>}
+    </div>
+  );
+}
+
+function Cronograma({ cobrancas, cor }: { cobrancas: VisaoPP["cobrancas"]; cor: string }) {
+  return (
+    <ol className="space-y-1.5 border-t border-white/10 pt-4 text-sm">
+      {cobrancas.map((c) => (
+        <li key={c.codigo} className="flex items-center justify-between">
+          <span className="flex items-center gap-2 text-white/70">
+            <span className={cn("flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold", c.status === "pago" ? "text-[#111]" : "ring-1 ring-white/25")} style={c.status === "pago" ? { background: cor } : undefined}>{c.status === "pago" ? <Check className="h-3 w-3" /> : c.n}</span>
+            {c.meio_fixo === "cartao" ? "Cartão" : c.tipo === "entrada" ? "Entrada" : c.tipo === "unica" ? "Pagamento" : `Parcela ${c.n}`} · {dataBR(c.vencimento).slice(0, 5)}
+            {c.vencida && <span className="text-[11px] text-red-300">em atraso</span>}
+          </span>
+          <span className={cn(c.status === "pago" ? "text-white/50 line-through" : "text-white")}>{brl(c.centavos)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Aprovado({ nome }: { nome: string }) {
+  return (
+    <div className="py-6 text-center">
+      <style>{`@keyframes pp-ok{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}`}</style>
+      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-400 text-[#0E0E16]" style={{ animation: "pp-ok .7s cubic-bezier(.2,.8,.2,1)" }}><Check className="h-10 w-10" strokeWidth={3} /></div>
+      <p className="mt-5 text-2xl font-bold">Pagamento aprovado</p>
+      <p className="mt-1 text-sm text-white/70">Obrigado, {nome.split(" ")[0]}! Bem-vindo(a) à Place2u. 🚀</p>
+    </div>
+  );
+}

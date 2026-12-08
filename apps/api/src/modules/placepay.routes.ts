@@ -1,0 +1,204 @@
+/**
+ * PlacePay — rotas.
+ *  Painel (/api/placepay): config (gestor), simular/criar pedido (vendedor), mostrar na sala, reenviar WhatsApp, "Recebi", banco de imagens.
+ *  Público (/api/public/placepay): o checkout pelo token, "já paguei", pagar no cartão e o webhook do Mercado Pago.
+ */
+import { Hono } from "hono";
+import { z } from "zod";
+import { placepay as PP, todaySP } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { AppError, body, forbidden, notFound } from "../lib/http.ts";
+import { requireAdmin, type Viewer } from "../lib/auth.ts";
+import { audit } from "../lib/audit.ts";
+import { rateLimit } from "../lib/ratelimit.ts";
+import { salvarArquivo } from "./tarefas-mfit.routes.ts";
+import {
+  cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, pixMPPronto, planoDe,
+  salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, type NovoPedido,
+} from "./placepay.service.ts";
+
+type Row = Record<string, any>;
+export const placepayRoutes = new Hono();
+const equipe = (v: Viewer) => { if (!v || v.papel === "cliente" || v.papel === "marketing") throw forbidden(); return v; };
+placepayRoutes.use("*", async (c, next) => { equipe(c.get("viewer")); await next(); });
+
+/* ───────── configuração ───────── */
+
+placepayRoutes.get("/config", async (c) => {
+  const v = c.get("viewer"); const cfg = await configPP();
+  return c.json({
+    vendas: { produtos: cfg.produtos, cartao: cfg.cartao, cartao_disponivel: cartaoPronto(cfg), pix_mp_disponivel: pixMPPronto(cfg), pix_chave_ok: !!cfg.pix, confirmacao_padrao: cfg.confirmacao_padrao, formas: PP.FORMAS.map((f) => ({ id: f, rotulo: PP.FORMA_ROTULO[f] })), categorias: [...PP.CATEGORIAS.map((x) => ({ k: x.k, rotulo: x.rotulo })), { k: "geral", rotulo: "Geral" }] },
+    admin: v.isAdmin ? visaoConfig(cfg) : null,
+  });
+});
+const admin = async (c: any, next: () => Promise<void>) => { requireAdmin(c.get("viewer")); await next(); };
+
+placepayRoutes.put("/config/pix", admin, async (c) => {
+  const b = await body(c, z.object({ chave: z.string().trim().min(5).max(120), tipo: z.enum(["cnpj", "cpf", "email", "telefone", "aleatoria"]), nome: z.string().trim().min(2).max(60), cidade: z.string().trim().min(2).max(40) }));
+  if (b.tipo === "cnpj" && b.chave.replace(/\D/g, "").length !== 14) throw new AppError(422, "CNPJ precisa ter 14 dígitos.");
+  await salvarConfigPP({ pix: b });
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.pix", acao: "editar", depois: { tipo: b.tipo, final: b.chave.slice(-4) } });
+  return c.json({ ok: true });
+});
+placepayRoutes.put("/config/mp", admin, async (c) => {
+  const b = await body(c, z.object({ access_token: z.string().trim().regex(/^(APP_USR|TEST)-/, "O Access Token começa com APP_USR- (produção) ou TEST-.").max(300), public_key: z.string().trim().regex(/^(APP_USR|TEST)-/, "A Public Key começa com APP_USR- ou TEST-.").max(200) }));
+  const erro = await testarMP(b.access_token);
+  if (erro) throw new AppError(422, erro);
+  const atual = (await configPP()).mp;
+  await salvarConfigPP({ mp: { pix_ativo: true, cartao_ativo: true, webhook_secret: null, email_padrao: null, ...(atual ?? {}), access_token: b.access_token, public_key: b.public_key } });
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.mp", acao: "editar", depois: { final: b.access_token.slice(-4) } });
+  return c.json({ ok: true });
+});
+placepayRoutes.patch("/config/mp", admin, async (c) => {
+  const b = await body(c, z.object({ pix_ativo: z.boolean().optional(), cartao_ativo: z.boolean().optional(), webhook_secret: z.string().trim().max(200).nullable().optional(), email_padrao: z.string().trim().email().nullable().optional().or(z.literal("").transform(() => null)) }));
+  const atual = (await configPP()).mp;
+  if (!atual) throw new AppError(409, "Cole primeiro o Access Token e a Public Key.");
+  await salvarConfigPP({ mp: { ...atual, ...Object.fromEntries(Object.entries(b).filter(([, x]) => x !== undefined)) } });
+  return c.json({ ok: true });
+});
+placepayRoutes.delete("/config/mp", admin, async (c) => { await salvarConfigPP({ mp: null }); return c.json({ ok: true }); });
+placepayRoutes.put("/config/cartao", admin, async (c) => {
+  const b = await body(c, z.object({ max_parcelas: z.number().int().min(1).max(12), juros_mes_pct: z.number().min(0).max(15), opcoes_sem_juros: z.array(z.number().int().min(1).max(12)).max(12), padrao_sem_juros: z.number().int().min(1).max(12) }));
+  const cfg = PP.normalizarConfigCartao(b);
+  await salvarConfigPP({ cartao: cfg });
+  return c.json({ ok: true, cartao: cfg });
+});
+placepayRoutes.put("/config/geral", admin, async (c) => {
+  const b = await body(c, z.object({
+    confirmacao_padrao: z.enum(["manual", "mercadopago"]),
+    produtos: z.array(z.object({ id: z.string().trim().min(1).max(40), nome: z.string().trim().min(1).max(60), preco_centavos: z.number().int().positive().nullable() })).min(1).max(20),
+  }));
+  await salvarConfigPP(b);
+  return c.json({ ok: true });
+});
+
+/* ───────── vender ───────── */
+
+const pedidoSchema = z.object({
+  produto: z.string().trim().min(1).max(80), descricao: z.string().trim().max(300).nullable().optional(),
+  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente"]),
+  confirmacao: z.enum(["manual", "mercadopago"]).optional(), aceita_cartao: z.boolean().optional(), cartao_sem_juros_ate: z.number().int().min(1).max(12).optional(),
+  pix_centavos: z.number().int().nullable().optional(), data_limite: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  meses: z.number().int().min(2).max(36).nullable().optional(), primeiro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  nome: z.string().trim().min(2, "Nome do cliente.").max(120), telefone: z.string().trim().max(30).nullable().optional(), email: z.string().trim().email("E-mail inválido.").nullable().optional().or(z.literal("").transform(() => null)),
+  documento: z.string().trim().max(20).nullable().optional(), canais: z.array(z.string().max(5)).max(4).optional(), categoria: z.string().max(30).nullable().optional(),
+  cliente_id: z.string().uuid().nullable().optional(), evento_id: z.string().uuid().nullable().optional(),
+});
+
+placepayRoutes.post("/simular", async (c) => {
+  // a prévia não depende dos dados do cliente (o vendedor pode ainda não ter preenchido)
+  const b = await body(c, pedidoSchema.omit({ nome: true, email: true, telefone: true, documento: true, cliente_id: true, evento_id: true }));
+  const cfg = await configPP();
+  const parcelas = planoDe({ ...b, nome: "-" } as NovoPedido);
+  const regras = PP.regrasCartaoDoPedido(cfg.cartao, b.cartao_sem_juros_ate);
+  return c.json({ parcelas, cartao: PP.tabelaCartao(parcelas[0]?.forma === "cartao" ? parcelas[0].centavos : parcelas.find((p) => p.forma === "cartao")?.centavos ?? parcelas[0].centavos, regras), sem_juros_ate: regras.semJurosAte, tema: PP.temaDosCanais(b.canais) });
+});
+
+placepayRoutes.post("/pedidos", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, pedidoSchema.extend({ mostrar: z.boolean().default(false), whatsapp: z.boolean().default(true) }));
+  const { mostrar, whatsapp, ...dados } = b;
+  const ped = await criarPedido(dados as NovoPedido, { userId: v.userId, especialistaId: v.especialistaId });
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: ped.id, acao: "criar", depois: { codigo: ped.codigo, total: ped.total_centavos, forma: ped.forma } });
+  const sala = mostrar && ped.evento_id ? await mostrarNaSala(ped.id, true).catch((e) => ({ erro: (e as Error).message })) : null;
+  const whats = whatsapp ? await enviarLinkWhats(ped.id) : null;
+  return c.json({ id: ped.id, codigo: ped.codigo, token: ped.token, link: linkPedido(ped.token), sala, whatsapp: whats });
+});
+
+async function pedidoComCobrancas(where: { id?: string; evento?: string }) {
+  const peds = where.id ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${where.id}`
+    : where.evento ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE evento_id = ${where.evento} ORDER BY criado_em DESC`
+    : await sql<Row[]>`SELECT * FROM pp_pedidos ORDER BY criado_em DESC LIMIT 200`;
+  if (!peds.length) return [];
+  const cobs = await sql<Row[]>`SELECT id, pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento, status, pago_em, pago_centavos, meio, parcelas_cartao, informado_em FROM pp_cobrancas WHERE pedido_id IN ${sql(peds.map((p) => p.id))} ORDER BY n`;
+  const hoje = todaySP();
+  return peds.map(({ token, ...p }) => ({ ...p, link: linkPedido(token), cobrancas: cobs.filter((x) => x.pedido_id === p.id).map((x) => ({ ...x, vencida: x.status === "pendente" && x.vencimento < hoje })) }));
+}
+placepayRoutes.get("/pedidos", async (c) => c.json({ itens: await pedidoComCobrancas({ evento: c.req.query("evento_id") || undefined }) }));
+placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id") }); if (!p) throw notFound(); return c.json(p); });
+
+async function podeMexer(v: Viewer, pedidoId: string) {
+  const [p] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${pedidoId}`;
+  if (!p) throw notFound();
+  if (!(v.isAdmin || v.papel === "head" || p.criado_por === v.userId || (v.especialistaId && p.vendedor_id === v.especialistaId))) throw forbidden("Só o vendedor do pedido ou a gestão.");
+  return p;
+}
+placepayRoutes.post("/pedidos/:id/mostrar", async (c) => {
+  await podeMexer(c.get("viewer"), c.req.param("id"));
+  const b = await body(c, z.object({ abrir: z.boolean() }));
+  return c.json(await mostrarNaSala(c.req.param("id"), b.abrir));
+});
+placepayRoutes.post("/pedidos/:id/whatsapp", async (c) => { await podeMexer(c.get("viewer"), c.req.param("id")); return c.json(await enviarLinkWhats(c.req.param("id"))); });
+placepayRoutes.post("/pedidos/:id/cancelar", async (c) => {
+  const v = c.get("viewer"); await podeMexer(v, c.req.param("id"));
+  await sql.begin(async (tx) => {
+    await tx`UPDATE pp_pedidos SET status = 'cancelado', atualizado_em = now() WHERE id = ${c.req.param("id")} AND status <> 'pago'`;
+    await tx`UPDATE pp_cobrancas SET status = 'cancelado' WHERE pedido_id = ${c.req.param("id")} AND status IN ('pendente','em_analise')`;
+    await tx`UPDATE pp_regua SET status = 'cancelado' WHERE status = 'agendado' AND cobranca_id IN (SELECT id FROM pp_cobrancas WHERE pedido_id = ${c.req.param("id")})`;
+  });
+  await mostrarNaSala(c.req.param("id"), false).catch(() => null);
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: c.req.param("id"), acao: "cancelar" });
+  return c.json({ ok: true });
+});
+/** "Recebi": o vendedor viu o Pix cair no banco (Pix na chave CNPJ). Também serve para o Pix automático que demorou. */
+placepayRoutes.post("/cobrancas/:id/recebi", async (c) => {
+  const v = c.get("viewer");
+  const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE id = ${c.req.param("id")}`;
+  if (!cob) throw notFound();
+  await podeMexer(v, cob.pedido_id);
+  const r = await marcarPago(cob.id, { meio: cob.mp_id ? "pix_mp" : "pix_chave", por: v.userId });
+  await audit(sql, { userId: v.userId, entidade: "pp_cobranca", entidadeId: cob.id, acao: "baixa_manual", depois: { codigo: cob.codigo, centavos: cob.centavos } });
+  return c.json({ ok: true, ja: r.ja });
+});
+placepayRoutes.post("/cobrancas/:id/consultar", async (c) => {
+  const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE id = ${c.req.param("id")}`;
+  if (!cob) throw notFound();
+  return c.json((await consultarMP(await configPP(), cob)) ?? { status: "sem_mercado_pago" });
+});
+
+/** Dados do cliente da reunião para pré-preencher o pedido (nome, WhatsApp, canais do contrato, categoria pelo nicho). */
+placepayRoutes.get("/contexto/:eventoId", async (c) => {
+  const [ev] = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.contrato_id, ev.titulo, ev.participantes, cl.nome, cl.empresa, cl.email, cl.telefone, cl.cnpj, cl.nicho
+    FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id WHERE ev.id = ${c.req.param("eventoId")}`;
+  if (!ev) throw notFound();
+  const [ct] = ev.cliente_id ? await sql<{ canais: string[] }[]>`SELECT canais FROM contratos WHERE (${ev.contrato_id}::uuid IS NOT NULL AND id = ${ev.contrato_id}) OR (${ev.contrato_id}::uuid IS NULL AND cliente_id = ${ev.cliente_id}) ORDER BY criado_em DESC LIMIT 1` : [];
+  return c.json({ cliente_id: ev.cliente_id, nome: ev.empresa || ev.nome || "", email: ev.email ?? "", telefone: ev.telefone ?? "", documento: ev.cnpj ?? "", canais: ct?.canais ?? [], categoria: PP.categoriaDoNicho(ev.nicho), nicho: ev.nicho ?? null,
+    pedidos: await pedidoComCobrancas({ evento: ev.id }) });
+});
+
+/* ───────── banco de imagens ───────── */
+
+placepayRoutes.get("/imagens", async (c) => c.json({ itens: await sql`SELECT id, categoria, arquivo, titulo FROM pp_imagens ORDER BY categoria, criado_em DESC` }));
+placepayRoutes.post("/imagens", admin, async (c) => {
+  const form = await c.req.formData().catch(() => { throw new AppError(400, "Envie como multipart/form-data."); });
+  const categoria = String(form.get("categoria") ?? "geral");
+  if (![...PP.CATEGORIAS.map((x) => x.k), "geral"].includes(categoria)) throw new AppError(422, "Categoria inválida.");
+  const f = form.get("arquivo");
+  if (!(f instanceof File) || !f.type.startsWith("image/")) throw new AppError(422, "Envie uma imagem (jpg, png ou webp).");
+  const r = await salvarArquivo(f, "placepay", categoria);
+  const [img] = await sql<Row[]>`INSERT INTO pp_imagens (categoria, arquivo, titulo) VALUES (${categoria}, ${r.url}, ${String(form.get("titulo") ?? "").slice(0, 80) || null}) RETURNING id, categoria, arquivo, titulo`;
+  return c.json(img);
+});
+placepayRoutes.delete("/imagens/:id", admin, async (c) => { await sql`DELETE FROM pp_imagens WHERE id = ${c.req.param("id")}`; return c.json({ ok: true }); });
+
+/* ───────── público ───────── */
+
+export const placepayPublicRoutes = new Hono();
+placepayPublicRoutes.get("/placepay/p/:token", rateLimit("pp-ver", 240, 60_000), async (c) => c.json(await visaoPublica(c.req.param("token"))));
+placepayPublicRoutes.post("/placepay/p/:token/ja-paguei", rateLimit("pp-ja", 20, 60_000), async (c) => {
+  const b = await body(c, z.object({ codigo: z.string().max(20) }));
+  return c.json(await informarPago(c.req.param("token"), b.codigo));
+});
+placepayPublicRoutes.post("/placepay/p/:token/cartao", rateLimit("pp-cartao", 10, 10 * 60_000), async (c) => {
+  const b = await body(c, z.object({ codigo: z.string().max(20), n: z.number().int().min(1).max(12), card_token: z.string().min(8).max(200), payment_method_id: z.string().max(40),
+    issuer_id: z.union([z.string(), z.number()]).nullable().optional(), email: z.string().email("E-mail inválido."), doc_tipo: z.string().max(10).nullable().optional(), doc_numero: z.string().max(20).nullable().optional() }));
+  return c.json(await pagarNoCartao(c.req.param("token"), b));
+});
+placepayPublicRoutes.get("/placepay/webhook/mercadopago", (c) => c.json({ ok: true }));
+placepayPublicRoutes.post("/placepay/webhook/mercadopago", rateLimit("pp-webhook", 600, 60_000), async (c) => {
+  const corpo = (await c.req.json().catch(() => ({}))) as Row;
+  const dataId = String(c.req.query("data.id") ?? corpo?.data?.id ?? c.req.query("id") ?? "") || null;
+  const tipo = c.req.query("type") ?? corpo?.type ?? c.req.query("topic") ?? corpo?.topic;
+  if (tipo && tipo !== "payment") return c.json({ ok: true, ignorado: true });
+  return c.json(await webhookMP({ dataId, xSignature: c.req.header("x-signature") ?? null, xRequestId: c.req.header("x-request-id") ?? null }));
+});

@@ -1,0 +1,197 @@
+/**
+ * PlacePay (/placepay): pedidos e cobranças, nova venda fora da reunião, configuração (gestor) e banco de imagens dos losangos.
+ */
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Trash2, Upload } from "lucide-react";
+import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
+import { Badge, Button, Field, Input, PageHeader, Select, Spinner, Switch, Tabs } from "@/components/ui";
+import { CartaoPedido, VenderPlacePay, type PedidoPP } from "@/components/placepay/VenderPlacePay";
+import { brl } from "@/components/placepay/Checkout";
+
+type Aba = "pedidos" | "vender" | "config" | "imagens";
+
+export default function PlacePayPage() {
+  const me = useMe().data;
+  const [sp, setSp] = useSearchParams();
+  const aba = (sp.get("aba") as Aba) || "pedidos";
+  const itens: { value: Aba; label: string }[] = [{ value: "pedidos", label: "Pedidos" }, { value: "vender", label: "Nova venda" }, ...(me?.isAdmin ? [{ value: "config" as const, label: "Configurações" }, { value: "imagens" as const, label: "Banco de imagens" }] : [])];
+  return (
+    <div className="page py-6">
+      <PageHeader title={<>Place<span className="text-brand-600">Pay</span></>} subtitle="Pix na chave CNPJ ou automático, cartão com juros sob controle, PlayParcela e mensal — com cobrança automática pelo WhatsApp." />
+      <Tabs value={aba} onChange={(v) => setSp({ aba: v })} items={itens} className="mb-5" />
+      {aba === "pedidos" && <Pedidos />}
+      {aba === "vender" && <div className="card max-w-xl p-5"><VenderPlacePay /></div>}
+      {aba === "config" && <Config />}
+      {aba === "imagens" && <Imagens />}
+    </div>
+  );
+}
+
+function Pedidos() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["pp-pedidos"], queryFn: () => api.get<{ itens: PedidoPP[] }>("/api/placepay/pedidos"), refetchInterval: 10_000 });
+  if (!q.data) return <Spinner />;
+  const it = q.data.itens;
+  const soma = (s: string[]) => it.filter((p) => s.includes(p.status)).flatMap((p) => p.cobrancas).filter((c) => c.status === "pago").reduce((t, c) => t + c.centavos, 0);
+  const aReceber = it.filter((p) => p.status !== "cancelado").flatMap((p) => p.cobrancas).filter((c) => c.status === "pendente" || c.status === "em_analise").reduce((t, c) => t + c.centavos, 0);
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="card p-4"><p className="text-xs text-ink-muted">Recebido</p><p className="text-2xl font-bold">{brl(soma(["pago", "parcial"]))}</p></div>
+        <div className="card p-4"><p className="text-xs text-ink-muted">A receber</p><p className="text-2xl font-bold">{brl(aReceber)}</p></div>
+        <div className="card p-4"><p className="text-xs text-ink-muted">Pedidos</p><p className="text-2xl font-bold">{it.length}</p></div>
+      </div>
+      {!it.length ? <p className="text-sm text-ink-muted">Nenhum pedido ainda. Crie na reunião (lateral da sala) ou em “Nova venda”.</p>
+        : <div className="grid gap-3 lg:grid-cols-2">{it.map((p) => <CartaoPedido key={p.id} p={p} onMudou={() => qc.invalidateQueries({ queryKey: ["pp-pedidos"] })} />)}</div>}
+    </div>
+  );
+}
+
+interface CfgAdmin {
+  pix: { chave: string; tipo: string; nome: string; cidade: string } | null;
+  mp: { public_key: string; final: string; teste: boolean; webhook: boolean; pix_ativo: boolean; cartao_ativo: boolean; email_padrao: string | null } | null;
+  cartao: { max_parcelas: number; juros_mes_pct: number; opcoes_sem_juros: number[]; padrao_sem_juros: number };
+  produtos: { id: string; nome: string; preco_centavos: number | null }[]; confirmacao_padrao: "manual" | "mercadopago"; webhook_url: string;
+}
+
+function Config() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["pp-config"], queryFn: () => api.get<{ admin: CfgAdmin }>("/api/placepay/config") });
+  const inval = () => { qc.invalidateQueries({ queryKey: ["pp-config"] }); };
+  const m = (url: string, metodo: "put" | "patch" | "del", msg: string) => ({ mutationFn: (b?: unknown) => (metodo === "del" ? api.del(url) : api[metodo](url, b)), onSuccess: () => { toast.success(msg); inval(); }, onError: (e: unknown) => toast.error((e as Error).message) });
+  const sPix = useMutation(m("/api/placepay/config/pix", "put", "Chave Pix salva."));
+  const sMP = useMutation(m("/api/placepay/config/mp", "put", "Mercado Pago conectado e testado."));
+  const pMP = useMutation(m("/api/placepay/config/mp", "patch", "Salvo."));
+  const dMP = useMutation(m("/api/placepay/config/mp", "del", "Mercado Pago desconectado."));
+  const sCartao = useMutation(m("/api/placepay/config/cartao", "put", "Regras do cartão salvas. Já valem na próxima oferta."));
+  const sGeral = useMutation(m("/api/placepay/config/geral", "put", "Salvo."));
+
+  const c = q.data?.admin;
+  const [pix, setPix] = useState({ chave: "", tipo: "cnpj", nome: "", cidade: "" });
+  const [mp, setMp] = useState({ access_token: "", public_key: "" });
+  const [cartao, setCartao] = useState({ max_parcelas: 12, juros_mes_pct: "2,99", opcoes: [1, 4, 7, 10], padrao: 1 });
+  const [produtos, setProdutos] = useState<{ id: string; nome: string; preco: string }[]>([]);
+  const [webhook, setWebhook] = useState(""); const [emailPadrao, setEmailPadrao] = useState("");
+  useEffect(() => {
+    if (!c) return;
+    if (c.pix) setPix(c.pix);
+    setCartao({ max_parcelas: c.cartao.max_parcelas, juros_mes_pct: String(c.cartao.juros_mes_pct).replace(".", ","), opcoes: c.cartao.opcoes_sem_juros, padrao: c.cartao.padrao_sem_juros });
+    setProdutos(c.produtos.map((p) => ({ id: p.id, nome: p.nome, preco: p.preco_centavos ? String(p.preco_centavos / 100).replace(".", ",") : "" })));
+    setEmailPadrao(c.mp?.email_padrao ?? "");
+  }, [c]);
+  if (!c) return <Spinner />;
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">1 · Pix na chave da Place2u</h2>
+        <p className="text-sm text-ink-muted">O QR Code sai com o valor e o código da cobrança (aparece no seu extrato). Quando o Pix cair, o vendedor clica em <b>Recebi</b> e a tela do cliente vira “aprovado”.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Tipo"><Select value={pix.tipo} onChange={(e) => setPix({ ...pix, tipo: e.target.value })}><option value="cnpj">CNPJ</option><option value="email">E-mail</option><option value="telefone">Telefone</option><option value="aleatoria">Aleatória</option><option value="cpf">CPF</option></Select></Field>
+          <Field label="Chave"><Input value={pix.chave} onChange={(e) => setPix({ ...pix, chave: e.target.value })} placeholder="00.000.000/0001-00" /></Field>
+          <Field label="Nome do recebedor (como no banco)"><Input value={pix.nome} onChange={(e) => setPix({ ...pix, nome: e.target.value })} placeholder="PLACE2U LTDA" /></Field>
+          <Field label="Cidade"><Input value={pix.cidade} onChange={(e) => setPix({ ...pix, cidade: e.target.value })} placeholder="São Paulo" /></Field>
+        </div>
+        <Button loading={sPix.isPending} onClick={() => sPix.mutate(pix)}>Salvar chave Pix</Button>
+      </section>
+
+      <section className="card space-y-4 p-5">
+        <div className="flex items-center gap-2"><h2 className="text-lg font-semibold">2 · Mercado Pago</h2>{c.mp ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">conectado …{c.mp.final}{c.mp.teste ? " · teste" : ""}</Badge> : <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">não conectado</Badge>}</div>
+        <p className="text-sm text-ink-muted">Para o <b>cartão</b> e para o <b>Pix automático</b> (confirma sozinho). Pegue em mercadopago.com.br/developers › Suas integrações › Credenciais de produção.</p>
+        <div className="grid gap-3">
+          <Field label="Access Token"><Input type="password" autoComplete="off" value={mp.access_token} onChange={(e) => setMp({ ...mp, access_token: e.target.value })} placeholder="APP_USR-…" /></Field>
+          <Field label="Public Key"><Input value={mp.public_key} onChange={(e) => setMp({ ...mp, public_key: e.target.value })} placeholder={c.mp?.public_key || "APP_USR-…"} /></Field>
+        </div>
+        <div className="flex gap-2"><Button loading={sMP.isPending} disabled={!mp.access_token || !mp.public_key} onClick={() => sMP.mutate(mp)}>Testar e salvar</Button>{c.mp && <Button variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar o Mercado Pago? Cartão e Pix automático param.")) dMP.mutate(undefined); }}>Desconectar</Button>}</div>
+        {c.mp && (
+          <div className="space-y-3 border-t border-line pt-3">
+            <Switch checked={c.mp.cartao_ativo} onChange={(v) => pMP.mutate({ cartao_ativo: v })} label="Cartão de crédito habilitado para os vendedores" />
+            <Switch checked={c.mp.pix_ativo} onChange={(v) => pMP.mutate({ pix_ativo: v })} label="Pix automático (Mercado Pago) habilitado para os vendedores" description="O vendedor escolhe, na oferta, entre a chave CNPJ (ele confirma) e o automático (o Mercado Pago confirma; ~0,99% de taxa)." />
+            <Field label="Confirmação do Pix que já vem marcada"><Select value={c.confirmacao_padrao} onChange={(e) => sGeral.mutate({ confirmacao_padrao: e.target.value, produtos: c.produtos })}><option value="manual">Chave CNPJ · o vendedor confirma</option><option value="mercadopago">Mercado Pago · automática</option></Select></Field>
+            <Field label="E-mail padrão do pagador (Pix automático sem e-mail do cliente)"><div className="flex gap-2"><Input type="email" value={emailPadrao} onChange={(e) => setEmailPadrao(e.target.value)} placeholder="financeiro@place2u.com.br" /><Button variant="outline" onClick={() => pMP.mutate({ email_padrao: emailPadrao || null })}>Salvar</Button></div></Field>
+            <Field label="Webhook (Mercado Pago › Suas integrações › Webhooks › evento Pagamentos)" hint={<>Cole esta URL lá e depois a <b>assinatura secreta</b> aqui. {c.mp.webhook ? "Assinatura configurada ✓" : "Sem assinatura, o sistema confere cada aviso direto na API (funciona, mas configure)."}</>}>
+              <Input readOnly value={c.webhook_url} onFocus={(e) => e.currentTarget.select()} />
+              <div className="mt-2 flex gap-2"><Input type="password" value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="assinatura secreta" /><Button variant="outline" disabled={!webhook} onClick={() => { pMP.mutate({ webhook_secret: webhook }); setWebhook(""); }}>Salvar</Button></div>
+            </Field>
+            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">No Mercado Pago, deixe o <b>parcelamento por conta do vendedor</b> (sem juros para o comprador). O PlacePay já cobra os juros que você define abaixo; se o Mercado Pago também cobrar, o cliente paga juros duas vezes.</p>
+          </div>
+        )}
+      </section>
+
+      <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">3 · Cartão: juros que a Place2u assume</h2>
+        <p className="text-sm text-ink-muted">Marque as opções que o vendedor pode oferecer na reunião (“a Place2u assume os juros até N×”). Acima do escolhido, o cliente paga os juros abaixo.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Parcelas no máximo"><Select value={cartao.max_parcelas} onChange={(e) => setCartao({ ...cartao, max_parcelas: Number(e.target.value) })}>{Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}×</option>)}</Select></Field>
+          <Field label="Juros do cliente (% ao mês)"><Input inputMode="decimal" value={cartao.juros_mes_pct} onChange={(e) => setCartao({ ...cartao, juros_mes_pct: e.target.value })} /></Field>
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-semibold text-ink-muted">Opções liberadas para o vendedor (sem juros até…)</p>
+          <div className="flex flex-wrap gap-1.5">{Array.from({ length: cartao.max_parcelas }, (_, i) => i + 1).map((n) => {
+            const on = cartao.opcoes.includes(n);
+            return <button key={n} type="button" disabled={n === 1} onClick={() => setCartao({ ...cartao, opcoes: on ? cartao.opcoes.filter((x) => x !== n) : [...cartao.opcoes, n].sort((a, b) => a - b) })}
+              className={`h-9 w-12 rounded-xl text-sm font-semibold ring-1 transition ${on ? "bg-ink text-white ring-ink" : "bg-surface text-ink-muted ring-line hover:text-ink"}`}>{n}×</button>;
+          })}</div>
+        </div>
+        <Field label="Já vem marcada na oferta"><Select value={cartao.padrao} onChange={(e) => setCartao({ ...cartao, padrao: Number(e.target.value) })}>{cartao.opcoes.filter((n) => n <= cartao.max_parcelas).map((n) => <option key={n} value={n}>{n === 1 ? "só 1× sem juros" : `até ${n}× sem juros`}</option>)}</Select></Field>
+        <Button loading={sCartao.isPending} onClick={() => sCartao.mutate({ max_parcelas: cartao.max_parcelas, juros_mes_pct: Number(cartao.juros_mes_pct.replace(",", ".")) || 0, opcoes_sem_juros: cartao.opcoes, padrao_sem_juros: cartao.padrao })}>Salvar regras do cartão</Button>
+      </section>
+
+      <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">4 · Produtos da oferta</h2>
+        <p className="text-sm text-ink-muted">Aparecem como atalhos para o vendedor (o valor sugerido pode ser trocado na hora).</p>
+        {produtos.map((p, i) => (
+          <div key={i} className="flex gap-2">
+            <Input value={p.nome} onChange={(e) => setProdutos(produtos.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)))} placeholder="Nome" />
+            <Input className="w-40" inputMode="decimal" value={p.preco} onChange={(e) => setProdutos(produtos.map((x, j) => (j === i ? { ...x, preco: e.target.value } : x)))} placeholder="Valor (opcional)" />
+            <Button variant="ghost" onClick={() => setProdutos(produtos.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
+          </div>
+        ))}
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setProdutos([...produtos, { id: `p${Date.now()}`, nome: "", preco: "" }])}>+ Produto</Button>
+          <Button loading={sGeral.isPending} onClick={() => sGeral.mutate({ confirmacao_padrao: c.confirmacao_padrao, produtos: produtos.filter((p) => p.nome.trim()).map((p) => ({ id: p.id, nome: p.nome.trim(), preco_centavos: p.preco ? Math.round(Number(p.preco.replace(/\./g, "").replace(",", ".")) * 100) || null : null })) })}>Salvar produtos</Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Imagens() {
+  const qc = useQueryClient();
+  const cfg = useQuery({ queryKey: ["pp-config"], queryFn: () => api.get<{ vendas: { categorias: { k: string; rotulo: string }[] } }>("/api/placepay/config") });
+  const q = useQuery({ queryKey: ["pp-imagens"], queryFn: () => api.get<{ itens: { id: string; categoria: string; arquivo: string; titulo: string | null }[] }>("/api/placepay/imagens") });
+  const [cat, setCat] = useState("geral");
+  const subir = useMutation({
+    mutationFn: async (files: FileList) => { for (const f of Array.from(files)) { const fd = new FormData(); fd.append("arquivo", f); fd.append("categoria", cat); await api.post("/api/placepay/imagens", fd); } },
+    onSuccess: () => { toast.success("Imagens no banco. Já aparecem nos losangos."); qc.invalidateQueries({ queryKey: ["pp-imagens"] }); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const apagar = useMutation({ mutationFn: (id: string) => api.del(`/api/placepay/imagens/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["pp-imagens"] }) });
+  const cats = cfg.data?.vendas.categorias ?? [];
+  return (
+    <div className="space-y-5">
+      <div className="card flex flex-wrap items-end gap-3 p-5">
+        <Field label="Categoria"><Select value={cat} onChange={(e) => setCat(e.target.value)}>{cats.map((c) => <option key={c.k} value={c.k}>{c.rotulo}</option>)}</Select></Field>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-white">{subir.isPending ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />}Enviar fotos<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files?.length && subir.mutate(e.target.files)} /></label>
+        <p className="text-sm text-ink-muted">Fotos quadradas de produto, fundo limpo, ficam lindas no losango. A categoria vem do nicho do cliente; sem foto, entra um ícone elegante.</p>
+      </div>
+      {cats.map((c) => {
+        const im = (q.data?.itens ?? []).filter((i) => i.categoria === c.k);
+        return (
+          <div key={c.k}>
+            <h3 className="mb-2 text-sm font-semibold">{c.rotulo} <span className="font-normal text-ink-muted">· {im.length}</span></h3>
+            <div className="flex flex-wrap gap-3">{im.map((i) => (
+              <div key={i.id} className="group relative h-20 w-20 rotate-45 overflow-hidden rounded-[26%] ring-1 ring-line">
+                <img src={i.arquivo} alt="" className="h-[142%] w-[142%] max-w-none -translate-x-[15%] -translate-y-[15%] -rotate-45 object-cover" />
+                <button type="button" onClick={() => apagar.mutate(i.id)} className="absolute inset-0 hidden -rotate-45 items-center justify-center bg-black/50 text-white group-hover:flex"><Trash2 className="h-4 w-4" /></button>
+              </div>
+            ))}{!im.length && <p className="text-xs text-ink-muted">sem fotos (usa o ícone)</p>}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

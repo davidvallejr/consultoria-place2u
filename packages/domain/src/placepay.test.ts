@@ -107,3 +107,15 @@ describe("Pix copia-e-cola na chave CNPJ", () => {
     expect(crc16(c.slice(0, -4))).toBe(c.slice(-4));
   });
 });
+
+import { normalizarConfigCartao, regrasCartaoDoPedido } from "./placepay.ts";
+describe("configuração do cartão: juros que a Place2u assume", () => {
+  it("opções sempre incluem 1×, ficam até o máximo e ordenadas", () => {
+    expect(normalizarConfigCartao({ max_parcelas: 10, opcoes_sem_juros: [10, 7, 4, 12] }).opcoes_sem_juros).toEqual([1, 4, 7, 10]);
+  });
+  it("vendedor só escolhe opção liberada; senão vale o padrão", () => {
+    const cfg = normalizarConfigCartao({ opcoes_sem_juros: [4, 7], padrao_sem_juros: 4 });
+    expect(regrasCartaoDoPedido(cfg, 7).semJurosAte).toBe(7);
+    expect(regrasCartaoDoPedido(cfg, 10).semJurosAte).toBe(4);
+  });
+});

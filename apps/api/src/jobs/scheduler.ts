@@ -12,6 +12,7 @@ import { rodadaAvisos } from "../modules/avisos.service.ts";
 import { gerarRituais } from "../modules/rituais.service.ts";
 import { processarFila } from "../modules/automacao.service.ts";
 import { apagarVencidas } from "../modules/duvidas.service.ts";
+import { rodadaPlacePay } from "../modules/placepay.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
@@ -20,6 +21,7 @@ const JOBS: Job[] = [
   { name: "gravacoes", everyMs: 15 * 60_000, run: () => buscarGravacoes() }, // reunião passada → gravação/transcrição do Meet, ou "aguardando" (upload manual)
   { name: "automacoes", everyMs: 30_000, run: () => processarFila(30) }, // fila de envios (WhatsApp/Discord) das automações
   { name: "avisos", everyMs: 5 * 60_000, run: () => rodadaAvisos() }, // WhatsApp/Discord: lembretes 24 h e 1 h, gravação pendente, atrasos (9h), cota parada, job com erro
+  { name: "placepay", everyMs: 10 * 60_000, run: () => rodadaPlacePay() }, // PlacePay: régua de cobrança (lembrete, no dia, atraso) pelo WhatsApp, 9h–20h
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; await apagarVencidas(); } }, // + retenção das mensagens dos grupos (LGPD),
 ];

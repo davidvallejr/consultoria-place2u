@@ -14,6 +14,8 @@ const qc = new QueryClient({
 });
 
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
+const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
 const DuvidasPage = lazy(() => import("@/pages/DuvidasPage"));
@@ -67,6 +69,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="c/:token/curso/:id" element={<ClienteCursoPage />} />
             <Route path="meu/curso/:id" element={<ClienteCursoPage />} />
             <Route path="sala/:codigo" element={<SalaPage />} />
+            <Route path="pp/:token" element={<PlacePayCheckoutPage />} />
             <Route path="assinar/:token" element={<AssinarContratoPage />} />
             <Route path="verificar/:codigo" element={<VerificarDocumentoPage />} />
             <Route path="certificado/:codigo" element={<CertificadoPage />} />
@@ -86,6 +89,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="dinamica" element={<DinamicaPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="ia" element={<IaPage />} />
+              <Route path="placepay" element={<PlacePayPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />

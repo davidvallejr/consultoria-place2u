@@ -4,7 +4,7 @@
  * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
-import { Store, Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import { plataforma as P } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -31,6 +31,7 @@ export const GRUPOS: Grupo[] = [
   ] },
   { id: "clientes", label: "Clientes", icon: Users, abas: [
     { to: "/contratos", label: "Contratos", icon: FileSignature, ve: naoMkt, busca: "cota do mês link do cliente consultoria assessoria" },
+    { to: "/placepay", label: "PlacePay", icon: Wallet, ve: naoMkt, busca: "pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
     { to: "/clientes", label: "Clientes", icon: Users, ve: gestao, busca: "cadastro empresa telefone notion" },
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
     { to: "/duvidas", label: "Dúvidas frequentes", icon: MessageCircleQuestion, ve: naoMkt, busca: "grupos whatsapp atendimento perguntas dos clientes ranking o que criar de aula", modulo: "duvidas" },

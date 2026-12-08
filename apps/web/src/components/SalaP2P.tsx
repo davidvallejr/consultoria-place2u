@@ -12,6 +12,7 @@ import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { LeituraExpressao } from "@/components/LeituraExpressao";
 import { medirVoz, salaAoVivo } from "@/lib/sala-ao-vivo";
+import { CheckoutPlacePay } from "@/components/placepay/Checkout";
 
 interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream }
 /** consente: o convidado autorizou a leitura automática (fala, voz e expressão) — sem isso, nada dele é analisado */
@@ -29,6 +30,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const localRef = useRef<MediaStream | null>(null);
   const telaRef = useRef<MediaStream | null>(null);
   const meuId = useRef<string>("");
+  // PlacePay: o vendedor abre o checkout na tela do cliente (por cima do vídeo); o cliente pode minimizar e voltar
+  const [checkout, setCheckout] = useState<string | null>(null);
+  const [minimizado, setMinimizado] = useState(false);
 
   useEffect(() => {
     let vivo = true;
@@ -50,6 +54,8 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         else if (m.t === "saiu") fecharPar(m.id);
         else if (m.t === "sinal") await aoSinal(m.de, m.dados);
         else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
+        else if (m.t === "placepay") { if (!equipe) { setCheckout(m.token ?? null); setMinimizado(false); } }
+        else if (m.t === "placepay-status") { if (equipe) toast[m.status === "em_analise" ? "message" : "success"](m.msg, { duration: 10_000 }); else if (m.status === "pago" || m.status === "parcial") setMinimizado(false); }
         else if (m.t === "consente") { const p = paresRef.current[m.id]; if (p) { p.consente = !!m.valor; atualizar(); } }
       };
       sock.onclose = () => { if (vivo) setErro("Conexão com a sala caiu. Recarregue a página."); };
@@ -118,6 +124,8 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
   return (
     <div className="relative flex h-full flex-col">
+      {checkout && !equipe && !minimizado && <div className="absolute inset-0 z-40 overflow-y-auto"><CheckoutPlacePay token={checkout} naCall onFechar={() => setMinimizado(true)} /></div>}
+      {checkout && !equipe && minimizado && <button type="button" onClick={() => setMinimizado(false)} className="absolute left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-full bg-white px-5 py-2 text-sm font-bold text-ink shadow-xl">💳 Seu pagamento está aberto · tocar para ver</button>}
       {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}
       <div className={cn("grid flex-1 gap-2 p-2", cols)}>
         <Tile stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />

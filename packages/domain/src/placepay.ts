@@ -1,23 +1,25 @@
 /**
  * PlacePay — o módulo de pagamento da Place2u (portado do VallePay do Litoral Reservas, regras puras).
  *
- * Formas:
- *  - pix          → Pix na chave CNPJ da Place2u (BR Code estático com valor e txid da cobrança). Sem gateway.
- *  - cartao       → Mercado Pago, até 12×; acima de 1× os juros do parcelamento são do cliente (tabela Price).
+ * Formas do pedido:
+ *  - avista       → uma cobrança; o cliente paga no Pix ou no cartão.
  *  - hibrido      → o vendedor divide: parte no Pix + parte no cartão.
  *  - playparcela  → (ex-Carnê Maré) entrada hoje + parcelas no Pix espaçadas até a data-limite. Elástico pelo prazo.
- *  - recorrente   → N parcelas mensais no Pix, mesmo dia do mês (o próprio PlacePay gera e cobra cada uma).
+ *  - recorrente   → N parcelas mensais, mesmo dia do mês (o próprio PlacePay gera e cobra cada uma).
  *  - racha        → INATIVO por enquanto (Rache o Pix fica só no Litoral).
+ * Meios: Pix na chave CNPJ (BR Code estático, baixa pelo botão "Recebi") ou Pix do Mercado Pago (confirma sozinho);
+ * cartão no Mercado Pago com a Place2u assumindo os juros até N× (configurável) e, acima disso, juros do cliente (Price).
  *
  * Régua de cobrança no estilo Asaas: aviso na criação, lembrete antes, no dia, e depois do vencimento até 30 dias.
  * Dinheiro sempre em centavos inteiros aqui dentro; o navegador nunca calcula valor — só mostra o que o servidor devolve.
  */
 import { addDaysIso } from "./dates.ts";
 
-export type Forma = "pix" | "cartao" | "hibrido" | "playparcela" | "recorrente";
-export const FORMAS_ATIVAS: Forma[] = ["pix", "cartao", "hibrido", "playparcela", "recorrente"];
+/** Forma do pedido. Em cada cobrança o cliente escolhe Pix ou cartão (se o vendedor liberou o cartão); no híbrido o vendedor fixa a divisão. */
+export type Forma = "avista" | "hibrido" | "playparcela" | "recorrente";
+export const FORMAS: Forma[] = ["avista", "hibrido", "playparcela", "recorrente"];
 export const FORMA_ROTULO: Record<Forma, string> = {
-  pix: "Pix à vista", cartao: "Cartão de crédito", hibrido: "Pix + cartão", playparcela: "PlayParcela (parcelado no Pix)", recorrente: "Mensal no Pix",
+  avista: "À vista (Pix ou cartão)", hibrido: "Pix + cartão", playparcela: "PlayParcela (no Pix até a data)", recorrente: "Mensal no Pix",
 };
 
 export interface Parcela { n: number; vencimento: string; centavos: number; tipo: "entrada" | "parcela" | "unica"; forma: "pix" | "cartao" }
@@ -245,4 +247,27 @@ export function pixCopiaECola(o: { chave: string; tipo?: string | null; nome: st
 export function codigoCobranca(rand: () => number = Math.random): string {
   const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   return "PP" + Array.from({ length: 8 }, () => a[Math.floor(rand() * a.length)]).join("");
+}
+
+/* ═══════════════ Configuração do cartão (Configurações › PlacePay) ═══════════════ */
+
+/**
+ * O gestor define: até quantas parcelas o cartão vai, a taxa de juros que o cliente paga acima do "sem juros",
+ * e as OPÇÕES de "a Place2u assume os juros até N×" que o vendedor pode oferecer na reunião (ex.: 1×, 4×, 7×, 10×).
+ */
+export interface ConfigCartao { max_parcelas: number; juros_mes_pct: number; opcoes_sem_juros: number[]; padrao_sem_juros: number }
+export const CONFIG_CARTAO_PADRAO: ConfigCartao = { max_parcelas: 12, juros_mes_pct: 2.99, opcoes_sem_juros: [1, 4, 7, 10], padrao_sem_juros: 1 };
+
+export function normalizarConfigCartao(c: Partial<ConfigCartao> | null | undefined): ConfigCartao {
+  const max = Math.max(1, Math.min(12, Math.floor(Number(c?.max_parcelas ?? CONFIG_CARTAO_PADRAO.max_parcelas)) || 12));
+  const juros = Math.max(0, Math.min(15, Number(c?.juros_mes_pct ?? CONFIG_CARTAO_PADRAO.juros_mes_pct) || 0));
+  const opcoes = [...new Set([1, ...(c?.opcoes_sem_juros ?? CONFIG_CARTAO_PADRAO.opcoes_sem_juros)].map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= max))].sort((a, b) => a - b);
+  const padrao = opcoes.includes(Number(c?.padrao_sem_juros)) ? Number(c?.padrao_sem_juros) : opcoes[0];
+  return { max_parcelas: max, juros_mes_pct: juros, opcoes_sem_juros: opcoes, padrao_sem_juros: padrao };
+}
+
+/** Regras do cartão de um pedido: o "sem juros até" que o vendedor escolheu precisa estar entre as opções liberadas. */
+export function regrasCartaoDoPedido(cfg: ConfigCartao, semJurosAte: number | null | undefined): RegrasCartao {
+  const sj = semJurosAte != null && cfg.opcoes_sem_juros.includes(semJurosAte) ? semJurosAte : cfg.padrao_sem_juros;
+  return { maxParcelas: cfg.max_parcelas, semJurosAte: sj, jurosMesPct: cfg.juros_mes_pct };
 }
