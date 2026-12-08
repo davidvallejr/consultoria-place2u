@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Copy, FileSignature, LineChart, Mail, Phone, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
+import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, CANAL_TONE, diaDe, hora, type Canal, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
 import { Avatar, Badge, Button, Card, Dialog, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
@@ -44,6 +45,9 @@ export default function ClientePage() {
   const me = useMe();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["ficha-cliente", id], queryFn: () => api.get<Ficha>(`/api/clientes/${id}/ficha`) });
+  // Merovíngio: a leitura do contrato ativo deste cliente (mesma consulta do assistente; marketing não vê)
+  const mv = useMerovingio(!!me.data && me.data.papel !== "marketing" && me.data.papel !== "cliente");
+  const leiturasMv = (mv.data?.leituras ?? []).filter((l) => l.cliente_id === id);
   const [aberto, setAberto] = useState<Evento | null>(null);
   const [tarefaAberta, setTarefaAberta] = useState<string | null>(null);
   const [escolherTreino, setEscolherTreino] = useState(false);
@@ -91,6 +95,13 @@ export default function ClientePage() {
         <Numero label="Última nota" valor={ultimo?.nota != null ? `${ultimo.nota}/10` : "—"} sub={ultimo ? `${CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal} · ${dayMonth(ultimo.registrado_em)}` : "sem diagnóstico"} />
       </div>
       </>}
+
+      {leiturasMv.length > 0 && (
+        <section className="mb-5">
+          <div className="mb-2 flex items-center gap-2"><MerovingioSVG size={28} /><h2 className="font-semibold">Leitura do Merovíngio</h2><span className="text-xs text-ink-muted">causalidade: o que está acontecendo, o que derrubaria a leitura e as jogadas em ordem</span></div>
+          <div className="grid gap-3 lg:grid-cols-2">{leiturasMv.map((l) => <CartaoLeitura key={l.contrato_id} l={l} />)}</div>
+        </section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">

@@ -169,7 +169,7 @@ export async function lerAoVivo(eventoId: string, texto: string): Promise<Leitur
   }
   const g = await guiaDaReuniao(eventoId);
   const leitura: LeituraAoVivo = ia ? { ...(await lerComIA(adaptar(SYSTEM_VIVO), `Cliente: ${ev?.empresa || ev?.cliente_nome || "?"} (${ev?.tipo ?? "reunião"})\nEntregáveis do contrato: ${JSON.stringify(ev?.entregaveis_padrao ?? [])}\n\nGuia da reunião:\n${guiaEmTexto(g)}`, texto, ia.chave)), origem: "ia" } : { ...T.lerAoVivoHeuristico(texto, { temas: g.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: g.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: g.cliente?.nivel, canais: g.cliente?.canais ?? [] }), origem: "heuristica" };
-  // fica no evento: o gestor vê no Início em tempo real e o Chico avisa quando esfria
+  // fica no evento: o gestor vê no Início em tempo real e o Merovíngio avisa quando esfria
   await sql`UPDATE eventos SET leitura_ao_vivo = ${sql.json(leitura as never)}, leitura_em = now() WHERE id = ${eventoId}`;
   const antes = (ev?.leitura_ao_vivo as Partial<Termometro> | null)?.leitura;
   if (leitura.leitura === "perdendo" && antes !== "perdendo") void avisar(`vivo-perdendo:${eventoId}:${new Date().toISOString().slice(0, 13)}`, `🚨 Agora: a reunião com ${ev?.empresa || ev?.cliente_nome || ev?.titulo} está esfriando (termômetro ${leitura.nota}/100). ${leitura.sugestao}`, { discord: true });

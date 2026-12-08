@@ -26,6 +26,7 @@ import { googleOAuthPublicRoutes, googleOAuthRoutes } from "./modules/google-oau
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
+import { merovingioRoutes } from "./modules/merovingio.routes.ts";
 import { tarefasMfitRoutes } from "./modules/tarefas-mfit.routes.ts";
 import { garantirTreinosPadrao, tarefaParaTreinoRoutes, treinosRoutes } from "./modules/treinos.routes.ts";
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
@@ -67,7 +68,7 @@ app.onError((e, c) => {
 });
 
 /** a consultoria deste endereço: nome, status e o que o plano libera (a tela de login e o menu usam) */
-app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = liberada(t) ? await sql<{ valor: { nome?: string; logo_url?: string | null; cor?: string } }[]>`SELECT valor FROM config WHERE chave = 'escola'` : []; const [a] = liberada(t) ? await sql<{ valor: { nome?: string } }[]>`SELECT valor FROM config WHERE chave = 'assistente'` : []; return c.json({ assistente: a?.valor?.nome || (ehCasa() ? "Chico" : "Assistente"), marca: { nome: e?.valor?.nome ?? t.nome, logo_url: e?.valor?.logo_url ?? null, cor: e?.valor?.cor ?? null }, slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, usos: t.usos, limites: t.limites, liberada: liberada(t) }); });
+app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = liberada(t) ? await sql<{ valor: { nome?: string; logo_url?: string | null; cor?: string } }[]>`SELECT valor FROM config WHERE chave = 'escola'` : []; const [a] = liberada(t) ? await sql<{ valor: { nome?: string } }[]>`SELECT valor FROM config WHERE chave = 'assistente'` : []; return c.json({ assistente: a?.valor?.nome || (ehCasa() ? "Merovíngio" : "Assistente"), marca: { nome: e?.valor?.nome ?? t.nome, logo_url: e?.valor?.logo_url ?? null, cor: e?.valor?.cor ?? null }, slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, usos: t.usos, limites: t.limites, liberada: liberada(t) }); });
 app.get("/api/health", async (c) => {
   await sql`SELECT 1`;
   return c.json({ ok: true });
@@ -99,7 +100,8 @@ panel.route("/contratos", contratosRoutes);
 panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
-panel.route("/hoje", hojeRoutes); // pendências do dia
+panel.route("/hoje", hojeRoutes);
+panel.route("/merovingio", merovingioRoutes); // o assistente: leitura de cada contrato + padrões da carteira (só leitura) // pendências do dia
 panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em mídia (MFIT)
 panel.route("/tarefas", tarefaParaTreinoRoutes);
 panel.route("/treinos", treinosRoutes); // biblioteca de treinos

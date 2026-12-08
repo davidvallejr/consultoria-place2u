@@ -1,4 +1,4 @@
-/** Pendências do dia (o que o "Chico" da agenda do Matheus apontava): reunião hoje → preparar, reunião sem transcrição, cliente sem contato, lição de casa atrasada, diagnóstico velho. */
+/** Pendências do dia (o que o assistente — hoje o Merovíngio — aponta): reunião hoje → preparar, reunião sem transcrição, cliente sem contato, lição de casa atrasada, diagnóstico velho. */
 import { Hono } from "hono";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";

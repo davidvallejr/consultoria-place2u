@@ -26,11 +26,14 @@
   .hatch { background-image: repeating-linear-gradient(-45deg, rgb(var(--c-ink) / .08) 0 6px, transparent 6px 12px); }
 }
 
-/* Chico, o macaco-prego (mascote vindo da agenda do Matheus) */
-@keyframes chico-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
-@keyframes chico-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
-.chico-eyes { transform-box: fill-box; transform-origin: center; animation: chico-blink 5s infinite; }
-.chico-btn { animation: chico-bob 3.2s ease-in-out infinite; }
+/* Merovíngio, o assistente: órbita girando, taça brindando, botão flutuando (nada se move com "reduzir movimento") */
+@keyframes merovingio-gira { to { transform: rotate(360deg); } }
+@keyframes merovingio-brinde { 0%, 88%, 100% { transform: rotate(0); } 93% { transform: rotate(-14deg); } }
+@keyframes merovingio-flutua { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+.merovingio-orbita { transform-box: fill-box; transform-origin: center; animation: merovingio-gira 24s linear infinite; }
+.merovingio-taca { transform-box: fill-box; transform-origin: 50% 100%; animation: merovingio-brinde 6s ease-in-out infinite; }
+.merovingio-btn { animation: merovingio-flutua 3.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .merovingio-orbita, .merovingio-taca, .merovingio-btn { animation: none; } }
 
 /* ── Área do cliente: a sensação de abrir a caixa. Papel frio, folha branca, tinta quase preta, um só acento (a cor da
    consultoria em --escola). Só as telas do cliente usam .area-cliente; o painel da equipe fica como está. */
