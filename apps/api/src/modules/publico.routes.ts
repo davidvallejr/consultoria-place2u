@@ -5,7 +5,7 @@
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { addDaysIso, diaSP, faseDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
+import { addDaysIso, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
@@ -83,6 +83,7 @@ app.get(p || "/", async (c) => {
   const { cliente, contrato: k } = await resolver(c);
   if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
   const mes = todaySP().slice(0, 7);
+  const [{ feitas }] = await sql<{ feitas: number }[]>`SELECT count(*)::int AS feitas FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status = 'realizado'`;
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
     WHERE ev.contrato_id = ${k.id} AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
@@ -94,7 +95,9 @@ app.get(p || "/", async (c) => {
   return c.json({
     diagnosticos, progresso: tarefas.length ? Math.round((100 * tarefas.filter((t) => t.status === "feita").length) / tarefas.length) : null,
     cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email },
-    contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor } },
+    contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor },
+      // o que o cliente contratou e o direito de reuniões no contrato inteiro
+      produtos: k.produtos ?? [], reunioes: { ...reunioesDoContrato(k as never), feitas: feitas } },
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
     planos, tarefas, hoje: todaySP(),

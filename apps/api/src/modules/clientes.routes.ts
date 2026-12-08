@@ -51,6 +51,11 @@ clientesRoutes.patch("/:id", async (c) => {
 });
 
 // ── contratos
+/** o cadastro do cliente reúne os produtos dos contratos dele (é o que a escola usa para liberar curso por produto) */
+async function sincronizarProdutos(clienteId: string) {
+  await sql`UPDATE clientes SET produtos = (SELECT coalesce(array_agg(DISTINCT p ORDER BY p), '{}') FROM contratos k, unnest(k.produtos) p WHERE k.cliente_id = ${clienteId} AND k.status <> 'cancelado')
+    WHERE id = ${clienteId} AND EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = ${clienteId} AND cardinality(k.produtos) > 0)`;
+}
 const contratoSchema = z.object({
   cliente_id: z.string().uuid(),
   especialista_id: z.string().uuid(),
@@ -62,6 +67,9 @@ const contratoSchema = z.object({
   entregaveis_padrao: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
   /** já marcar os encontros do período com o cliente convidado (padrão: sim na consultoria) */
   pre_agendar: z.boolean().optional(),
+  /** produtos contratados (ex.: Assessoria Performance Mercado Livre) e o total de reuniões do contrato (vazio = por mês × meses) */
+  produtos: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
+  reunioes_total: z.number().int().min(0).max(1000).nullable().optional(),
 }).refine((k) => k.fim >= k.inicio, "o fim precisa ser depois do início");
 
 const CONTRATO = sql`k.*, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, cl.token_publico, e.nome AS especialista_nome, e.cor AS especialista_cor,
@@ -91,15 +99,17 @@ contratosRoutes.post("/", async (c) => {
   });
   const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${b.cliente_id}`;
   const pre = (pre_agendar ?? b.tipo === "consultoria") ? await preAgendarEncontros(id, v.userId) : null;
+  await sincronizarProdutos(b.cliente_id);
   return c.json({ id, link: linkPublico(cl.token_publico), pre_agenda: pre }, 201);
 });
 
 contratosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
-  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional() }));
+  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
-  const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
+  const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id, cliente_id`;
   if (!r) throw notFound("Contrato não encontrado.");
+  if (b.produtos || b.status) await sincronizarProdutos(r.cliente_id);
   await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "editar", depois: b });
   return c.json({ ok: true });
 });

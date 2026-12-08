@@ -25,7 +25,7 @@ import { useMarketplace } from "@/lib/consultoria";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
-  contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string } } | null;
+  contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string }; produtos?: string[]; reunioes?: { por_mes: number; meses: number; total: number; feitas: number } } | null;
   mes: string; usadas_no_mes: number; hoje: string;
   reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
@@ -99,7 +99,20 @@ export default function ClientePublicoPage() {
               </div>
             )}
           </div>
-          {k && <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line px-7 py-4 text-sm text-ink-muted sm:px-12"><span>Reuniões em {mesNome}: <span className="text-ink">{d.usadas_no_mes} de {k.reunioes_por_mes}</span></span><span className={restantes ? "" : "text-amber-700"}>{restantes ? `Ainda pode marcar ${restantes}.` : "Cota do mês usada; o próximo mês abre dia 01."}</span></div>}
+          {k && (
+            <div className="grid gap-5 border-t border-line px-7 py-6 text-sm sm:grid-cols-[1fr_auto] sm:px-12">
+              <div>
+                <p className="text-ink-muted">O que você contratou</p>
+                {(k.produtos?.length ?? 0) > 0 ? <div className="mt-2 flex flex-wrap gap-2">{k.produtos!.map((p) => <span key={p} className="rounded-full bg-canvas px-3 py-1.5 font-medium">{p}</span>)}</div>
+                  : <p className="mt-1 font-medium">{cap(k.tipo)}</p>}
+              </div>
+              <div className="sm:text-right">
+                <p className="text-ink-muted">Suas reuniões</p>
+                <p className="mt-1 text-[15px]"><span className="font-semibold">{k.reunioes_por_mes} por mês</span>{k.reunioes ? <span className="text-ink-muted">, {k.reunioes.total} no contrato</span> : null}</p>
+                <p className="mt-0.5 text-ink-muted">{k.reunioes ? `${k.reunioes.feitas} de ${k.reunioes.total} feitas. ` : ""}{restantes ? `Em ${mesNome}, ainda pode marcar ${restantes}.` : `A cota de ${mesNome} já foi usada.`}</p>
+              </div>
+            </div>
+          )}
         </section>
 
         {ve("jornada") && j && j.etapas.some((e) => e.itens.length) && (

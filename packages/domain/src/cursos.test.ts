@@ -71,3 +71,12 @@ describe("acesso ao conteúdo por setor", () => {
     expect(clienteVeConteudo({ publicos: ["financeiro", "cliente"], produtos: ["Gestão empresarial"] }, ["Gestão empresarial"])).toBe(true);
   });
 });
+
+import { reunioesDoContrato } from "./treinos.ts";
+describe("direito de reuniões do contrato", () => {
+  it("por mês × meses, ou o total fixado", () => {
+    expect(reunioesDoContrato({ inicio: "2026-06-01", fim: "2026-11-30", reunioes_por_mes: 2 })).toEqual({ por_mes: 2, meses: 6, total: 12 });
+    expect(reunioesDoContrato({ inicio: "2026-06-01", fim: "2026-06-20", reunioes_por_mes: 1 }).total).toBe(1);
+    expect(reunioesDoContrato({ inicio: "2026-06-01", fim: "2026-11-30", reunioes_por_mes: 2, reunioes_total: 8 }).total).toBe(8);
+  });
+});

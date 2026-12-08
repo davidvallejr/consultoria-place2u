@@ -158,3 +158,13 @@ export function serveMomento(t: { fase: Fase | null; faixas?: FaixaFaturamento[]
 }
 /** etapas que fazem sentido para cada momento (os atalhos que aparecem depois de escolher) */
 export const ETAPAS_DO_MOMENTO: Record<Momento, Fase[]> = { zero: ["kickoff", "implantacao", "mes1"], vende: ["mes1", "mes2", "continuo", "churn"] };
+
+/**
+ * Direito de reuniões do contrato: por mês (negociado) e o total no período. Se o contrato fixa um total, ele manda;
+ * senão, por mês × meses do contrato (meses inteiros, arredondando para cima a partir de meio mês).
+ */
+export function reunioesDoContrato(k: { inicio: string; fim: string; reunioes_por_mes: number; reunioes_total?: number | null }) {
+  const dias = Math.max(0, (Date.parse(String(k.fim).slice(0, 10)) - Date.parse(String(k.inicio).slice(0, 10))) / 86400_000);
+  const meses = Math.max(1, Math.round(dias / 30.44));
+  return { por_mes: k.reunioes_por_mes, meses, total: k.reunioes_total ?? k.reunioes_por_mes * meses };
+}

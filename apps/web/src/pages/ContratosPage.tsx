@@ -10,8 +10,9 @@ import type { Especialista } from "@/lib/agenda";
 import type { Cliente } from "@/pages/ClientesPage";
 import { dayMonth, todayISO, addDays } from "@/lib/format";
 import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Textarea } from "@/components/ui";
+import { ProdutosInput } from "@/components/ProdutosInput";
 
-export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; status: "pendente" | "ativo" | "pausado" | "encerrado" | "cancelado";
+export interface Contrato { id: string; cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis_padrao: string[]; produtos?: string[]; reunioes_total?: number | null; status: "pendente" | "ativo" | "pausado" | "encerrado" | "cancelado";
   cliente_nome: string; cliente_empresa: string | null; especialista_nome: string; especialista_cor: string; reunioes_mes: number; tarefas_abertas: number; link: string }
 const STATUS_TONE = { pendente: "bg-amber-950/50 text-amber-300 ring-amber-900", ativo: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", pausado: "bg-surface text-ink-muted ring-line", encerrado: "bg-surface text-ink-muted ring-line", cancelado: "bg-coral-950 text-coral-700 ring-coral-900" };
 const STATUS_TXT: Record<string, string> = { pendente: "aguardando assinatura" };
@@ -27,9 +28,9 @@ export default function ContratosPage() {
   const [busca, setBusca] = useState("");
   const [modelo, setModelo] = useState<ConfigContrato | null>(null);
   const salvarModelo = useMutation({ mutationFn: (m: ConfigContrato) => api.put("/api/contratos/config", m), onSuccess: () => { toast.success("Modelo do contrato salvo."); setModelo(null); }, onError: (e) => toast.error((e as Error).message) });
-  const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string; pre_agendar: boolean } | null>(null);
+  const [novo, setNovo] = useState<{ cliente_id: string; especialista_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; entregaveis: string; pre_agendar: boolean; produtos: string[]; reunioes_total: string } | null>(null);
   const criar = useMutation({
-    mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string; pre_agenda: { marcados: number; sem_horario: string[] } | null }>("/api/contratos", { ...f, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
+    mutationFn: (f: NonNullable<typeof novo>) => api.post<{ id: string; link: string; pre_agenda: { marcados: number; sem_horario: string[] } | null }>("/api/contratos", { ...f, reunioes_total: f.reunioes_total ? Number(f.reunioes_total) : null, entregaveis: undefined, entregaveis_padrao: f.entregaveis.split("\n").map((s) => s.trim()).filter(Boolean) }),
     onSuccess: (r) => { toast.success(r.pre_agenda ? `Contrato criado: ${r.pre_agenda.marcados} encontro(s) já marcados com o cliente convidado${r.pre_agenda.sem_horario.length ? ` (${r.pre_agenda.sem_horario.length} sem horário livre)` : ""}.` : "Contrato criado: entregáveis viraram tarefas e o link do cliente está pronto."); setNovo(null); qc.invalidateQueries({ queryKey: ["contratos"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -37,7 +38,7 @@ export default function ContratosPage() {
     mutationFn: (x: { id: string; status: Contrato["status"] }) => api.patch(`/api/contratos/${x.id}`, { status: x.status }),
     onSuccess: () => { toast.success("Atualizado."); qc.invalidateQueries({ queryKey: ["contratos"] }); }, onError: (e) => toast.error((e as Error).message),
   });
-  const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 1, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO, pre_agendar: false });
+  const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 1, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO, pre_agendar: false , produtos: [], reunioes_total: "" });
   return (
     <div className="page py-6">
       <PageHeader title="Contratos" subtitle="Reuniões por mês, duração e entregáveis de cada cliente." actions={me.data?.isAdmin && <div className="flex gap-2"><Button variant="outline" onClick={() => api.get<ConfigContrato>("/api/contratos/config").then(setModelo).catch((e) => toast.error((e as Error).message))}><FileSignature className="h-4 w-4" />Modelo do contrato</Button><Button onClick={abrirNovo}><Plus className="h-4 w-4" />Novo contrato</Button></div>} />
@@ -49,6 +50,7 @@ export default function ContratosPage() {
               <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: k.especialista_cor }} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{k.cliente_empresa || k.cliente_nome} <span className="font-normal text-ink-muted">· {k.tipo} · {k.especialista_nome}</span></div>
+                {(k.produtos?.length ?? 0) > 0 && <div className="mb-0.5 flex flex-wrap gap-1">{k.produtos!.map((p) => <span key={p} className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-900">{p}</span>)}</div>}
                 <div className="text-xs text-ink-muted">{dayMonth(k.inicio)} → {dayMonth(k.fim)} · {k.reunioes_mes}/{k.reunioes_por_mes} reuniões neste mês · {k.duracao_min} min · {k.tarefas_abertas} tarefa(s) aberta(s)</div>
               </div>
               <Badge tone={STATUS_TONE[k.status]}>{STATUS_TXT[k.status] ?? k.status}</Badge>
@@ -87,6 +89,8 @@ export default function ContratosPage() {
             <Field label="Consultor responsável"><Select value={novo.especialista_id} onChange={(e) => setNovo({ ...novo, especialista_id: e.target.value })}>{(especialistas.data?.items ?? []).filter((e) => e.ativo && e.funcao !== "especialista").map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
             <Field label="Tipo"><Select value={novo.tipo} onChange={(e) => { const t = e.target.value as "consultoria" | "assessoria"; setNovo({ ...novo, tipo: t, pre_agendar: t === "consultoria", reunioes_por_mes: t === "consultoria" ? 2 : 1 }); }}><option value="consultoria">Consultoria</option><option value="assessoria">Assessoria</option></Select></Field>
             <Field label="Reuniões por mês (negociado)" hint="O cliente só consegue marcar essa quantidade por mês no link dele."><Input type="number" min={0} max={31} value={novo.reunioes_por_mes} onChange={(e) => setNovo({ ...novo, reunioes_por_mes: Number(e.target.value) })} /></Field>
+            <Field label="Produtos contratados" hint="O que o cliente comprou. Aparece no contrato, no cadastro e no painel dele." className="sm:col-span-2"><ProdutosInput valor={novo.produtos} onChange={(produtos) => setNovo({ ...novo, produtos })} /></Field>
+            <Field label="Total de reuniões no contrato" hint={`Vazio: ${novo.reunioes_por_mes} por mês × meses do contrato.`}><Input type="number" min={0} value={novo.reunioes_total} onChange={(e) => setNovo({ ...novo, reunioes_total: e.target.value })} placeholder="automático" /></Field>
             <Field label="Início"><Input type="date" value={novo.inicio} onChange={(e) => setNovo({ ...novo, inicio: e.target.value })} /></Field>
             <Field label="Fim"><Input type="date" value={novo.fim} onChange={(e) => setNovo({ ...novo, fim: e.target.value })} /></Field>
             <Field label="Duração da reunião"><Select value={novo.duracao_min} onChange={(e) => setNovo({ ...novo, duracao_min: Number(e.target.value) })}>{[30, 45, 60, 90].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>

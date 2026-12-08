@@ -26,6 +26,7 @@ import { cn } from "@/lib/cn";
 import { FuncionariosCard, VideosAssistidos, type Funcionario } from "@/components/VideosCliente";
 import { JornadaEditor, RelatorioConsumo } from "@/components/Jornada";
 import { useMarketplace } from "@/lib/consultoria";
+import { ContratoResumo } from "@/components/ContratoResumo";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[] };
@@ -158,7 +159,8 @@ export default function ClientePage() {
             {contratos.length === 0 ? <p className="text-sm text-ink-muted">Nenhum contrato. <Link to="/contratos" className="underline">Criar em Contratos</Link>.</p> : contratos.map((k) => (
               <div key={k.id} className="mb-2 rounded-2xl border border-line p-3 text-sm" style={{ boxShadow: `inset 4px 0 0 ${k.tipo === "assessoria" ? LARANJA : AZUL}` }}>
                 <div className="flex items-center gap-2"><b className="capitalize">{k.tipo}</b><Badge tone={STATUS[k.status]}>{k.status}</Badge></div>
-                <p className="mt-1 text-ink-muted">{dateRange(k.inicio, k.fim)} · {k.reunioes_por_mes} reunião(ões)/mês · {k.duracao_min} min</p>
+                <p className="mt-1 text-ink-muted">{dateRange(k.inicio, k.fim)} · {k.duracao_min} min por reunião</p>
+                <ContratoResumo k={k} podeEditar={!!me.data?.isAdmin} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />
                 <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-surface"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
                 <ContratoAssinatura contratoId={k.id} />
               </div>
@@ -227,7 +229,7 @@ function PerfilCard({ cl, salvar }: { cl: Ficha["cliente"]; salvar: (b: { cnpj?:
         <label className="text-xs text-ink-muted">Faturamento médio/mês (R$)<Input type="number" min={0} value={fat ?? (valor ?? "")} onChange={(e) => setFat(e.target.value)} onBlur={() => { if (fat != null) salvar({ faturamento_medio: fat === "" ? null : Number(fat) }); setFat(null); }} className="mt-1 h-9 text-sm" /></label>
         <label className="text-xs text-ink-muted">CNPJ<Input value={cnpj ?? cl.cnpj ?? ""} onChange={(e) => setCnpj(e.target.value)} onBlur={() => { if (cnpj != null && cnpj !== (cl.cnpj ?? "")) salvar({ cnpj: cnpj || null }); setCnpj(null); }} className="mt-1 h-9 text-sm" /></label>
       </div>
-      {cl.produtos?.length > 0 && <p className="mt-2 text-xs text-ink-muted">Produtos no CRM: {cl.produtos.join(" · ")}</p>}
+      {cl.produtos?.length > 0 && <div className="mt-3"><p className="mb-1 text-xs text-ink-muted">Produtos contratados (dos contratos)</p><div className="flex flex-wrap gap-1">{cl.produtos.map((p: string) => <span key={p} className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-900">{p}</span>)}</div></div>}
     </Card>
   );
 }
