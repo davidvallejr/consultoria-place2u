@@ -15,3 +15,4 @@ export * as merovingio from "./merovingio.ts";
 export * as reuniao from "./reuniao.ts";
 export * as placepay from "./placepay.ts";
 export * as fechamento from "./fechamento.ts";
+export * as cobranca from "./cobranca.ts";

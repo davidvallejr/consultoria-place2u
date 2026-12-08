@@ -12,8 +12,8 @@
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import QRCode from "qrcode";
-import { fechamento as PF, placepay as PP, todaySP } from "@place2u/domain";
-import { sql } from "../db.ts";
+import { cobranca as C, fechamento as PF, placepay as PP, todaySP } from "@place2u/domain";
+import { sql, type Tx } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { enviarWhatsApp, statusWhatsApp } from "./whatsapp.service.ts";
@@ -29,12 +29,19 @@ export interface ConfigPP {
   pix: { chave: string; tipo: "cnpj" | "cpf" | "email" | "telefone" | "aleatoria"; nome: string; cidade: string } | null;
   mp: { public_key: string; access_token: string; webhook_secret: string | null; pix_ativo: boolean; cartao_ativo: boolean; email_padrao: string | null } | null;
   cartao: PP.ConfigCartao;
-  produtos: { id: string; nome: string; preco_centavos: number | null }[];
+  /** catálogo: preço cheio, mínimos (abaixo pede aprovação do gestor), encontros e % do consultor */
+  produtos: ProdutoPP[];
+  tarifas: C.Tarifas;
+  regua: { antes: number[]; depois: number[] };
+  /** aprovação da entrada: o 1º aprovador recebe no WhatsApp; sem resposta em `espera_min`, vai para o próximo */
+  aprovacao: { ativa: boolean; sem_minimo_pede: boolean; espera_min: number; aprovadores: { nome: string; whatsapp: string }[] };
   confirmacao_padrao: "manual" | "mercadopago";
   /** WhatsApp do CS: o botão da tela de obrigado (vazio = o número da Place2u conectado ao sistema) */
   cs: { whatsapp: string | null; nome: string | null };
 }
-const PRODUTOS_PADRAO = [{ id: "aquisicao", nome: "Aquisição", preco_centavos: null }, { id: "growth", nome: "Growth", preco_centavos: null }];
+export interface ProdutoPP { id: string; nome: string; preco_centavos: number | null; preco_minimo_centavos?: number | null; entrada_minima_centavos?: number | null; encontros?: number | null; consultor_pct?: number | null }
+const PRODUTOS_PADRAO: ProdutoPP[] = [{ id: "aquisicao", nome: "Aquisição", preco_centavos: null }, { id: "growth", nome: "Growth", preco_centavos: null }];
+const diasRegua = (v: unknown, d: number[]) => Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 60))].sort((a, b) => a - b).slice(0, 8) : d;
 
 export async function configPP(): Promise<ConfigPP> {
   const [r] = await sql<{ valor: Row }[]>`SELECT valor FROM config WHERE chave = 'placepay'`;
@@ -46,6 +53,13 @@ export async function configPP(): Promise<ConfigPP> {
     produtos: Array.isArray(v.produtos) && v.produtos.length ? v.produtos : PRODUTOS_PADRAO,
     confirmacao_padrao: v.confirmacao_padrao === "mercadopago" ? "mercadopago" : "manual",
     cs: { whatsapp: v.cs?.whatsapp || null, nome: v.cs?.nome || null },
+    tarifas: C.normalizarTarifas(v.tarifas),
+    regua: { antes: diasRegua(v.regua?.antes, PP.REGUA_PADRAO.antes), depois: diasRegua(v.regua?.depois, PP.REGUA_PADRAO.depois) },
+    aprovacao: {
+      ativa: v.aprovacao?.ativa ?? false, sem_minimo_pede: v.aprovacao?.sem_minimo_pede ?? true,
+      espera_min: Math.max(1, Math.min(30, Number(v.aprovacao?.espera_min) || 2)),
+      aprovadores: Array.isArray(v.aprovacao?.aprovadores) ? v.aprovacao.aprovadores.filter((a: Row) => a?.whatsapp) : [],
+    },
   };
 }
 export async function salvarConfigPP(parcial: Partial<Record<string, unknown>>) {
@@ -57,6 +71,7 @@ export async function salvarConfigPP(parcial: Partial<Record<string, unknown>>) 
 export function visaoConfig(c: ConfigPP) {
   return {
     pix: c.pix, cartao: c.cartao, produtos: c.produtos, confirmacao_padrao: c.confirmacao_padrao, cs: c.cs, whatsapp_conectado: statusWhatsApp().numero,
+    tarifas: c.tarifas, regua: c.regua, aprovacao: c.aprovacao,
     mp: c.mp ? { public_key: c.mp.public_key, final: c.mp.access_token.slice(-4), teste: c.mp.access_token.startsWith("TEST-"), webhook: !!c.mp.webhook_secret, pix_ativo: c.mp.pix_ativo, cartao_ativo: c.mp.cartao_ativo, email_padrao: c.mp.email_padrao } : null,
     webhook_url: `${urlBase()}/api/public/placepay/webhook/mercadopago`,
   };
@@ -95,6 +110,11 @@ export interface NovoPedido {
   entrada_centavos?: number | null; ultimo_encontro?: string | null;
   /** o cliente preenche os dados do contrato antes de pagar (abre o contrato no CRM quando a entrada é paga) */
   exigir_dados?: boolean;
+  /** personalizado: blocos (avulsas + séries); ou até 3 modalidades para o cliente escolher no checkout */
+  blocos?: C.Bloco[] | null;
+  opcoes?: { id: string; rotulo: string; recomendada?: boolean; blocos: C.Bloco[] }[] | null;
+  /** encontros do contrato (liberação progressiva) e % do consultor; vazio = o do produto */
+  encontros?: number | null; consultor_pct?: number | null;
 }
 
 export function telefoneE164(t: string | null | undefined): string | null {
@@ -105,8 +125,19 @@ export function telefoneE164(t: string | null | undefined): string | null {
 }
 
 /** Monta as parcelas (só regras do domínio) — usado na simulação da tela e na criação. */
-export function planoDe(p: NovoPedido, hoje = todaySP()): PP.Parcela[] {
+/** Data-limite das parcelas do personalizado: 7 dias antes do último encontro (se informado). */
+const limiteDe = (p: NovoPedido) => (p.ultimo_encontro ? PF.dataLimiteParcelas({ ultimoEncontro: p.ultimo_encontro }) : p.data_limite ?? null);
+export function planoDosBlocos(p: NovoPedido, blocos: C.Bloco[], hoje = todaySP()): C.ParcelaPlano[] {
+  const pl = C.planoPersonalizado({ blocos, totalCent: Math.round(p.total_centavos), hoje, limite: limiteDe(p) });
+  if ("erro" in pl) throw new AppError(422, pl.erro);
+  return pl;
+}
+export function planoDe(p: NovoPedido, hoje = todaySP()): (PP.Parcela & { meio_fixo?: "pix" | "cartao" | null; descricao?: string | null })[] {
   const total = Math.round(p.total_centavos);
+  if (p.forma === "personalizado") {
+    if (p.opcoes?.length) return planoDosBlocos(p, (p.opcoes.find((o) => o.recomendada) ?? p.opcoes[0]).blocos, hoje);
+    return planoDosBlocos(p, p.blocos ?? [], hoje);
+  }
   if (p.forma === "avista") return [{ n: 1, vencimento: hoje, centavos: total, tipo: "unica", forma: "pix" }];
   if (p.forma === "hibrido") {
     const h = PP.planoHibrido({ totalCent: total, pixCent: Math.round(p.pix_centavos ?? 0), hoje });
@@ -136,10 +167,23 @@ export async function criarPedido(p: NovoPedido, quem: { userId: string; especia
   const confirmacao = p.confirmacao === "mercadopago" && pixMPPronto(cfg) ? "mercadopago" : "manual";
   if (confirmacao === "manual" && !cfg.pix) throw new AppError(409, "Cadastre a chave Pix CNPJ da Place2u em Configurações › PlacePay (ou ligue o Pix do Mercado Pago).");
   if (p.forma === "hibrido" && !cartaoPronto(cfg)) throw new AppError(409, "Pix + cartão precisa do Mercado Pago configurado (cartão).");
+  // modalidades: cada uma vira um plano; todas precisam bater com o total (o cliente escolhe uma no checkout)
+  const opcoes = p.forma === "personalizado" && p.opcoes && p.opcoes.length > 1
+    ? p.opcoes.slice(0, 3).map((o, i) => { try { return { id: o.id || `m${i + 1}`, rotulo: o.rotulo?.trim() || `Modalidade ${i + 1}`, recomendada: !!o.recomendada, blocos: o.blocos, parcelas: planoDosBlocos(p, o.blocos) }; } catch (e) { throw new AppError(422, `${o.rotulo || `Modalidade ${i + 1}`}: ${(e as Error).message}`); } })
+    : null;
+  const usaCartao = (pl: { meio_fixo?: string | null }[]) => pl.some((x) => x.meio_fixo === "cartao");
+  if ((opcoes ? opcoes.some((o) => usaCartao(o.parcelas)) : p.forma === "personalizado" && usaCartao(planoDe(p))) && !cartaoPronto(cfg)) throw new AppError(409, "Este plano tem parte no cartão: configure o Mercado Pago (cartão) primeiro.");
   const aceitaCartao = p.forma === "hibrido" ? true : !!p.aceita_cartao && cartaoPronto(cfg);
   const semJuros = PP.regrasCartaoDoPedido(cfg.cartao, p.cartao_sem_juros_ate).semJurosAte;
-  const parcelas = planoDe(p);
+  const parcelas = opcoes ? [] : planoDe(p);
   const hoje = todaySP();
+  // aprovação do gestor: a menor entrada entre as modalidades oferecidas contra o mínimo do produto
+  const prod = cfg.produtos.find((x) => x.nome.trim().toLowerCase() === p.produto.trim().toLowerCase()) ?? null;
+  const entrada = Math.min(...(opcoes ? opcoes.map((o) => C.entradaDoPlano(o.parcelas)) : [C.entradaDoPlano(parcelas)]));
+  const an = C.analisarAprovacao({ produto: prod, totalCent: Math.round(p.total_centavos), entradaCent: entrada, semMinimoPede: cfg.aprovacao.sem_minimo_pede });
+  const aprovacao = cfg.aprovacao.ativa && an.precisa
+    ? { status: "aguardando", motivos: an.motivos, entrada_centavos: entrada, minimo_centavos: prod?.entrada_minima_centavos ?? null, codigo: String(1000 + Math.floor(Math.random() * 9000)), enviados: [], pedido_em: new Date().toISOString() }
+    : { status: "nao_precisa", entrada_centavos: entrada };
   const token = randomBytes(18).toString("base64url");
   const codigo = PP.codigoCobranca();
   const canais = [...new Set((p.canais ?? []).map((c) => c.toUpperCase()).filter((c) => ["ML", "AMZ", "SHO", "TTK"].includes(c)))];
@@ -149,22 +193,28 @@ export async function criarPedido(p: NovoPedido, quem: { userId: string; especia
   const pedido = await sql.begin(async (tx) => {
     const [ped] = await tx<Row[]>`INSERT INTO pp_pedidos (codigo, token, cliente_id, evento_id, vendedor_id, criado_por, produto, descricao, total_centavos, forma, confirmacao,
         aceita_cartao, cartao_sem_juros_ate, data_limite, nome, telefone, email, documento, canais, categoria,
-        entrada_centavos, ultimo_encontro, exigir_dados, crm_deal_id)
+        entrada_centavos, ultimo_encontro, exigir_dados, crm_deal_id, opcoes, aprovacao, encontros, consultor_pct)
       VALUES (${codigo}, ${token}, ${p.cliente_id ?? null}, ${p.evento_id ?? null}, ${quem.especialistaId}, ${quem.userId}, ${p.produto}, ${p.descricao ?? null}, ${Math.round(p.total_centavos)},
-        ${p.forma}, ${confirmacao}, ${aceitaCartao}, ${semJuros}, ${p.forma === "playparcela" ? p.data_limite ?? null : p.forma === "semanal" ? parcelas[parcelas.length - 1].vencimento : null}, ${p.nome}, ${telefoneE164(p.telefone)}, ${p.email || null},
+        ${p.forma}, ${confirmacao}, ${aceitaCartao}, ${semJuros}, ${p.forma === "playparcela" ? p.data_limite ?? null : (p.forma === "semanal" || p.forma === "personalizado") && parcelas.length ? parcelas[parcelas.length - 1].vencimento : null}, ${p.nome}, ${telefoneE164(p.telefone)}, ${p.email || null},
         ${(p.documento ?? "").replace(/\D/g, "") || null}, ${canais}, ${p.categoria || "geral"},
-        ${p.forma === "semanal" ? Math.round(p.entrada_centavos ?? 0) : null}, ${p.forma === "semanal" ? p.ultimo_encontro ?? null : null}, ${!!p.exigir_dados}, ${dealId})
+        ${p.forma === "semanal" ? Math.round(p.entrada_centavos ?? 0) : null}, ${p.forma === "semanal" || p.forma === "personalizado" ? p.ultimo_encontro ?? null : null}, ${!!p.exigir_dados}, ${dealId},
+        ${opcoes ? sql.json(opcoes as never) : null}, ${sql.json(aprovacao as never)}, ${p.encontros ?? prod?.encontros ?? null}, ${p.consultor_pct ?? prod?.consultor_pct ?? cfg.tarifas.consultor_pct})
       RETURNING *`;
-    for (const x of parcelas) {
-      const meioFixo = p.forma === "hibrido" ? x.forma : null;
-      const [cob] = await tx<Row[]>`INSERT INTO pp_cobrancas (pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento)
-        VALUES (${ped.id}, ${x.n}, ${`${codigo}${x.n}`}, ${x.tipo}, ${meioFixo}, ${x.centavos}, ${x.vencimento}) RETURNING id`;
-      for (const r of PP.reguaDaCobranca({ vencimento: x.vencimento, hoje }))
-        await tx`INSERT INTO pp_regua (cobranca_id, chave, toque, dia) VALUES (${cob.id}, ${r.chave}, ${r.toque}, ${r.dia}) ON CONFLICT DO NOTHING`;
-    }
+    await gravarCobrancas(tx, ped, parcelas.map((x) => ({ ...x, meio_fixo: p.forma === "hibrido" ? x.forma : x.meio_fixo ?? null })), cfg);
     return ped;
   });
   return pedido;
+}
+
+/** Cria as cobranças do pedido e a régua de cada uma (na criação, ou quando o cliente escolhe a modalidade). */
+export async function gravarCobrancas(tx: Tx, ped: Row, parcelas: { n: number; tipo: string; centavos: number; vencimento: string; meio_fixo?: string | null; descricao?: string | null }[], cfg: ConfigPP) {
+  const hoje = todaySP();
+  for (const x of parcelas) {
+    const [cob] = await tx<Row[]>`INSERT INTO pp_cobrancas (pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento, descricao)
+      VALUES (${ped.id}, ${x.n}, ${`${ped.codigo}${x.n}`}, ${x.tipo}, ${x.meio_fixo ?? null}, ${x.centavos}, ${x.vencimento}, ${x.descricao ?? null}) RETURNING id`;
+    for (const r of PP.reguaDaCobranca({ vencimento: x.vencimento, hoje, regua: cfg.regua }))
+      await tx`INSERT INTO pp_regua (cobranca_id, chave, toque, dia) VALUES (${cob.id}, ${r.chave}, ${r.toque}, ${r.dia}) ON CONFLICT DO NOTHING`;
+  }
 }
 
 /** Botão "falar com o CS": wa.me com a mensagem pronta (nome, produto, pedido). */
@@ -182,6 +232,7 @@ const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 /* ═══════════════ Mensagens (WhatsApp) ═══════════════ */
 
 function resumoPlano(ped: Row, cobs: Row[]): string {
+  if (!cobs.length && ped.opcoes?.length) return `${ped.opcoes.length} condições para você escolher`;
   if (cobs.length === 1) return `${PP.reais(cobs[0].centavos)} à vista no Pix${ped.aceita_cartao ? " ou no cartão" : ""}`;
   if (ped.forma === "hibrido") return `${PP.reais(cobs[0].centavos)} no Pix + ${PP.reais(cobs[1].centavos)} no cartão`;
   const resto = cobs.slice(1);
@@ -204,6 +255,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export async function enviarLinkWhats(pedidoId: string): Promise<{ ok: boolean; erro: string | null }> {
   const [ped] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${pedidoId}`;
   if (!ped) throw notFound();
+  if (ped.aprovacao?.status === "aguardando") return { ok: false, erro: "Aguardando a aprovação do gestor: o link vai sozinho quando aprovar." };
   if (!ped.telefone) { await sql`UPDATE pp_pedidos SET whatsapp_erro = 'sem telefone' WHERE id = ${ped.id}`; return { ok: false, erro: "Pedido sem WhatsApp do cliente." }; }
   const cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} ORDER BY n`;
   try {
@@ -246,6 +298,14 @@ export async function pedidoPorToken(token: string) {
   return ped;
 }
 
+/** Valor a pagar hoje: com multa/juros se a cobrança venceu e o gestor ligou os encargos (Configurações › Tarifas). */
+export const valorDevido = (cfg: ConfigPP, cob: Row) => C.encargosAtraso(cob.centavos, String(cob.vencimento), todaySP(), cfg.tarifas);
+/** O pedido ainda não pode ser pago: o gestor não aprovou a entrada, ou o cliente não escolheu a modalidade. */
+export function travaPagamento(ped: Row) {
+  if (ped.aprovacao?.status === "aguardando") throw new AppError(409, "Seu consultor está finalizando a proposta. Já já libera o pagamento.");
+  if (ped.opcoes?.length && !ped.opcao_escolhida) throw new AppError(409, "Escolha primeiro a condição de pagamento.");
+}
+
 /** A próxima cobrança em aberto (a que o cliente paga agora). */
 const proxima = (cobs: Row[]) => cobs.find((c) => c.status === "pendente" || c.status === "em_analise") ?? null;
 
@@ -264,23 +324,32 @@ export async function visaoPublica(token: string) {
   const extra = imagens.length < 6 ? await sql<{ arquivo: string; titulo: string | null }[]>`SELECT arquivo, titulo FROM pp_imagens WHERE categoria = 'geral' ORDER BY random() LIMIT ${14 - imagens.length}` : [];
   const regras = PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate);
   const fechamento = visaoFechamento(pedAtual, cobs.some((c) => c.status === "pago"));
-  const semDados = fechamento.etapa === "aguardando_dados"; // não gera Pix nem cartão antes dos dados do contrato
+  const aguardandoGestor = pedAtual.aprovacao?.status === "aguardando";
+  const escolher = pedAtual.opcoes?.length && !pedAtual.opcao_escolhida
+    ? (pedAtual.opcoes as Row[]).map((o) => ({ id: o.id, rotulo: o.rotulo, recomendada: !!o.recomendada, entrada_centavos: C.entradaDoPlano(o.parcelas),
+        parcelas: (o.parcelas as Row[]).map((x) => ({ vencimento: x.vencimento, centavos: x.centavos, tipo: x.tipo, meio_fixo: x.meio_fixo, descricao: x.descricao })) }))
+    : null;
+  // não gera Pix nem cartão antes da aprovação do gestor, da escolha da condição e dos dados do contrato
+  const semDados = fechamento.etapa === "aguardando_dados" || aguardandoGestor || !!escolher;
+  const devido = atual ? valorDevido(cfg, atual) : null;
   const cartaoOk = cartaoPronto(cfg) && (ped.aceita_cartao || atual?.meio_fixo === "cartao");
   return {
     codigo: ped.codigo, produto: ped.produto, descricao: ped.descricao, nome: ped.nome, total_centavos: ped.total_centavos, forma: ped.forma, forma_rotulo: PP.FORMA_ROTULO[ped.forma as PP.Forma],
     status: pedAtual.status, tema: PP.temaDosCanais(ped.canais), categoria: ped.categoria, imagens: [...imagens, ...extra].map((i) => ({ url: i.arquivo, titulo: i.titulo })),
-    confirmacao: ped.confirmacao, fechamento, cs: cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
-    cobrancas: cobs.map((c) => ({ codigo: c.codigo, n: c.n, tipo: c.tipo, centavos: c.centavos, vencimento: c.vencimento, status: c.status, vencida: c.status === "pendente" && c.vencimento < hoje, meio: c.meio, pago_centavos: c.pago_centavos, meio_fixo: c.meio_fixo })),
+    confirmacao: ped.confirmacao, fechamento, aguardando_gestor: aguardandoGestor, escolher, cs: cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
+    cobrancas: cobs.map((c) => ({ codigo: c.codigo, n: c.n, tipo: c.tipo, centavos: c.centavos, vencimento: c.vencimento, status: c.status, vencida: c.status === "pendente" && c.vencimento < hoje, meio: c.meio, pago_centavos: c.pago_centavos, meio_fixo: c.meio_fixo, descricao: c.descricao })),
     atual: atual ? {
-      codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: atual.centavos, vencimento: atual.vencimento, status: atual.status, meio_fixo: atual.meio_fixo,
+      codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: devido!.total, original_centavos: atual.centavos, encargos: devido!.total > atual.centavos ? devido : null,
+      vencimento: atual.vencimento, status: atual.status, meio_fixo: atual.meio_fixo, descricao: atual.descricao,
       pix: semDados || atual.meio_fixo === "cartao" ? null : await pixDaCobranca(cfg, ped, atual).catch((e) => ({ erro: (e as Error).message })),
-      cartao: !semDados && cartaoOk && atual.meio_fixo !== "pix" ? { public_key: cfg.mp!.public_key, sem_juros_ate: regras.semJurosAte, opcoes: PP.tabelaCartao(atual.centavos, regras) } : null,
+      cartao: !semDados && cartaoOk && atual.meio_fixo !== "pix" ? { public_key: cfg.mp!.public_key, sem_juros_ate: regras.semJurosAte, opcoes: PP.tabelaCartao(devido!.total, regras) } : null,
     } : null,
   };
 }
 
 /** Pix da cobrança: Mercado Pago (automático) se o pedido pediu e está ligado; senão BR Code na chave da Place2u. */
-async function pixDaCobranca(cfg: ConfigPP, ped: Row, cob: Row): Promise<{ automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null }> {
+async function pixDaCobranca(cfg: ConfigPP, ped: Row, cobOriginal: Row): Promise<{ automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null }> {
+  const cob: Row = { ...cobOriginal, centavos: valorDevido(cfg, cobOriginal).total }; // com encargos, se venceu
   if (ped.confirmacao === "mercadopago" && pixMPPronto(cfg)) {
     const salvo = cob.mp?.pix;
     if (salvo?.qr && cob.mp_id && salvo.centavos === cob.centavos && Date.parse(salvo.expira_em) - Date.now() > 5 * 60_000)
@@ -336,6 +405,7 @@ async function depoisDePago(cob: Row) {
 /** Cliente clicou "Já paguei" (Pix na chave): vira "em análise" e avisa o vendedor na sala. */
 export async function informarPago(token: string, codigo: string) {
   const ped = await pedidoPorToken(token);
+  travaPagamento(ped);
   exigirDadosAntesDePagar(ped);
   const [cob] = await sql<Row[]>`UPDATE pp_cobrancas SET status = 'em_analise', informado_em = now() WHERE pedido_id = ${ped.id} AND codigo = ${codigo} AND status = 'pendente' RETURNING *`;
   if (cob) await avisarSala(ped, "em_analise", `${primeiroNome(ped.nome)} avisou que pagou ${PP.reais(cob.centavos)} no Pix — confira no banco e clique em "Recebi".`);
@@ -347,6 +417,7 @@ export async function pagarNoCartao(token: string, b: { codigo: string; n: numbe
   const cfg = await configPP();
   if (!cartaoPronto(cfg)) throw new AppError(409, "Cartão indisponível no momento.");
   const ped = await pedidoPorToken(token);
+  travaPagamento(ped);
   exigirDadosAntesDePagar(ped);
   const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND codigo = ${b.codigo}`;
   if (!cob || cob.status === "pago" || cob.status === "cancelado") throw new AppError(409, "Esta cobrança já foi paga ou não existe.");
@@ -354,7 +425,7 @@ export async function pagarNoCartao(token: string, b: { codigo: string; n: numbe
   if (cob.meio_fixo === "pix") throw new AppError(409, "Esta parte é no Pix.");
   const tent = Number(cob.mp?.tentativas ?? 0);
   if (tent >= 6) throw new AppError(429, "Muitas tentativas no cartão. Fale com o seu consultor.");
-  const c = PP.cartaoEmN(cob.centavos, b.n, PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate));
+  const c = PP.cartaoEmN(valorDevido(cfg, cob).total, b.n, PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate));
   await sql`UPDATE pp_cobrancas SET mp = mp || ${sql.json({ tentativas: tent + 1, cartao: { n: c.n, total: c.totalCent } })} WHERE id = ${cob.id}`;
   const pag = await mp(cfg, "POST", "/v1/payments", {
     transaction_amount: c.totalCent / 100, token: b.card_token, installments: c.n, payment_method_id: b.payment_method_id, ...(b.issuer_id ? { issuer_id: Number(b.issuer_id) } : {}),
@@ -415,7 +486,8 @@ export async function rodadaPlacePay() {
   const horaSP = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false }).format(new Date()));
   if (horaSP < 9 || horaSP >= 20) return;
   const fila = await sql<Row[]>`SELECT r.id, r.toque, c.id AS cob_id, c.pedido_id FROM pp_regua r JOIN pp_cobrancas c ON c.id = r.cobranca_id JOIN pp_pedidos p ON p.id = c.pedido_id
-    WHERE r.status = 'agendado' AND r.dia <= ${todaySP()} AND c.status IN ('pendente','em_analise') AND p.status <> 'cancelado' ORDER BY r.dia LIMIT 30`;
+    WHERE r.status = 'agendado' AND r.dia <= ${todaySP()} AND c.status IN ('pendente','em_analise') AND p.status <> 'cancelado'
+      AND coalesce(p.aprovacao->>'status', '') <> 'aguardando' ORDER BY r.dia LIMIT 30`;
   for (const f of fila) {
     const [ped] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${f.pedido_id}`;
     const cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} ORDER BY n`;

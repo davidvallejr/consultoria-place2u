@@ -5,7 +5,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { placepay as PP, todaySP } from "@place2u/domain";
+import { cobranca as C, placepay as PP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
 import { requireAdmin, type Viewer } from "../lib/auth.ts";
@@ -14,9 +14,10 @@ import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 import {
   cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, pixMPPronto, planoDe,
-  salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, type NovoPedido,
+  salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, planoDosBlocos, type NovoPedido,
 } from "./placepay.service.ts";
 import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
+import { cancelarCobranca, clientesComCobranca, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
 
 type Row = Record<string, any>;
 export const placepayRoutes = new Hono();
@@ -73,17 +74,43 @@ placepayRoutes.put("/config/cs", admin, async (c) => {
 placepayRoutes.put("/config/geral", admin, async (c) => {
   const b = await body(c, z.object({
     confirmacao_padrao: z.enum(["manual", "mercadopago"]),
-    produtos: z.array(z.object({ id: z.string().trim().min(1).max(40), nome: z.string().trim().min(1).max(60), preco_centavos: z.number().int().positive().nullable() })).min(1).max(20),
+    produtos: z.array(z.object({ id: z.string().trim().min(1).max(40), nome: z.string().trim().min(1).max(60), preco_centavos: z.number().int().positive().nullable(),
+      preco_minimo_centavos: z.number().int().positive().nullable().optional(), entrada_minima_centavos: z.number().int().positive().nullable().optional(),
+      encontros: z.number().int().min(1).max(60).nullable().optional(), consultor_pct: z.number().min(0).max(100).nullable().optional() })).min(1).max(30),
   }));
   await salvarConfigPP(b);
+  return c.json({ ok: true });
+});
+/** Tarifas (multa/juros de atraso, taxas dos meios, % do consultor), régua (dias) e aprovação (aprovadores no WhatsApp). */
+placepayRoutes.put("/config/tarifas", admin, async (c) => {
+  const b = await body(c, z.object({
+    tarifas: z.object({ cobrar_atraso: z.boolean(), multa_pct: z.number().min(0).max(2), juros_mes_pct: z.number().min(0).max(1), taxa_pix_chave_pct: z.number().min(0).max(20), taxa_pix_mp_pct: z.number().min(0).max(20), taxa_cartao_pct: z.number().min(0).max(20), taxa_cartao_parcelado_pct: z.number().min(0).max(20), consultor_pct: z.number().min(0).max(100) }),
+    regua: z.object({ antes: z.array(z.number().int().min(1).max(60)).max(8), depois: z.array(z.number().int().min(1).max(60)).max(8) }),
+  }));
+  await salvarConfigPP(b);
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.tarifas", acao: "editar", depois: b });
+  return c.json({ ok: true });
+});
+placepayRoutes.put("/config/aprovacao", admin, async (c) => {
+  const b = await body(c, z.object({ ativa: z.boolean(), sem_minimo_pede: z.boolean(), espera_min: z.number().int().min(1).max(30),
+    aprovadores: z.array(z.object({ nome: z.string().trim().min(2).max(40), whatsapp: z.string().trim().max(30).refine((x) => x.replace(/\D/g, "").length >= 10, "WhatsApp com DDD.") })).max(5) }));
+  await salvarConfigPP({ aprovacao: b });
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.aprovacao", acao: "editar", depois: { ativa: b.ativa, aprovadores: b.aprovadores.map((a) => a.nome) } });
   return c.json({ ok: true });
 });
 
 /* ───────── vender ───────── */
 
+const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const meioBloco = z.enum(["pix", "cartao", "livre"]).optional();
+const blocoSchema = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("avulsa"), centavos: z.number().int().min(100).max(100_000_000), vencimento: dia, meio: meioBloco, descricao: z.string().trim().max(80).nullable().optional() }),
+  z.object({ tipo: z.literal("serie"), n: z.number().int().min(1).max(60), inicio: dia, a_cada: z.enum(["semana", "quinzena", "mes"]), total_centavos: z.number().int().min(100).nullable().optional(),
+    centavos_cada: z.number().int().min(100).nullable().optional(), meio: meioBloco, descricao: z.string().trim().max(80).nullable().optional(), pular_ocupadas: z.boolean().optional() }),
+]);
 const pedidoSchema = z.object({
   produto: z.string().trim().min(1).max(80), descricao: z.string().trim().max(300).nullable().optional(),
-  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente", "semanal"]),
+  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente", "semanal", "personalizado"]),
   confirmacao: z.enum(["manual", "mercadopago"]).optional(), aceita_cartao: z.boolean().optional(), cartao_sem_juros_ate: z.number().int().min(1).max(12).optional(),
   pix_centavos: z.number().int().nullable().optional(), data_limite: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   meses: z.number().int().min(2).max(36).nullable().optional(), primeiro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
@@ -92,6 +119,9 @@ const pedidoSchema = z.object({
   cliente_id: z.string().uuid().nullable().optional(), evento_id: z.string().uuid().nullable().optional(),
   entrada_centavos: z.number().int().min(100).max(100_000_000).nullable().optional(), ultimo_encontro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   exigir_dados: z.boolean().optional(),
+  blocos: z.array(blocoSchema).max(20).nullable().optional(),
+  opcoes: z.array(z.object({ id: z.string().max(20), rotulo: z.string().trim().max(60), recomendada: z.boolean().optional(), blocos: z.array(blocoSchema).min(1).max(20) })).max(3).nullable().optional(),
+  encontros: z.number().int().min(1).max(60).nullable().optional(), consultor_pct: z.number().min(0).max(100).nullable().optional(),
 });
 
 placepayRoutes.post("/simular", async (c) => {
@@ -99,8 +129,18 @@ placepayRoutes.post("/simular", async (c) => {
   const b = await body(c, pedidoSchema.omit({ nome: true, email: true, telefone: true, documento: true, cliente_id: true, evento_id: true }));
   const cfg = await configPP();
   const parcelas = planoDe({ ...b, nome: "-" } as NovoPedido);
+  // modalidades: a prévia de cada uma + a aprovação que vai precisar
+  const prod = cfg.produtos.find((x) => x.nome.trim().toLowerCase() === b.produto.trim().toLowerCase()) ?? null;
+  const modalidades = b.forma === "personalizado" && b.opcoes && b.opcoes.length > 1
+    ? b.opcoes.map((o, i) => { try { const pl = planoDosBlocos({ ...b, nome: "-" } as NovoPedido, o.blocos); return { id: o.id, rotulo: o.rotulo || `Modalidade ${i + 1}`, parcelas: pl, entrada_centavos: C.entradaDoPlano(pl) }; } catch (e) { return { id: o.id, rotulo: o.rotulo || `Modalidade ${i + 1}`, erro: (e as Error).message }; } })
+    : null;
+  const entradas = modalidades ? modalidades.flatMap((m) => ("entrada_centavos" in m ? [m.entrada_centavos!] : [])) : [C.entradaDoPlano(parcelas)];
+  const aprov = C.analisarAprovacao({ produto: prod, totalCent: b.total_centavos, entradaCent: entradas.length ? Math.min(...entradas) : 0, semMinimoPede: cfg.aprovacao.sem_minimo_pede });
+  const encontros = b.encontros ?? prod?.encontros ?? null;
   const regras = PP.regrasCartaoDoPedido(cfg.cartao, b.cartao_sem_juros_ate);
-  return c.json({ parcelas, cartao: PP.tabelaCartao(parcelas[0]?.forma === "cartao" ? parcelas[0].centavos : parcelas.find((p) => p.forma === "cartao")?.centavos ?? parcelas[0].centavos, regras), sem_juros_ate: regras.semJurosAte, tema: PP.temaDosCanais(b.canais) });
+  return c.json({ parcelas, cartao: PP.tabelaCartao(parcelas[0]?.forma === "cartao" ? parcelas[0].centavos : parcelas.find((p) => p.forma === "cartao")?.centavos ?? parcelas[0].centavos, regras), sem_juros_ate: regras.semJurosAte, tema: PP.temaDosCanais(b.canais),
+    modalidades, aprovacao: cfg.aprovacao.ativa ? aprov : { precisa: false, motivos: [] }, produto: prod,
+    liberacao: encontros ? C.liberacaoEncontros({ totalCent: b.total_centavos, pagoCent: 0, encontros }).marcos : null });
 });
 
 placepayRoutes.post("/pedidos", async (c) => {
@@ -109,6 +149,10 @@ placepayRoutes.post("/pedidos", async (c) => {
   const { mostrar, whatsapp, ...dados } = b;
   const ped = await criarPedido(dados as NovoPedido, { userId: v.userId, especialistaId: v.especialistaId });
   await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: ped.id, acao: "criar", depois: { codigo: ped.codigo, total: ped.total_centavos, forma: ped.forma } });
+  if (ped.aprovacao?.status === "aguardando") { // o gestor decide; o link vai ao cliente (tela/WhatsApp) quando aprovar
+    const r = await iniciarAprovacao(ped.id, { mostrar, whatsapp });
+    return c.json({ id: ped.id, codigo: ped.codigo, token: ped.token, link: linkPedido(ped.token), aprovacao: { status: "aguardando", motivos: ped.aprovacao.motivos, aviso: r.aviso }, sala: null, whatsapp: null });
+  }
   const sala = mostrar && ped.evento_id ? await mostrarNaSala(ped.id, true).catch((e) => ({ erro: (e as Error).message })) : null;
   const whats = whatsapp ? await enviarLinkWhats(ped.id) : null;
   return c.json({ id: ped.id, codigo: ped.codigo, token: ped.token, link: linkPedido(ped.token), sala, whatsapp: whats });
@@ -165,6 +209,44 @@ placepayRoutes.post("/cobrancas/:id/consultar", async (c) => {
   return c.json((await consultarMP(await configPP(), cob)) ?? { status: "sem_mercado_pago" });
 });
 
+/* ───────── gerenciador de cobranças (extrato) ───────── */
+
+placepayRoutes.get("/cobrancas", async (c) => {
+  const q = c.req.query();
+  const d = (x?: string) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+  return c.json(await extrato({ situacao: q.situacao || null, de: d(q.de), ate: d(q.ate), q: q.q?.slice(0, 80) || null, pedido: q.pedido && /^[0-9a-f-]{36}$/.test(q.pedido) ? q.pedido : null, cliente: q.cliente?.slice(0, 80) || null, campo: q.campo === "pago_em" ? "pago_em" : "vencimento" }));
+});
+placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca() }));
+async function cobDoVendedor(c: any) {
+  const [cob] = await sql<Row[]>`SELECT pedido_id FROM pp_cobrancas WHERE id = ${c.req.param("id")}`;
+  if (!cob) throw notFound();
+  await podeMexer(c.get("viewer"), cob.pedido_id);
+}
+placepayRoutes.post("/cobrancas/:id/lembrar", async (c) => { await cobDoVendedor(c); return c.json(await lembrarAgora(c.req.param("id"))); });
+placepayRoutes.patch("/cobrancas/:id", async (c) => {
+  await cobDoVendedor(c);
+  const b = await body(c, z.object({ vencimento: dia.nullable().optional(), centavos: z.number().int().min(100).max(100_000_000).nullable().optional() }));
+  const r = await editarCobranca(c.req.param("id"), b);
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "editar", depois: b });
+  return c.json(r);
+});
+placepayRoutes.post("/cobrancas/:id/cancelar", async (c) => {
+  await cobDoVendedor(c);
+  const r = await cancelarCobranca(c.req.param("id"));
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "cancelar" });
+  return c.json(r);
+});
+/** Gestor aprova/recusa pelo painel (o mesmo que responder SIM/NÃO no WhatsApp). */
+placepayRoutes.post("/pedidos/:id/aprovacao", admin, async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ decisao: z.enum(["aprovado", "recusado"]) }));
+  const [u] = await sql<{ nome: string }[]>`SELECT nome FROM usuarios WHERE id = ${v.userId}`;
+  const r = await decidirAprovacao(c.req.param("id"), b.decisao, u?.nome ?? "gestor");
+  if (!r) throw new AppError(409, "Essa aprovação já foi decidida.");
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: c.req.param("id"), acao: `aprovacao_${b.decisao}` });
+  return c.json({ ok: true });
+});
+
 /** Dados do cliente da reunião para pré-preencher o pedido (nome, WhatsApp, canais do contrato, categoria pelo nicho). */
 placepayRoutes.get("/contexto/:eventoId", async (c) => {
   const [ev] = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.contrato_id, ev.titulo, ev.participantes, cl.nome, cl.empresa, cl.email, cl.telefone, cl.cnpj, cl.nicho
@@ -203,6 +285,11 @@ placepayPublicRoutes.post("/placepay/p/:token/cartao", rateLimit("pp-cartao", 10
   const b = await body(c, z.object({ codigo: z.string().max(20), n: z.number().int().min(1).max(12), card_token: z.string().min(8).max(200), payment_method_id: z.string().max(40),
     issuer_id: z.union([z.string(), z.number()]).nullable().optional(), email: z.string().email("E-mail inválido."), doc_tipo: z.string().max(10).nullable().optional(), doc_numero: z.string().max(20).nullable().optional() }));
   return c.json(await pagarNoCartao(c.req.param("token"), b));
+});
+/** O cliente escolhe a modalidade (as cobranças nascem aqui). */
+placepayPublicRoutes.post("/placepay/p/:token/escolher", rateLimit("pp-escolher", 20, 10 * 60_000), async (c) => {
+  const b = await body(c, z.object({ opcao: z.string().max(20) }));
+  return c.json(await escolherModalidade(c.req.param("token"), b.opcao));
 });
 /** Dados do contrato (antes de pagar). Validação no domínio; os erros voltam por campo para a tela. */
 placepayPublicRoutes.post("/placepay/p/:token/dados", rateLimit("pp-dados", 20, 10 * 60_000), async (c) => {

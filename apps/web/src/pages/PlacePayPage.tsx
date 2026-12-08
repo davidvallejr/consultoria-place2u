@@ -11,20 +11,23 @@ import { useMe } from "@/lib/session";
 import { Badge, Button, Field, Input, PageHeader, Select, Spinner, Switch, Tabs } from "@/components/ui";
 import { CartaoPedido, VenderPlacePay, type PedidoPP } from "@/components/placepay/VenderPlacePay";
 import { brl } from "@/components/placepay/Checkout";
+import { ClientesCobranca, ConfigCobranca, ExtratoCobrancas, type CfgCobranca } from "@/components/placepay/Extrato";
 
-type Aba = "pedidos" | "vender" | "config" | "imagens";
+type Aba = "cobrancas" | "clientes" | "pedidos" | "vender" | "config" | "imagens";
 
 export default function PlacePayPage() {
   const me = useMe().data;
   const [sp, setSp] = useSearchParams();
-  const aba = (sp.get("aba") as Aba) || "pedidos";
-  const itens: { value: Aba; label: string }[] = [{ value: "pedidos", label: "Pedidos" }, { value: "vender", label: "Nova venda" }, ...(me?.isAdmin ? [{ value: "config" as const, label: "Configurações" }, { value: "imagens" as const, label: "Banco de imagens" }] : [])];
+  const aba = (sp.get("aba") as Aba) || "cobrancas";
+  const itens: { value: Aba; label: string }[] = [{ value: "cobrancas", label: "Cobranças" }, { value: "clientes", label: "Clientes" }, { value: "pedidos", label: "Pedidos" }, { value: "vender", label: "Nova cobrança" }, ...(me?.isAdmin ? [{ value: "config" as const, label: "Configurações" }, { value: "imagens" as const, label: "Banco de imagens" }] : [])];
   return (
     <div className="page py-6">
       <PageHeader title={<>Place<span className="text-brand-600">Pay</span></>} subtitle="Pix na chave CNPJ ou automático, cartão com juros sob controle, PlayParcela e mensal — com cobrança automática pelo WhatsApp." />
       <Tabs value={aba} onChange={(v) => setSp({ aba: v })} items={itens} className="mb-5" />
       {aba === "pedidos" && <Pedidos />}
-      {aba === "vender" && <div className="card max-w-xl p-5"><VenderPlacePay /></div>}
+      {aba === "cobrancas" && <ExtratoCobrancas onNovaCobranca={(id) => setSp({ aba: "vender", de: id })} />}
+      {aba === "clientes" && <ClientesCobranca />}
+      {aba === "vender" && <div className="card max-w-2xl p-5"><VenderPlacePay key={sp.get("de") ?? "nova"} basePedidoId={sp.get("de")} /></div>}
       {aba === "config" && <Config />}
       {aba === "imagens" && <Imagens />}
     </div>
@@ -51,11 +54,11 @@ function Pedidos() {
   );
 }
 
-interface CfgAdmin {
+interface CfgAdmin extends CfgCobranca {
   pix: { chave: string; tipo: string; nome: string; cidade: string } | null;
   mp: { public_key: string; final: string; teste: boolean; webhook: boolean; pix_ativo: boolean; cartao_ativo: boolean; email_padrao: string | null } | null;
   cartao: { max_parcelas: number; juros_mes_pct: number; opcoes_sem_juros: number[]; padrao_sem_juros: number };
-  produtos: { id: string; nome: string; preco_centavos: number | null }[]; confirmacao_padrao: "manual" | "mercadopago"; webhook_url: string;
+  produtos: { id: string; nome: string; preco_centavos: number | null; preco_minimo_centavos?: number | null; entrada_minima_centavos?: number | null; encontros?: number | null; consultor_pct?: number | null }[]; confirmacao_padrao: "manual" | "mercadopago"; webhook_url: string;
   cs: { whatsapp: string | null; nome: string | null }; whatsapp_conectado: string | null;
 }
 
@@ -77,13 +80,14 @@ function Config() {
   const [pix, setPix] = useState({ chave: "", tipo: "cnpj", nome: "", cidade: "" });
   const [mp, setMp] = useState({ access_token: "", public_key: "" });
   const [cartao, setCartao] = useState({ max_parcelas: 12, juros_mes_pct: "2,99", opcoes: [1, 4, 7, 10], padrao: 1 });
-  const [produtos, setProdutos] = useState<{ id: string; nome: string; preco: string }[]>([]);
+  const [produtos, setProdutos] = useState<{ id: string; nome: string; preco: string; minimo: string; entrada: string; encontros: string; pct: string }[]>([]);
   const [webhook, setWebhook] = useState(""); const [emailPadrao, setEmailPadrao] = useState("");
   useEffect(() => {
     if (!c) return;
     if (c.pix) setPix(c.pix);
     setCartao({ max_parcelas: c.cartao.max_parcelas, juros_mes_pct: String(c.cartao.juros_mes_pct).replace(".", ","), opcoes: c.cartao.opcoes_sem_juros, padrao: c.cartao.padrao_sem_juros });
-    setProdutos(c.produtos.map((p) => ({ id: p.id, nome: p.nome, preco: p.preco_centavos ? String(p.preco_centavos / 100).replace(".", ",") : "" })));
+    const r = (x?: number | null) => (x ? String(x / 100).replace(".", ",") : "");
+    setProdutos(c.produtos.map((p) => ({ id: p.id, nome: p.nome, preco: r(p.preco_centavos), minimo: r(p.preco_minimo_centavos), entrada: r(p.entrada_minima_centavos), encontros: p.encontros ? String(p.encontros) : "", pct: p.consultor_pct != null ? String(p.consultor_pct).replace(".", ",") : "" })));
     setEmailPadrao(c.mp?.email_padrao ?? "");
     setCs({ whatsapp: c.cs.whatsapp ?? "", nome: c.cs.nome ?? "" });
   }, [c]);
@@ -155,20 +159,29 @@ function Config() {
         </div>
         <Button loading={sCS.isPending} onClick={() => sCS.mutate({ whatsapp: cs.whatsapp || null, nome: cs.nome || null })}>Salvar</Button>
       </section>
+      <ConfigCobranca key={JSON.stringify([c.tarifas, c.regua, c.aprovacao])} c={c} onSalvo={inval} />
 
       <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-semibold">5 · Produtos da oferta</h2>
-        <p className="text-sm text-ink-muted">Aparecem como atalhos para o vendedor (o valor sugerido pode ser trocado na hora).</p>
-        {produtos.map((p, i) => (
-          <div key={i} className="flex gap-2">
-            <Input value={p.nome} onChange={(e) => setProdutos(produtos.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)))} placeholder="Nome" />
-            <Input className="w-40" inputMode="decimal" value={p.preco} onChange={(e) => setProdutos(produtos.map((x, j) => (j === i ? { ...x, preco: e.target.value } : x)))} placeholder="Valor (opcional)" />
-            <Button variant="ghost" onClick={() => setProdutos(produtos.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
-          </div>
-        ))}
+        <h2 className="text-lg font-semibold">5 · Produtos e preços mínimos</h2>
+        <p className="text-sm text-ink-muted">Atalhos do vendedor e a tabela do gestor: abaixo do <b>preço mínimo</b> ou da <b>entrada mínima</b>, a oferta pede aprovação (item 6). Encontros = liberação progressiva; % = recebível do consultor (vazio = o padrão do item 7).</p>
+        {produtos.map((p, i) => {
+          const set = (k: string, v: string) => setProdutos(produtos.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+          return (
+            <div key={i} className="space-y-2 rounded-2xl p-3 ring-1 ring-line">
+              <div className="flex gap-2"><Input value={p.nome} onChange={(e) => set("nome", e.target.value)} placeholder="Nome" /><Button variant="ghost" onClick={() => setProdutos(produtos.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button></div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <Field label="Preço cheio"><Input inputMode="decimal" value={p.preco} onChange={(e) => set("preco", e.target.value)} placeholder="R$" /></Field>
+                <Field label="Preço mínimo"><Input inputMode="decimal" value={p.minimo} onChange={(e) => set("minimo", e.target.value)} placeholder="R$" /></Field>
+                <Field label="Entrada mínima"><Input inputMode="decimal" value={p.entrada} onChange={(e) => set("entrada", e.target.value)} placeholder="R$" /></Field>
+                <Field label="Encontros"><Input type="number" value={p.encontros} onChange={(e) => set("encontros", e.target.value)} placeholder="6" /></Field>
+                <Field label="% consultor"><Input inputMode="decimal" value={p.pct} onChange={(e) => set("pct", e.target.value)} placeholder="padrão" /></Field>
+              </div>
+            </div>
+          );
+        })}
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setProdutos([...produtos, { id: `p${Date.now()}`, nome: "", preco: "" }])}>+ Produto</Button>
-          <Button loading={sGeral.isPending} onClick={() => sGeral.mutate({ confirmacao_padrao: c.confirmacao_padrao, produtos: produtos.filter((p) => p.nome.trim()).map((p) => ({ id: p.id, nome: p.nome.trim(), preco_centavos: p.preco ? Math.round(Number(p.preco.replace(/\./g, "").replace(",", ".")) * 100) || null : null })) })}>Salvar produtos</Button>
+          <Button variant="outline" onClick={() => setProdutos([...produtos, { id: `p${Date.now()}`, nome: "", preco: "", minimo: "", entrada: "", encontros: "", pct: "" }])}>+ Produto</Button>
+          <Button loading={sGeral.isPending} onClick={() => { const cent = (s: string) => (s ? Math.round(Number(s.replace(/\./g, "").replace(",", ".")) * 100) || null : null); sGeral.mutate({ confirmacao_padrao: c.confirmacao_padrao, produtos: produtos.filter((p) => p.nome.trim()).map((p) => ({ id: p.id, nome: p.nome.trim(), preco_centavos: cent(p.preco), preco_minimo_centavos: cent(p.minimo), entrada_minima_centavos: cent(p.entrada), encontros: Number(p.encontros) || null, consultor_pct: p.pct ? Number(p.pct.replace(",", ".")) : null })) }); }}>Salvar produtos</Button>
         </div>
       </section>
     </div>

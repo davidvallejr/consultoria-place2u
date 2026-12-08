@@ -16,11 +16,11 @@
 import { addDaysIso } from "./dates.ts";
 
 /** Forma do pedido. Em cada cobrança o cliente escolhe Pix ou cartão (se o vendedor liberou o cartão); no híbrido o vendedor fixa a divisão. */
-export type Forma = "avista" | "hibrido" | "playparcela" | "recorrente" | "semanal";
-export const FORMAS: Forma[] = ["avista", "hibrido", "playparcela", "semanal", "recorrente"];
+export type Forma = "avista" | "hibrido" | "playparcela" | "recorrente" | "semanal" | "personalizado";
+export const FORMAS: Forma[] = ["avista", "hibrido", "playparcela", "semanal", "personalizado", "recorrente"];
 export const FORMA_ROTULO: Record<Forma, string> = {
   avista: "À vista (Pix ou cartão)", hibrido: "Pix + cartão", playparcela: "PlayParcela (no Pix até a data)", recorrente: "Mensal no Pix",
-  semanal: "Entrada + parcelas semanais",
+  semanal: "Entrada + parcelas semanais", personalizado: "Condição personalizada",
 };
 
 export interface Parcela { n: number; vencimento: string; centavos: number; tipo: "entrada" | "parcela" | "unica"; forma: "pix" | "cartao" }

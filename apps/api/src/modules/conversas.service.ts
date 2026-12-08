@@ -36,6 +36,12 @@ export async function aoReceber(telefone: string, texto: string, pushName: strin
   const cv = await conversaDoContato(telefone, pushName);
   const mid = await registrarMensagem(cv.id, { direcao: "entrada", conteudo: texto, wa_id: waId });
   if (!mid) return null; // repetido
+  // gestor/jurídico respondendo uma aprovação do PlacePay ("SIM 4821", "OK 4821")
+  if (!cv.cliente_id) {
+    const { respostaDeAprovador } = await import("./cobrancas.service.ts");
+    const r = await respostaDeAprovador(telefone, texto).catch((e) => { console.error("[aprovação]", (e as Error).message); return null; });
+    if (r) { await registrarMensagem(cv.id, { direcao: "saida", conteudo: r, status: "enviada", autor_nome: "Resposta automática" }); return r; }
+  }
   if (!cv.cliente_id) return null; // equipe ou desconhecido: só entra na caixa, humano responde
   // "ACEITO" / "ASSINAR CT-XXXX" do número cadastrado assina o contrato pendente (como no fork)
   const { aceitePeloWhatsApp } = await import("./contrato.service.ts");
