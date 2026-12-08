@@ -9,7 +9,7 @@ export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", espe
 export const AZUL = "#0d607d", LARANJA = "#ea580c";
 export const TIPOS: { value: TipoEvento; label: string; cor: string }[] = [
   { value: "reuniao_cliente", label: "Reunião com cliente", cor: AZUL },
-  { value: "encontro_consultoria", label: "Encontro da consultoria", cor: AZUL },
+  { value: "encontro_consultoria", label: "Encontro de consultoria", cor: AZUL },
   { value: "assessoria", label: "Assessoria", cor: LARANJA },
   { value: "gravacao", label: "Gravação de conteúdo", cor: "#6d28d9" },
   { value: "escalacao", label: "Escalação (ajuda do especialista)", cor: "#dc2626" },

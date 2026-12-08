@@ -34,11 +34,11 @@ const diagnosticoSchema = z.object({
 });
 
 /** progresso do plano de ação: tarefas feitas / (feitas + abertas); atrasadas = abertas com prazo vencido */
-const PROGRESSO = sql`(SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status = 'realizado') AS reunioes_feitas,
-  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status = 'marcado') AS reunioes_marcadas, (SELECT count(*) FILTER (WHERE t.status = 'feita')::int FROM tarefas t WHERE t.contrato_id = k.id AND t.status <> 'cancelada') AS tarefas_feitas,
+const PROGRESSO = sql`(SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status = 'realizado') AS reunioes_feitas,
+  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status = 'marcado') AS reunioes_marcadas, (SELECT count(*) FILTER (WHERE t.status = 'feita')::int FROM tarefas t WHERE t.contrato_id = k.id AND t.status <> 'cancelada') AS tarefas_feitas,
   (SELECT count(*)::int FROM tarefas t WHERE t.contrato_id = k.id AND t.status <> 'cancelada') AS tarefas_total,
   (SELECT count(*)::int FROM tarefas t WHERE t.contrato_id = k.id AND t.status = 'aberta' AND t.prazo < (now() AT TIME ZONE 'America/Sao_Paulo')::date) AS tarefas_atrasadas,
-  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado'
+  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado'
      AND date_trunc('month', ev.inicio AT TIME ZONE 'America/Sao_Paulo') = date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo')) AS reunioes_mes`;
 
 function soDele(v: Viewer, especialistaId: string) {

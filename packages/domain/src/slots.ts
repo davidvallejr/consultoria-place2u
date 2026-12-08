@@ -7,7 +7,7 @@ import { addDaysIso } from "./dates.ts";
 
 export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento";
 export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento", "fechamento"];
-export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Treinamento", fechamento: "Fechamento" };
+export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro de consultoria", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Treinamento", fechamento: "Fechamento" };
 /** Equipe: consultor atende o cliente (reunião, cota, link); especialista resolve problemas (escalação) e treina consultores. */
 export type Funcao = "consultor" | "especialista";
 export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };

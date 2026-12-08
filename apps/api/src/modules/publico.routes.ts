@@ -46,7 +46,7 @@ async function comContrato(cl: Row) {
 
 /** reuniões já usadas no mês (AAAA-MM) deste contrato */
 async function usadasNoMes(contratoId: string, mes: string) {
-  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${contratoId} AND tipo = 'reuniao_cliente' AND status <> 'cancelado'
+  const [r] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${contratoId} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND status <> 'cancelado'
     AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
   return r.n;
 }
@@ -83,9 +83,9 @@ app.get(p || "/", async (c) => {
   const { cliente, contrato: k } = await resolver(c);
   if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
   const mes = todaySP().slice(0, 7);
-  const [{ feitas }] = await sql<{ feitas: number }[]>`SELECT count(*)::int AS feitas FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status = 'realizado'`;
+  const [{ feitas }] = await sql<{ feitas: number }[]>`SELECT count(*)::int AS feitas FROM eventos WHERE contrato_id = ${k.id} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND status = 'realizado'`;
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
-    WHERE ev.contrato_id = ${k.id} AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
+    WHERE ev.contrato_id = ${k.id} AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
   const tarefas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.andamento, t.passos, t.frente, t.prioridade, t.concluida_em, jsonb_array_length(t.blocos) AS n_blocos, tr.fase FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id WHERE t.contrato_id = ${k.id} AND t.status <> 'cancelada' ORDER BY t.status = 'aberta' DESC, t.prioridade, t.prazo NULLS LAST`;
   const midias = tarefas.length ? await sql<Row[]>`SELECT tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];

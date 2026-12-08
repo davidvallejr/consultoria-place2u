@@ -115,23 +115,39 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
 
 export interface MarcarInicial { especialista_id?: string; dia?: string; tipo?: TipoEvento }
 
-/** Diálogo "Marcar": tipo, especialista, dia, duração → horas livres vindas do motor de slots → cria o evento. */
+/** Diálogo "Marcar": tipo, especialista, dia, duração → hora livre (motor de slots) OU hora digitada (manual) → cria o evento.
+ *  Manual: qualquer horário; o servidor ainda recusa conflito, e o gestor (agenda de todos) pode marcar mesmo assim.
+ *  Objetivo da reunião vai junto: o termômetro ao vivo já entra sabendo o que medir. */
+const OBJETIVOS_REUNIAO = [
+  { k: "", t: "Automático (pelo tipo e contrato)" }, { k: "sucesso", t: "Sucesso do Cliente — Apoio + Acolhimento + Entendimento + Solução" },
+  { k: "consultoria", t: "Consultoria — Resultado + Progresso + Aprendizagem" }, { k: "assessoria", t: "Assessoria — Resultado + Execução" },
+  { k: "venda", t: "Venda — Fechamento de portas + Persuasão + Gatilhos + Percepção" },
+] as const;
+const SEM_OBJETIVO: TipoEvento[] = ["gravacao", "interno", "pessoal", "treinamento"];
+/** reunião com o cliente do contrato: escolhe o contrato, conta na cota e o cliente recebe o convite */
+const COM_CLIENTE: TipoEvento[] = ["reuniao_cliente", "encontro_consultoria", "assessoria"];
 export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aberto: boolean; inicial: MarcarInicial; especialistas: Pick<Especialista, "id" | "nome" | "funcao">[]; onClose: () => void }) {
   const me = useMe();
   const qc = useQueryClient();
   const marketing = me.data?.papel === "marketing";
-  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[]; crm_link?: string; crm_email?: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [] });
+  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[]; crm_link?: string; crm_email?: string; objetivo: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [], objetivo: "" });
+  const [modo, setModo] = useState<"livres" | "manual">("livres");
+  const [horaManual, setHoraManual] = useState("");
+  const [forcar, setForcar] = useState(false);
+  const gestor = agendaDeTodos(me.data);
   const dono = especialistas.find((x) => x.id === f.especialista_id);
   const ehEsp = dono?.funcao === "especialista";
   const consultores = especialistas.filter((x) => x.funcao !== "especialista");
-  const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; especialista_id: string; cliente_empresa: string | null; cliente_nome: string; duracao_min: number; status: string; reunioes_mes: number; reunioes_por_mes: number }[] }>("/api/contratos"), enabled: aberto && !marketing });
+  const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; especialista_id: string; tipo?: string; cliente_empresa: string | null; cliente_nome: string; duracao_min: number; status: string; reunioes_mes: number; reunioes_por_mes: number }[] }>("/api/contratos"), enabled: aberto && !marketing });
   const donoContratos = f.tipo === "escalacao" ? f.participantes[0] : f.especialista_id;
-  const contratosDoEsp = (contratos.data?.items ?? []).filter((k) => k.status === "ativo" && k.especialista_id === donoContratos);
+  const contratosDoEsp = (contratos.data?.items ?? []).filter((k) => k.status === "ativo" && k.especialista_id === donoContratos
+    && (f.tipo === "encontro_consultoria" ? k.tipo !== "assessoria" : f.tipo === "assessoria" ? k.tipo !== "consultoria" : true));
   useEffect(() => {
     if (aberto) {
       const eid = inicial.especialista_id ?? me.data?.especialistaId ?? especialistas[0]?.id ?? "";
       const esp = especialistas.find((x) => x.id === eid)?.funcao === "especialista";
-      setF({ especialista_id: eid, dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? (esp ? "escalacao" : "reuniao_cliente"), duracao: esp ? 30 : 60, titulo: "", hora: null, contrato_id: "", participantes: [] });
+      setF({ especialista_id: eid, dia: inicial.dia ?? new Date().toISOString().slice(0, 10), tipo: marketing ? "gravacao" : inicial.tipo ?? (esp ? "escalacao" : "reuniao_cliente"), duracao: esp ? 30 : 60, titulo: "", hora: null, contrato_id: "", participantes: [], objetivo: "" });
+      setModo("livres"); setHoraManual(""); setForcar(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto]);
@@ -139,15 +155,16 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
     queryKey: ["slots", f.especialista_id, f.tipo, f.duracao, f.dia], enabled: aberto && !!f.especialista_id && !!f.dia,
     queryFn: () => api.get<{ slots: { inicio: string; fim: string }[] }>(`/api/slots?especialista=${f.especialista_id}&tipo=${f.tipo}&duracao=${f.duracao}&de=${f.dia}&ate=${f.dia}`),
   });
+  const inicioEscolhido = modo === "manual" ? (f.dia && /^\d{2}:\d{2}$/.test(horaManual) ? isoSP(f.dia, horaManual) : null) : f.hora;
   const criar = useMutation({
-    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: f.hora, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (f.tipo === "reuniao_cliente" || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes, ...(f.tipo === "fechamento" ? { crm_link: f.crm_link?.trim() || undefined, crm_email: f.crm_email?.trim() || undefined } : {}) }),
+    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: inicioEscolhido, objetivo: f.objetivo || null, forcar: modo === "manual" && gestor && forcar ? true : undefined, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (COM_CLIENTE.includes(f.tipo) || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes, ...(f.tipo === "fechamento" ? { crm_link: f.crm_link?.trim() || undefined, crm_email: f.crm_email?.trim() || undefined } : {}) }),
     onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p, hora: null });
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Marcar compromisso" description="As horas livres saem das janelas do especialista menos o que já está ocupado (inclusive no Google)."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!f.hora} onClick={() => criar.mutate()}>Marcar</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!inicioEscolhido} onClick={() => criar.mutate()}>Marcar{inicioEscolhido ? ` · ${hora(inicioEscolhido)}` : ""}</Button></>}>
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Tipo"><Select value={f.tipo} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal" && (t.value !== "fechamento" || (!!me.data && liberado(me.data, "fechamento"))) && (marketing ? ["gravacao", "interno"].includes(t.value) : true) && (ehEsp ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value))).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
@@ -160,7 +177,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
             <div className="flex flex-wrap gap-1.5">{consultores.map((x) => { const on = f.participantes.includes(x.id); return <button key={x.id} type="button" onClick={() => setF({ ...f, participantes: f.tipo === "escalacao" ? [x.id] : on ? f.participantes.filter((y) => y !== x.id) : [...f.participantes, x.id] })} className={cn("chip h-8 px-3 text-xs", on && "chip-on")}>{x.nome.split(" ")[0]}</button>; })}</div>
           </Field>
         )}
-        {(f.tipo === "reuniao_cliente" || f.tipo === "escalacao") && !marketing && (
+        {(COM_CLIENTE.includes(f.tipo) || f.tipo === "escalacao") && !marketing && (
           <Field label={f.tipo === "escalacao" ? "Contrato (cliente com problema)" : "Cliente (contrato)"} hint={f.tipo === "escalacao" ? "Contratos do consultor escolhido." : contratosDoEsp.length ? "A reunião conta na cota do mês e o cliente recebe o convite com Meet." : "Este consultor não tem contrato ativo."}>
             <Select value={f.contrato_id} onChange={(e) => { const k = contratosDoEsp.find((x) => x.id === e.target.value); setF({ ...f, contrato_id: e.target.value, duracao: k?.duracao_min ?? f.duracao, hora: null }); }}>
               <option value="">Sem cliente</option>
@@ -174,13 +191,33 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
             <Field label="E-mail do lead" hint="Recebe o convite com o link da sala."><Input type="email" value={f.crm_email ?? ""} onChange={(e) => setF({ ...f, crm_email: e.target.value })} /></Field>
           </div>
         )}
+        {!SEM_OBJETIVO.includes(f.tipo) && (
+          <Field label="Objetivo da reunião" hint="O termômetro ao vivo já entra medindo esses pilares.">
+            <Select value={f.objetivo} onChange={(e) => setF({ ...f, objetivo: e.target.value })}>{OBJETIVOS_REUNIAO.map((o) => <option key={o.k} value={o.k}>{o.t}</option>)}</Select>
+          </Field>
+        )}
         <Field label="Título" hint={f.tipo === "fechamento" ? "Ex.: Fechamento — Loja da Maria (nome do lead e da loja)." : f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — cliente × especialista”." : "Ex.: Reels “3 erros no Mercado Livre”."}>
           <Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
         <div>
-          <p className="label">Horários livres</p>
-          {slots.isLoading ? <Spinner /> : !slots.data?.slots.length ? <p className="rounded-xl bg-canvas px-3 py-2 text-sm text-ink-muted">Nenhum horário livre neste dia para este tipo. Confira as janelas do especialista.</p> : (
+          <div className="mb-1.5 flex items-center gap-1.5" role="tablist">
+            <span className="label mb-0 mr-1">Horário</span>
+            <button type="button" role="tab" aria-selected={modo === "livres"} onClick={() => setModo("livres")} className={cn("chip h-8 px-3 text-xs", modo === "livres" && "chip-on")}>Horários livres</button>
+            <button type="button" role="tab" aria-selected={modo === "manual"} onClick={() => setModo("manual")} className={cn("chip h-8 px-3 text-xs", modo === "manual" && "chip-on")}>Manual (digitar a hora)</button>
+          </div>
+          {modo === "livres" ? (slots.isLoading ? <Spinner /> : !slots.data?.slots.length ? (
+            <p className="rounded-xl bg-canvas px-3 py-2 text-sm text-ink-muted">Nenhum horário livre neste dia para este tipo (as janelas de atendimento podem não estar configuradas). <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setModo("manual")}>Marcar manualmente</button></p>
+          ) : (
             <div className="flex flex-wrap gap-1.5">
               {slots.data.slots.map((s) => <button key={s.inicio} type="button" onClick={() => setF({ ...f, hora: s.inicio })} className={cn("chip h-9 px-3 text-sm", f.hora === s.inicio && "chip-on")}>{hora(s.inicio)}</button>)}
+            </div>
+          )) : (
+            <div className="space-y-2 rounded-xl bg-canvas p-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <Field label="Hora de início"><Input type="time" step={300} value={horaManual} onChange={(e) => setHoraManual(e.target.value)} className="w-32" /></Field>
+                {inicioEscolhido && <p className="pb-2 text-sm text-ink-muted">{fullDate(f.dia)} · {hora(inicioEscolhido)}–{hora(new Date(new Date(inicioEscolhido).getTime() + f.duracao * 60_000).toISOString())}</p>}
+              </div>
+              <p className="text-xs text-ink-muted">Vale qualquer horário, mesmo fora das janelas. Se a pessoa já tiver compromisso nesse horário, o sistema avisa.</p>
+              {gestor && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} />Marcar mesmo se o Google Calendar da pessoa mostrar ocupado (gestor) — compromisso marcado aqui no sistema continua bloqueando</label>}
             </div>
           )}
         </div>

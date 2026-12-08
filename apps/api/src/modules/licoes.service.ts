@@ -44,7 +44,7 @@ export async function enviarLicoes(contratoId: string, ids?: string[]) {
 /** Rotina (chamada na rodada de avisos): 24 h antes da reunião e, às 9h, vencendo/atrasados — um por cliente por dia. */
 export async function rodadaLicoes(hora: number) {
   const hoje = todaySP();
-  const evs = await sql<Row[]>`SELECT ev.id, ev.inicio, ev.contrato_id FROM eventos ev WHERE ev.tipo = 'reuniao_cliente' AND ev.status = 'marcado' AND ev.contrato_id IS NOT NULL
+  const evs = await sql<Row[]>`SELECT ev.id, ev.inicio, ev.contrato_id FROM eventos ev WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status = 'marcado' AND ev.contrato_id IS NOT NULL
     AND ev.inicio BETWEEN now() + interval '2 hours' AND now() + interval '24 hours'`;
   const avisadosHoje = new Set<string>();
   for (const ev of evs) {

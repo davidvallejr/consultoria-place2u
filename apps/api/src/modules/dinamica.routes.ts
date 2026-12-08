@@ -22,7 +22,7 @@ dinamicaRoutes.get("/", async (c) => {
     FROM eventos ev CROSS JOIN LATERAL (SELECT ev.especialista_id AS pessoa UNION SELECT unnest(ev.participantes)) p
     WHERE ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} GROUP BY 1, 2`;
   const contratos = await sql<Row[]>`SELECT k.id, k.especialista_id, k.reunioes_por_mes, cl.empresa, cl.nome AS cliente_nome,
-      (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso}) AS marcadas
+      (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso}) AS marcadas
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.status = 'ativo' ORDER BY cl.nome`;
   const atrasadas = await sql<Row[]>`SELECT k.especialista_id, t.id, t.titulo, t.prazo, t.responsavel, cl.empresa, cl.nome AS cliente_nome FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id
     WHERE t.status = 'aberta' AND t.prazo < ${hoje} ORDER BY t.prazo`;

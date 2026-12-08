@@ -73,7 +73,7 @@ const contratoSchema = z.object({
 }).refine((k) => k.fim >= k.inicio, "o fim precisa ser depois do início");
 
 const CONTRATO = sql`k.*, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, cl.token_publico, e.nome AS especialista_nome, e.cor AS especialista_cor,
-  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo = 'reuniao_cliente' AND ev.status <> 'cancelado'
+  (SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado'
      AND date_trunc('month', ev.inicio AT TIME ZONE 'America/Sao_Paulo') = date_trunc('month', now() AT TIME ZONE 'America/Sao_Paulo')) AS reunioes_mes,
   (SELECT count(*)::int FROM tarefas t WHERE t.contrato_id = k.id AND t.status = 'aberta') AS tarefas_abertas`;
 const FROM = sql`contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id`;

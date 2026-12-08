@@ -89,6 +89,11 @@ const criar = z.object({
   /** fechamento: link do negócio (/deal/:id) ou do lead (/lead/:id) no CRM, e o e-mail do lead para o convite */
   crm_link: z.string().trim().max(300).optional(),
   crm_email: z.string().trim().email("E-mail do lead inválido.").max(200).optional().or(z.literal("")),
+  /** objetivo da reunião (o termômetro ao vivo já entra sabendo); vazio = deduzido do tipo/contrato */
+  objetivo: z.enum(["assessoria", "consultoria", "venda", "sucesso"]).nullable().optional(),
+  /** agendamento manual: o gestor pode passar por cima do "ocupado" do Google; compromisso do sistema no mesmo horário
+   *  continua bloqueado (trava eventos_sem_cruzar no banco) */
+  forcar: z.boolean().optional(),
 });
 /** link do CRM → { deal_id | lead_id, link }; vazio = null; texto sem id = erro (o closer colou a página errada) */
 function crmDoLink(link: string | undefined, email?: string) {
@@ -97,6 +102,9 @@ function crmDoLink(link: string | undefined, email?: string) {
   if (!alvo) throw new AppError(422, "Cole o link do negócio ou do lead no CRM (…/deal/<id> ou …/lead/<id>).");
   return { ...alvo, link: CRM.linkCRM(env.CRM_URL, alvo), ...(email ? { email } : {}) };
 }
+
+/** reunião com o cliente do contrato (conta na cota, pede confirmação e convida o cliente) */
+const COM_CLIENTE = new Set<string>(["reuniao_cliente", "encontro_consultoria", "assessoria"]);
 
 function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
   if (v.agendaDeTodos) return;
@@ -130,16 +138,17 @@ eventosRoutes.post("/", async (c) => {
   const parts = b.participantes.filter((id) => id !== esp.id);
   const nomesParts = parts.length ? await sql<{ id: string; nome: string; email_google: string | null }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ANY(${parts}) AND ativo` : [];
   // os participantes também precisam estar livres
-  for (const pp of nomesParts) await semConflito(pp, new Date(b.inicio).toISOString(), new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString()).catch(() => { throw conflict(`${pp.nome} já tem compromisso nesse horário.`); });
+  const forcar = !!b.forcar && v.agendaDeTodos; // só quem vê a agenda de todos passa por cima de conflito
+  for (const pp of forcar ? [] : nomesParts) await semConflito(pp, new Date(b.inicio).toISOString(), new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString()).catch(() => { throw conflict(`${pp.nome} já tem compromisso nesse horário.`); });
   // contrato informado → cliente, duração e cota vêm dele
   const [k] = b.contrato_id ? await sql<Row[]>`SELECT * FROM contratos WHERE id = ${b.contrato_id}` : [];
   if (b.contrato_id && !k) throw notFound("Contrato não encontrado.");
   const [cli] = (k?.cliente_id ?? b.cliente_id) ? await sql<Row[]>`SELECT id, nome, empresa, email FROM clientes WHERE id = ${k?.cliente_id ?? b.cliente_id}` : [];
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString();
-  await semConflito(esp, inicio, fim);
-  if (k && b.tipo === "reuniao_cliente") {
+  if (!forcar) await semConflito(esp, inicio, fim);
+  if (k && COM_CLIENTE.has(b.tipo)) {
     const mes = new Date(new Date(inicio).getTime() - 3 * 3600_000).toISOString().slice(0, 7);
-    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${k.id} AND tipo = 'reuniao_cliente' AND status <> 'cancelado' AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM eventos WHERE contrato_id = ${k.id} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND status <> 'cancelado' AND to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}`;
     if (n >= k.reunioes_por_mes && !v.agendaDeTodos) throw conflict(`Cota do mês deste contrato já usada (${k.reunioes_por_mes}). O gestor pode marcar mesmo assim.`);
   }
   const quemMais = nomesParts.map((x) => x.nome.split(" ")[0]).join(", ");
@@ -148,12 +157,12 @@ eventosRoutes.post("/", async (c) => {
     : `${prefixoTitulo()}${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
   const crm = b.tipo === "fechamento" ? crmDoLink(b.crm_link, b.crm_email || undefined) : null;
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && b.tipo === "reuniao_cliente" ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null })} RETURNING id, sala`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && COM_CLIENTE.has(b.tipo) ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso: string | null = null;
   try {
-    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), b.tipo === "reuniao_cliente" || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null].filter(Boolean) as string[] });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), COM_CLIENTE.has(b.tipo) || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null].filter(Boolean) as string[] });
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
   void emitir(b.tipo === "escalacao" ? "escalacao.marcada" : b.tipo === "treinamento" ? "treinamento.marcado" : b.tipo === "gravacao" ? "gravacao.marcada" : "reuniao.marcada", ev.id);

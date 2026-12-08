@@ -38,7 +38,7 @@ export async function enviarParaDrive(eventoId: string, origem: { caminho: strin
 export async function buscarGravacoes() {
   const pend = await sql<Row[]>`SELECT ev.id, ev.meet_link, e.email_google FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id
     LEFT JOIN gravacoes g ON g.evento_id = ev.id
-    WHERE ev.tipo = 'reuniao_cliente' AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '30 days' AND g.id IS NULL LIMIT 20`;
+    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '30 days' AND g.id IS NULL LIMIT 20`;
   for (const ev of pend) {
     // reunião passada sem status: vira realizada (o especialista marca "faltou" se for o caso)
     await sql`UPDATE eventos SET status = 'realizado', atualizado_em = now() WHERE id = ${ev.id} AND status = 'marcado'`;
