@@ -49,19 +49,26 @@ function Moldura({ children }: { children: React.ReactNode }) {
 function Vitrine() {
   const q = useQuery({ queryKey: ["plataforma-planos"], queryFn: () => api.get<Vitrine>("/api/plataforma/planos") });
   const [escolhido, setEscolhido] = useState<string | null>(null);
+  // duas portas: a escolha filtra os planos e já define os usos e o segmento do cadastro
+  const [porta, setPorta] = useState<P.Uso | null>(null);
   const d = q.data;
+  const planos = (d?.planos ?? []).filter((p) => porta === "equipe" ? p.modulos.includes("trilhas") : p.id !== "treinamentos");
   return (
     <Moldura>
       <section className="mx-auto max-w-3xl py-14 text-center">
-        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-brand-600">Para consultorias, assessorias e mentorias</p>
+        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-brand-600">Para consultorias, mentorias e empresas que treinam a equipe</p>
         <h1 className="mt-3 text-4xl font-bold leading-tight tracking-tight sm:text-5xl">O seu método, organizado e entregue como uma experiência.</h1>
-        <p className="mx-auto mt-4 max-w-2xl text-lg text-ink-muted">Clientes, reuniões na sua sala de vídeo, plano de ação com provas, jornada com certificado e aulas com vídeo medido. Com a sua marca, no seu endereço, do zero.</p>
+        <p className="mx-auto mt-4 max-w-2xl text-lg text-ink-muted">Clientes, reuniões na sua sala de vídeo, plano de ação com provas, jornada com certificado e aulas com vídeo e áudio medidos. Ou trilhas de integração para a sua equipe. Com a sua marca, no seu endereço, do zero.</p>
       </section>
+      {d?.vendas_abertas && <section className="mx-auto grid max-w-3xl gap-4 pb-10 sm:grid-cols-2">{([["clientes", "Entregar consultoria, mentoria ou acompanhamento", "Contratos, reuniões, jornada do cliente e certificado."], ["equipe", "Treinar e integrar a sua equipe", "Onboarding, cultura, processos por setor e trilhas com prazo."]] as const).map(([id, t, s]) => (
+        <button key={id} onClick={() => { setPorta(id); setEscolhido(null); }} className={cn("rounded-3xl bg-surface p-6 text-left ring-1 ring-line transition hover:ring-brand-400", porta === id && "ring-2 ring-brand-500")}>
+          <b className="block text-lg tracking-tight">{t}</b><span className="mt-1 block text-sm text-ink-muted">{s}</span>
+        </button>))}</section>}
       {q.isLoading ? <Spinner /> : !d?.vendas_abertas ? (
         <p className="mx-auto max-w-md rounded-2xl bg-surface p-6 text-center text-ink-muted ring-1 ring-line">As vendas estão fechadas no momento. Volte em breve.</p>
-      ) : (
+      ) : !porta ? null : (
         <>
-          <section className="grid gap-4 pb-12 md:grid-cols-3">{d.planos.map((p, i) => (
+          <section className="grid gap-4 pb-12 md:grid-cols-3">{planos.map((p, i) => (
             <article key={p.id} className={cn("flex flex-col rounded-3xl bg-surface p-6 ring-1 ring-line transition", escolhido === p.id && "ring-2 ring-brand-500", i === 1 && "md:-mt-3 md:shadow-pop")}>
               {i === 1 && <span className="mb-3 self-start rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white">Mais escolhido</span>}
               <h2 className="text-xl font-bold tracking-tight">{p.nome}</h2>
@@ -71,15 +78,15 @@ function Vitrine() {
               <Button className="mt-6 w-full" variant={escolhido === p.id ? "primary" : "outline"} onClick={() => { setEscolhido(p.id); setTimeout(() => document.getElementById("cadastro")?.scrollIntoView({ behavior: "smooth" }), 50); }}>{escolhido === p.id ? "Plano escolhido" : "Escolher este plano"}</Button>
             </article>))}
           </section>
-          {escolhido && <Cadastro plano={d.planos.find((p) => p.id === escolhido)!} segmentos={d.segmentos} dominio={d.dominio} />}
+          {escolhido && <Cadastro key={porta} plano={d.planos.find((p) => p.id === escolhido)!} segmentos={d.segmentos} dominio={d.dominio} porta={porta} />}
         </>
       )}
     </Moldura>
   );
 }
 
-function Cadastro({ plano, segmentos, dominio }: { plano: Plano; segmentos: { id: string; label: string }[]; dominio: string }) {
-  const [f, setF] = useState({ nome: "", empresa: "", email: "", telefone: "", senha: "", slug: "", segmento: "" });
+function Cadastro({ plano, segmentos, dominio, porta }: { plano: Plano; segmentos: { id: string; label: string }[]; dominio: string; porta: P.Uso }) {
+  const [f, setF] = useState({ nome: "", empresa: "", email: "", telefone: "", senha: "", slug: "", segmento: porta === "equipe" ? "treinamento" : "" });
   const [slugTocado, setSlugTocado] = useState(false);
   const slug = slugTocado ? P.normalizarSlug(f.slug) : P.normalizarSlug(f.empresa);
   const [checado, setChecado] = useState<{ slug: string; disponivel: boolean; erro: string | null } | null>(null);
@@ -90,7 +97,7 @@ function Cadastro({ plano, segmentos, dominio }: { plano: Plano; segmentos: { id
   }, [slug]);
   const [feito, setFeito] = useState<{ url: string; checkout: string | null } | null>(null);
   const enviar = useMutation({
-    mutationFn: () => api.post<{ id: string; url: string; checkout: string | null }>("/api/plataforma/cadastro", { ...f, slug, plano: plano.id, segmento: f.segmento || undefined, telefone: f.telefone || undefined }),
+    mutationFn: () => api.post<{ id: string; url: string; checkout: string | null }>("/api/plataforma/cadastro", { ...f, slug, plano: plano.id, segmento: f.segmento || undefined, usos: [porta], telefone: f.telefone || undefined }),
     onSuccess: (r) => { if (r.checkout) location.href = r.checkout; else setFeito(r); },
   });
   if (feito) return (
@@ -102,12 +109,12 @@ function Cadastro({ plano, segmentos, dominio }: { plano: Plano; segmentos: { id
   const ok = f.nome.trim().length > 1 && f.empresa.trim().length > 1 && f.email.includes("@") && f.senha.length >= 8 && !!checado?.disponivel && checado.slug === slug;
   return (
     <section id="cadastro" className="mx-auto mb-16 max-w-xl rounded-3xl bg-surface p-8 ring-1 ring-line">
-      <h2 className="text-2xl font-bold tracking-tight">Crie o espaço da sua consultoria</h2>
+      <h2 className="text-2xl font-bold tracking-tight">{porta === "equipe" ? "Crie o espaço de treinamento da sua empresa" : "Crie o espaço da sua consultoria"}</h2>
       <p className="mt-1 text-sm text-ink-muted">Plano {plano.nome} · {reais(plano.preco_centavos)}/mês. O espaço nasce em branco, só seu.</p>
       <div className="mt-6 space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Seu nome"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoComplete="name" /></Field>
-          <Field label="Nome da consultoria"><Input value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} autoComplete="organization" /></Field>
+          <Field label={porta === "equipe" ? "Nome da empresa" : "Nome da consultoria"}><Input value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} autoComplete="organization" /></Field>
           <Field label="E-mail (seu login)"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
           <Field label="WhatsApp (opcional)"><Input value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} autoComplete="tel" /></Field>
         </div>
@@ -118,7 +125,7 @@ function Cadastro({ plano, segmentos, dominio }: { plano: Plano; segmentos: { id
             <span className="whitespace-nowrap bg-canvas px-3 py-2.5 text-sm text-ink-muted">.{dominio}</span>
           </div>
         </Field>
-        <Field label="Tipo de consultoria"><Select value={f.segmento} onChange={(e) => setF({ ...f, segmento: e.target.value })}><option value="">Escolha…</option>{segmentos.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</Select></Field>
+        <Field label={porta === "equipe" ? "Tipo" : "Tipo de consultoria"}><Select value={f.segmento} onChange={(e) => setF({ ...f, segmento: e.target.value })}><option value="">Escolha…</option>{segmentos.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</Select></Field>
         {enviar.error && <p role="alert" className="rounded-xl bg-coral-950 px-3 py-2 text-sm font-medium text-coral-700">{(enviar.error as Error).message}</p>}
         <Button size="lg" className="w-full" disabled={!ok || enviar.isPending} onClick={() => enviar.mutate()}>{enviar.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}Criar e ir para o pagamento</Button>
       </div>
