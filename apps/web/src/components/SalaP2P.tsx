@@ -6,13 +6,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Circle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, VideoOff } from "lucide-react";
+import { Circle, ClipboardList, MessageCircle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, VideoOff } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { LeituraExpressao } from "@/components/LeituraExpressao";
 import { medirVoz, salaAoVivo } from "@/lib/sala-ao-vivo";
 import { CheckoutPlacePay } from "@/components/placepay/Checkout";
+import { CameraMelhorada } from "@/components/sala/CameraMelhorada";
+import { ChatSala, type Mensagem } from "@/components/sala/ChatSala";
+import { ChecklistEntregaveis, type ItemChecklist } from "@/components/sala/ChecklistEntregaveis";
 
 interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream }
 /** consente: o convidado autorizou a leitura automática (fala, voz e expressão) — sem isso, nada dele é analisado */
@@ -33,6 +36,12 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   // PlacePay: o vendedor abre o checkout na tela do cliente (por cima do vídeo); o cliente pode minimizar e voltar
   const [checkout, setCheckout] = useState<string | null>(null);
   const [minimizado, setMinimizado] = useState(false);
+  // chat e entregáveis (sincronizados pela sala); painel aberto por cima do vídeo
+  const [mensagens, setMensagens] = useState<Mensagem[]>([]);
+  const [itens, setItens] = useState<ItemChecklist[]>([]);
+  const [painel, setPainel] = useState<"chat" | "check" | null>(null);
+  const [naoLidas, setNaoLidas] = useState(0);
+  const painelRef = useRef(painel); painelRef.current = painel;
 
   useEffect(() => {
     let vivo = true;
@@ -56,6 +65,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
         else if (m.t === "placepay") { if (!equipe) { setCheckout(m.token ?? null); setMinimizado(false); } }
         else if (m.t === "placepay-status") { if (equipe) toast[m.status === "em_analise" ? "message" : "success"](m.msg, { duration: 10_000 }); else if (m.status === "pago" || m.status === "parcial") setMinimizado(false); }
+        else if (m.t === "sala-estado") { setMensagens(m.chat ?? []); setItens(m.checklist ?? []); }
+        else if (m.t === "chat") { setMensagens((xs) => [...xs, m.msg].slice(-200)); if (m.msg.de !== meuId.current && painelRef.current !== "chat") setNaoLidas((n) => n + 1); }
+        else if (m.t === "checklist") setItens(m.itens ?? []);
         else if (m.t === "consente") { const p = paresRef.current[m.id]; if (p) { p.consente = !!m.valor; atualizar(); } }
       };
       sock.onclose = () => { if (vivo) setErro("Conexão com a sala caiu. Recarregue a página."); };
@@ -99,6 +111,8 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
       s.getVideoTracks()[0].onended = () => { void alternarTela(); };
     } catch { /* cancelou */ }
   }
+  const mandar = (m: unknown) => ws.current?.send(JSON.stringify(m));
+  function abrirPainel(p: "chat" | "check") { setPainel((x) => (x === p ? null : p)); if (p === "chat") setNaoLidas(0); }
   function sair() { ws.current?.close(); onSair(); }
 
   const lista = Object.values(pares);
@@ -128,10 +142,17 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
       {checkout && !equipe && minimizado && <button type="button" onClick={() => setMinimizado(false)} className="absolute left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-full bg-white px-5 py-2 text-sm font-bold text-ink shadow-xl">💳 Seu pagamento está aberto · tocar para ver</button>}
       {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}
       <div className={cn("grid flex-1 gap-2 p-2", cols)}>
-        <Tile stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />
-        {lista.map((p) => <Tile key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} semCam={!p.stream.getVideoTracks().some((t) => t.enabled)} />)}
+        <CameraMelhorada stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />
+        {lista.map((p) => <CameraMelhorada key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} />)}
         {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-surface/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
       </div>
+      {painel && (
+        <div className="absolute bottom-20 right-3 z-30 w-[min(360px,calc(100%-1.5rem))]">
+          {painel === "chat"
+            ? <ChatSala mensagens={mensagens} meuId={meuId.current} onEnviar={(texto) => mandar({ t: "chat", texto })} onFechar={() => setPainel(null)} className="h-[420px] shadow-2xl ring-1 ring-white/10" />
+            : <ChecklistEntregaveis itens={itens} meuId={meuId.current} equipe={equipe} onAdicionar={(texto) => mandar({ t: "check-add", texto })} onToggle={(id) => mandar({ t: "check-feito", id })} onRemover={(id) => mandar({ t: "check-del", id })} onFechar={() => setPainel(null)} className="shadow-2xl ring-1 ring-white/10" />}
+        </div>
+      )}
       {equipe && cliente && <div key={cliente.id} className="px-2 pb-1"><LeituraExpressao stream={cliente.stream} nome={cliente.nome} /></div>}
       {equipe && lista.some((p) => !p.equipe && !p.consente) && <p className="px-3 pb-1 text-[11px] text-white/60">O convidado não autorizou a leitura automática: o termômetro usa só a sua fala.</p>}
       {!equipe && leituraLigada && <p className="px-3 pb-1 text-[11px] text-white/70">🔎 Leitura automática ligada (você autorizou) — fala, voz e expressão, para melhorar o atendimento. <button type="button" className="underline" onClick={desligarLeitura}>Desligar</button></p>}
@@ -139,6 +160,8 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         <Botao on={mic} onClick={alternarMic} Icon={Mic} IconOff={MicOff} label="Microfone" />
         <Botao on={cam} onClick={alternarCam} Icon={Video} IconOff={VideoOff} label="Câmera" />
         <Botao on={!tela} onClick={alternarTela} Icon={Monitor} IconOff={MonitorOff} label={tela ? "Parar tela" : "Compartilhar tela"} />
+        <BotaoPainel ativo={painel === "chat"} onClick={() => abrirPainel("chat")} Icon={MessageCircle} label="Mensagens" badge={naoLidas} />
+        <BotaoPainel ativo={painel === "check"} onClick={() => abrirPainel("check")} Icon={ClipboardList} label="Entregáveis" badge={itens.filter((i) => !i.feito).length} discreto />
         {equipe && <GravadorAudio eventoId={eventoId} faixas={faixasAudio} />}
         <Button variant="danger" size="sm" className="h-10" onClick={sair}><PhoneOff className="h-4 w-4" />Sair</Button>
       </div>
@@ -150,15 +173,12 @@ function Botao({ on, onClick, Icon, IconOff, label }: { on: boolean; onClick: ()
   return <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("flex h-10 w-10 items-center justify-center rounded-full", on ? "bg-white/15 hover:bg-surface/25" : "bg-coral-600 hover:bg-coral-700")}>{on ? <Icon className="h-4 w-4" /> : <IconOff className="h-4 w-4" />}</button>;
 }
 
-function Tile({ stream, nome, mudo, espelho, semCam }: { stream: MediaStream | null; nome: string; mudo?: boolean; espelho?: boolean; semCam?: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream; }, [stream]);
+function BotaoPainel({ ativo, onClick, Icon, label, badge = 0, discreto }: { ativo: boolean; onClick: () => void; Icon: typeof Mic; label: string; badge?: number; discreto?: boolean }) {
   return (
-    <div className="relative min-h-[160px] overflow-hidden rounded-2xl bg-black/60">
-      <video ref={ref} autoPlay playsInline muted={mudo} className={cn("h-full w-full object-cover", espelho && "-scale-x-100", semCam && "hidden")} />
-      {semCam && <div className="flex h-full items-center justify-center"><span className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-xl font-bold">{nome.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span></div>}
-      <span className="absolute bottom-2 left-2 rounded-full bg-black/50 px-2 py-0.5 text-xs">{nome}</span>
-    </div>
+    <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("relative flex h-10 w-10 items-center justify-center rounded-full transition", ativo ? "bg-white text-ink" : "bg-white/15 hover:bg-surface/25")}>
+      <Icon className="h-4 w-4" />
+      {badge > 0 && <span className={cn("absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white", discreto ? "bg-emerald-600" : "bg-coral-600")}>{badge > 9 ? "9+" : badge}</span>}
+    </button>
   );
 }
 
