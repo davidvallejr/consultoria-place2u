@@ -10,6 +10,7 @@ import { env, isProd } from "./env.ts";
 import { comTenant, ehCasa, fecharPools, sql, tenantAtual } from "./db.ts";
 import { migrate, migratePlataforma } from "./migrate.ts";
 import { consultoriaRoutes } from "./plataforma/consultoria.routes.ts";
+import { plataformaAdminRoutes, plataformaPublicRoutes } from "./plataforma/plataforma.routes.ts";
 import { consultoriaDoHost, consultoriasEmUso, exigeModulo, liberada, prefixoArquivos, provisionar } from "./plataforma/consultorias.service.ts";
 import { toHttpError } from "./lib/http.ts";
 import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
@@ -51,7 +52,7 @@ app.use("*", async (c, next) => {
   const t = await consultoriaDoHost(c.req.header("x-forwarded-host") ?? c.req.header("host"));
   if (!t) return c.req.path.startsWith("/api/") ? c.json({ error: "Consultoria não encontrada. Confira o endereço." }, 404) : c.text("Consultoria não encontrada. Confira o endereço.", 404);
   // suspensa/aguardando sem teste: só o status da própria consultoria responde (o front mostra "regularize a assinatura")
-  if (!liberada(t) && c.req.path.startsWith("/api/") && c.req.path !== "/api/consultoria" && c.req.path !== "/api/health")
+  if (!liberada(t) && c.req.path.startsWith("/api/") && c.req.path !== "/api/consultoria" && c.req.path !== "/api/health" && !c.req.path.startsWith("/api/plataforma/"))
     return c.json({ error: "A assinatura desta consultoria está pendente. Regularize para voltar a usar.", code: "assinatura_pendente" }, 402);
   return comTenant(t, () => next());
 });
@@ -106,6 +107,7 @@ panel.route("/cursos", cursosRoutes); // aulas e cursos (módulos de treinos)
 panel.route("/jornada", jornadaRoutes); // jornada do cliente (o consultor monta o caminho) e certificado
 panel.route("/escola", escolaRoutes); // escola: capa, logo, cor e modelo do certificado
 panel.route("/aprender", aprenderRoutes);
+panel.route("/plataforma-admin", plataformaAdminRoutes); // white label: vendas, planos e consultorias (só admins da Place2u)
 panel.route("/consultoria", consultoriaRoutes); // white label: marca e primeiro acesso da consultoria // modo aluno da equipe (novatos): aulas com vídeo medido
 panel.route("/duvidas", duvidasRoutes); // dúvidas frequentes dos grupos do WhatsApp
 panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
@@ -116,6 +118,7 @@ panel.route("/contratos", processoRoutes); // processo de treinamento por fase e
 panel.route("/ia", iaRoutes);
 panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 
+app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link

@@ -4,7 +4,7 @@
  * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
-import { Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Store, Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import type { Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string }
@@ -49,6 +49,7 @@ export const GRUPOS: Grupo[] = [
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
   { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número", modulo: "whatsapp" },
+  { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), busca: "vender consultorias planos white label vallepay assinaturas" },
   { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
 ] };
 

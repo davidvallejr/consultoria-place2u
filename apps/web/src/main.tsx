@@ -27,6 +27,8 @@ const ClienteTarefaPage = lazy(() => import("@/pages/ClienteTarefaPage"));
 const ClienteCursoPage = lazy(() => import("@/pages/ClienteCursoPage"));
 const CursosPage = lazy(() => import("@/pages/CursosPage"));
 const AprenderPage = lazy(() => import("@/pages/AprenderPage"));
+const PlanosPage = lazy(() => import("@/pages/PlanosPage"));
+const PlataformaPage = lazy(() => import("@/pages/PlataformaPage"));
 const CertificadoPage = lazy(() => import("@/pages/CertificadoPage"));
 const AssinaturaPendentePage = lazy(() => import("@/pages/AssinaturaPendentePage"));
 const CursoPage = lazy(() => import("@/pages/CursoPage"));
@@ -68,6 +70,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="verificar/:codigo" element={<VerificarDocumentoPage />} />
             <Route path="certificado/:codigo" element={<CertificadoPage />} />
             <Route path="assinatura" element={<AssinaturaPendentePage />} />
+            <Route path="planos" element={<PlanosPage />} />
             <Route path="verificar" element={<VerificarDocumentoPage />} />
             <Route element={<PanelLayout />}>
               <Route index element={<Navigate to="/hoje" replace />} />
@@ -91,6 +94,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="cursos" element={<CursosPage />} />
               <Route path="cursos/:id" element={<CursoPage />} />
               <Route path="aprender" element={<AprenderPage />} />
+              <Route path="plataforma" element={<PlataformaPage />} />
               <Route path="aprender/curso/:id" element={<ClienteCursoPage />} />
               <Route path="contratos/:id/dossie" element={<DossiePage />} />
               <Route path="contratos" element={<ContratosPage />} />
