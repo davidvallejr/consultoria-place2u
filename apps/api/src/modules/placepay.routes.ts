@@ -16,6 +16,7 @@ import {
   cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, pixMPPronto, planoDe,
   salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, type NovoPedido,
 } from "./placepay.service.ts";
+import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
 
 type Row = Record<string, any>;
 export const placepayRoutes = new Hono();
@@ -82,13 +83,15 @@ placepayRoutes.put("/config/geral", admin, async (c) => {
 
 const pedidoSchema = z.object({
   produto: z.string().trim().min(1).max(80), descricao: z.string().trim().max(300).nullable().optional(),
-  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente"]),
+  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente", "semanal"]),
   confirmacao: z.enum(["manual", "mercadopago"]).optional(), aceita_cartao: z.boolean().optional(), cartao_sem_juros_ate: z.number().int().min(1).max(12).optional(),
   pix_centavos: z.number().int().nullable().optional(), data_limite: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   meses: z.number().int().min(2).max(36).nullable().optional(), primeiro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   nome: z.string().trim().min(2, "Nome do cliente.").max(120), telefone: z.string().trim().max(30).nullable().optional(), email: z.string().trim().email("E-mail inválido.").nullable().optional().or(z.literal("").transform(() => null)),
   documento: z.string().trim().max(20).nullable().optional(), canais: z.array(z.string().max(5)).max(4).optional(), categoria: z.string().max(30).nullable().optional(),
   cliente_id: z.string().uuid().nullable().optional(), evento_id: z.string().uuid().nullable().optional(),
+  entrada_centavos: z.number().int().min(100).max(100_000_000).nullable().optional(), ultimo_encontro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  exigir_dados: z.boolean().optional(),
 });
 
 placepayRoutes.post("/simular", async (c) => {
@@ -121,7 +124,7 @@ async function pedidoComCobrancas(where: { id?: string; evento?: string }) {
   return peds.map(({ token, ...p }) => ({ ...p, link: linkPedido(token), cobrancas: cobs.filter((x) => x.pedido_id === p.id).map((x) => ({ ...x, vencida: x.status === "pendente" && x.vencimento < hoje })) }));
 }
 placepayRoutes.get("/pedidos", async (c) => c.json({ itens: await pedidoComCobrancas({ evento: c.req.query("evento_id") || undefined }) }));
-placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id") }); if (!p) throw notFound(); return c.json(p); });
+placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id") }); if (!p) throw notFound(); return c.json({ ...p, integracoes: await filaDoPedido(c.req.param("id")) }); });
 
 async function podeMexer(v: Viewer, pedidoId: string) {
   const [p] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${pedidoId}`;
@@ -168,7 +171,8 @@ placepayRoutes.get("/contexto/:eventoId", async (c) => {
     FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id WHERE ev.id = ${c.req.param("eventoId")}`;
   if (!ev) throw notFound();
   const [ct] = ev.cliente_id ? await sql<{ canais: string[] }[]>`SELECT canais FROM contratos WHERE (${ev.contrato_id}::uuid IS NOT NULL AND id = ${ev.contrato_id}) OR (${ev.contrato_id}::uuid IS NULL AND cliente_id = ${ev.cliente_id}) ORDER BY criado_em DESC LIMIT 1` : [];
-  return c.json({ cliente_id: ev.cliente_id, nome: ev.empresa || ev.nome || "", email: ev.email ?? "", telefone: ev.telefone ?? "", documento: ev.cnpj ?? "", canais: ct?.canais ?? [], categoria: PP.categoriaDoNicho(ev.nicho), nicho: ev.nicho ?? null,
+  const prazo = await prazoDoContrato({ contratoId: ev.contrato_id, clienteId: ev.cliente_id });
+  return c.json({ ...prazo, cliente_id: ev.cliente_id, nome: ev.empresa || ev.nome || "", email: ev.email ?? "", telefone: ev.telefone ?? "", documento: ev.cnpj ?? "", canais: ct?.canais ?? [], categoria: PP.categoriaDoNicho(ev.nicho), nicho: ev.nicho ?? null,
     pedidos: await pedidoComCobrancas({ evento: ev.id }) });
 });
 
@@ -200,6 +204,14 @@ placepayPublicRoutes.post("/placepay/p/:token/cartao", rateLimit("pp-cartao", 10
     issuer_id: z.union([z.string(), z.number()]).nullable().optional(), email: z.string().email("E-mail inválido."), doc_tipo: z.string().max(10).nullable().optional(), doc_numero: z.string().max(20).nullable().optional() }));
   return c.json(await pagarNoCartao(c.req.param("token"), b));
 });
+/** Dados do contrato (antes de pagar). Validação no domínio; os erros voltam por campo para a tela. */
+placepayPublicRoutes.post("/placepay/p/:token/dados", rateLimit("pp-dados", 20, 10 * 60_000), async (c) => {
+  const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!b || typeof b !== "object" || JSON.stringify(b).length > 4000) throw new AppError(400, "Dados inválidos.");
+  const r = await salvarDadosContrato(c.req.param("token"), b);
+  return c.json(r); // erros por campo voltam com 200 para a tela mostrar ao lado de cada campo
+});
+placepayPublicRoutes.get("/placepay/cep/:cep", rateLimit("pp-cep", 30, 60_000), async (c) => c.json(await buscarCep(c.req.param("cep"))));
 placepayPublicRoutes.get("/placepay/webhook/mercadopago", (c) => c.json({ ok: true }));
 placepayPublicRoutes.post("/placepay/webhook/mercadopago", rateLimit("pp-webhook", 600, 60_000), async (c) => {
   const corpo = (await c.req.json().catch(() => ({}))) as Row;

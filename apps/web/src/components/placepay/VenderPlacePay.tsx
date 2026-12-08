@@ -18,15 +18,17 @@ interface CfgVendas {
   cartao_disponivel: boolean; pix_mp_disponivel: boolean; pix_chave_ok: boolean; confirmacao_padrao: "manual" | "mercadopago";
   formas: { id: Forma; rotulo: string }[]; categorias: { k: string; rotulo: string }[];
 }
-type Forma = "avista" | "hibrido" | "playparcela" | "recorrente";
+type Forma = "avista" | "hibrido" | "playparcela" | "recorrente" | "semanal";
 interface Cob { id: string; n: number; codigo: string; tipo: string; meio_fixo: string | null; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; parcelas_cartao: number | null; informado_em: string | null }
-export interface PedidoPP { id: string; codigo: string; produto: string; total_centavos: number; forma: Forma; status: string; nome: string; link: string; evento_id: string | null; criado_em: string; whatsapp_em: string | null; whatsapp_erro: string | null; confirmacao: string; cobrancas: Cob[] }
-interface Contexto { cliente_id: string | null; nome: string; email: string; telefone: string; documento: string; canais: string[]; categoria: string; pedidos: PedidoPP[] }
+export interface PedidoPP { id: string; codigo: string; produto: string; total_centavos: number; forma: Forma; status: string; exigir_dados?: boolean; contrato_dados_em?: string | null; contrato?: { status?: string } | null; nome: string; link: string; evento_id: string | null; criado_em: string; whatsapp_em: string | null; whatsapp_erro: string | null; confirmacao: string; cobrancas: Cob[] }
+interface Contexto { ultimo_encontro: string | null; fim_contrato: string | null; data_limite: string | null; cliente_id: string | null; nome: string; email: string; telefone: string; documento: string; canais: string[]; categoria: string; pedidos: PedidoPP[] }
 
 const CANAIS = [{ k: "ML", rotulo: "Mercado Livre", cor: "#FFE600" }, { k: "AMZ", rotulo: "Amazon", cor: "#FF9900" }, { k: "SHO", rotulo: "Shopee", cor: "#EE4D2D" }, { k: "TTK", rotulo: "TikTok", cor: "#25F4EE" }];
-const FORMA_CURTA: Record<Forma, string> = { avista: "À vista", hibrido: "Pix + cartão", playparcela: "PlayParcela", recorrente: "Mensal" };
+const FORMA_CURTA: Record<Forma, string> = { avista: "À vista", hibrido: "Pix + cartão", playparcela: "PlayParcela", semanal: "Semanal", recorrente: "Mensal" };
 const centavos = (s: string) => { const t = s.replace(/[^\d,.]/g, ""); const v = t.includes(",") ? Number(t.replace(/\./g, "").replace(",", ".")) : Number(t.replace(/\.(?=\d{3}(\D|$))/g, "")); return Number.isFinite(v) ? Math.round(v * 100) : 0; };
 const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const addDias = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const CONTRATO: Record<string, string> = { preparando: "Contrato: preparando", aguardando_assinatura: "Contrato: aguardando assinatura", assinado: "Contrato assinado ✓", erro: "Contrato: com erro (tentando de novo)" };
 
 export function VenderPlacePay({ eventoId, naSala = false }: { eventoId?: string; naSala?: boolean }) {
   const qc = useQueryClient();
@@ -40,20 +42,22 @@ export function VenderPlacePay({ eventoId, naSala = false }: { eventoId?: string
   const [nome, setNome] = useState(""); const [tel, setTel] = useState(""); const [email, setEmail] = useState(""); const [doc, setDoc] = useState("");
   const [canais, setCanais] = useState<string[]>([]); const [categoria, setCategoria] = useState("geral"); const [whats, setWhats] = useState(true);
   const [montando, setMontando] = useState(true);
+  const [entrada, setEntrada] = useState(""); const [ultimo, setUltimo] = useState(""); const [exigirDados, setExigirDados] = useState(true);
 
   useEffect(() => { if (cfg) { setSemJuros(cfg.cartao.padrao_sem_juros); setConfirmacao(cfg.pix_mp_disponivel ? cfg.confirmacao_padrao : "manual"); setAceitaCartao(cfg.cartao_disponivel); if (!produto && cfg.produtos[0]) { setProduto(cfg.produtos[0].nome); if (cfg.produtos[0].preco_centavos) setValor(String(cfg.produtos[0].preco_centavos / 100)); } } }, [cfg]); // eslint-disable-line react-hooks/exhaustive-deps
   const ctx = ctxQ.data;
-  useEffect(() => { if (ctx) { setNome((n) => n || ctx.nome); setTel((t) => t || ctx.telefone); setEmail((e) => e || ctx.email); setDoc((d) => d || ctx.documento); setCanais((c) => (c.length ? c : ctx.canais)); setCategoria((c) => (c !== "geral" ? c : ctx.categoria)); if (ctx.pedidos.length) setMontando(false); } }, [ctx?.cliente_id, ctx?.pedidos.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (ctx) { setNome((n) => n || ctx.nome); setTel((t) => t || ctx.telefone); setEmail((e) => e || ctx.email); setDoc((d) => d || ctx.documento); setCanais((c) => (c.length ? c : ctx.canais)); setCategoria((c) => (c !== "geral" ? c : ctx.categoria)); if (ctx.pedidos.length) setMontando(false); setUltimo((u) => u || ctx.ultimo_encontro || (ctx.fim_contrato ?? "")); } }, [ctx?.cliente_id, ctx?.pedidos.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = centavos(valor);
   const corpo = useMemo(() => ({
     produto, total_centavos: total, forma, confirmacao, aceita_cartao: aceitaCartao, cartao_sem_juros_ate: semJuros,
     pix_centavos: forma === "hibrido" ? centavos(pix) : null, data_limite: forma === "playparcela" ? limite || null : null, meses: forma === "recorrente" ? meses : null,
+    entrada_centavos: forma === "semanal" ? centavos(entrada) || null : null, ultimo_encontro: forma === "semanal" ? ultimo || null : null, exigir_dados: exigirDados,
     nome: nome.trim(), telefone: tel || null, email: email || null, documento: doc || null, canais, categoria, cliente_id: ctx?.cliente_id ?? null, evento_id: eventoId ?? null,
-  }), [produto, total, forma, confirmacao, aceitaCartao, semJuros, pix, limite, meses, nome, tel, email, doc, canais, categoria, ctx?.cliente_id, eventoId]);
+  }), [produto, total, forma, confirmacao, aceitaCartao, semJuros, pix, limite, meses, entrada, ultimo, exigirDados, nome, tel, email, doc, canais, categoria, ctx?.cliente_id, eventoId]);
 
   const sim = useQuery({
-    queryKey: ["pp-sim", corpo.total_centavos, forma, corpo.pix_centavos, corpo.data_limite, corpo.meses, semJuros, canais.join()],
+    queryKey: ["pp-sim", corpo.total_centavos, forma, corpo.pix_centavos, corpo.data_limite, corpo.meses, corpo.entrada_centavos, corpo.ultimo_encontro, semJuros, canais.join()],
     queryFn: () => api.post<{ parcelas: { n: number; vencimento: string; centavos: number; tipo: string; forma: string }[]; cartao: { n: number; parcelaCent: number; totalCent: number; semJuros: boolean }[]; tema: { gradiente: string; nome: string } }>("/api/placepay/simular", corpo),
     enabled: total >= 100 && !!produto, retry: false,
   });
@@ -91,11 +95,17 @@ export function VenderPlacePay({ eventoId, naSala = false }: { eventoId?: string
             <Field label="Valor total (R$)"><Input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="6.000,00" className="text-lg font-semibold" /></Field>
           </div>
 
-          <div className="grid grid-cols-4 gap-1 rounded-xl bg-canvas p-1">
+          <div className="grid grid-cols-5 gap-1 rounded-xl bg-canvas p-1">
             {cfg.formas.map((f) => <button key={f.id} type="button" title={f.rotulo} onClick={() => setForma(f.id)} className={cn("rounded-lg px-1 py-2 text-xs font-semibold transition", forma === f.id ? "bg-surface shadow ring-1 ring-line" : "text-ink-muted hover:text-ink")}>{FORMA_CURTA[f.id]}</button>)}
           </div>
           {forma === "hibrido" && <Field label="Quanto vai no Pix (R$)" hint={total && centavos(pix) ? `Cartão: ${brl(Math.max(0, total - centavos(pix)))}` : "O resto vai no cartão."}><Input inputMode="decimal" value={pix} onChange={(e) => setPix(e.target.value)} placeholder="2.000,00" /></Field>}
           {forma === "playparcela" && <Field label="Data-limite (tudo pago até)" hint="Quanto mais longe, menor a entrada (até 7 dias = à vista; 30 = 50%; 60 = 30%; 120 = 25%; depois 20%)."><Input type="date" value={limite} onChange={(e) => setLimite(e.target.value)} /></Field>}
+          {forma === "semanal" && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Entrada hoje (R$)"><Input inputMode="decimal" value={entrada} onChange={(e) => setEntrada(e.target.value)} placeholder="300,00" /></Field>
+              <Field label="Último encontro" hint={ultimo ? `Última parcela até ${dataBR(addDias(ultimo, -7))} (7 dias antes).` : ctx && !ctx.ultimo_encontro ? "Sem encontros marcados: informe a data." : undefined}><Input type="date" value={ultimo} onChange={(e) => setUltimo(e.target.value)} /></Field>
+            </div>
+          )}
           {forma === "recorrente" && <Field label="Meses"><Select value={meses} onChange={(e) => setMeses(Number(e.target.value))}>{[2, 3, 4, 5, 6, 8, 10, 12, 18, 24, 36].map((m) => <option key={m} value={m}>{m} meses</option>)}</Select></Field>}
 
           {cfg.cartao_disponivel && (
@@ -141,6 +151,7 @@ export function VenderPlacePay({ eventoId, naSala = false }: { eventoId?: string
           )}
           {sim.error && <p className="text-sm text-coral-600">{(sim.error as Error).message}</p>}
 
+          <Switch checked={exigirDados} onChange={setExigirDados} label="Pedir os dados e gerar o contrato" description="O cliente preenche CNPJ, CPF, endereço… antes de pagar; paga a entrada e o contrato sai pronto para assinar." />
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={whats} onChange={(e) => setWhats(e.target.checked)} />Mandar o link no WhatsApp do cliente</label>
           <div className="flex flex-col gap-2">
             {eventoId && <Button size="lg" loading={criar.isPending && criar.variables === true} disabled={!sim.data || nome.trim().length < 2 || semPix} onClick={() => criar.mutate(true)}><MonitorUp className="h-4 w-4" />Mostrar na tela do cliente</Button>}
@@ -189,6 +200,7 @@ export function CartaoPedido({ p, naSala, onMudou }: { p: PedidoPP; naSala?: boo
         ))}
       </ul>
       {p.whatsapp_erro && <p className="mt-1 text-[11px] text-coral-600">WhatsApp: {p.whatsapp_erro}</p>}
+      {p.exigir_dados && <p className="mt-1 text-[11px] text-ink-muted">{p.contrato?.status ? CONTRATO[p.contrato.status] ?? p.contrato.status : p.contrato_dados_em ? "Dados do contrato recebidos ✓" : "Aguardando os dados do contrato"}</p>}
       {aberto && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {naSala && p.evento_id && <><Button size="sm" variant="outline" className="h-7" onClick={() => acao.mutate({ url: `/api/placepay/pedidos/${p.id}/mostrar`, corpo: { abrir: true } })}><Eye className="h-3.5 w-3.5" />Mostrar</Button>

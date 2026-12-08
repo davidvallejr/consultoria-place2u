@@ -10,12 +10,14 @@ import { Check, ChevronDown, Copy, CreditCard, Lock, QrCode, X } from "lucide-re
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Losangos } from "./Losangos";
+import { BlocoContrato, FormDadosContrato, type VisaoFechamento } from "./DadosContrato";
 
 export interface VisaoPP {
   codigo: string; produto: string; descricao: string | null; nome: string; total_centavos: number; forma: string; forma_rotulo: string; status: string;
   tema: { primaria: string; tinta: string; secundaria: string; fundo: string; gradiente: string; canais: string[]; nome: string };
   categoria: string; imagens: { url: string; titulo: string | null }[]; confirmacao: "manual" | "mercadopago";
   cs: { link: string | null; nome: string | null } | null;
+  fechamento: VisaoFechamento;
   cobrancas: { codigo: string; n: number; tipo: string; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; meio_fixo: string | null }[];
   atual: null | {
     codigo: string; n: number; de: number; centavos: number; vencimento: string; status: string; meio_fixo: "pix" | "cartao" | null;
@@ -29,7 +31,7 @@ const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.sl
 
 export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: string; naCall?: boolean; onFechar?: () => void }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["pp", token], queryFn: () => api.get<VisaoPP>(`/api/public/placepay/p/${token}`), refetchInterval: (x) => (x.state.data?.status === "pago" ? false : 4000) });
+  const q = useQuery({ queryKey: ["pp", token], queryFn: () => api.get<VisaoPP>(`/api/public/placepay/p/${token}`), refetchInterval: (x) => (x.state.data?.status === "pago" && !["preparando", "aguardando_assinatura"].includes(x.state.data?.fechamento?.etapa ?? "") ? false : 4000) });
   const d = q.data;
   const [meio, setMeio] = useState<"pix" | "cartao">("pix");
   useEffect(() => { if (d?.atual?.meio_fixo === "cartao" || (d?.atual && !d.atual.pix && d.atual.cartao)) setMeio("cartao"); else if (d?.atual?.meio_fixo === "pix") setMeio("pix"); }, [d?.atual?.codigo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,8 +61,10 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
       </div>
 
       <div className={cn("space-y-5 px-6 py-6 text-white", naCall ? "bg-[#0E0E16]/65" : "bg-[#0E0E16]")}>
-        {pago ? <Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} /> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
+        {d.fechamento?.etapa === "aguardando_dados" ? <FormDadosContrato token={token} cor={t.primaria} onSalvo={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />
+          : pago ? <><Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} />{d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}</> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
           <>
+            {d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}
             {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
             {d.cs?.link && <BotaoCS link={d.cs.link} nome={d.cs.nome} cor={t.primaria} compacto />}
             {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}

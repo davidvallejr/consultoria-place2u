@@ -12,12 +12,13 @@
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import QRCode from "qrcode";
-import { placepay as PP, todaySP } from "@place2u/domain";
+import { fechamento as PF, placepay as PP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { enviarWhatsApp, statusWhatsApp } from "./whatsapp.service.ts";
 import { avisarSalaPlacePay, mostrarCheckoutNaSala } from "./sala-sinal.ts";
+import { aoPagarCobranca, exigirDadosAntesDePagar, visaoFechamento } from "./fechamento.service.ts";
 
 type Row = Record<string, any>;
 const MP = "https://api.mercadopago.com";
@@ -90,6 +91,10 @@ export interface NovoPedido {
   pix_centavos?: number | null; data_limite?: string | null; meses?: number | null; primeiro?: string | null;
   nome: string; telefone?: string | null; email?: string | null; documento?: string | null;
   canais?: string[]; categoria?: string | null; cliente_id?: string | null; evento_id?: string | null;
+  /** semanal: entrada fixa em reais; a data-limite vem do último encontro (− 7 dias) ou de data_limite */
+  entrada_centavos?: number | null; ultimo_encontro?: string | null;
+  /** o cliente preenche os dados do contrato antes de pagar (abre o contrato no CRM quando a entrada é paga) */
+  exigir_dados?: boolean;
 }
 
 export function telefoneE164(t: string | null | undefined): string | null {
@@ -112,6 +117,13 @@ export function planoDe(p: NovoPedido, hoje = todaySP()): PP.Parcela[] {
     if (!p.data_limite || p.data_limite <= hoje) throw new AppError(422, "Informe a data-limite (depois de hoje) para o PlayParcela.");
     return PP.planoPlayParcela({ totalCent: total, hoje, dataLimite: p.data_limite });
   }
+  if (p.forma === "semanal") {
+    const limite = p.ultimo_encontro ? PF.dataLimiteParcelas({ ultimoEncontro: p.ultimo_encontro }) : p.data_limite;
+    if (!limite) throw new AppError(422, "Informe a data do último encontro (ou a data-limite das parcelas).");
+    const pl = PP.planoSemanal({ totalCent: total, entradaCent: Math.round(p.entrada_centavos ?? 0), hoje, dataLimite: limite });
+    if ("erro" in pl) throw new AppError(422, pl.erro);
+    return pl;
+  }
   const meses = Math.floor(p.meses ?? 0);
   if (meses < 2) throw new AppError(422, "No mensal, informe de 2 a 36 meses.");
   const pl = PP.planoRecorrente({ totalCent: total, meses, primeiro: p.primeiro && p.primeiro >= hoje ? p.primeiro : hoje });
@@ -131,12 +143,17 @@ export async function criarPedido(p: NovoPedido, quem: { userId: string; especia
   const token = randomBytes(18).toString("base64url");
   const codigo = PP.codigoCobranca();
   const canais = [...new Set((p.canais ?? []).map((c) => c.toUpperCase()).filter((c) => ["ML", "AMZ", "SHO", "TTK"].includes(c)))];
+  // negócio do CRM: o evento de fechamento já guarda (ev.crm.deal_id), o contrato e o financeiro saem ligados a ele
+  const [ev] = p.evento_id ? await sql<{ crm: Row | null }[]>`SELECT crm FROM eventos WHERE id = ${p.evento_id}` : [];
+  const dealId = ev?.crm?.deal_id ? String(ev.crm.deal_id) : null;
   const pedido = await sql.begin(async (tx) => {
     const [ped] = await tx<Row[]>`INSERT INTO pp_pedidos (codigo, token, cliente_id, evento_id, vendedor_id, criado_por, produto, descricao, total_centavos, forma, confirmacao,
-        aceita_cartao, cartao_sem_juros_ate, data_limite, nome, telefone, email, documento, canais, categoria)
+        aceita_cartao, cartao_sem_juros_ate, data_limite, nome, telefone, email, documento, canais, categoria,
+        entrada_centavos, ultimo_encontro, exigir_dados, crm_deal_id)
       VALUES (${codigo}, ${token}, ${p.cliente_id ?? null}, ${p.evento_id ?? null}, ${quem.especialistaId}, ${quem.userId}, ${p.produto}, ${p.descricao ?? null}, ${Math.round(p.total_centavos)},
-        ${p.forma}, ${confirmacao}, ${aceitaCartao}, ${semJuros}, ${p.forma === "playparcela" ? p.data_limite ?? null : null}, ${p.nome}, ${telefoneE164(p.telefone)}, ${p.email || null},
-        ${(p.documento ?? "").replace(/\D/g, "") || null}, ${canais}, ${p.categoria || "geral"})
+        ${p.forma}, ${confirmacao}, ${aceitaCartao}, ${semJuros}, ${p.forma === "playparcela" ? p.data_limite ?? null : p.forma === "semanal" ? parcelas[parcelas.length - 1].vencimento : null}, ${p.nome}, ${telefoneE164(p.telefone)}, ${p.email || null},
+        ${(p.documento ?? "").replace(/\D/g, "") || null}, ${canais}, ${p.categoria || "geral"},
+        ${p.forma === "semanal" ? Math.round(p.entrada_centavos ?? 0) : null}, ${p.forma === "semanal" ? p.ultimo_encontro ?? null : null}, ${!!p.exigir_dados}, ${dealId})
       RETURNING *`;
     for (const x of parcelas) {
       const meioFixo = p.forma === "hibrido" ? x.forma : null;
@@ -246,16 +263,18 @@ export async function visaoPublica(token: string) {
     SELECT arquivo, titulo FROM pp_imagens WHERE categoria = ${ped.categoria} ORDER BY random() LIMIT 14`;
   const extra = imagens.length < 6 ? await sql<{ arquivo: string; titulo: string | null }[]>`SELECT arquivo, titulo FROM pp_imagens WHERE categoria = 'geral' ORDER BY random() LIMIT ${14 - imagens.length}` : [];
   const regras = PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate);
+  const fechamento = visaoFechamento(pedAtual, cobs.some((c) => c.status === "pago"));
+  const semDados = fechamento.etapa === "aguardando_dados"; // não gera Pix nem cartão antes dos dados do contrato
   const cartaoOk = cartaoPronto(cfg) && (ped.aceita_cartao || atual?.meio_fixo === "cartao");
   return {
     codigo: ped.codigo, produto: ped.produto, descricao: ped.descricao, nome: ped.nome, total_centavos: ped.total_centavos, forma: ped.forma, forma_rotulo: PP.FORMA_ROTULO[ped.forma as PP.Forma],
     status: pedAtual.status, tema: PP.temaDosCanais(ped.canais), categoria: ped.categoria, imagens: [...imagens, ...extra].map((i) => ({ url: i.arquivo, titulo: i.titulo })),
-    confirmacao: ped.confirmacao, cs: cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
+    confirmacao: ped.confirmacao, fechamento, cs: cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
     cobrancas: cobs.map((c) => ({ codigo: c.codigo, n: c.n, tipo: c.tipo, centavos: c.centavos, vencimento: c.vencimento, status: c.status, vencida: c.status === "pendente" && c.vencimento < hoje, meio: c.meio, pago_centavos: c.pago_centavos, meio_fixo: c.meio_fixo })),
     atual: atual ? {
       codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: atual.centavos, vencimento: atual.vencimento, status: atual.status, meio_fixo: atual.meio_fixo,
-      pix: atual.meio_fixo === "cartao" ? null : await pixDaCobranca(cfg, ped, atual).catch((e) => ({ erro: (e as Error).message })),
-      cartao: cartaoOk && atual.meio_fixo !== "pix" ? { public_key: cfg.mp!.public_key, sem_juros_ate: regras.semJurosAte, opcoes: PP.tabelaCartao(atual.centavos, regras) } : null,
+      pix: semDados || atual.meio_fixo === "cartao" ? null : await pixDaCobranca(cfg, ped, atual).catch((e) => ({ erro: (e as Error).message })),
+      cartao: !semDados && cartaoOk && atual.meio_fixo !== "pix" ? { public_key: cfg.mp!.public_key, sem_juros_ate: regras.semJurosAte, opcoes: PP.tabelaCartao(atual.centavos, regras) } : null,
     } : null,
   };
 }
@@ -306,6 +325,8 @@ export async function marcarPago(cobId: string, o: { meio: "pix_chave" | "pix_mp
   return r;
 }
 async function depoisDePago(cob: Row) {
+  // fechamento: a 1ª baixa abre o contrato (CRM → Autentique) e a conta a receber (Conta Azul); cada baixa vira baixa lá
+  await aoPagarCobranca(cob).catch((e) => console.error("[placepay] fechamento:", (e as Error).message));
   const [ped] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${cob.pedido_id}`;
   const cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} ORDER BY n`;
   await avisarSala(ped, ped.status === "pago" ? "pago" : "parcial", `Pagamento aprovado ✓ ${PP.reais(cob.pago_centavos ?? cob.centavos)}${ped.status === "pago" ? " — pedido quitado" : ""}`);
@@ -315,6 +336,7 @@ async function depoisDePago(cob: Row) {
 /** Cliente clicou "Já paguei" (Pix na chave): vira "em análise" e avisa o vendedor na sala. */
 export async function informarPago(token: string, codigo: string) {
   const ped = await pedidoPorToken(token);
+  exigirDadosAntesDePagar(ped);
   const [cob] = await sql<Row[]>`UPDATE pp_cobrancas SET status = 'em_analise', informado_em = now() WHERE pedido_id = ${ped.id} AND codigo = ${codigo} AND status = 'pendente' RETURNING *`;
   if (cob) await avisarSala(ped, "em_analise", `${primeiroNome(ped.nome)} avisou que pagou ${PP.reais(cob.centavos)} no Pix — confira no banco e clique em "Recebi".`);
   return { ok: true };
@@ -325,6 +347,7 @@ export async function pagarNoCartao(token: string, b: { codigo: string; n: numbe
   const cfg = await configPP();
   if (!cartaoPronto(cfg)) throw new AppError(409, "Cartão indisponível no momento.");
   const ped = await pedidoPorToken(token);
+  exigirDadosAntesDePagar(ped);
   const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND codigo = ${b.codigo}`;
   if (!cob || cob.status === "pago" || cob.status === "cancelado") throw new AppError(409, "Esta cobrança já foi paga ou não existe.");
   if (!ped.aceita_cartao && cob.meio_fixo !== "cartao") throw new AppError(409, "Este pedido é só no Pix.");
@@ -408,3 +431,4 @@ export async function rodadaPlacePay() {
     }
   }
 }
+

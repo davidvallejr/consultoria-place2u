@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fechamento automático na call</title>
+<meta name="claude:search" content="Documento de arquitetura do fechamento automático na reunião de venda: dados do cliente no checkout, pagamento da entrada, contrato gerado no CRM e assinado na Autentique, e contas a receber no Conta Azul. Traz um diagrama em raias do fluxo, os gatilhos de cada etapa, o que construir em cada sistema, como cada falha é tratada e as decisões pendentes. Parecido com um design doc ou RFC técnico.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: documento técnico de decisão — conclusão primeiro, cada etapa com dono e gatilho.
+   IDEA: a planta de um processo (swimlane) como as de um manual de operações.
+   PICTURE: diagrama em raias do fluxo na call, do formulário à baixa no Conta Azul.
+   COLOUR and TYPE: banda azul-oxford, painéis brancos, magenta só para o que é decisão/pendência; Red Hat Display + Red Hat Text.
+   LAYOUT: banda de título, diagrama largo, seções com títulos que afirmam o ponto, tabelas empilháveis no celular. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#070f26);--panel:light-dark(#ffffff,#0e1a3d);--ink:light-dark(#0b1f4b,#e8edf9);--soft:light-dark(#4a5a80,#a9b6d6);--line:light-dark(#d6ddef,#22305a);--band:#0b1f4b;--acc:#e0115f;--ok:light-dark(#0d7a4f,#4fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,46px);font-weight:700}
+h2{font-size:clamp(22px,2.6vw,28px);font-weight:700;margin-bottom:14px}
+h3{font-size:18px;font-weight:700;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--band);color:#fff}
+.top p{color:#c9d4f2;font-size:17px;margin-top:14px}
+.top .meta{font-size:13px;color:#9fb0de;margin-top:18px}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:var(--panel);font-size:14px;white-space:nowrap}
+nav.scroll a{color:var(--ink);text-decoration:none;flex:none;padding:8px 0}
+nav.scroll a:hover{color:var(--acc)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+html{scroll-padding-top:72px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px}
+.diag{overflow-x:auto}.diag svg{min-width:860px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card ul{margin:6px 0 0;padding-left:18px}.card li{margin:4px 0}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:light-dark(#eaf0ff,#17265a);color:var(--ink);margin-bottom:8px}
+.tag.p{background:var(--acc);color:#fff}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Red Hat Display",sans-serif;font-size:14px;background:light-dark(#eef2fb,#101d45)}
+tr:last-child td{border-bottom:0}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.steps li{counter-increment:s;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px 12px 54px;position:relative}
+.steps li::before{content:counter(s);position:absolute;left:14px;top:12px;width:28px;height:28px;border-radius:50%;background:var(--band);color:#fff;font:700 14px/28px "Red Hat Display";text-align:center}
+:root[data-theme=dark] .steps li::before{background:#2a4bb0}
+.decision{border-left:4px solid var(--acc)}
+.small{font-size:14px;color:var(--soft)}
+code{font-size:14px;background:light-dark(#eef2fb,#16244f);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>O fechamento acontece inteiro na call: dados, entrada, contrato assinado e financeiro lançado, sem ninguém digitar nada depois</h1>
+  <p>O Place Prime (checkout PlacePay) conduz o cliente na tela. O contrato nasce no módulo Contratos V2 do CRM, que já tem modelo, variáveis e envio à Autentique. O Conta Azul recebe a conta a receber assim que a entrada é paga, e cada parcela seguinte é baixada sozinha.</p>
+  <p class="meta">Place Prime Sistema · arquitetura proposta · dezembro de 2026</p>
+</div></header>
+<nav class="scroll" aria-label="Seções">
+  <a href="#fluxo">Fluxo na call</a><a href="#gatilhos">Gatilhos</a><a href="#construir">O que construir</a><a href="#pagamento">Forma de pagamento</a><a href="#falhas">Falhas</a><a href="#decisoes">Decisões pendentes</a><a href="#fases">Fases</a>
+</nav>
+
+<section class="band" id="fluxo"><div class="wrap">
+  <h2>Quatro sistemas, uma sequência: o pagamento da entrada é o gatilho de tudo</h2>
+  <figure class="diag">
+    <svg viewBox="0 0 1180 470" role="img" aria-label="Diagrama em raias: o cliente preenche os dados e paga a entrada no checkout do Place Prime; o pagamento dispara o contrato no CRM, que vai à Autentique e volta como link na tela; o mesmo pagamento lança a conta a receber no Conta Azul; cada parcela paga depois vira baixa.">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g font-family="Red Hat Text, sans-serif" font-size="13" fill="currentColor">
+        <!-- raias -->
+        <g stroke="currentColor" stroke-opacity=".18" fill="none"><rect x="0.5" y="0.5" width="1179" height="110" rx="10"/><rect x="0.5" y="118.5" width="1179" height="110" rx="10"/><rect x="0.5" y="236.5" width="1179" height="110" rx="10"/><rect x="0.5" y="354.5" width="1179" height="110" rx="10"/></g>
+        <g font-family="Red Hat Display, sans-serif" font-weight="700" font-size="14"><text x="16" y="30">Cliente (tela)</text><text x="16" y="148">Place Prime · PlacePay</text><text x="16" y="266">CRM · Contratos V2 → Autentique</text><text x="16" y="384">Conta Azul</text></g>
+        <!-- caixas -->
+        <g fill="none" stroke="currentColor" stroke-width="1.4">
+          <rect x="170" y="40" width="150" height="54" rx="8"/><rect x="360" y="40" width="150" height="54" rx="8"/><rect x="840" y="40" width="160" height="54" rx="8"/><rect x="1030" y="40" width="130" height="54" rx="8"/>
+          <rect x="170" y="158" width="150" height="54" rx="8"/><rect x="360" y="158" width="170" height="54" rx="8" stroke="#e0115f" stroke-width="2.2"/><rect x="590" y="158" width="190" height="54" rx="8"/><rect x="1030" y="158" width="130" height="54" rx="8"/>
+          <rect x="590" y="276" width="190" height="54" rx="8"/><rect x="840" y="276" width="160" height="54" rx="8"/>
+          <rect x="590" y="394" width="190" height="54" rx="8"/><rect x="840" y="394" width="160" height="54" rx="8"/>
+        </g>
+        <g text-anchor="middle">
+          <text x="245" y="63">1 Preenche os</text><text x="245" y="80">dados do contrato</text>
+          <text x="435" y="63">2 Paga a entrada</text><text x="435" y="80">Pix ou cartão</text>
+          <text x="920" y="63">6 Assina na</text><text x="920" y="80">Autentique</text>
+          <text x="1095" y="63">8 Tela: tudo</text><text x="1095" y="80">pronto ✓</text>
+          <text x="245" y="181">Valida CPF/CNPJ,</text><text x="245" y="198">guarda no pedido</text>
+          <text x="445" y="181" font-weight="600">3 Entrada paga</text><text x="445" y="198">abre a orquestração</text>
+          <text x="685" y="181">Fila de integrações</text><text x="685" y="198">(tenta de novo sozinha)</text>
+          <text x="1095" y="181">7 Assinado →</text><text x="1095" y="198">pedido fechado</text>
+          <text x="685" y="299">4 Preenche negócio e</text><text x="685" y="316">cria contrato v2</text>
+          <text x="920" y="299">5 PDF + Autentique</text><text x="920" y="316">(n8n) → link</text>
+          <text x="685" y="417">4b Cliente + conta a</text><text x="685" y="434">receber com parcelas</text>
+          <text x="920" y="417">9 Cada parcela paga</text><text x="920" y="434">no PlacePay → baixa</text>
+        </g>
+        <!-- setas -->
+        <g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ar)">
+          <path d="M245 94V158"/><path d="M320 185H360"/><path d="M435 94V158"/>
+          <path d="M530 185H590"/>
+          <path d="M685 212V276"/><path d="M780 303H840"/><path d="M920 276V94"/>
+          <path d="M1000 67H1030"/><path d="M1095 94V158"/>
+          <path d="M640 212C600 260 600 360 640 394"/>
+          <path d="M780 421H840"/>
+        </g>
+        <g font-size="12" fill="currentColor" fill-opacity=".75">
+          <text x="250" y="132">envia</text><text x="560" y="176">dispara</text><text x="694" y="250">grava via API</text><text x="926" y="200">link na tela</text><text x="1101" y="132">status</text><text x="540" y="360">lança</text><text x="786" y="412">baixa</text>
+        </g>
+      </g>
+    </svg>
+    <figcaption>Os passos 4 e 4b saem juntos do mesmo gatilho (entrada paga). O passo 9 se repete a cada parcela semanal até a última, que vence antes do último encontro de consultoria.</figcaption>
+  </figure>
+
+  <h3 style="margin-top:28px">Na call, do ponto de vista do cliente</h3>
+  <ol class="steps">
+    <li><b>O closer abre o checkout na tela do cliente</b> com a forma combinada (ex.: R$ 300 de entrada + parcelas semanais). O valor e o cronograma já aparecem.</li>
+    <li><b>O cliente preenche os dados do contrato</b> numa tela só: CNPJ e razão social (se for empresa), nome completo, CPF, data de nascimento, e-mail, estado civil e endereço residencial. O endereço se completa pelo CEP.</li>
+    <li><b>Paga a entrada</b> no Pix (QR na tela) ou no cartão. A confirmação aparece em segundos.</li>
+    <li><b>A tela muda sozinha para "Seu contrato"</b>: mostra "preparando…" enquanto o CRM gera o PDF, e em seguida o botão <b>Assinar contrato</b>, que abre a página da Autentique. O mesmo link vai pelo WhatsApp.</li>
+    <li><b>Assinou, a tela confirma</b>: contrato assinado, cronograma das próximas parcelas e o botão para falar com o time de Sucesso do Cliente.</li>
+  </ol>
+</div></section>
+
+<section class="band" id="gatilhos" style="padding-top:0"><div class="wrap">
+  <h2>Cada etapa tem um gatilho e um registro, então nada depende de alguém lembrar</h2>
+  <table class="stack">
+    <thead><tr><th>Quando</th><th>O que acontece</th><th>Onde fica registrado</th></tr></thead>
+    <tbody>
+      <tr><td>Closer cria o pedido</td><td>Pedido ligado ao evento de fechamento e ao negócio do CRM (o evento já guarda o negócio). Cronograma calculado: entrada fixa em reais, parcelas semanais, última antes do último encontro.</td><td>Pedido PlacePay</td></tr>
+      <tr><td>Cliente envia os dados</td><td>Validação de CPF/CNPJ e e-mail; os dados ficam no pedido. Sem dados completos, o botão de pagar não aparece.</td><td>Pedido (dados do contrato)</td></tr>
+      <tr><td>Entrada paga</td><td>Abre duas tarefas na fila: <b>CRM/contrato</b> e <b>Conta Azul</b>. Nenhuma das duas bloqueia a tela de pagamento aprovado.</td><td>Fila de integrações</td></tr>
+      <tr><td>Tarefa CRM</td><td>Preenche contato, empresa e campos do negócio (valor, forma, prazo, valor pago, início), só onde está vazio (o que diverge vira nota). Cria o contrato v2 com o modelo padrão e as variáveis de pagamento, gera o PDF e envia à Autentique. Guarda o link do signatário.</td><td>CRM + pedido</td></tr>
+      <tr><td>Tarefa Conta Azul</td><td>Acha ou cria o cliente pelo CPF/CNPJ; cria a conta a receber com uma parcela para cada cobrança do PlacePay; dá baixa na entrada com o valor e a data reais.</td><td>Conta Azul + ids no pedido</td></tr>
+      <tr><td>Contrato assinado</td><td>A tela confirma; o pedido marca contrato assinado; o Oráculo cria a tarefa "dar ganho" ao closer (já existe). O sistema não muda a etapa do negócio sozinho.</td><td>CRM (contracts_v2) + pedido</td></tr>
+      <tr><td>Parcela paga depois</td><td>Baixa da parcela correspondente no Conta Azul, com juros do cartão quando houver.</td><td>Conta Azul</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="band" id="construir" style="padding-top:0"><div class="wrap">
+  <h2>O que construir em cada sistema</h2>
+  <div class="grid">
+    <div class="card"><span class="tag">Place Prime · checkout</span><h3>Tela e cronograma</h3><ul>
+      <li>Etapa "Dados do contrato" antes do pagamento, com CEP que preenche o endereço.</li>
+      <li>Entrada em reais (hoje a PlayParcela só aceita percentual) e frequência semanal.</li>
+      <li>Data-limite automática: o último encontro do contrato menos uma folga (padrão 7 dias).</li>
+      <li>Depois de pago: etapa "Seu contrato" com o status ao vivo e o botão Assinar.</li></ul></div>
+    <div class="card"><span class="tag">Place Prime · servidor</span><h3>Orquestração</h3><ul>
+      <li>Fila de integrações com chave única por ação (nunca lança duas vezes) e novas tentativas com espera crescente.</li>
+      <li>Cliente Conta Azul: login OAuth uma vez, renovação do token a cada hora, ids guardados.</li>
+      <li>Leitura do status do contrato no CRM a cada poucos segundos enquanto a tela está aberta.</li>
+      <li>Configurações: conta financeira, categoria de receita e centro de custo do Conta Azul.</li></ul></div>
+    <div class="card"><span class="tag p">CRM · depende de decisão</span><h3>Entrada do fechamento</h3><ul>
+      <li>Um endpoint "fechamento de checkout" com chave de API: recebe dados, cronograma e negócio; preenche campos; cria o contrato v2; dispara PDF e Autentique; devolve id e link.</li>
+      <li>Expor o link de assinatura do cliente (short link da Autentique) no contrato ou signatário.</li>
+      <li>Variáveis novas no modelo: cronograma completo e frequência semanal.</li></ul></div>
+    <div class="card"><span class="tag">Oráculo</span><h3>Não perguntar de novo</h3><ul>
+      <li>Se o negócio já veio do checkout com dados e pagamento, a coleta pelo WhatsApp não pergunta de novo.</li>
+      <li>Continua criando a tarefa "dar ganho" quando o contrato é assinado.</li></ul></div>
+  </div>
+</div></section>
+
+<section class="band" id="pagamento" style="padding-top:0"><div class="wrap">
+  <h2>A forma de pagamento é calculada uma vez e a mesma informação vai para os três lugares</h2>
+  <p>O PlacePay calcula o cronograma (em centavos, no servidor). Esse cronograma é a única fonte: aparece na tela, entra nas variáveis do contrato e vira as parcelas do Conta Azul. Assim o contrato nunca diz uma coisa e o financeiro outra.</p>
+  <table class="stack">
+    <thead><tr><th>Exemplo</th><th>Na tela</th><th>No contrato (variáveis do CRM)</th><th>No Conta Azul</th></tr></thead>
+    <tbody>
+      <tr><td>R$ 3.000, entrada R$ 300, 6 semanas, último encontro em 10/02</td><td>Entrada hoje + 6× semanais até 03/02</td><td>valor_total, entrada, parcelas = 6, valor_parcela, primeiro_vencimento e o cronograma completo</td><td>1 conta a receber, 7 parcelas; a parcela 1 já baixada</td></tr>
+      <tr><td>Pix + cartão</td><td>Parte no Pix + parte no cartão</td><td>Forma "Pix + cartão" e os dois valores</td><td>2 parcelas (Pix e cartão de crédito), as duas baixadas no dia</td></tr>
+    </tbody>
+  </table>
+  <p class="small" style="margin-top:10px">Valores do exemplo são ilustrativos. Cartão parcelado com juros pagos pelo cliente: a baixa registra o valor bruto da parcela e o excedente como juros.</p>
+</div></section>
+
+<section class="band" id="falhas" style="padding-top:0"><div class="wrap">
+  <h2>Se algo falhar, o cliente não percebe: o pagamento vale e o resto se completa sozinho</h2>
+  <div class="grid">
+    <div class="card"><h3>CRM ou n8n fora do ar</h3><p>A tela mostra "seu contrato chega no WhatsApp em instantes"; a fila tenta de novo e, ao gerar, manda o link pelo WhatsApp. Depois de 30 minutos sem sucesso, avisa o closer.</p></div>
+    <div class="card"><h3>Conta Azul fora ou token vencido</h3><p>A tarefa espera e repete (respeitando o limite de 10 chamadas por segundo). Se o acesso for revogado, aparece um aviso em Configurações para reconectar. Nada se perde.</p></div>
+    <div class="card"><h3>Lançar duas vezes</h3><p>O Conta Azul não tem proteção contra duplicidade, então o sistema guarda o id da conta e de cada parcela, e confere as baixas existentes antes de baixar.</p></div>
+    <div class="card"><h3>Cliente não assina na hora</h3><p>O link continua no WhatsApp com lembretes. Contrato pendente há 24 horas vira tarefa para o closer. O pagamento e o financeiro seguem normalmente.</p></div>
+    <div class="card"><h3>Dados sensíveis</h3><p>CPF, nascimento e endereço trafegam só por https, ficam no banco do sistema e não aparecem em registros ou avisos. As chaves das integrações ficam nas configurações, mostrando só os 4 últimos caracteres.</p></div>
+    <div class="card"><h3>Valor diferente do combinado</h3><p>O cronograma é calculado no servidor e o pagamento é conferido pelo valor (como já acontece no Mercado Pago). Pagou menos que o esperado: nada é lançado e o closer é avisado.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="decisoes" style="padding-top:0"><div class="wrap">
+  <h2>Faltam três decisões e duas liberações para começar as integrações</h2>
+  <div class="grid">
+    <div class="card decision"><span class="tag p">Decisão 1</span><h3>Como o Place Prime escreve no CRM</h3><p><b>Recomendado:</b> um endpoint novo no CRM (feito no Lovable) que recebe o fechamento com chave de API. Alternativa: um usuário próprio de integração no CRM, que escreve direto nas tabelas. Funciona, mas quebra se o CRM mudar por dentro.</p></div>
+    <div class="card decision"><span class="tag p">Decisão 2</span><h3>Folga antes do último encontro</h3><p>Quantos dias antes do último encontro vence a última parcela. Proposta: 7 dias. Se o contrato ainda não tem encontros marcados, vale a data de fim do contrato.</p></div>
+    <div class="card decision"><span class="tag p">Decisão 3</span><h3>Onde cai o dinheiro no Conta Azul</h3><p>Qual conta financeira recebe o Pix e qual recebe o cartão (Mercado Pago), a categoria de receita (ex.: Consultoria) e o centro de custo. Depois de conectado, o sistema lista as opções para escolher.</p></div>
+    <div class="card"><span class="tag">Liberação</span><h3>App no Conta Azul</h3><p>Criar o aplicativo no Portal do Desenvolvedor do Conta Azul (gera o id e o segredo do cliente) e autorizar uma vez com um usuário administrador.</p></div>
+    <div class="card"><span class="tag">Liberação</span><h3>Domínio com https</h3><p>O DNS de consultoria.playtodigital.com.br precisa estar no ar: o retorno do login do Conta Azul e os avisos do Mercado Pago só funcionam em https.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="fases" style="padding-top:0"><div class="wrap">
+  <h2>Entrega em quatro fases, a primeira sem depender de ninguém</h2>
+  <table class="stack">
+    <thead><tr><th>Fase</th><th>Entrega</th><th>Depende de</th></tr></thead>
+    <tbody>
+      <tr><td>1 · Checkout</td><td>Dados do contrato na tela, entrada em reais, parcelas semanais até antes do último encontro, etapa "Seu contrato" e a fila de integrações.</td><td>Nada</td></tr>
+      <tr><td>2 · Contrato</td><td>Fechamento no CRM, contrato v2 com as variáveis de pagamento, Autentique e link na tela.</td><td>Decisão 1</td></tr>
+      <tr><td>3 · Financeiro</td><td>Conexão com o Conta Azul, conta a receber com parcelas, baixa da entrada e das parcelas seguintes.</td><td>Decisão 3, app do Conta Azul, domínio</td></tr>
+      <tr><td>4 · Ensaio</td><td>Fechamento completo de ponta a ponta com Autentique em sandbox, Mercado Pago em teste e a conta de desenvolvimento do Conta Azul, antes de ligar em produção.</td><td>Fases 1 a 3</td></tr>
+    </tbody>
+  </table>
+  <p class="small" style="margin-top:14px">Referências: API Conta Azul v2 (contas a receber, baixas, pessoas, OAuth em login.contaazul.com); API Autentique v2 (createDocument, short_link, webhooks com x-autentique-signature, modo sandbox); módulo Contratos V2 do CRM (contracts_v2, contract_v2_signers, envio via n8n).</p>
+</div></section>
+</body>
+</html>
