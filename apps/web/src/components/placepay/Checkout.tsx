@@ -15,6 +15,7 @@ export interface VisaoPP {
   codigo: string; produto: string; descricao: string | null; nome: string; total_centavos: number; forma: string; forma_rotulo: string; status: string;
   tema: { primaria: string; tinta: string; secundaria: string; fundo: string; gradiente: string; canais: string[]; nome: string };
   categoria: string; imagens: { url: string; titulo: string | null }[]; confirmacao: "manual" | "mercadopago";
+  cs: { link: string | null; nome: string | null } | null;
   cobrancas: { codigo: string; n: number; tipo: string; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; meio_fixo: string | null }[];
   atual: null | {
     codigo: string; n: number; de: number; centavos: number; vencimento: string; status: string; meio_fixo: "pix" | "cartao" | null;
@@ -55,9 +56,10 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
       </div>
 
       <div className="space-y-5 bg-[#0E0E16] px-6 py-6 text-white">
-        {pago ? <Aprovado nome={d.nome} /> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
+        {pago ? <Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} /> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
           <>
             {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
+            {d.cs?.link && <BotaoCS link={d.cs.link} nome={d.cs.nome} cor={t.primaria} compacto />}
             {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}
             <p className="-mt-2 text-center text-3xl font-bold">{brl(a.centavos)}</p>
 
@@ -205,13 +207,35 @@ function Cronograma({ cobrancas, cor }: { cobrancas: VisaoPP["cobrancas"]; cor: 
   );
 }
 
-function Aprovado({ nome }: { nome: string }) {
+/** Botão do CS: abre o WhatsApp do time de Sucesso do Cliente com a mensagem pronta. */
+function BotaoCS({ link, nome, cor, compacto = false }: { link: string; nome: string | null; cor: string; compacto?: boolean }) {
   return (
-    <div className="py-6 text-center">
-      <style>{`@keyframes pp-ok{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}`}</style>
-      <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-400 text-[#0E0E16]" style={{ animation: "pp-ok .7s cubic-bezier(.2,.8,.2,1)" }}><Check className="h-10 w-10" strokeWidth={3} /></div>
-      <p className="mt-5 text-2xl font-bold">Pagamento aprovado</p>
-      <p className="mt-1 text-sm text-white/70">Obrigado, {nome.split(" ")[0]}! Bem-vindo(a) à Place2u. 🚀</p>
+    <a href={link} target="_blank" rel="noopener noreferrer"
+      className={cn("group flex w-full items-center justify-center gap-2.5 rounded-2xl font-bold text-white transition hover:brightness-110", compacto ? "bg-[#25D366]/15 py-2.5 text-sm text-emerald-200 ring-1 ring-[#25D366]/40" : "bg-[#25D366] py-4 text-base shadow-[0_12px_40px_-10px_rgba(37,211,102,.7)]")}>
+      <svg viewBox="0 0 24 24" className={compacto ? "h-4 w-4" : "h-5 w-5"} fill="currentColor" aria-hidden><path d="M17.5 14.4c-.3-.1-1.7-.8-2-.9-.3-.1-.5-.1-.7.1-.2.3-.8.9-.9 1.1-.2.2-.3.2-.6.1-.3-.1-1.2-.5-2.4-1.5-.9-.8-1.5-1.8-1.6-2.1-.2-.3 0-.5.1-.6l.4-.5c.2-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.1c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.4s1 2.8 1.2 3c.1.2 2 3.1 4.9 4.3.7.3 1.2.5 1.6.6.7.2 1.3.2 1.8.1.6-.1 1.7-.7 1.9-1.4.2-.7.2-1.2.2-1.4-.1-.1-.3-.2-.6-.3zM12 21.8c-1.8 0-3.5-.5-5-1.4l-.4-.2-3.7 1 1-3.6-.2-.4A9.8 9.8 0 1 1 12 21.8zm0-21.6A11.8 11.8 0 0 0 1.9 17.9L.2 24l6.3-1.7A11.8 11.8 0 1 0 12 .2z"/></svg>
+      {compacto ? "Falar com o CS no WhatsApp" : <>Falar com o {nome || "time de Sucesso do Cliente"}</>}
+    </a>
+  );
+}
+
+function Aprovado({ nome, produto, codigo, cs, cor }: { nome: string; produto: string; codigo: string; cs: VisaoPP["cs"]; cor: string }) {
+  return (
+    <div className="py-4 text-center">
+      <style>{`@keyframes pp-ok{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
+        @keyframes pp-onda{0%{transform:scale(1);opacity:.5}100%{transform:scale(2.2);opacity:0}}`}</style>
+      <div className="relative mx-auto h-20 w-20">
+        <span className="absolute inset-0 rounded-full bg-emerald-400" style={{ animation: "pp-onda 1.8s ease-out infinite" }} />
+        <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-emerald-400 text-[#0E0E16]" style={{ animation: "pp-ok .7s cubic-bezier(.2,.8,.2,1)" }}><Check className="h-10 w-10" strokeWidth={3} /></div>
+      </div>
+      <p className="mt-6 text-2xl font-bold">Obrigado, {nome.split(" ")[0]}!</p>
+      <p className="mt-1 text-sm text-white/70">Pagamento aprovado. Bem-vindo(a) à Place2u. 🚀</p>
+      <ol className="mx-auto mt-6 max-w-xs space-y-2.5 text-left text-sm text-white/80">
+        {["Você recebe a confirmação no WhatsApp.", "Nosso time de Sucesso do Cliente te chama para o onboarding.", `Começamos o ${produto} com você.`].map((x, i) => (
+          <li key={i} className="flex gap-3"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-[#111]" style={{ background: cor }}>{i + 1}</span>{x}</li>
+        ))}
+      </ol>
+      {cs?.link && <div className="mt-6"><BotaoCS link={cs.link} nome={cs.nome} cor={cor} /><p className="mt-2 text-[11px] text-white/45">Quer adiantar? Chame agora — a mensagem já vai pronta.</p></div>}
+      <p className="mt-5 text-[11px] text-white/35">Pedido {codigo}</p>
     </div>
   );
 }

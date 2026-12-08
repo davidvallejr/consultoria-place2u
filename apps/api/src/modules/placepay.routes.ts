@@ -63,6 +63,12 @@ placepayRoutes.put("/config/cartao", admin, async (c) => {
   await salvarConfigPP({ cartao: cfg });
   return c.json({ ok: true, cartao: cfg });
 });
+placepayRoutes.put("/config/cs", admin, async (c) => {
+  const b = await body(c, z.object({ whatsapp: z.string().trim().max(30).nullable(), nome: z.string().trim().max(60).nullable() }));
+  if (b.whatsapp && b.whatsapp.replace(/\D/g, "").length < 10) throw new AppError(422, "WhatsApp do CS com DDD (ex.: 11 98888-7777).");
+  await salvarConfigPP({ cs: { whatsapp: b.whatsapp || null, nome: b.nome || null } });
+  return c.json({ ok: true });
+});
 placepayRoutes.put("/config/geral", admin, async (c) => {
   const b = await body(c, z.object({
     confirmacao_padrao: z.enum(["manual", "mercadopago"]),

@@ -16,7 +16,7 @@ import { placepay as PP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
-import { enviarWhatsApp } from "./whatsapp.service.ts";
+import { enviarWhatsApp, statusWhatsApp } from "./whatsapp.service.ts";
 import { avisarSalaPlacePay, mostrarCheckoutNaSala } from "./sala-sinal.ts";
 
 type Row = Record<string, any>;
@@ -30,6 +30,8 @@ export interface ConfigPP {
   cartao: PP.ConfigCartao;
   produtos: { id: string; nome: string; preco_centavos: number | null }[];
   confirmacao_padrao: "manual" | "mercadopago";
+  /** WhatsApp do CS: o botão da tela de obrigado (vazio = o número da Place2u conectado ao sistema) */
+  cs: { whatsapp: string | null; nome: string | null };
 }
 const PRODUTOS_PADRAO = [{ id: "aquisicao", nome: "Aquisição", preco_centavos: null }, { id: "growth", nome: "Growth", preco_centavos: null }];
 
@@ -42,6 +44,7 @@ export async function configPP(): Promise<ConfigPP> {
     cartao: PP.normalizarConfigCartao(v.cartao),
     produtos: Array.isArray(v.produtos) && v.produtos.length ? v.produtos : PRODUTOS_PADRAO,
     confirmacao_padrao: v.confirmacao_padrao === "mercadopago" ? "mercadopago" : "manual",
+    cs: { whatsapp: v.cs?.whatsapp || null, nome: v.cs?.nome || null },
   };
 }
 export async function salvarConfigPP(parcial: Partial<Record<string, unknown>>) {
@@ -52,7 +55,7 @@ export async function salvarConfigPP(parcial: Partial<Record<string, unknown>>) 
 /** O que o painel vê (segredos só com os 4 últimos caracteres). */
 export function visaoConfig(c: ConfigPP) {
   return {
-    pix: c.pix, cartao: c.cartao, produtos: c.produtos, confirmacao_padrao: c.confirmacao_padrao,
+    pix: c.pix, cartao: c.cartao, produtos: c.produtos, confirmacao_padrao: c.confirmacao_padrao, cs: c.cs, whatsapp_conectado: statusWhatsApp().numero,
     mp: c.mp ? { public_key: c.mp.public_key, final: c.mp.access_token.slice(-4), teste: c.mp.access_token.startsWith("TEST-"), webhook: !!c.mp.webhook_secret, pix_ativo: c.mp.pix_ativo, cartao_ativo: c.mp.cartao_ativo, email_padrao: c.mp.email_padrao } : null,
     webhook_url: `${urlBase()}/api/public/placepay/webhook/mercadopago`,
   };
@@ -147,6 +150,14 @@ export async function criarPedido(p: NovoPedido, quem: { userId: string; especia
   return pedido;
 }
 
+/** Botão "falar com o CS": wa.me com a mensagem pronta (nome, produto, pedido). */
+export function linkCS(cfg: ConfigPP, ped: Row): string | null {
+  const num = telefoneE164(cfg.cs.whatsapp) ?? (cfg.cs.whatsapp?.replace(/\D/g, "") || null) ?? statusWhatsApp().numero;
+  if (!num) return null;
+  const texto = `Olá! Sou ${ped.nome} e acabei de fechar ${ped.produto} com a Place2u (pedido ${ped.codigo}). Quero começar! 🚀`;
+  return `https://wa.me/${num}?text=${encodeURIComponent(texto)}`;
+}
+
 export const linkPedido = (token: string) => `${urlBase()}/pp/${token}`;
 const primeiroNome = (n: string) => (n || "").trim().split(/\s+/)[0] || "tudo bem";
 const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -159,7 +170,7 @@ function resumoPlano(ped: Row, cobs: Row[]): string {
   const resto = cobs.slice(1);
   return `entrada de ${PP.reais(cobs[0].centavos)} hoje + ${resto.length}× (até ${dataBR(resto[resto.length - 1].vencimento)})`;
 }
-export function textoDoToque(toque: PP.Toque | "criada", ped: Row, cob: Row | null, cobs: Row[]): string {
+export function textoDoToque(toque: PP.Toque | "criada", ped: Row, cob: Row | null, cobs: Row[], cs?: string | null): string {
   const nome = primeiroNome(ped.nome), link = linkPedido(ped.token), de = cobs.length;
   const parte = cob && de > 1 ? `a parcela ${cob.n}/${de}` : "o pagamento";
   switch (toque) {
@@ -167,7 +178,7 @@ export function textoDoToque(toque: PP.Toque | "criada", ped: Row, cob: Row | nu
     case "lembrete": return `Oi, ${nome}! Passando para lembrar: ${parte} de *${ped.produto}* (${PP.reais(cob!.centavos)}) vence em ${dataBR(cob!.vencimento)}.\n\nPix ou cartão, por aqui:\n${link}`;
     case "vence_hoje": return `Bom dia, ${nome}! ${cap(parte)} de *${ped.produto}* (${PP.reais(cob!.centavos)}) vence *hoje*.\n\nLeva menos de 1 minuto:\n${link}`;
     case "vencida": return `Oi, ${nome}, tudo bem? ${cap(parte)} de *${ped.produto}* (${PP.reais(cob!.centavos)}) ficou em aberto desde ${dataBR(cob!.vencimento)}. Se já pagou, pode desconsiderar 🙏\n\nPara pagar agora:\n${link}`;
-    case "quitada": return `Pagamento confirmado ✓\n\nObrigado, ${nome}! Recebemos ${cob ? PP.reais(cob.pago_centavos ?? cob.centavos) : ""} de *${ped.produto}*.${ped.status === "pago" ? " Está tudo quitado. Bem-vindo(a) à Place2u 🚀" : `\n\nSuas próximas parcelas: ${link}`}`;
+    case "quitada": return `Pagamento confirmado ✓\n\nObrigado, ${nome}! Recebemos ${cob ? PP.reais(cob.pago_centavos ?? cob.centavos) : ""} de *${ped.produto}*.${ped.status === "pago" ? " Está tudo quitado. Bem-vindo(a) à Place2u 🚀" : `\n\nSuas próximas parcelas: ${link}`}${cs ? `\n\nFale com o nosso time de Sucesso do Cliente para começar:\n${cs}` : ""}`;
   }
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -239,7 +250,7 @@ export async function visaoPublica(token: string) {
   return {
     codigo: ped.codigo, produto: ped.produto, descricao: ped.descricao, nome: ped.nome, total_centavos: ped.total_centavos, forma: ped.forma, forma_rotulo: PP.FORMA_ROTULO[ped.forma as PP.Forma],
     status: pedAtual.status, tema: PP.temaDosCanais(ped.canais), categoria: ped.categoria, imagens: [...imagens, ...extra].map((i) => ({ url: i.arquivo, titulo: i.titulo })),
-    confirmacao: ped.confirmacao,
+    confirmacao: ped.confirmacao, cs: cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
     cobrancas: cobs.map((c) => ({ codigo: c.codigo, n: c.n, tipo: c.tipo, centavos: c.centavos, vencimento: c.vencimento, status: c.status, vencida: c.status === "pendente" && c.vencimento < hoje, meio: c.meio, pago_centavos: c.pago_centavos, meio_fixo: c.meio_fixo })),
     atual: atual ? {
       codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: atual.centavos, vencimento: atual.vencimento, status: atual.status, meio_fixo: atual.meio_fixo,
@@ -298,7 +309,7 @@ async function depoisDePago(cob: Row) {
   const [ped] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${cob.pedido_id}`;
   const cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} ORDER BY n`;
   await avisarSala(ped, ped.status === "pago" ? "pago" : "parcial", `Pagamento aprovado ✓ ${PP.reais(cob.pago_centavos ?? cob.centavos)}${ped.status === "pago" ? " — pedido quitado" : ""}`);
-  if (ped.telefone) await enviarWhatsApp(ped.telefone, textoDoToque("quitada", ped, cob, cobs)).catch(() => null);
+  if (ped.telefone) await enviarWhatsApp(ped.telefone, textoDoToque("quitada", ped, cob, cobs, cob.n === 1 || ped.status === "pago" ? linkCS(await configPP(), ped) : null)).catch(() => null);
 }
 
 /** Cliente clicou "Já paguei" (Pix na chave): vira "em análise" e avisa o vendedor na sala. */

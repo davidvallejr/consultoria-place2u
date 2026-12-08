@@ -56,6 +56,7 @@ interface CfgAdmin {
   mp: { public_key: string; final: string; teste: boolean; webhook: boolean; pix_ativo: boolean; cartao_ativo: boolean; email_padrao: string | null } | null;
   cartao: { max_parcelas: number; juros_mes_pct: number; opcoes_sem_juros: number[]; padrao_sem_juros: number };
   produtos: { id: string; nome: string; preco_centavos: number | null }[]; confirmacao_padrao: "manual" | "mercadopago"; webhook_url: string;
+  cs: { whatsapp: string | null; nome: string | null }; whatsapp_conectado: string | null;
 }
 
 function Config() {
@@ -69,6 +70,8 @@ function Config() {
   const dMP = useMutation(m("/api/placepay/config/mp", "del", "Mercado Pago desconectado."));
   const sCartao = useMutation(m("/api/placepay/config/cartao", "put", "Regras do cartão salvas. Já valem na próxima oferta."));
   const sGeral = useMutation(m("/api/placepay/config/geral", "put", "Salvo."));
+  const sCS = useMutation(m("/api/placepay/config/cs", "put", "WhatsApp do CS salvo. Já aparece na tela de obrigado."));
+  const [cs, setCs] = useState({ whatsapp: "", nome: "" });
 
   const c = q.data?.admin;
   const [pix, setPix] = useState({ chave: "", tipo: "cnpj", nome: "", cidade: "" });
@@ -82,6 +85,7 @@ function Config() {
     setCartao({ max_parcelas: c.cartao.max_parcelas, juros_mes_pct: String(c.cartao.juros_mes_pct).replace(".", ","), opcoes: c.cartao.opcoes_sem_juros, padrao: c.cartao.padrao_sem_juros });
     setProdutos(c.produtos.map((p) => ({ id: p.id, nome: p.nome, preco: p.preco_centavos ? String(p.preco_centavos / 100).replace(".", ",") : "" })));
     setEmailPadrao(c.mp?.email_padrao ?? "");
+    setCs({ whatsapp: c.cs.whatsapp ?? "", nome: c.cs.nome ?? "" });
   }, [c]);
   if (!c) return <Spinner />;
 
@@ -142,7 +146,18 @@ function Config() {
       </section>
 
       <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-semibold">4 · Produtos da oferta</h2>
+        <h2 className="text-lg font-semibold">4 · Tela de obrigado: CS no WhatsApp</h2>
+        <p className="text-sm text-ink-muted">Pagou → a tela vira “Obrigado” com o botão <b>Falar com o CS no WhatsApp</b> (mensagem pronta com nome, produto e pedido). O link também vai na confirmação do WhatsApp.
+          {!c.cs.whatsapp && <> Sem número aqui, usa o WhatsApp conectado ao sistema{c.whatsapp_conectado ? ` (${c.whatsapp_conectado})` : " (nenhum conectado ainda — o botão não aparece)"}.</>}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="WhatsApp do CS"><Input inputMode="tel" value={cs.whatsapp} onChange={(e) => setCs({ ...cs, whatsapp: e.target.value })} placeholder="(11) 98888-7777" /></Field>
+          <Field label="Nome no botão (opcional)"><Input value={cs.nome} onChange={(e) => setCs({ ...cs, nome: e.target.value })} placeholder="time de Sucesso do Cliente" /></Field>
+        </div>
+        <Button loading={sCS.isPending} onClick={() => sCS.mutate({ whatsapp: cs.whatsapp || null, nome: cs.nome || null })}>Salvar</Button>
+      </section>
+
+      <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">5 · Produtos da oferta</h2>
         <p className="text-sm text-ink-muted">Aparecem como atalhos para o vendedor (o valor sugerido pode ser trocado na hora).</p>
         {produtos.map((p, i) => (
           <div key={i} className="flex gap-2">
