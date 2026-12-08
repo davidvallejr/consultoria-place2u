@@ -41,7 +41,7 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
-      fontFamily: { sans: ["system-ui", "-apple-system", '"Inter Variable"', "Inter", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
+      fontFamily: { cliente: ['"Hanken Grotesk"', "system-ui", "-apple-system", "sans-serif"], sans: ["system-ui", "-apple-system", '"Inter Variable"', "Inter", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
       // cores por variável CSS: tema escuro (padrão, como o app.place2u.com.br) e claro (html[data-tema="claro"]) — ver TEMAS abaixo
       colors: {
         brand: escala("brand"), sand: escala("sand", SAND), coral: escala("coral", CORAL),

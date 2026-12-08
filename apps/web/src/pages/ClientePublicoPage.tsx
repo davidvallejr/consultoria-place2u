@@ -15,15 +15,12 @@ import { diaDe, hora } from "@/lib/agenda";
 import { MESES_LONGOS, fullDate, dayMonth, cap } from "@/lib/format";
 import { Badge, Button, Dialog, LoadError, Spinner } from "@/components/ui";
 import { EscolherHorario } from "@/components/EscolherHorario";
-import { cn } from "@/lib/cn";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
-import { Logo } from "@/components/Logo";
-import { TemaBotao } from "@/components/TemaBotao";
 import { type Tarefa } from "@/components/PlanoAcao";
 import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
-import { BarraJornada, JornadaCliente, type JornadaJ } from "@/components/Jornada";
-import { Award } from "lucide-react";
+import { ClienteShell, Selo } from "@/components/ClienteShell";
+import { JornadaCliente, type JornadaJ } from "@/components/Jornada";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -72,62 +69,48 @@ export default function ClientePublicoPage() {
   const mesNome = MESES_LONGOS[Number(d.mes.slice(5, 7)) - 1];
   const proximas = d.reunioes.filter((r) => r.status === "marcado" && r.fim >= new Date().toISOString()).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const passadas = d.reunioes.filter((r) => !proximas.includes(r));
+  const j = jornada.data, prox = d.processo?.proximo_passo ?? null;
   return (
-    <div className="min-h-dvh bg-canvas" style={{ ["--escola" as string]: escola.data?.cor ?? "#ff6f21" }}>
-      <header className="border-b border-line bg-canvas"><div className="page flex h-14 items-center gap-2"><Logo /><TemaBotao className="ml-auto" />{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</div></header>
-      <main className="page space-y-6 py-8">
-        <section className="card overflow-hidden p-0">
-          {/* topo da escola, como na área de membros da Kiwify: capa larga + logo + a barra da jornada */}
-          <div className="relative min-h-[150px] bg-[#0a0a0a] bg-cover bg-center text-white" style={escola.data?.capa_url ? { backgroundImage: `url(${escola.data.capa_url})` } : undefined}>
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
-            <div className="relative flex min-h-[150px] flex-col justify-end gap-3 p-5">
-              <div className="flex items-center gap-3">{escola.data?.logo_url && <img src={escola.data.logo_url} alt="" className="h-14 w-14 rounded-full border-2 border-white/80 object-cover" />}<p className="text-sm font-semibold opacity-90">{escola.data?.nome ?? "Place2u"}</p></div>
-              {jornada.data && jornada.data.resumo.obrigatorios > 0 && <BarraJornada j={jornada.data} linkCert={jornada.data.certificado ? `/certificado/${jornada.data.certificado.codigo}` : undefined} />}
+    <ClienteShell base={base} acoes={<>{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
+      <div className="space-y-14">
+        {/* a abertura: a folha que sobe uma vez — quem é você aqui, o próximo passo e o selo do que é essencial */}
+        <section className="folha abrir overflow-hidden">
+          {escola.data?.capa_url && <div className="h-36 bg-cover bg-center sm:h-48" style={{ backgroundImage: `url(${escola.data.capa_url})` }} />}
+          <div className="grid gap-10 p-7 sm:p-12 lg:grid-cols-[1fr_auto] lg:items-center">
+            <div className="min-w-0">
+              <h1 className="text-[42px] font-semibold leading-[1.02] sm:text-[60px]">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
+              {!k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : (
+                <p className="mt-4 max-w-xl text-lg leading-relaxed text-ink-muted">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>, até {dayMonth(k.fim)}.{d.processo ? <> Hoje é o dia {d.processo.dia}, na etapa <span className="text-ink">{FASE_TXT[d.processo.fase].replace(/ \(.*\)$/, "")}</span>.</> : null}</p>
+              )}
+              {ve("proximo") && k && (prox ? (
+                <button type="button" onClick={() => nav(token ? `/c/${token}/t/${prox.id}` : `/meu/t/${prox.id}`)} className="group mt-9 flex w-full max-w-xl items-center gap-5 rounded-[22px] bg-canvas px-5 py-4 text-left transition hover:bg-line/60">
+                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
+                  <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo{prox.prazo ? `, até ${dayMonth(prox.prazo)}` : ""}</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{prox.titulo}</span></span>
+                  <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Abrir</span>
+                </button>
+              ) : <p className="mt-9 max-w-xl text-ink-muted">Nenhum dever de casa aberto. {k.especialista.nome.split(" ")[0]} manda o próximo depois da reunião.</p>)}
             </div>
+            {j && j.resumo.obrigatorios > 0 && (
+              <div className="flex items-center gap-5 lg:flex-col lg:text-center">
+                <Selo feitos={j.resumo.cumpridos} total={j.resumo.obrigatorios} certificado={!!j.certificado} />
+                <div className="max-w-[12rem] text-sm text-ink-muted">{j.certificado ? <Link to={`/certificado/${j.certificado.codigo}`} className="font-semibold text-[var(--escola)] underline-offset-4 hover:underline">Ver o seu certificado</Link> : j.resumo.faltam ? <>Faltam {j.resumo.faltam} para o seu certificado.</> : "Mínimo cumprido. O certificado sai no fim da consultoria."}</div>
+              </div>
+            )}
           </div>
-          <div className="p-6">
-          <div className="float-right">{botao}</div><h1 className="text-2xl font-bold tracking-tight">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
-          {!k ? <p className="mt-2 text-ink-muted">Você não tem um contrato ativo no momento. Fale com a Place2u.</p> : (
-            <>
-              <p className="mt-1 text-ink-muted">Você tem <b className="text-ink">{d.usadas_no_mes} de {k.reunioes_por_mes}</b> reuniões marcadas em {mesNome} com <b className="text-ink">{k.especialista.nome}</b> ({k.tipo}, até {dayMonth(k.fim)}).</p>
-              <p className={cn("mt-1 text-sm", restantes ? "text-emerald-400" : "text-amber-300")}>{restantes ? `Ainda pode marcar ${restantes} neste mês.` : "Cota do mês usada; o próximo mês abre dia 01."}</p>
-            </>
-          )}
-          </div>
+          {k && <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line px-7 py-4 text-sm text-ink-muted sm:px-12"><span>Reuniões em {mesNome}: <span className="text-ink">{d.usadas_no_mes} de {k.reunioes_por_mes}</span></span><span className={restantes ? "" : "text-amber-700"}>{restantes ? `Ainda pode marcar ${restantes}.` : "Cota do mês usada; o próximo mês abre dia 01."}</span></div>}
         </section>
 
-        {jornada.data?.certificado && (
-          <section className="card flex flex-wrap items-center gap-3 border-amber-400/40 p-5">
-            <Award className="h-8 w-8 text-amber-400" />
-            <div className="min-w-0 flex-1"><p className="font-semibold">Seu certificado está pronto</p><p className="text-sm text-ink-muted">Código de verificação <span className="font-mono">{jornada.data.certificado.codigo}</span></p></div>
-            <Link to={`/certificado/${jornada.data.certificado.codigo}`} className="inline-flex items-center rounded-full bg-[var(--escola)] px-4 py-2 text-sm font-semibold text-white">Ver e imprimir</Link>
-          </section>
-        )}
-
-        {ve("jornada") && jornada.data && jornada.data.etapas.some((e) => e.itens.length) && (
-          <section className="card p-6">
-            <h2 className="text-lg font-semibold tracking-tight">Sua jornada</h2>
-            <p className="mb-4 mt-1 text-sm text-ink-muted">O caminho que {jornada.data.contrato.consultor.split(" ")[0]} montou para você, etapa por etapa. Os obrigatórios são o mínimo necessário para colocar em prática o que foi combinado — e para o seu certificado.</p>
-            <JornadaCliente j={jornada.data} linkItem={(i) => (i.tipo === "tarefa" ? (token ? `/c/${token}/t/${i.ref_id}` : `/meu/t/${i.ref_id}`) : `${token ? `/c/${token}` : "/meu"}/curso/${i.curso_id}?aula=${i.ref_id}`)} />
-          </section>
-        )}
-
-        {ve("proximo") && k && d.processo && (
-          <section className="card border-brand-300 bg-brand-50 p-6">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-900"><span>Dia {d.processo.dia} do contrato</span><span>·</span><span>{FASE_TXT[d.processo.fase]}</span>{d.progresso != null && <span className="ml-auto normal-case tracking-normal text-ink-muted">{d.progresso}% do plano feito</span>}</div>
-            {d.processo.proximo_passo ? (
-              <button type="button" className="mt-2 block w-full text-left" onClick={() => nav(token ? `/c/${token}/t/${d.processo!.proximo_passo!.id}` : `/meu/t/${d.processo!.proximo_passo!.id}`)}>
-                <p className="text-sm text-ink-muted">Seu próximo passo</p>
-                <h2 className="text-xl font-bold tracking-tight">{d.processo.proximo_passo.titulo}</h2>
-                <p className="mt-1 text-sm text-ink-muted">{d.processo.proximo_passo.frente ?? "Geral"}{d.processo.proximo_passo.prazo ? ` · até ${dayMonth(d.processo.proximo_passo.prazo)}` : ""} · toque para ver o passo a passo</p>
-              </button>
-            ) : <p className="mt-2 text-sm text-ink-muted">Nenhum dever de casa aberto — {k.especialista.nome.split(" ")[0]} manda o próximo depois da reunião.</p>}
+        {ve("jornada") && j && j.etapas.some((e) => e.itens.length) && (
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Sua jornada</h2>
+            <p className="mb-8 mt-2 max-w-2xl text-ink-muted">O caminho que {j.contrato.consultor.split(" ")[0]} montou para você. Os essenciais são o mínimo para colocar em prática o que foi combinado.</p>
+            <JornadaCliente j={j} linkItem={(i) => (i.tipo === "tarefa" ? (token ? `/c/${token}/t/${i.ref_id}` : `/meu/t/${i.ref_id}`) : `${token ? `/c/${token}` : "/meu"}/curso/${i.curso_id}?aula=${i.ref_id}`)} />
           </section>
         )}
 
         {ve("marcar") && k && (
-          <section className="card p-6">
-            <h2 className="text-lg font-semibold tracking-tight">{remarcando ? "Escolha o novo horário" : "Marcar reunião"}</h2>
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">{remarcando ? "Escolha o novo horário" : "Marcar reunião"}</h2>
             <p className="mb-4 text-sm text-ink-muted">Horários livres de {k.especialista.nome} · {k.duracao_min} min · com pelo menos 24 h de antecedência.{remarcando && <button type="button" className="ml-2 underline" onClick={() => { setRemarcando(null); setEscolhido(null); }}>desistir de remarcar</button>}</p>
             <EscolherHorario base={remarcando ? `${base}/slots?ignorar=${remarcando}` : `${base}/slots`} escolhido={escolhido} onEscolher={setEscolhido} />
             {escolhido && (
@@ -140,8 +123,8 @@ export default function ClientePublicoPage() {
         )}
 
         {ve("reunioes") && k && (
-          <section className="card p-6">
-            <h2 className="text-lg font-semibold tracking-tight">Próximas reuniões</h2>
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Próximas reuniões</h2>
             {!proximas.length ? <p className="mt-2 text-sm text-ink-muted">Nenhuma reunião marcada.</p> : (
               <ul className="mt-3 divide-y divide-line">
                 {proximas.map((r) => (
@@ -161,16 +144,16 @@ export default function ClientePublicoPage() {
         )}
 
         {ve("evolucao") && k && d.diagnosticos.length > 0 && (
-          <section className="card p-6">
-            <h2 className="text-lg font-semibold tracking-tight">Evolução da sua conta</h2>
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Evolução da sua conta</h2>
             <p className="mb-3 text-sm text-ink-muted">Os números que {k.especialista.nome.split(" ")[0]} registra a cada reunião.</p>
             <Evolucao itens={d.diagnosticos} />
           </section>
         )}
 
         {ve("planos") && d.planos.length > 0 && (
-          <section className="card p-6">
-            <h2 className="text-lg font-semibold tracking-tight">Planos de ação</h2>
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Planos de ação</h2>
             <div className="mt-3 space-y-4">
               {d.planos.map((p) => (
                 <article key={p.id} className="rounded-2xl border border-line p-4">
@@ -185,13 +168,13 @@ export default function ClientePublicoPage() {
 
         {ve("aulas") && <SuasAulas base={base} token={token} />}
         {ve("plano") && k && d.tarefas.length > 0 && (
-          <section className="card p-6">
-            <div className="flex flex-wrap items-center gap-3"><h2 className="text-lg font-semibold tracking-tight">Seu plano de ação</h2>{d.progresso != null && <><span className="text-sm text-ink-muted">{d.progresso}% concluído</span><div className="h-2 w-32 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div></>}</div>
+          <section className="secao">
+            <div className="flex flex-wrap items-center gap-3"><h2 className="text-[28px] font-semibold">Seu plano de ação</h2>{d.progresso != null && <><span className="text-sm text-ink-muted">{d.progresso}% concluído</span><div className="h-2 w-32 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div></>}</div>
             <p className="mb-4 mt-1 text-sm text-ink-muted">Clique em cada tarefa para ver o passo a passo e marcar o checklist. Conclua os deveres antes da próxima reunião — {k.especialista.nome.split(" ")[0]} revisa com você.</p>
             <PlanoVisoes tarefas={d.tarefas} chave={`cli-${token || "meu"}`} relatorioUrl={`${base}/relatorio`} nomeConsultor={k.especialista.nome.split(" ")[0]} onAbrir={(t) => nav(token ? `/c/${token}/t/${t.id}` : `/meu/t/${t.id}`)} />
           </section>
         )}
-      </main>
+      </div>
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>
         {feito && (
           <div className="space-y-3 text-sm">
@@ -202,7 +185,7 @@ export default function ClientePublicoPage() {
           </div>
         )}
       </Dialog>
-    </div>
+    </ClienteShell>
   );
 }
 
@@ -212,14 +195,14 @@ function SuasAulas({ base, token }: { base: string; token: string }) {
   if (!q.data?.items.length) return null;
   const secoes = [...new Set(q.data.items.map((k) => k.secao || "Cursos"))];
   return (
-    <section className="card p-6">
-      <h2 className="text-lg font-semibold tracking-tight">Biblioteca de aulas</h2>
+    <section className="secao">
+      <h2 className="text-[28px] font-semibold">Biblioteca de aulas</h2>
       <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você. Assista no seu ritmo — o vídeo conta o que foi assistido de verdade.</p>
       <div className="space-y-5">{secoes.map((sec) => (
         <div key={sec}>
-          <p className="mb-2 font-semibold">{sec}</p>
-          <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">{q.data!.items.filter((k) => (k.secao || "Cursos") === sec).map((k) => (
-            <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className="w-40 shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:shadow-pop sm:w-44">
+          <p className="mb-4 text-xl font-semibold">{sec}</p>
+          <div className="-mx-5 flex snap-x gap-4 overflow-x-auto px-5 pb-6 pt-1 sm:-mx-1 sm:px-1">{q.data!.items.filter((k) => (k.secao || "Cursos") === sec).map((k) => (
+            <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className="objeto w-[168px] shrink-0 snap-start sm:w-[188px]">
               <div className="aspect-[2/3] bg-canvas">{k.capa_vertical_url || k.capa_url ? <img src={(k.capa_vertical_url || k.capa_url)!} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center p-3 text-center text-sm font-semibold text-ink-muted">{k.titulo}</div>}</div>
               <div className="space-y-1.5 p-2.5"><p className="line-clamp-2 text-sm font-semibold leading-snug">{k.titulo}</p><div className="flex items-center gap-2 text-[11px] text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-[var(--escola,#ff6f21)]" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div></div>
             </Link>))}

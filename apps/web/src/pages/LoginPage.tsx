@@ -41,11 +41,11 @@ export default function LoginPage() {
 
   const consultoria = useConsultoria(), marca = consultoria.data?.marca.nome ?? "Place2u";
   return (
-    <div className="grid min-h-dvh lg:grid-cols-2">
+    <div className="area-cliente grid min-h-dvh lg:grid-cols-2">
       <div className="flex flex-col px-6 py-8 sm:px-12">
         <Logo />
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
-          <h1 className="text-3xl font-bold tracking-tight">Entrar no painel</h1>
+          <h1 className="text-[40px] font-semibold leading-tight">Entrar</h1>
           <p className="mt-2 text-ink-muted">Equipe da {marca} e clientes com acesso ao painel.</p>
           <div className="mt-6 flex gap-1 rounded-full bg-canvas p-1 text-sm font-semibold">
             {([["senha", "Senha"], ["codigo", "Código no WhatsApp"]] as const).map(([k, n]) => (

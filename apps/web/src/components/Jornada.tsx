@@ -10,7 +10,7 @@ import { Award, CheckCircle2, GraduationCap, GripVertical, ListChecks, Lock, Med
 import { conteudoServe, jornada as JD, type FiltroConteudo } from "@place2u/domain";
 const J_ETAPAS = JD.ETAPAS;
 import { api } from "@/lib/api";
-import { Badge, Button, Card, Dialog, Field, Input, Select } from "@/components/ui";
+import { Button, Card, Dialog, Field, Input, Select } from "@/components/ui";
 import { FiltrosConteudo } from "@/components/FiltrosConteudo";
 import { cn } from "@/lib/cn";
 
@@ -36,16 +36,17 @@ export function BarraJornada({ j, linkCert }: { j: JornadaJ; linkCert?: string }
 
 function Cartao({ i, href, apagado }: { i: ItemJ; href: string; apagado?: boolean }) {
   return (
-    <Link to={href} className={cn("group relative w-40 shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-surface transition hover:-translate-y-0.5 hover:shadow-pop sm:w-44", apagado && "opacity-50")}>
-      <div className="relative aspect-[3/4] bg-canvas">
-        {i.capa ? <img src={i.capa} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center text-white/90" style={{ background: "linear-gradient(150deg, var(--escola,#ff6f21) 0%, #151b2b 85%)" }}>{i.n_videos > 0 ? <PlayCircle className="h-12 w-12" /> : i.tipo === "aula" ? <GraduationCap className="h-12 w-12" /> : <ListChecks className="h-12 w-12" />}</div>}
-        <span className="absolute left-2 top-2 flex flex-col gap-1">{i.obrigatorio ? <Badge tone="bg-[var(--escola,#ff6f21)] text-white ring-0">Obrigatório</Badge> : <Badge>Recomendado</Badge>}</span>
-        {i.cumprido ? <CheckCircle2 className="absolute right-2 top-2 h-6 w-6 rounded-full bg-emerald-500 text-white" /> : i.n_videos > 0 && i.capa && <PlayCircle className="absolute bottom-2 right-2 h-8 w-8 text-white drop-shadow transition group-hover:scale-110" />}
-        {i.pct_video != null && !i.cumprido && <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40"><div className="h-full bg-[var(--escola,#ff6f21)]" style={{ width: `${i.pct_video}%` }} /></div>}
+    <Link to={href} className={cn("objeto group relative w-[200px] shrink-0 snap-start sm:w-[224px]", apagado && "opacity-45")}>
+      <div className="relative aspect-[4/3] overflow-hidden bg-canvas">
+        {i.capa ? <img src={i.capa} alt="" className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]" loading="lazy" />
+          : <div className="flex h-full items-center justify-center text-[var(--escola,#ff6f21)]" style={{ background: "color-mix(in srgb, var(--escola, #ff6f21) 9%, rgb(var(--c-surface)))" }}>{i.n_videos > 0 ? <PlayCircle className="h-10 w-10" strokeWidth={1.5} /> : i.tipo === "aula" ? <GraduationCap className="h-10 w-10" strokeWidth={1.5} /> : <ListChecks className="h-10 w-10" strokeWidth={1.5} />}</div>}
+        {i.cumprido && <span className="absolute inset-0 flex items-center justify-center bg-black/35"><CheckCircle2 className="h-11 w-11 text-white" /></span>}
+        {i.pct_video != null && !i.cumprido && <div className="absolute inset-x-3 bottom-3 h-1 overflow-hidden rounded-full bg-white/35"><div className="h-full rounded-full bg-white" style={{ width: `${i.pct_video}%` }} /></div>}
       </div>
-      <div className="space-y-0.5 p-2.5">
-        <p className="line-clamp-2 text-sm font-semibold leading-snug">{i.titulo}</p>
-        <p className="text-[11px] text-ink-muted">{i.tipo === "aula" ? "Aula" : "Tarefa"}{i.abordado_em ? ` · abordado em ${ddmm(i.abordado_em)}` : ""}{i.prazo && !i.cumprido ? ` · até ${i.prazo.slice(8, 10)}/${i.prazo.slice(5, 7)}` : ""}</p>
+      <div className="p-3.5">
+        <p className="flex items-center gap-1.5 text-xs text-ink-muted">{i.obrigatorio && <span className="h-1.5 w-1.5 rounded-full bg-[var(--escola,#ff6f21)]" aria-hidden />}{i.obrigatorio ? "Essencial" : "Recomendado"}</p>
+        <p className="mt-1 line-clamp-2 text-[15px] font-semibold leading-snug">{i.titulo}</p>
+        {i.cumprido ? <p className="mt-1.5 text-xs text-ink-muted">Feito</p> : i.prazo ? <p className="mt-1.5 text-xs text-ink-muted">Até {i.prazo.slice(8, 10)}/{i.prazo.slice(5, 7)}</p> : i.abordado_em ? <p className="mt-1.5 text-xs text-ink-muted">Combinado em {ddmm(i.abordado_em)}</p> : null}
       </div>
     </Link>
   );
@@ -55,16 +56,16 @@ function Cartao({ i, href, apagado }: { i: ItemJ; href: string; apagado?: boolea
 export function JornadaCliente({ j, linkItem }: { j: JornadaJ; linkItem: (i: ItemJ) => string }) {
   const etapas = j.etapas.filter((e) => e.itens.length || e.estado === "atual");
   return (
-    <div className="space-y-6">
+    <div className="space-y-10">
       {etapas.map((e) => (
         <section key={e.id}>
-          <div className="mb-2 flex flex-wrap items-baseline gap-2">
-            <h3 className={cn("text-base font-semibold tracking-tight", e.estado === "futura" && "text-ink-muted")}>{e.estado === "futura" && <Lock className="mr-1 inline h-4 w-4" />}{e.label}</h3>
-            {e.estado === "atual" && <Badge tone="bg-[var(--escola,#ff6f21)] text-white ring-0">você está aqui</Badge>}
-            {e.itens.length > 0 && <span className="text-xs text-ink-muted">{e.itens.filter((x) => x.cumprido).length}/{e.itens.length} feitos</span>}
+          <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className={cn("text-xl font-semibold", e.estado === "futura" && "text-ink-muted")}>{e.estado === "futura" && <Lock className="mr-1.5 inline h-4 w-4 align-[-2px]" />}{e.label.replace(/ \(.*\)$/, "")}</h3>
+            {e.estado === "atual" && <span className="text-sm font-medium text-[var(--escola,#ff6f21)]">Você está aqui</span>}
+            {e.itens.length > 0 && <span className="text-sm text-ink-soft">{e.itens.filter((x) => x.cumprido).length} de {e.itens.length} feitos</span>}
           </div>
-          {!e.itens.length ? <p className="rounded-2xl bg-canvas px-4 py-3 text-sm text-ink-muted">{e.descricao}</p> : (
-            <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">{e.itens.map((i) => <Cartao key={i.chave} i={i} href={linkItem(i)} apagado={e.estado === "futura" && !i.cumprido} />)}</div>
+          {!e.itens.length ? <p className="max-w-xl text-ink-muted">{e.descricao}</p> : (
+            <div className="-mx-5 flex snap-x gap-4 overflow-x-auto px-5 pb-6 pt-1 sm:-mx-1 sm:px-1">{e.itens.map((i) => <Cartao key={i.chave} i={i} href={linkItem(i)} apagado={e.estado === "futura" && !i.cumprido} />)}</div>
           )}
         </section>
       ))}

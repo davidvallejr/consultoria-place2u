@@ -1,0 +1,43 @@
+/**
+ * Moldura das telas do cliente (painel, tarefa, aula, certificado): papel, folha e tinta da área do cliente, cabeçalho leve
+ * que fica no topo e a assinatura discreta da plataforma no pé. A cor da consultoria entra como --escola.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { useConsultoria } from "@/lib/consultoria";
+import { Logo } from "@/components/Logo";
+import { TemaBotao } from "@/components/TemaBotao";
+import { cn } from "@/lib/cn";
+
+export function ClienteShell({ children, acoes, base, estreito }: { children: React.ReactNode; acoes?: React.ReactNode; base?: string; estreito?: boolean }) {
+  const c = useConsultoria().data;
+  const escola = useQuery({ queryKey: ["cliente-escola", base], enabled: !!base, staleTime: 300_000, queryFn: () => api.get<{ cor: string }>(`${base}/escola`) });
+  const cor = escola.data?.cor ?? c?.marca.cor ?? "#ff6f21";
+  return (
+    <div className="area-cliente min-h-dvh" style={{ ["--escola" as string]: cor }}>
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/80 backdrop-blur-xl">
+        <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1080px]")}><Logo /><div className="ml-auto flex items-center gap-3">{acoes}<TemaBotao /></div></div>
+      </header>
+      <main className={cn("mx-auto px-5 pb-20 pt-8 sm:px-8 sm:pt-12", estreito ? "max-w-3xl" : "max-w-[1080px]")}>{children}</main>
+      <footer className="pb-10 text-center text-xs text-ink-soft">{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</footer>
+    </div>
+  );
+}
+
+/** O selo do mínimo necessário: um arco que se completa (e vira medalha quando o certificado sai). */
+export function Selo({ feitos, total, certificado, tamanho = 148 }: { feitos: number; total: number; certificado: boolean; tamanho?: number }) {
+  const pct = total ? feitos / total : 0, r = 62, volta = 2 * Math.PI * r;
+  return (
+    <div className="relative shrink-0" style={{ width: tamanho, height: tamanho }} role="img" aria-label={`Mínimo necessário: ${feitos} de ${total}`}>
+      <svg viewBox="0 0 148 148" className="h-full w-full -rotate-90">
+        <circle cx="74" cy="74" r={r} fill="none" stroke="rgb(var(--c-line))" strokeWidth="8" />
+        <circle cx="74" cy="74" r={r} fill="none" stroke="var(--escola)" strokeWidth="8" strokeLinecap="round" strokeDasharray={volta}
+          className="selo-arco" style={{ strokeDashoffset: volta * (1 - pct) }} ref={(el) => { if (el && !el.dataset.desenhado) { el.dataset.desenhado = "1"; el.style.strokeDashoffset = String(volta); requestAnimationFrame(() => requestAnimationFrame(() => { el.style.strokeDashoffset = String(volta * (1 - pct)); })); } }} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        {certificado ? <><span className="text-[13px] font-semibold text-[var(--escola)]">Concluído</span><span className="mt-0.5 text-xs text-ink-muted">certificado pronto</span></>
+          : <><span className="text-[34px] font-semibold leading-none tracking-tight tabular-nums">{feitos}<span className="text-ink-soft">/{total}</span></span><span className="mt-1.5 text-xs text-ink-muted">essenciais feitos</span></>}
+      </div>
+    </div>
+  );
+}

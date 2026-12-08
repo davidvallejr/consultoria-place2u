@@ -7,10 +7,9 @@ import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, LoadError, Spinner } from "@/components/ui";
-import { Logo } from "@/components/Logo";
-import { TemaBotao } from "@/components/TemaBotao";
 import { Checklist, MidiaView, RESP_TXT, type Tarefa } from "@/components/PlanoAcao";
 import { ANDAMENTO_TXT, BlocosView, type Bloco } from "@/components/TarefaPagina";
+import { ClienteShell } from "@/components/ClienteShell";
 
 export default function ClienteTarefaPage() {
   const { token = "", id = "" } = useParams();
@@ -25,25 +24,24 @@ export default function ClienteTarefaPage() {
   const t = q.data;
   const minha = t?.responsavel === "cliente";
   return (
-    <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3"><Logo /><TemaBotao className="ml-auto" /><Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu plano</Link></div></header>
-      <main className="mx-auto max-w-3xl space-y-5 px-4 py-6">
+    <ClienteShell estreito base={base} acoes={<Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu plano</Link>}>
+      <div className="space-y-5">
         {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !t ? <Spinner /> : (
-          <article className="card space-y-5 p-6">
+          <article className="folha abrir space-y-8 p-7 sm:p-10">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">{t.titulo}</h1>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+              <h1 className="text-[34px] font-semibold leading-tight sm:text-[42px]">{t.titulo}</h1>
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
                 <Badge>{minha ? "sua tarefa" : RESP_TXT[t.responsavel]}</Badge>
                 <Badge tone={t.status === "feita" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : undefined}>{t.status === "feita" ? "feito" : ANDAMENTO_TXT[t.andamento ?? "a_fazer"]}</Badge>
-                {t.prazo && <span>até {dayMonth(String(t.prazo).slice(0, 10))}</span>}{t.frente && <span>· {t.frente}</span>}
+                {t.prazo && <span>até {dayMonth(String(t.prazo).slice(0, 10))}</span>}{t.frente && <span>{t.frente}</span>}
               </div>
             </div>
-            {t.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{t.descricao}</p>}
+            {t.descricao && <p className="max-w-2xl whitespace-pre-wrap text-lg leading-relaxed text-ink-muted">{t.descricao}</p>}
             <BlocosView blocos={t.blocos ?? []} medir={{ base, fonte: "tarefa", ref_id: t.id }} />
             {t.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{t.midias.map((m, i) => <MidiaView key={i} m={m} />)}</div>}
             {t.passos?.length > 0 && (
-              <section className="rounded-2xl border border-line p-4">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Checklist · {t.passos.filter((p) => p.feito).length}/{t.passos.length}</p>
+              <section className="rounded-[22px] bg-canvas p-5 sm:p-6">
+                <p className="mb-3 text-lg font-semibold">Checklist <span className="font-normal text-ink-soft">{t.passos.filter((p) => p.feito).length} de {t.passos.length}</span></p>
                 <Checklist passos={t.passos} onToggle={minha && t.status !== "feita" ? (i, feito) => passo.mutate({ i, feito }) : undefined} />
               </section>
             )}
@@ -51,7 +49,7 @@ export default function ClienteTarefaPage() {
             <p className="text-xs text-ink-soft">Seu consultor acompanha o que você marca aqui e revisa com você na próxima reunião.</p>
           </article>
         )}
-      </main>
-    </div>
+      </div>
+    </ClienteShell>
   );
 }

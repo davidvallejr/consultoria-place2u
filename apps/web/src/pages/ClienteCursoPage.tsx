@@ -6,11 +6,10 @@ import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, LoadError, Spinner } from "@/components/ui";
-import { Logo } from "@/components/Logo";
-import { TemaBotao } from "@/components/TemaBotao";
 import { MidiaView, type Midia } from "@/components/PlanoAcao";
 import { BlocosView, type Bloco } from "@/components/TarefaPagina";
 import { cn } from "@/lib/cn";
+import { ClienteShell } from "@/components/ClienteShell";
 
 interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; concluida: boolean }[] }[] }
 interface AulaCliente { id: string; titulo: string; descricao: string | null; blocos: Bloco[]; passos: string[]; midias: Midia[]; concluida_em: string | null }
@@ -35,12 +34,14 @@ export default function ClienteCursoPage() {
   });
   const a = aula.data, k = q.data;
   return (
-    <div className={equipe ? "" : "min-h-dvh bg-canvas"}>
-      {equipe ? <div className="mx-auto max-w-6xl px-4 pt-4"><Link to={voltar} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Minhas aulas</Link></div>
-        : <header className="border-b border-line bg-surface"><div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3"><Logo /><TemaBotao className="ml-auto" /><Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu painel</Link></div></header>}
-      {q.error ? <div className="mx-auto max-w-3xl p-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !k ? <Spinner /> : (
-        <main className="mx-auto grid max-w-6xl gap-5 px-4 py-6 lg:grid-cols-[300px_1fr]">
-          <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+    // a equipe vê dentro do painel; o cliente, na moldura da área do cliente
+    equipe ? <div><div className="mx-auto max-w-6xl px-4 pt-4"><Link to={voltar} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Minhas aulas</Link></div>{conteudo()}</div>
+      : <ClienteShell base={base} acoes={<Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu painel</Link>}>{conteudo()}</ClienteShell>
+  );
+  function conteudo() {
+    return (<>{q.error ? <div className="mx-auto max-w-3xl p-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !k ? <Spinner /> : (
+        <div className={equipe ? "mx-auto grid max-w-6xl gap-5 px-4 py-6 lg:grid-cols-[300px_1fr]" : "grid gap-6 lg:grid-cols-[300px_1fr]"}>
+          <aside className="space-y-3 lg:sticky lg:top-24 lg:self-start">
             <div className="card p-4">
               <p className="font-semibold">{k.titulo}</p>
               <div className="mt-2 flex items-center gap-2 text-xs text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div>
@@ -54,9 +55,9 @@ export default function ClienteCursoPage() {
               ))}
             </nav>
           </aside>
-          <article className="card min-w-0 space-y-5 p-6">
+          <article className={equipe ? "card min-w-0 space-y-5 p-6" : "folha abrir min-w-0 space-y-6 p-7 sm:p-10"}>
             {!aulaId ? <p className="text-sm text-ink-muted">Este curso ainda não tem aulas.</p> : !a ? <Spinner /> : <>
-              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className="text-2xl font-bold tracking-tight">{a.titulo}</h1></div>
+              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className={equipe ? "text-2xl font-bold tracking-tight" : "text-[32px] font-semibold leading-tight sm:text-[38px]"}>{a.titulo}</h1></div>
               {a.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{a.descricao}</p>}
               <BlocosView blocos={a.blocos ?? []} medir={{ base, fonte: "aula", ref_id: a.id }} />
               {a.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{a.midias.map((m, j) => <MidiaView key={j} m={m} />)}</div>}
@@ -67,8 +68,9 @@ export default function ClienteCursoPage() {
               </div>
             </>}
           </article>
-        </main>
+        </div>
       )}
-    </div>
-  );
+    </>);
+  }
 }
+

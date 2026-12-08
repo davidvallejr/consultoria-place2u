@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Input, Spinner, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { useConsultoria } from "@/lib/consultoria";
 import { PlanoAcao, RESP_TXT, TarefaCard, progresso, type Tarefa } from "@/components/PlanoAcao";
 import { ANDAMENTO_TXT, RESULTADO_TXT, type Andamento } from "@/components/TarefaPagina";
 
@@ -80,6 +81,7 @@ const dataCurta = (iso: string | null) => (iso ? new Date(iso).toLocaleDateStrin
 
 /** Relatório do que foi orientado e entregue no período (imprime/vira PDF pelo navegador). */
 export function RelatorioPlano({ url, chave }: { url: string; chave: string }) {
+  const marca = useConsultoria().data?.marca.nome ?? "Place2u";
   const [de, setDe] = useState(""), [ate, setAte] = useState("");
   const q = useQuery({ queryKey: ["relatorio-plano", chave, de, ate], queryFn: () => api.get<Relatorio>(`${url}?${new URLSearchParams({ ...(de && { de }), ...(ate && { ate }) })}`) });
   if (!q.data) return <Spinner />;
@@ -93,7 +95,7 @@ export function RelatorioPlano({ url, chave }: { url: string; chave: string }) {
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => window.print()}><Printer className="h-4 w-4" />Imprimir / PDF</Button>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {[["Deveres do cliente feitos", `${r.cliente.feitas}/${r.cliente.total}`], ["Atrasados", String(r.cliente.atrasadas)], ["Entregas da Place2u", `${r.place2u.feitas}/${r.place2u.total}`], ["Orientações enviadas", String(r.orientacoes_enviadas)]].map(([l, v]) => <div key={l} className="rounded-2xl bg-canvas p-3"><p className="text-[11px] uppercase text-ink-soft">{l}</p><p className="text-xl font-bold">{v}</p></div>)}
+        {[["Deveres do cliente feitos", `${r.cliente.feitas}/${r.cliente.total}`], ["Atrasados", String(r.cliente.atrasadas)], [`Entregas da ${marca}`, `${r.place2u.feitas}/${r.place2u.total}`], ["Orientações enviadas", String(r.orientacoes_enviadas)]].map(([l, v]) => <div key={l} className="rounded-2xl bg-canvas p-3"><p className="text-[11px] uppercase text-ink-soft">{l}</p><p className="text-xl font-bold">{v}</p></div>)}
       </div>
       {grupos.filter(([, is]) => is.length).map(([g, is]) => (
         <section key={g} className="break-inside-avoid">

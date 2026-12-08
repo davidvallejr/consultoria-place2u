@@ -55,7 +55,7 @@ export function MidiaView({ m, compacto }: { m: Midia; compacto?: boolean }) {
 /** Checklist dos passos (ticável quando `onToggle` vem) */
 export function Checklist({ passos, onToggle }: { passos: Passo[]; onToggle?: (i: number, feito: boolean) => void }) {
   if (!passos?.length) return null;
-  return <ol className="space-y-1">{passos.map((p, i) => <li key={i} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={p.feito} disabled={!onToggle} onChange={(e) => onToggle?.(i, e.target.checked)} /><span className={cn("flex-1", p.feito && "line-through text-ink-muted")}><span className="mr-1 text-ink-soft">{i + 1}.</span>{p.texto}</span></li>)}</ol>;
+  return <ol className="checklist space-y-1">{passos.map((p, i) => <li key={i} className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-600" checked={p.feito} disabled={!onToggle} onChange={(e) => onToggle?.(i, e.target.checked)} /><span className={cn("flex-1", p.feito && "line-through text-ink-muted")}><span className="mr-1 text-ink-soft">{i + 1}.</span>{p.texto}</span></li>)}</ol>;
 }
 
 /** Cartão do treino */
