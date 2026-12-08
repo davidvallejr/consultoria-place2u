@@ -8,6 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { agruparDuvidas, mascararDados, pareceDuvida, type MensagemDuvida } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { chaveIA } from "./plano.service.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 type Row = Record<string, any>;
 const MODELO = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
@@ -54,9 +55,9 @@ async function temasPorIA(chave: string, msgs: MensagemDuvida[], etiquetas: stri
   const lote = msgs.slice(0, 400);
   const r = await new Anthropic({ apiKey: chave }).messages.create({
     model: MODELO, max_tokens: 8000,
-    system: `Você organiza as dúvidas que clientes da Place2u (assessoria de marketplace: Mercado Livre, Shopee, Amazon, TikTok Shop) mandam nos grupos de atendimento do WhatsApp. Agrupe as dúvidas parecidas num mesmo tema. O tema é uma etiqueta curta (2 a 6 palavras, em português, sem o nome do canal), do jeito que uma aula ou processo resolveria: "Anúncio pausado por infração", "Como emitir nota fiscal". Quando servir, use exatamente uma destas etiquetas já existentes: ${etiquetas.slice(0, 80).join(" | ") || "(nenhuma)"}.
+    system: adaptar(`Você organiza as dúvidas que clientes da Place2u (assessoria de marketplace: Mercado Livre, Shopee, Amazon, TikTok Shop) mandam nos grupos de atendimento do WhatsApp. Agrupe as dúvidas parecidas num mesmo tema. O tema é uma etiqueta curta (2 a 6 palavras, em português, sem o nome do canal), do jeito que uma aula ou processo resolveria: "Anúncio pausado por infração", "Como emitir nota fiscal". Quando servir, use exatamente uma destas etiquetas já existentes: ${etiquetas.slice(0, 80).join(" | ") || "(nenhuma)"}.
 Canal: "ML", "SHO", "AMZ", "TTK" ou null quando não dá para saber. Ignore o que não for dúvida (agradecimento, saudação, aviso).
-Responda só com JSON: {"itens": [{"i": número da mensagem, "tema": "...", "canal": "ML"|null}]}`,
+Responda só com JSON: {"itens": [{"i": número da mensagem, "tema": "...", "canal": "ML"|null}]}`),
     messages: [{ role: "user", content: lote.map((m, i) => `${i}. ${m.texto.replace(/\s+/g, " ").slice(0, 300)}`).join("\n") }],
   });
   const t = r.content.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("\n");

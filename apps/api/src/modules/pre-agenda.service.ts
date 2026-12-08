@@ -9,6 +9,7 @@ import { sql } from "../db.ts";
 import { criarEventoHub, freeBusy } from "./google.service.ts";
 import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 type Row = Record<string, any>;
 const TETO = 24; // ponytail: no máximo 24 encontros pré-marcados por contrato
@@ -29,7 +30,7 @@ export async function preAgendarEncontros(contratoId: string, criadoPor: string 
       if (d >= de && d <= k.fim) alvos.push(d);
     }
   }
-  const titulo = `[Place2u] Reunião — ${k.empresa || k.cliente_nome} × ${k.especialista_nome}`;
+  const titulo = `${prefixoTitulo()}Reunião — ${k.empresa || k.cliente_nome} × ${k.especialista_nome}`;
   const ocupadosExtra: Intervalo[] = []; // os que acabamos de marcar, para não colidir entre si
   let marcados = 0; const sem: string[] = [];
   for (const alvo of alvos) {

@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { contrato as C, faseDoContrato, jornada as J, todaySP, video as V, type Fase } from "@place2u/domain";
-import { sql } from "../db.ts";
+import { sql, tenantAtual } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import type { Quem } from "./video.service.ts";
 
@@ -74,7 +74,9 @@ export interface Escola { nome: string; capa_url: string | null; logo_url: strin
 export async function escola(): Promise<Escola> {
   const [c] = await sql<{ valor: Partial<Escola> }[]>`SELECT valor FROM config WHERE chave = 'escola'`;
   const v = c?.valor ?? {};
-  return { nome: v.nome ?? "Place2u", capa_url: v.capa_url ?? null, logo_url: v.logo_url ?? null, cor: v.cor ?? "#ff6f21", certificado: { ...J.MODELO_CERTIFICADO, ...(v.certificado ?? {}) } };
+  // outra consultoria: o nome dela e um certificado sem a assinatura da Place2u
+  const t = tenantAtual(), casa = t.schema === "public";
+  return { nome: v.nome ?? t.nome, capa_url: v.capa_url ?? null, logo_url: v.logo_url ?? null, cor: v.cor ?? "#ff6f21", certificado: { ...J.MODELO_CERTIFICADO, ...(casa ? {} : { assinante: t.nome, cargo: "", texto: J.MODELO_CERTIFICADO.texto.replace("da Place2u ", "") }), ...(v.certificado ?? {}) } };
 }
 export async function salvarEscola(e: Escola) {
   await sql`INSERT INTO config (chave, valor) VALUES ('escola', ${sql.json(e as never)}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;

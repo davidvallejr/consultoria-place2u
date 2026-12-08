@@ -8,6 +8,7 @@ import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { enviarWhatsApp, whatsappConectado } from "./whatsapp.service.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const codigos = new Map<string, { hash: string; expira: number; tentativas: number; enviado: number }>();
@@ -24,7 +25,7 @@ export async function pedirCodigoLogin(email: string) {
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
   codigos.set(u.id, { hash: sha(`${u.id}:${codigo}`), expira: Date.now() + 10 * 60_000, tentativas: 0, enviado: Date.now() });
   if (process.env.VITEST === "true") { ultimoCodigoLoginTeste.set(email, codigo); return; }
-  await enviarWhatsApp(fone, `${codigo} é o seu código para entrar no painel da Place2u. Vale por 10 minutos. Não passe para ninguém.`);
+  await enviarWhatsApp(fone, adaptar(`${codigo} é o seu código para entrar no painel da Place2u. Vale por 10 minutos. Não passe para ninguém.`));
 }
 
 /** Confere o código e devolve o id do usuário (a rota abre a sessão). */

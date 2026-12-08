@@ -15,6 +15,7 @@ import { Avatar, Badge, LoadError, Menu, MenuContent, MenuItem, MenuLabel, MenuS
 import { DetalheEvento, ehOcupado } from "@/components/EventoDialogs";
 import { cn } from "@/lib/cn";
 import { usePersonalizar } from "@/components/PersonalizarTela";
+import { PrimeiroAcesso } from "@/components/PrimeiroAcesso";
 
 const SEM = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 type Aba = "agora" | "proximas" | "feitas" | "sem_confirmacao" | "amanha";
@@ -63,6 +64,7 @@ export default function HojePage() {
   const GRUPOS: { k: Grupo; label: string }[] = [{ k: "todos", label: "Equipe inteira" }, { k: "consultor", label: "Consultores" }, { k: "especialista", label: "Especialistas" }, { k: "gestao", label: "Gestão" }, ...CANAIS.filter((c) => pessoas.some((p) => (p.canais ?? []).includes(c.value))).map((c) => ({ k: `canal:${c.value}` as Grupo, label: `Squad ${c.label}` }))];
   return (
     <div className="page py-6">
+      {me.data?.isAdmin && <PrimeiroAcesso />}
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
       <div className="float-right mt-1">{botao}</div>
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>

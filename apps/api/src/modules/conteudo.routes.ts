@@ -12,6 +12,7 @@ import { body, AppError } from "../lib/http.ts";
 import { transcrever, transcricaoDisponivel } from "../lib/transcricao.ts";
 import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { chaveIA } from "./plano.service.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 export const conteudoRoutes = new Hono();
 const MODELO = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
@@ -37,7 +38,7 @@ conteudoRoutes.post("/passos", async (c) => {
   if (!chave) return c.json({ ...passosDaTranscricao(b.texto), origem: "heuristica" });
   const r = await new Anthropic({ apiKey: chave.chave }).messages.create({
     model: MODELO, max_tokens: 3000,
-    system: "Você transforma a transcrição de um vídeo de treinamento da Place2u (assessoria de marketplace: Mercado Livre, Shopee, Amazon, TikTok Shop) num passo a passo prático em português do Brasil. Responda só com JSON: {\"passos\": [\"...\"], \"checklist\": [\"...\"]}. passos: 3 a 12 instruções claras e acionáveis, na ordem, cada uma começando por um verbo (onde clicar, o que preencher, o que conferir). checklist: 3 a 8 itens curtos e verificáveis do que precisa estar feito ao final. Não invente nada que não esteja na transcrição.",
+    system: adaptar("Você transforma a transcrição de um vídeo de treinamento da Place2u (assessoria de marketplace: Mercado Livre, Shopee, Amazon, TikTok Shop) num passo a passo prático em português do Brasil. Responda só com JSON: {\")passos\": [\"...\"], \"checklist\": [\"...\"]}. passos: 3 a 12 instruções claras e acionáveis, na ordem, cada uma começando por um verbo (onde clicar, o que preencher, o que conferir). checklist: 3 a 8 itens curtos e verificáveis do que precisa estar feito ao final. Não invente nada que não esteja na transcrição."),
     messages: [{ role: "user", content: `${b.titulo ? `Aula: ${b.titulo}\n\n` : ""}Transcrição:\n${b.texto.slice(0, 40_000)}` }],
   });
   const t = r.content.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("\n");

@@ -48,7 +48,7 @@ export const GRUPOS: Grupo[] = [
 
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
-  { to: "/whatsapp", label: "WhatsApp da Place2u", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número" },
+  { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número" },
   { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia" },
 ] };
 

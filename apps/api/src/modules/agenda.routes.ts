@@ -13,6 +13,7 @@ import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./g
 import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { env } from "../env.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 export const agendaRoutes = new Hono();
 export const eventosRoutes = new Hono();
@@ -142,9 +143,9 @@ eventosRoutes.post("/", async (c) => {
     if (n >= k.reunioes_por_mes && !v.agendaDeTodos) throw conflict(`Cota do mês deste contrato já usada (${k.reunioes_por_mes}). O gestor pode marcar mesmo assim.`);
   }
   const quemMais = nomesParts.map((x) => x.nome.split(" ")[0]).join(", ");
-  const titulo = b.titulo || (b.tipo === "escalacao" ? `[Place2u] Escalação — ${cli ? `${cli.empresa || cli.nome} · ` : ""}${quemMais || "consultor"} com ${esp.nome}`
-    : b.tipo === "treinamento" ? `[Place2u] Treinamento — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
-    : `[Place2u] ${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
+  const titulo = b.titulo || (b.tipo === "escalacao" ? `${prefixoTitulo()}Escalação — ${cli ? `${cli.empresa || cli.nome} · ` : ""}${quemMais || "consultor"} com ${esp.nome}`
+    : b.tipo === "treinamento" ? `${prefixoTitulo()}Treinamento — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
+    : `${prefixoTitulo()}${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
   const crm = b.tipo === "fechamento" ? crmDoLink(b.crm_link, b.crm_email || undefined) : null;
   const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && b.tipo === "reuniao_cliente" ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null })} RETURNING id, sala`;

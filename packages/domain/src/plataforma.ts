@@ -52,3 +52,49 @@ export function eventoDaVallePay(evento: string): EventoPagamento | null {
   if (/^(pedido|assinatura|cobranca)\.(cancelad[oa]|reembolsad[oa]|estornad[oa]|chargeback)$/.test(evento)) return "cancelado";
   return null;
 }
+
+// ── espaço em branco: a consultoria compradora não vê a marca nem a metodologia da Place2u
+export const SEGMENTOS = [
+  { id: "marketplace", label: "Marketplace e e-commerce" }, { id: "gestao", label: "Gestão empresarial" }, { id: "financeiro", label: "Financeiro" },
+  { id: "mentoria", label: "Mentoria e programa de acompanhamento" }, { id: "outro", label: "Outro tipo de consultoria" },
+] as const;
+export type Segmento = (typeof SEGMENTOS)[number]["id"];
+/**
+ * Texto (prompt de IA, mensagem) da Place2u → da consultoria: troca o nome, tira as frases da metodologia proprietária
+ * (P.L.A.C.E., R.A.D.A.R., Jornada de Entregáveis) e, fora de marketplace, a menção a marketplaces.
+ */
+export function adaptarTexto(texto: string, c: { nome: string; segmento: string | null; casa: boolean }): string {
+  if (c.casa) return texto;
+  let t = texto.split(/(?<=[.!?])\s+/).filter((f) => !/P\.L\.A\.C\.E\.|R\.A\.D\.A\.R\.|Jornada de Entregáveis/.test(f)).join(" ");
+  if (c.segmento !== "marketplace") t = t.replace(/\s*\([^)]*marketplace[^)]*\)/gi, "").replace(/(consultoria e assessoria|assessoria e consultoria) de marketplaces?/gi, "consultoria").replace(/ de marketplaces?/gi, "");
+  return t.replaceAll("Place2u", c.nome);
+}
+
+/** Modelo inicial por segmento: 3 deveres de casa genéricos para a consultoria não começar do zero absoluto (apagáveis). */
+export const MODELOS_SEGMENTO: Record<Segmento, { titulo: string; fase: "kickoff" | "implantacao" | "mes1"; descricao: string; passos: string[]; prazo_dias: number }[]> = {
+  marketplace: [
+    { titulo: "Diagnóstico da conta", fase: "kickoff", descricao: "Ponto de partida: vendas, reputação, anúncios e investimento por canal.", passos: ["Enviar acesso de leitura dos canais", "Informar faturamento médio dos últimos 3 meses", "Listar os 10 produtos que mais vendem"], prazo_dias: 3 },
+    { titulo: "Ajustar os 10 principais anúncios", fase: "implantacao", descricao: "Título, fotos e ficha técnica dos produtos que mais vendem.", passos: ["Revisar títulos com as palavras que o comprador busca", "Trocar a foto principal pela mais clara", "Completar a ficha técnica"], prazo_dias: 7 },
+    { titulo: "Rotina semanal de números", fase: "mes1", descricao: "Acompanhar toda semana o que mudou nas vendas.", passos: ["Anotar vendas e visitas da semana", "Marcar o que mudou nos anúncios", "Trazer as dúvidas para a reunião"], prazo_dias: 7 },
+  ],
+  gestao: [
+    { titulo: "Diagnóstico da empresa", fase: "kickoff", descricao: "Onde a empresa está hoje: faturamento, margem, equipe e os 3 maiores problemas.", passos: ["Enviar o faturamento dos últimos 6 meses", "Descrever a equipe e quem decide o quê", "Listar os 3 maiores problemas de hoje"], prazo_dias: 3 },
+    { titulo: "Metas do trimestre", fase: "implantacao", descricao: "Três metas mensuráveis, com dono e prazo.", passos: ["Escolher 3 metas com número", "Definir quem é dono de cada meta", "Combinar como medir toda semana"], prazo_dias: 7 },
+    { titulo: "Reunião semanal de gestão", fase: "mes1", descricao: "Ritual curto para acompanhar as metas com a equipe.", passos: ["Marcar dia e hora fixos", "Usar a pauta: números, bloqueios, próximos passos", "Registrar os combinados"], prazo_dias: 7 },
+  ],
+  financeiro: [
+    { titulo: "Organizar o fluxo de caixa", fase: "kickoff", descricao: "Tudo o que entra e sai, num lugar só.", passos: ["Separar conta da empresa e conta pessoal", "Lançar entradas e saídas dos últimos 30 dias", "Listar contas a pagar e a receber"], prazo_dias: 5 },
+    { titulo: "Custos e margem por produto ou serviço", fase: "implantacao", descricao: "Saber quanto sobra de cada venda.", passos: ["Listar os custos fixos do mês", "Calcular o custo de cada produto/serviço", "Ver a margem dos 5 que mais vendem"], prazo_dias: 7 },
+    { titulo: "Fechamento mensal", fase: "mes1", descricao: "Todo mês, o resultado da empresa em uma página.", passos: ["Conciliar o extrato com os lançamentos", "Montar o resultado do mês", "Trazer o fechamento para a reunião"], prazo_dias: 10 },
+  ],
+  mentoria: [
+    { titulo: "Onde você está e onde quer chegar", fase: "kickoff", descricao: "O ponto de partida e o objetivo do programa.", passos: ["Descrever a situação de hoje", "Escrever o objetivo para os próximos 90 dias", "Listar o que te impede hoje"], prazo_dias: 3 },
+    { titulo: "Plano de ação dos 30 dias", fase: "implantacao", descricao: "As ações da primeira etapa, com prazo.", passos: ["Escolher 3 ações para os próximos 30 dias", "Colocar prazo em cada uma", "Combinar como prestar contas"], prazo_dias: 7 },
+    { titulo: "Diário de execução", fase: "mes1", descricao: "Registrar o que foi feito e o que aprendeu.", passos: ["Anotar o que fez a cada dia", "Marcar o que travou", "Levar os aprendizados para o encontro"], prazo_dias: 7 },
+  ],
+  outro: [
+    { titulo: "Diagnóstico inicial", fase: "kickoff", descricao: "Entender o ponto de partida do cliente.", passos: ["Responder o questionário inicial", "Enviar os números principais", "Listar os 3 maiores desafios"], prazo_dias: 3 },
+    { titulo: "Plano dos primeiros 30 dias", fase: "implantacao", descricao: "O que será feito no primeiro mês e por quem.", passos: ["Definir 3 prioridades", "Combinar responsáveis e prazos", "Marcar a reunião de revisão"], prazo_dias: 7 },
+    { titulo: "Acompanhamento semanal", fase: "mes1", descricao: "Prestar contas toda semana.", passos: ["Atualizar o que foi feito", "Registrar bloqueios", "Trazer dúvidas para a reunião"], prazo_dias: 7 },
+  ],
+};

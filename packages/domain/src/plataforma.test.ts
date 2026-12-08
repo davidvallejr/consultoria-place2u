@@ -32,3 +32,16 @@ describe("plataforma white label", () => {
     expect(podeEntrar("suspensa", null, "2026-12-07")).toBe(false);
   });
 });
+
+import { adaptarTexto, MODELOS_SEGMENTO } from "./plataforma.ts";
+describe("espaço em branco", () => {
+  it("texto da Place2u vira texto da consultoria", () => {
+    const t = "Você é o coach da Place2u (assessoria e consultoria de marketplaces: Mercado Livre, Shopee). A Place2u vende pela Jornada de Entregáveis (mês 1 Setup). Não invente preço.";
+    expect(adaptarTexto(t, { nome: "Gestão Ágil", segmento: "gestao", casa: false })).toBe("Você é o coach da Gestão Ágil. Não invente preço.");
+    expect(adaptarTexto(t, { nome: "X", segmento: null, casa: true })).toBe(t);
+    expect(adaptarTexto("Código para entrar no painel da Place2u.", { nome: "Mentoria Y", segmento: "mentoria", casa: false })).toBe("Código para entrar no painel da Mentoria Y.");
+  });
+  it("todo segmento tem modelo inicial", () => {
+    for (const ms of Object.values(MODELOS_SEGMENTO)) expect(ms.length).toBe(3);
+  });
+});

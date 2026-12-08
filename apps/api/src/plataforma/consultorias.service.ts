@@ -4,7 +4,7 @@
  */
 import { join } from "node:path";
 import { plataforma as P, todaySP } from "@place2u/domain";
-import { comTenant, PLACE2U, sqlPlataforma, tenantAtual, type Tenant } from "../db.ts";
+import { comTenant, ehCasa, PLACE2U, sqlPlataforma, tenantAtual, type Tenant } from "../db.ts";
 import { env } from "../env.ts";
 import { migrate } from "../migrate.ts";
 
@@ -96,3 +96,8 @@ export async function criarConsultoria(o: { slug: string; nome: string; plano: s
   });
   return { id: c!.id as string, slug: o.slug, url: urlBase(t) };
 }
+
+/** texto da Place2u (prompt de IA, mensagem) → da consultoria atual: nome dela, sem a metodologia proprietária */
+export const adaptar = (texto: string) => { const t = tenantAtual(); return P.adaptarTexto(texto, { nome: t.nome, segmento: t.segmento, casa: ehCasa() }); };
+/** prefixo dos títulos dos compromissos no Google ("[Place2u] Reunião — …"); nas outras consultorias, sem prefixo */
+export const prefixoTitulo = () => (ehCasa() ? "[Place2u] " : "");

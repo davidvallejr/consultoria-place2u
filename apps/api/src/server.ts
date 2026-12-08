@@ -9,6 +9,7 @@ import { join, relative } from "node:path";
 import { env, isProd } from "./env.ts";
 import { comTenant, ehCasa, fecharPools, sql, tenantAtual } from "./db.ts";
 import { migrate, migratePlataforma } from "./migrate.ts";
+import { consultoriaRoutes } from "./plataforma/consultoria.routes.ts";
 import { consultoriaDoHost, consultoriasEmUso, liberada, prefixoArquivos, provisionar } from "./plataforma/consultorias.service.ts";
 import { toHttpError } from "./lib/http.ts";
 import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
@@ -65,7 +66,7 @@ app.onError((e, c) => {
 });
 
 /** a consultoria deste endereço: nome, status e o que o plano libera (a tela de login e o menu usam) */
-app.get("/api/consultoria", (c) => { const t = tenantAtual(); return c.json({ slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, limites: t.limites, liberada: liberada(t) }); });
+app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = liberada(t) ? await sql<{ valor: { nome?: string; logo_url?: string | null; cor?: string } }[]>`SELECT valor FROM config WHERE chave = 'escola'` : []; return c.json({ marca: { nome: e?.valor?.nome ?? t.nome, logo_url: e?.valor?.logo_url ?? null, cor: e?.valor?.cor ?? null }, slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, limites: t.limites, liberada: liberada(t) }); });
 app.get("/api/health", async (c) => {
   await sql`SELECT 1`;
   return c.json({ ok: true });
@@ -99,7 +100,8 @@ panel.route("/treinos", treinosRoutes); // biblioteca de treinos
 panel.route("/cursos", cursosRoutes); // aulas e cursos (módulos de treinos)
 panel.route("/jornada", jornadaRoutes); // jornada do cliente (o consultor monta o caminho) e certificado
 panel.route("/escola", escolaRoutes); // escola: capa, logo, cor e modelo do certificado
-panel.route("/aprender", aprenderRoutes); // modo aluno da equipe (novatos): aulas com vídeo medido
+panel.route("/aprender", aprenderRoutes);
+panel.route("/consultoria", consultoriaRoutes); // white label: marca e primeiro acesso da consultoria // modo aluno da equipe (novatos): aulas com vídeo medido
 panel.route("/duvidas", duvidasRoutes); // dúvidas frequentes dos grupos do WhatsApp
 panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
 panel.route("/eventos", diagnosticoEventoRoutes);

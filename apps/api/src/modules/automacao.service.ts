@@ -153,7 +153,7 @@ export async function processarFila(limite = 30) {
     }
     try {
       if (f.canal === "discord") await discord(texto);
-      else if (f.canal === "email") await enviarEmail(f.destino, `Place2u · ${f.automacao_nome}`, texto);
+      else if (f.canal === "email") await enviarEmail(f.destino, `${tenantAtual().nome} · ${f.automacao_nome}`, texto);
       else {
         const waId = await enviarWhatsApp(f.destino, texto);
         const cv = await conversaDoContato(f.destino, f.destino_nome);

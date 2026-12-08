@@ -13,6 +13,7 @@ import { telefoneWhats } from "./avisos.service.ts";
 import { enviarWhatsApp, whatsappConectado } from "./whatsapp.service.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { emitirRotina } from "./automacao.service.ts";
+import { tenantAtual } from "../db.ts";
 
 type Row = Record<string, any>;
 const sha256 = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -26,7 +27,7 @@ export interface ConfigContrato { empresa: { nome: string; documento: string | n
 export async function configContrato(): Promise<ConfigContrato> {
   const [c] = await sql<{ valor: Row }[]>`SELECT valor FROM config WHERE chave = 'contrato'`;
   const v = c?.valor ?? {};
-  return { empresa: { nome: v.empresa?.nome || "Place2u", documento: v.empresa?.documento ?? null, endereco: v.empresa?.endereco ?? null, cidade: v.empresa?.cidade ?? null }, clausulas: Array.isArray(v.clausulas) ? v.clausulas : [], forma_pagamento: v.forma_pagamento ?? null, exigir: !!v.exigir };
+  return { empresa: { nome: v.empresa?.nome || tenantAtual().nome, documento: v.empresa?.documento ?? null, endereco: v.empresa?.endereco ?? null, cidade: v.empresa?.cidade ?? null }, clausulas: Array.isArray(v.clausulas) ? v.clausulas : [], forma_pagamento: v.forma_pagamento ?? null, exigir: !!v.exigir };
 }
 export async function salvarConfigContrato(v: ConfigContrato) {
   await sql`INSERT INTO config (chave, valor) VALUES ('contrato', ${sql.json(v as never)}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;
@@ -148,7 +149,7 @@ export async function enviarCodigo(token: string, meta: { ip: string | null }) {
   const codigo = String(randomInt(0, 1_000_000)).padStart(C.OTP.digitos, "0");
   if (process.env.VITEST === "true") ultimoOtpTeste.set(doc.id, codigo);
   else {
-    if (!whatsappConectado()) throw new AppError(503, "O WhatsApp da Place2u está desconectado. Fale com a equipe ou responda ACEITO na conversa quando ele voltar.");
+    if (!whatsappConectado()) throw new AppError(503, `O WhatsApp da ${tenantAtual().nome} está desconectado. Fale com a equipe ou responda ACEITO na conversa quando ele voltar.`);
     await enviarWhatsApp(numero, C.textoOtp(codigo, (await configContrato()).empresa.nome));
   }
   const estado = { codigo_hash: hashOtp(doc.id, codigo), enviado_em: agora.toISOString(), expira_em: C.expiraOtp(agora), tentativas: 0, verificado_em: null, destino: numero };

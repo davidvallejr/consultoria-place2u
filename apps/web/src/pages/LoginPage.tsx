@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Button, Field, Input } from "@/components/ui";
 import { Logo } from "@/components/Logo";
+import { useConsultoria } from "@/lib/consultoria";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -38,13 +39,14 @@ export default function LoginPage() {
     } catch (e) { setErro((e as Error).message); } finally { setLoading(false); }
   }
 
+  const consultoria = useConsultoria(), marca = consultoria.data?.marca.nome ?? "Place2u";
   return (
     <div className="grid min-h-dvh lg:grid-cols-2">
       <div className="flex flex-col px-6 py-8 sm:px-12">
         <Logo />
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-12">
           <h1 className="text-3xl font-bold tracking-tight">Entrar no painel</h1>
-          <p className="mt-2 text-ink-muted">Equipe da Place2u e clientes com acesso ao painel.</p>
+          <p className="mt-2 text-ink-muted">Equipe da {marca} e clientes com acesso ao painel.</p>
           <div className="mt-6 flex gap-1 rounded-full bg-canvas p-1 text-sm font-semibold">
             {([["senha", "Senha"], ["codigo", "Código no WhatsApp"]] as const).map(([k, n]) => (
               <button key={k} type="button" onClick={() => { setModo(k); setErro(null); }} className={`flex-1 rounded-full px-3 py-2 ${modo === k ? "bg-surface shadow-card" : "text-ink-muted"}`}>{n}</button>))}
@@ -63,7 +65,7 @@ export default function LoginPage() {
             <Button type="submit" size="lg" className="w-full" loading={loading} disabled={modo === "codigo" && enviado && codigo.length !== 6}>{modo === "senha" ? "Entrar" : enviado ? "Entrar" : "Receber código"}</Button>
             {modo === "codigo" && enviado && <button type="button" className="w-full text-sm underline" onClick={pedirCodigo}>Mandar outro código</button>}
           </form>
-          <p className="mt-6 text-sm text-ink-muted">{modo === "senha" ? <>Esqueceu a senha? Entre com o <button type="button" className="font-semibold underline" onClick={() => setModo("codigo")}>código no WhatsApp</button>.</> : "Sem acesso? Peça ao gestor da Place2u."}</p>
+          <p className="mt-6 text-sm text-ink-muted">{modo === "senha" ? <>Esqueceu a senha? Entre com o <button type="button" className="font-semibold underline" onClick={() => setModo("codigo")}>código no WhatsApp</button>.</> : `Sem acesso? Peça ao gestor da ${marca}.`}</p>
         </div>
       </div>
       <div className="relative hidden overflow-hidden lg:block" style={{ background: "#0d607d" }}>
@@ -71,7 +73,7 @@ export default function LoginPage() {
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
         <div className="absolute bottom-12 left-12 right-12 text-white">
           <p className="text-3xl font-bold leading-tight tracking-tight">Contratos, reuniões, gravações e evolução de cada cliente em um só lugar.</p>
-          <p className="mt-3 text-white/80">Place2u · consultoria e assessoria de marketplace</p>
+          <p className="mt-3 text-white/80">{consultoria.data && !consultoria.data.casa ? `${marca} · feito com Place2u Consultoria` : "Place2u · consultoria e assessoria de marketplace"}</p>
         </div>
       </div>
     </div>

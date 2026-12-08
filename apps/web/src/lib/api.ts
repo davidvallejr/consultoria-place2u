@@ -18,6 +18,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     if (res.status === 401 && !url.startsWith("/api/auth/login") && !url.startsWith("/api/public/") && !location.pathname.startsWith("/entrar")) {
       location.href = `/entrar?volta=${encodeURIComponent(location.pathname + location.search)}`;
     }
+    if (res.status === 402 && data?.code === "assinatura_pendente" && !location.pathname.startsWith("/assinatura")) location.href = "/assinatura";
     throw new ApiError(res.status, data?.error || "Não foi possível concluir. Tente novamente.");
   }
   return data as T;

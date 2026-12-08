@@ -12,6 +12,7 @@ import { avisar } from "./avisos.service.ts";
 import { guiaDaReuniao, guiaEmTexto } from "./guia.service.ts";
 import { registrarSemFalhar } from "./evidencias.service.ts";
 import { enviarLicoes } from "./licoes.service.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 type Row = Record<string, any>;
 export type Responsavel = "especialista" | "cliente" | "equipe" | "sistema";
@@ -89,7 +90,7 @@ export async function gerarPlano(eventoId: string): Promise<Row> {
     const abertas = await sql<{ titulo: string }[]>`SELECT titulo FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status = 'aberta'`;
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
     const r = await client.messages.create({
-      model: MODELO, max_tokens: 8000, system: SYSTEM(),
+      model: MODELO, max_tokens: 8000, system: adaptar(SYSTEM()),
       messages: [{ role: "user", content: `Cliente: ${ev.empresa || ev.cliente_nome} · nível ${ev.nivel ?? "não informado"} · canais ${canais.join(", ") || "—"}\nEntregáveis padrão do contrato: ${JSON.stringify(ev.entregaveis_padrao ?? [])}\nTarefas já abertas: ${JSON.stringify(abertas.map((t) => t.titulo))}\n\nCatálogo de temas (id | nível | título):\n${catalogo.map((t) => `${t.id} | ${t.nivel} | ${t.titulo}${feitos[t.id] ? " (já abordado)" : ""}`).join("\n")}\n\nTranscrição:\n${String(ev.transcricao).slice(0, 120_000)}` }],
     });
     plano = extrairJson(r.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n"), catalogo.map((t) => t.id));
@@ -162,12 +163,12 @@ export async function lerAoVivo(eventoId: string, texto: string): Promise<Leitur
   const ia = await chaveIA();
   if (ev?.evento_tipo === "fechamento") {
     const roteiro = CRM.ROTEIRO_FECHAMENTO.map((e) => `- ${e.titulo} (pergunta: ${e.pergunta})`).join("\n");
-    const leitura: LeituraAoVivo = ia ? { ...(await lerComIA(SYSTEM_FECHAMENTO, `Reunião: ${String(ev.titulo).replace(/^\[Place2u\]\s*/, "")}\n\nRoteiro do fechamento:\n${roteiro}`, texto, ia.chave)), origem: "ia" } : { ...CRM.lerFechamentoHeuristico(texto), origem: "heuristica" };
+    const leitura: LeituraAoVivo = ia ? { ...(await lerComIA(adaptar(SYSTEM_FECHAMENTO), `Reunião: ${String(ev.titulo).replace(/^\[Place2u\]\s*/, "")}\n\nRoteiro do fechamento:\n${roteiro}`, texto, ia.chave)), origem: "ia" } : { ...CRM.lerFechamentoHeuristico(texto), origem: "heuristica" };
     await sql`UPDATE eventos SET leitura_ao_vivo = ${sql.json(leitura as never)}, leitura_em = now() WHERE id = ${eventoId}`;
     return leitura;
   }
   const g = await guiaDaReuniao(eventoId);
-  const leitura: LeituraAoVivo = ia ? { ...(await lerComIA(SYSTEM_VIVO, `Cliente: ${ev?.empresa || ev?.cliente_nome || "?"} (${ev?.tipo ?? "reunião"})\nEntregáveis do contrato: ${JSON.stringify(ev?.entregaveis_padrao ?? [])}\n\nGuia da reunião:\n${guiaEmTexto(g)}`, texto, ia.chave)), origem: "ia" } : { ...T.lerAoVivoHeuristico(texto, { temas: g.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: g.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: g.cliente?.nivel, canais: g.cliente?.canais ?? [] }), origem: "heuristica" };
+  const leitura: LeituraAoVivo = ia ? { ...(await lerComIA(adaptar(SYSTEM_VIVO), `Cliente: ${ev?.empresa || ev?.cliente_nome || "?"} (${ev?.tipo ?? "reunião"})\nEntregáveis do contrato: ${JSON.stringify(ev?.entregaveis_padrao ?? [])}\n\nGuia da reunião:\n${guiaEmTexto(g)}`, texto, ia.chave)), origem: "ia" } : { ...T.lerAoVivoHeuristico(texto, { temas: g.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: g.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: g.cliente?.nivel, canais: g.cliente?.canais ?? [] }), origem: "heuristica" };
   // fica no evento: o gestor vê no Início em tempo real e o Chico avisa quando esfria
   await sql`UPDATE eventos SET leitura_ao_vivo = ${sql.json(leitura as never)}, leitura_em = now() WHERE id = ${eventoId}`;
   const antes = (ev?.leitura_ao_vivo as Partial<Termometro> | null)?.leitura;

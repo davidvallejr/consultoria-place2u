@@ -19,6 +19,7 @@ import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
+import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -215,7 +216,7 @@ app.post(`${p}/marcar`, rateLimit("publico-marcar", 10, 10 * 60_000), async (c) 
   const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
   await confirmarSlot(k, inicio);
-  const titulo = `[Place2u] Reunião — ${cliente.empresa || cliente.nome} × ${k.especialista_nome}`;
+  const titulo = `${prefixoTitulo()}Reunião — ${cliente.empresa || cliente.nome} × ${k.especialista_nome}`;
   const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: k.especialista_id, tipo: "reuniao_cliente", titulo, inicio, fim, cliente_id: cliente.id, contrato_id: k.id, origem: "cliente", confirmacao: "confirmado" })} RETURNING id, sala`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { inicio, fim, contrato_id: k.id } });
   let meet_link: string | null = null;
