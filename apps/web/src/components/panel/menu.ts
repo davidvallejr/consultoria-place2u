@@ -7,7 +7,7 @@
 import { Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import type { Me } from "@/lib/session";
 
-export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** palavras extras para a busca do menu */ busca?: string }
+export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string }
 export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
 
 const todos = () => true;
@@ -32,7 +32,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/contratos", label: "Contratos", icon: FileSignature, ve: naoMkt, busca: "cota do mês link do cliente consultoria assessoria" },
     { to: "/clientes", label: "Clientes", icon: Users, ve: gestao, busca: "cadastro empresa telefone notion" },
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
-    { to: "/duvidas", label: "Dúvidas frequentes", icon: MessageCircleQuestion, ve: naoMkt, busca: "grupos whatsapp atendimento perguntas dos clientes ranking o que criar de aula" },
+    { to: "/duvidas", label: "Dúvidas frequentes", icon: MessageCircleQuestion, ve: naoMkt, busca: "grupos whatsapp atendimento perguntas dos clientes ranking o que criar de aula", modulo: "duvidas" },
     { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
     { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, busca: "novatos treinamento assistir aula onboarding da equipe aprender" },
   ] },
@@ -41,21 +41,23 @@ export const GRUPOS: Grupo[] = [
     { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: gestao, busca: "janelas horários função canais telefone" },
   ] },
   { id: "mensagens", label: "Mensagens", icon: Inbox, abas: [
-    { to: "/mensagens", label: "Caixa de entrada", icon: Inbox, ve: naoMkt, end: true, busca: "whatsapp conversas respostas" },
-    { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, busca: "lembretes fila fluxos simulação envio real" },
+    { to: "/mensagens", label: "Caixa de entrada", icon: Inbox, ve: naoMkt, end: true, busca: "whatsapp conversas respostas", modulo: "whatsapp" },
+    { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, busca: "lembretes fila fluxos simulação envio real", modulo: "whatsapp" },
   ] },
 ];
 
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
-  { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número" },
-  { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia" },
+  { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número", modulo: "whatsapp" },
+  { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
 ] };
 
 const TODOS = [...GRUPOS, CONFIGURACOES];
 
 /** Abas que este usuário vê no grupo. */
-export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me));
+/** o plano da consultoria libera o módulo? (sem `modulos` no /api/me = Place2u, tudo liberado) */
+export const liberado = (me: Me, modulo?: string) => !modulo || !me.modulos || me.modulos.includes("*") || me.modulos.includes(modulo);
+export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && liberado(me, a.modulo));
 /** Grupos com pelo menos uma aba visível; `to` = primeira aba visível. */
 export function gruposDo(me: Me): (Grupo & { to: string; end?: boolean })[] {
   return GRUPOS.flatMap((g) => { const abas = abasDo(g, me); return abas.length ? [{ ...g, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });

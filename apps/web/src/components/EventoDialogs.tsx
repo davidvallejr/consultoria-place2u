@@ -15,6 +15,7 @@ import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/componen
 import { cn } from "@/lib/cn";
 import { PosReuniao } from "@/components/PosReuniao";
 import { GuiaReuniao } from "@/components/GuiaReuniao";
+import { liberado } from "@/components/panel/menu";
 
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
 export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
@@ -149,7 +150,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!f.hora} onClick={() => criar.mutate()}>Marcar</Button></>}>
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Tipo"><Select value={f.tipo} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal" && (marketing ? ["gravacao", "interno"].includes(t.value) : true) && (ehEsp ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value))).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
+          <Field label="Tipo"><Select value={f.tipo} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal" && (t.value !== "fechamento" || (!!me.data && liberado(me.data, "fechamento"))) && (marketing ? ["gravacao", "interno"].includes(t.value) : true) && (ehEsp ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value))).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
           <Field label="Na agenda de"><Select value={f.especialista_id} disabled={me.data?.papel === "especialista" && !inicial.especialista_id} onChange={(e) => { const esp = especialistas.find((x) => x.id === e.target.value)?.funcao === "especialista"; set({ especialista_id: e.target.value, participantes: [], contrato_id: "", tipo: marketing ? "gravacao" : esp ? "escalacao" : "reuniao_cliente", duracao: esp ? 30 : 60 }); }}>{especialistas.map((x) => <option key={x.id} value={x.id}>{x.nome} · {x.funcao === "especialista" ? "especialista" : "consultor"}</option>)}</Select></Field>
           <Field label="Dia"><Input type="date" value={f.dia} onChange={(e) => set({ dia: e.target.value })} /></Field>
           <Field label="Duração"><Select value={f.duracao} onChange={(e) => set({ duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120, 180, 240, 360, 480].map((d) => <option key={d} value={d}>{d < 60 ? `${d} min` : d === 480 ? "8 h (dia todo)" : `${d / 60} h`}</option>)}</Select></Field>
