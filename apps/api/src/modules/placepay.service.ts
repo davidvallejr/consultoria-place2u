@@ -35,6 +35,10 @@ export interface ConfigPP {
   regua: { antes: number[]; depois: number[] };
   /** aprovação da entrada: o 1º aprovador recebe no WhatsApp; sem resposta em `espera_min`, vai para o próximo */
   aprovacao: { ativa: boolean; sem_minimo_pede: boolean; espera_min: number; aprovadores: { nome: string; whatsapp: string }[] };
+  /** jurídico: valida o contrato no WhatsApp antes de liberar a assinatura ao cliente */
+  juridico: { ativo: boolean; nome: string; whatsapp: string | null };
+  /** API para o CRM (só o hash da chave fica guardado) */
+  integracao: { chave_hash: string | null; final: string | null; criada_em: string | null };
   confirmacao_padrao: "manual" | "mercadopago";
   /** WhatsApp do CS: o botão da tela de obrigado (vazio = o número da Place2u conectado ao sistema) */
   cs: { whatsapp: string | null; nome: string | null };
@@ -55,6 +59,8 @@ export async function configPP(): Promise<ConfigPP> {
     cs: { whatsapp: v.cs?.whatsapp || null, nome: v.cs?.nome || null },
     tarifas: C.normalizarTarifas(v.tarifas),
     regua: { antes: diasRegua(v.regua?.antes, PP.REGUA_PADRAO.antes), depois: diasRegua(v.regua?.depois, PP.REGUA_PADRAO.depois) },
+    juridico: { ativo: !!v.juridico?.ativo, nome: v.juridico?.nome || "Jurídico", whatsapp: v.juridico?.whatsapp || null },
+    integracao: { chave_hash: v.integracao?.chave_hash ?? null, final: v.integracao?.final ?? null, criada_em: v.integracao?.criada_em ?? null },
     aprovacao: {
       ativa: v.aprovacao?.ativa ?? false, sem_minimo_pede: v.aprovacao?.sem_minimo_pede ?? true,
       espera_min: Math.max(1, Math.min(30, Number(v.aprovacao?.espera_min) || 2)),
@@ -71,7 +77,8 @@ export async function salvarConfigPP(parcial: Partial<Record<string, unknown>>) 
 export function visaoConfig(c: ConfigPP) {
   return {
     pix: c.pix, cartao: c.cartao, produtos: c.produtos, confirmacao_padrao: c.confirmacao_padrao, cs: c.cs, whatsapp_conectado: statusWhatsApp().numero,
-    tarifas: c.tarifas, regua: c.regua, aprovacao: c.aprovacao,
+    tarifas: c.tarifas, regua: c.regua, aprovacao: c.aprovacao, juridico: c.juridico,
+    integracao: { ativa: !!c.integracao.chave_hash, final: c.integracao.final, criada_em: c.integracao.criada_em, base: `${urlBase()}/api/public/integracao` },
     mp: c.mp ? { public_key: c.mp.public_key, final: c.mp.access_token.slice(-4), teste: c.mp.access_token.startsWith("TEST-"), webhook: !!c.mp.webhook_secret, pix_ativo: c.mp.pix_ativo, cartao_ativo: c.mp.cartao_ativo, email_padrao: c.mp.email_padrao } : null,
     webhook_url: `${urlBase()}/api/public/placepay/webhook/mercadopago`,
   };
@@ -162,7 +169,7 @@ export function planoDe(p: NovoPedido, hoje = todaySP()): (PP.Parcela & { meio_f
   return pl;
 }
 
-export async function criarPedido(p: NovoPedido, quem: { userId: string; especialistaId: string | null }) {
+export async function criarPedido(p: NovoPedido & { crm_deal_id?: string | null }, quem: { userId: string | null; especialistaId: string | null }) {
   const cfg = await configPP();
   const confirmacao = p.confirmacao === "mercadopago" && pixMPPronto(cfg) ? "mercadopago" : "manual";
   if (confirmacao === "manual" && !cfg.pix) throw new AppError(409, "Cadastre a chave Pix CNPJ da Place2u em Configurações › PlacePay (ou ligue o Pix do Mercado Pago).");
@@ -189,7 +196,7 @@ export async function criarPedido(p: NovoPedido, quem: { userId: string; especia
   const canais = [...new Set((p.canais ?? []).map((c) => c.toUpperCase()).filter((c) => ["ML", "AMZ", "SHO", "TTK"].includes(c)))];
   // negócio do CRM: o evento de fechamento já guarda (ev.crm.deal_id), o contrato e o financeiro saem ligados a ele
   const [ev] = p.evento_id ? await sql<{ crm: Row | null }[]>`SELECT crm FROM eventos WHERE id = ${p.evento_id}` : [];
-  const dealId = ev?.crm?.deal_id ? String(ev.crm.deal_id) : null;
+  const dealId = p.crm_deal_id ? String(p.crm_deal_id) : ev?.crm?.deal_id ? String(ev.crm.deal_id) : null;
   const pedido = await sql.begin(async (tx) => {
     const [ped] = await tx<Row[]>`INSERT INTO pp_pedidos (codigo, token, cliente_id, evento_id, vendedor_id, criado_por, produto, descricao, total_centavos, forma, confirmacao,
         aceita_cartao, cartao_sem_juros_ate, data_limite, nome, telefone, email, documento, canais, categoria,

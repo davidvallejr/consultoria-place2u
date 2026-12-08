@@ -33,6 +33,7 @@ import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fi
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { placepayRoutes, placepayPublicRoutes } from "./modules/placepay.routes.ts";
+import { integracaoRoutes } from "./modules/integracao.routes.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
 import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
@@ -126,6 +127,7 @@ app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, ca
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
+app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria

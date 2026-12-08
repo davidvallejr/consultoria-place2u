@@ -208,3 +208,65 @@ export function ConfigCobranca({ c, onSalvo }: { c: CfgCobranca; onSalvo: () => 
     </>
   );
 }
+
+/* ═══════════════ Configuração: jurídico e API do CRM ═══════════════ */
+
+export interface CfgContrato { juridico: { ativo: boolean; nome: string; whatsapp: string | null }; integracao: { ativa: boolean; final: string | null; criada_em: string | null; base: string } }
+
+export function ConfigContrato({ c, onSalvo }: { c: CfgContrato; onSalvo: () => void }) {
+  const [j, setJ] = useState({ ativo: c.juridico.ativo, nome: c.juridico.nome, whatsapp: c.juridico.whatsapp ?? "" });
+  const [chave, setChave] = useState<string | null>(null);
+  const salvarJ = useMutation({ mutationFn: () => api.put("/api/placepay/config/juridico", { ...j, whatsapp: j.whatsapp || null }), onSuccess: () => { toast.success("Jurídico salvo."); onSalvo(); }, onError: (e) => toast.error((e as Error).message) });
+  const gerar = useMutation({ mutationFn: () => api.post<{ chave: string }>("/api/placepay/config/integracao", {}), onSuccess: (r) => { setChave(r.chave); onSalvo(); }, onError: (e) => toast.error((e as Error).message) });
+  return (
+    <>
+      <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">8 · Jurídico: validar antes da assinatura</h2>
+        <p className="text-sm text-ink-muted">Quando o contrato sai (CRM → Autentique), o jurídico recebe no WhatsApp o titular, a condição de pagamento, os pontos de atenção (condição excepcional, semanais, liberação progressiva, cartão) e o PDF. Responde <b>OK 1234</b> e o cliente recebe o link para assinar; ou <b>AJUSTE 1234</b> + o que mudar, e o contrato volta para o time. Desligado: o link vai direto ao cliente.</p>
+        <Switch checked={j.ativo} onChange={(v) => setJ({ ...j, ativo: v })} label="Passar pelo jurídico antes de liberar a assinatura" />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Nome"><Input value={j.nome} onChange={(e) => setJ({ ...j, nome: e.target.value })} placeholder="Jurídico" /></Field>
+          <Field label="WhatsApp"><Input inputMode="tel" value={j.whatsapp} onChange={(e) => setJ({ ...j, whatsapp: e.target.value })} placeholder="(11) 98888-7777" /></Field>
+        </div>
+        <Button loading={salvarJ.isPending} onClick={() => salvarJ.mutate()}>Salvar jurídico</Button>
+      </section>
+      <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">9 · API para o CRM</h2>
+        <p className="text-sm text-ink-muted">O CRM (ou o n8n) gera o link de cobrança direto do negócio e devolve o contrato gerado/assinado. Header <code>x-api-key</code>. {c.integracao.ativa ? <>Chave ativa …{c.integracao.final}.</> : "Nenhuma chave ainda."}</p>
+        <ul className="space-y-1 rounded-xl bg-canvas p-3 font-mono text-[11px]">
+          <li>POST {c.integracao.base}/placepay/pedidos <span className="text-ink-muted">— cria e devolve o link (aceita crm_deal_id, vendedor_email, opcoes…)</span></li>
+          <li>GET {c.integracao.base}/placepay/pedidos?crm_deal_id=… <span className="text-ink-muted">— status, cobranças, dados do contrato</span></li>
+          <li>POST {c.integracao.base}/placepay/contrato <span className="text-ink-muted">— {"{codigo, evento: gerado|assinado|erro, link_assinatura, pdf_url}"}</span></li>
+        </ul>
+        {chave && <div className="rounded-xl bg-amber-50 p-3 text-sm ring-1 ring-amber-200"><p className="font-semibold">Copie agora — ela não aparece de novo:</p><div className="mt-1 flex gap-2"><Input readOnly value={chave} onFocus={(e) => e.currentTarget.select()} /><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(chave); toast.success("Chave copiada."); }}><Copy className="h-4 w-4" /></Button></div></div>}
+        <Button variant={c.integracao.ativa ? "outline" : "primary"} loading={gerar.isPending} onClick={() => { if (!c.integracao.ativa || confirm("Gerar uma chave nova? A antiga para de funcionar.")) gerar.mutate(); }}>{c.integracao.ativa ? "Trocar a chave" : "Gerar chave da API"}</Button>
+      </section>
+    </>
+  );
+}
+
+/* ═══════════════ Closers: acesso ao link /cobrar ═══════════════ */
+
+export function ConfigClosers() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["pp-closers"], queryFn: () => api.get<{ itens: { id: string; nome: string; email: string; ativo: boolean; pedidos: number }[] }>("/api/placepay/closers") });
+  const [f, setF] = useState({ nome: "", email: "", senha: "" });
+  const criar = useMutation({ mutationFn: () => api.post("/api/placepay/closers", f), onSuccess: () => { toast.success("Acesso criado. Mande o link e a senha para o closer."); setF({ nome: "", email: "", senha: "" }); qc.invalidateQueries({ queryKey: ["pp-closers"] }); }, onError: (e) => toast.error((e as Error).message) });
+  const ativo = useMutation({ mutationFn: ({ id, v }: { id: string; v: boolean }) => api.patch(`/api/placepay/closers/${id}`, { ativo: v }), onSuccess: () => qc.invalidateQueries({ queryKey: ["pp-closers"] }) });
+  const link = `${window.location.origin}/cobrar`;
+  return (
+    <section className="card space-y-4 p-5">
+      <h2 className="text-lg font-semibold">10 · Closers (link de cobrança)</h2>
+      <p className="text-sm text-ink-muted">O closer entra em <button type="button" className="font-semibold text-brand-700 underline" onClick={() => { void navigator.clipboard.writeText(link); toast.success("Link copiado."); }}>{link}</button> com e-mail e senha e só vê o gerador de cobranças e os links que ele criou. Não dá baixa nem altera cobranças. Mesmo e-mail de novo = troca a senha.</p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} placeholder="Nome" />
+        <Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="E-mail" />
+        <Input type="text" autoComplete="new-password" value={f.senha} onChange={(e) => setF({ ...f, senha: e.target.value })} placeholder="Senha (mín. 8)" />
+      </div>
+      <Button loading={criar.isPending} disabled={!f.nome || !f.email || f.senha.length < 8} onClick={() => criar.mutate()}>Criar acesso</Button>
+      <ul className="divide-y divide-line">{(q.data?.itens ?? []).map((x) => (
+        <li key={x.id} className="flex items-center justify-between gap-2 py-2 text-sm"><span><b>{x.nome}</b> <span className="text-ink-muted">· {x.email} · {x.pedidos} cobranças</span></span><Switch checked={x.ativo} onChange={(v) => ativo.mutate({ id: x.id, v })} label={x.ativo ? "ativo" : "bloqueado"} /></li>
+      ))}</ul>
+    </section>
+  );
+}

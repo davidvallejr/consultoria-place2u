@@ -21,7 +21,7 @@ export async function checkPassword(pw: string, hash: string | null) {
 }
 
 /** admin = diretor executivo · head = head operacional (agenda de todos) · especialista = consultor/analista · marketing · cliente */
-export type Papel = "admin" | "head" | "especialista" | "marketing" | "cliente";
+export type Papel = "admin" | "head" | "especialista" | "marketing" | "cliente" | "closer";
 
 export interface Viewer {
   userId: string;
@@ -84,6 +84,8 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   if (!v) throw new AppError(401, "Sessão expirada. Entre novamente.");
   // o cliente só entra na área dele: tudo que é do painel da equipe fica fechado
   if (v.papel === "cliente" && !/^\/api\/(cliente|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Esta área é da equipe da Place2u.");
+  // o closer só gera e acompanha as próprias cobranças (link /cobrar)
+  if (v.papel === "closer" && !/^\/api\/(placepay|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Seu acesso é só ao gerador de cobranças.");
   c.set("viewer", v);
   await next();
 };

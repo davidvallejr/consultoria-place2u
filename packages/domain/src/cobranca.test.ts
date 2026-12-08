@@ -47,6 +47,11 @@ describe("aprovação da entrada", () => {
     expect(C.analisarAprovacao({ produto: null, totalCent: 300000, entradaCent: 300000, semMinimoPede: true }).precisa).toBe(false);
     expect(C.analisarAprovacao({ produto: null, totalCent: 300000, entradaCent: 30000, semMinimoPede: false }).precisa).toBe(false);
   });
+  it("lê a resposta do jurídico", () => {
+    expect(C.lerRespostaJuridico("OK 4821")).toEqual({ decisao: "ok", codigo: "4821", obs: null });
+    expect(C.lerRespostaJuridico("Ajuste 4821: trocar o foro para São Paulo")).toEqual({ decisao: "ajuste", codigo: "4821", obs: "trocar o foro para São Paulo" });
+    expect(C.lerRespostaJuridico("ok")).toBeNull();
+  });
   it("lê a resposta do WhatsApp", () => {
     expect(C.lerRespostaAprovacao("SIM 4821")).toEqual({ decisao: "aprovado", codigo: "4821" });
     expect(C.lerRespostaAprovacao("Não")).toEqual({ decisao: "recusado", codigo: null });

@@ -124,7 +124,7 @@ export async function escolherModalidade(token: string, opcaoId: string) {
 
 /* ═══════════════ Extrato ═══════════════ */
 
-export interface FiltroExtrato { situacao?: string | null; de?: string | null; ate?: string | null; q?: string | null; pedido?: string | null; cliente?: string | null; campo?: "vencimento" | "pago_em" }
+export interface FiltroExtrato { situacao?: string | null; de?: string | null; ate?: string | null; q?: string | null; pedido?: string | null; cliente?: string | null; campo?: "vencimento" | "pago_em"; criadoPor?: string | null }
 
 export async function extrato(f: FiltroExtrato) {
   const cfg = await configPP();
@@ -141,6 +141,7 @@ export async function extrato(f: FiltroExtrato) {
     FROM pp_cobrancas c JOIN pp_pedidos p ON p.id = c.pedido_id
     WHERE (${f.de ?? null}::date IS NULL OR ${campo} >= ${f.de ?? null}::date) AND (${f.ate ?? null}::date IS NULL OR ${campo} <= ${f.ate ?? null}::date)
       AND (${f.pedido ?? null}::uuid IS NULL OR p.id = ${f.pedido ?? null}::uuid)
+      AND (${f.criadoPor ?? null}::uuid IS NULL OR p.criado_por = ${f.criadoPor ?? null}::uuid)
       AND (${f.cliente ?? null}::text IS NULL OR coalesce(p.cliente_id::text, nullif(p.documento,''), p.telefone, p.nome) = ${f.cliente ?? null})
       AND (${q}::text IS NULL OR p.nome ILIKE ${q} OR p.produto ILIKE ${q} OR c.codigo ILIKE ${q} OR p.codigo ILIKE ${q} OR (${qDig}::text IS NOT NULL AND length(${qDig}) >= 4 AND (p.documento LIKE '%' || ${qDig} || '%' OR p.telefone LIKE '%' || ${qDig} || '%')))
     ORDER BY ${campo} DESC NULLS LAST, c.n LIMIT 1000`;
@@ -167,7 +168,7 @@ export async function extrato(f: FiltroExtrato) {
 }
 
 /** Clientes com cobrança: saldo, atraso e liberação dos encontros (por pedido). */
-export async function clientesComCobranca() {
+export async function clientesComCobranca(criadoPor: string | null = null) {
   const cfg = await configPP();
   const hoje = todaySP();
   const peds = await sql<Row[]>`SELECT p.id, p.codigo, p.nome, p.produto, p.total_centavos, p.status, p.encontros, p.consultor_pct, p.cliente_id, p.documento, p.telefone, p.criado_em, p.aprovacao->>'status' AS aprovacao,
@@ -175,7 +176,7 @@ export async function clientesComCobranca() {
       coalesce(sum(c.centavos) FILTER (WHERE c.status IN ('pendente','em_analise')), 0)::int AS aberto,
       coalesce(sum(c.centavos) FILTER (WHERE c.status = 'pendente' AND c.vencimento < ${hoje}::date), 0)::int AS vencido,
       min(c.vencimento) FILTER (WHERE c.status IN ('pendente','em_analise'))::text AS proximo
-    FROM pp_pedidos p LEFT JOIN pp_cobrancas c ON c.pedido_id = p.id WHERE p.status <> 'cancelado' GROUP BY p.id ORDER BY p.criado_em DESC LIMIT 500`;
+    FROM pp_pedidos p LEFT JOIN pp_cobrancas c ON c.pedido_id = p.id WHERE p.status <> 'cancelado' AND (${criadoPor}::uuid IS NULL OR p.criado_por = ${criadoPor}::uuid) GROUP BY p.id ORDER BY p.criado_em DESC LIMIT 500`;
   return peds.map((p) => {
     const pagoBruto = Math.min(p.pago, p.total_centavos); // juros do cartão não liberam encontro a mais
     return { ...p, cliente_chave: p.cliente_id ?? (p.documento || p.telefone || p.nome),

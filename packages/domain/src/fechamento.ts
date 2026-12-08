@@ -97,6 +97,13 @@ export function dataLimiteParcelas(o: { ultimoEncontro?: string | null; fimContr
 
 /** Onde o pedido está no fechamento (o que a tela do cliente mostra depois do pagamento). */
 export type EtapaContrato = "sem_contrato" | "aguardando_dados" | "aguardando_pagamento" | "preparando" | "aguardando_assinatura" | "assinado" | "erro";
+/**
+ * Status interno do contrato no pedido (pp_pedidos.contrato.status):
+ * preparando → (CRM gera o PDF e manda à Autentique) → analise_juridica (jurídico valida no WhatsApp) → aguardando_assinatura
+ * (o cliente vê o botão) → assinado. ajuste_juridico = o jurídico pediu correção (volta para o time). O cliente vê "preparando"
+ * em tudo que vem antes da liberação.
+ */
+export type StatusContrato = "preparando" | "analise_juridica" | "ajuste_juridico" | "aguardando_assinatura" | "assinado" | "erro";
 export function etapaContrato(p: { exigir_dados: boolean; tem_dados: boolean; algum_pago: boolean; contrato_status?: string | null }): EtapaContrato {
   if (!p.exigir_dados) return "sem_contrato";
   if (!p.tem_dados) return "aguardando_dados";

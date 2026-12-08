@@ -28,6 +28,7 @@ export default function PanelLayout() {
   if (me.isLoading) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.data.papel === "cliente") return <Navigate to="/meu" replace />;
+  if (me.data.papel === "closer") return <Navigate to="/cobrar" replace />;
   const grupos = gruposDo(me.data);
   const aqui = ondeEstou(loc.pathname);
   const abas = aqui ? abasDo(aqui.grupo, me.data) : [];

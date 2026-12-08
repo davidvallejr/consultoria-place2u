@@ -11,7 +11,7 @@ import { useMe } from "@/lib/session";
 import { Badge, Button, Field, Input, PageHeader, Select, Spinner, Switch, Tabs } from "@/components/ui";
 import { CartaoPedido, VenderPlacePay, type PedidoPP } from "@/components/placepay/VenderPlacePay";
 import { brl } from "@/components/placepay/Checkout";
-import { ClientesCobranca, ConfigCobranca, ExtratoCobrancas, type CfgCobranca } from "@/components/placepay/Extrato";
+import { ClientesCobranca, ConfigClosers, ConfigCobranca, ConfigContrato, ExtratoCobrancas, type CfgCobranca, type CfgContrato } from "@/components/placepay/Extrato";
 
 type Aba = "cobrancas" | "clientes" | "pedidos" | "vender" | "config" | "imagens";
 
@@ -54,7 +54,7 @@ function Pedidos() {
   );
 }
 
-interface CfgAdmin extends CfgCobranca {
+interface CfgAdmin extends CfgCobranca, CfgContrato {
   pix: { chave: string; tipo: string; nome: string; cidade: string } | null;
   mp: { public_key: string; final: string; teste: boolean; webhook: boolean; pix_ativo: boolean; cartao_ativo: boolean; email_padrao: string | null } | null;
   cartao: { max_parcelas: number; juros_mes_pct: number; opcoes_sem_juros: number[]; padrao_sem_juros: number };
@@ -160,6 +160,8 @@ function Config() {
         <Button loading={sCS.isPending} onClick={() => sCS.mutate({ whatsapp: cs.whatsapp || null, nome: cs.nome || null })}>Salvar</Button>
       </section>
       <ConfigCobranca key={JSON.stringify([c.tarifas, c.regua, c.aprovacao])} c={c} onSalvo={inval} />
+      <ConfigContrato key={JSON.stringify([c.juridico, c.integracao])} c={c} onSalvo={inval} />
+      <ConfigClosers />
 
       <section className="card space-y-4 p-5">
         <h2 className="text-lg font-semibold">5 · Produtos e preços mínimos</h2>

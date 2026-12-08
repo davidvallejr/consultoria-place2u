@@ -40,6 +40,9 @@ export async function aoReceber(telefone: string, texto: string, pushName: strin
   if (!cv.cliente_id) {
     const { respostaDeAprovador } = await import("./cobrancas.service.ts");
     const r = await respostaDeAprovador(telefone, texto).catch((e) => { console.error("[aprovação]", (e as Error).message); return null; });
+    const { respostaDoJuridico } = await import("./contrato-fluxo.service.ts");
+    const rj = r ? null : await respostaDoJuridico(telefone, texto).catch((e) => { console.error("[jurídico]", (e as Error).message); return null; });
+    if (rj) { await registrarMensagem(cv.id, { direcao: "saida", conteudo: rj, status: "enviada", autor_nome: "Resposta automática" }); return rj; }
     if (r) { await registrarMensagem(cv.id, { direcao: "saida", conteudo: r, status: "enviada", autor_nome: "Resposta automática" }); return r; }
   }
   if (!cv.cliente_id) return null; // equipe ou desconhecido: só entra na caixa, humano responde

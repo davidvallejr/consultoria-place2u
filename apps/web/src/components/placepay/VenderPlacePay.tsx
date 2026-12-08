@@ -22,7 +22,7 @@ interface CfgVendas {
 }
 type Forma = "avista" | "hibrido" | "playparcela" | "recorrente" | "semanal" | "personalizado";
 interface Cob { id: string; n: number; codigo: string; tipo: string; meio_fixo: string | null; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; parcelas_cartao: number | null; informado_em: string | null }
-export interface PedidoPP { aprovacao?: { status?: string; motivos?: string[]; codigo?: string; enviados?: { nome: string; em: string; erro: string | null }[]; decidido_por?: string } | null; opcoes?: { id: string; rotulo: string }[] | null; opcao_escolhida?: string | null; id: string; codigo: string; produto: string; total_centavos: number; forma: Forma; status: string; exigir_dados?: boolean; contrato_dados_em?: string | null; contrato?: { status?: string } | null; nome: string; link: string; evento_id: string | null; criado_em: string; whatsapp_em: string | null; whatsapp_erro: string | null; confirmacao: string; cobrancas: Cob[] }
+export interface PedidoPP { aprovacao?: { status?: string; motivos?: string[]; codigo?: string; enviados?: { nome: string; em: string; erro: string | null }[]; decidido_por?: string } | null; opcoes?: { id: string; rotulo: string }[] | null; opcao_escolhida?: string | null; id: string; codigo: string; produto: string; total_centavos: number; forma: Forma; status: string; exigir_dados?: boolean; contrato_dados_em?: string | null; contrato?: { status?: string; link_assinatura?: string | null; ajuste?: { por: string; obs: string | null } | null } | null; nome: string; link: string; evento_id: string | null; criado_em: string; whatsapp_em: string | null; whatsapp_erro: string | null; confirmacao: string; cobrancas: Cob[] }
 interface Contexto { ultimo_encontro: string | null; fim_contrato: string | null; data_limite: string | null; cliente_id: string | null; nome: string; email: string; telefone: string; documento: string; canais: string[]; categoria: string; pedidos: PedidoPP[] }
 
 const CANAIS = [{ k: "ML", rotulo: "Mercado Livre", cor: "#FFE600" }, { k: "AMZ", rotulo: "Amazon", cor: "#FF9900" }, { k: "SHO", rotulo: "Shopee", cor: "#EE4D2D" }, { k: "TTK", rotulo: "TikTok", cor: "#25F4EE" }];
@@ -30,7 +30,7 @@ const FORMA_CURTA: Record<Forma, string> = { avista: "À vista", hibrido: "Pix +
 const centavos = (s: string) => { const t = s.replace(/[^\d,.]/g, ""); const v = t.includes(",") ? Number(t.replace(/\./g, "").replace(",", ".")) : Number(t.replace(/\.(?=\d{3}(\D|$))/g, "")); return Number.isFinite(v) ? Math.round(v * 100) : 0; };
 const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const addDias = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const CONTRATO: Record<string, string> = { preparando: "Contrato: preparando", aguardando_assinatura: "Contrato: aguardando assinatura", assinado: "Contrato assinado ✓", erro: "Contrato: com erro (tentando de novo)" };
+const CONTRATO: Record<string, string> = { analise_juridica: "Contrato: em validação no jurídico", ajuste_juridico: "Contrato: jurídico pediu ajuste", preparando: "Contrato: preparando", aguardando_assinatura: "Contrato: aguardando assinatura", assinado: "Contrato assinado ✓", erro: "Contrato: com erro (tentando de novo)" };
 
 export function VenderPlacePay({ eventoId, naSala = false, basePedidoId }: { eventoId?: string; naSala?: boolean; basePedidoId?: string | null }) {
   const qc = useQueryClient();
@@ -251,6 +251,8 @@ export function CartaoPedido({ p, naSala, onMudou }: { p: PedidoPP; naSala?: boo
       {p.opcoes?.length && !p.opcao_escolhida ? <p className="mt-1 text-[11px] text-ink-muted">Cliente ainda vai escolher entre {p.opcoes.map((o) => o.rotulo).join(" ou ")}</p> : null}
       {p.whatsapp_erro && <p className="mt-1 text-[11px] text-coral-600">WhatsApp: {p.whatsapp_erro}</p>}
       {p.exigir_dados && <p className="mt-1 text-[11px] text-ink-muted">{p.contrato?.status ? CONTRATO[p.contrato.status] ?? p.contrato.status : p.contrato_dados_em ? "Dados do contrato recebidos ✓" : "Aguardando os dados do contrato"}</p>}
+      {p.contrato?.ajuste && p.contrato.status === "ajuste_juridico" && <p className="mt-1 text-[11px] text-coral-600">Ajuste pedido por {p.contrato.ajuste.por}: {p.contrato.ajuste.obs ?? "(sem detalhe)"}</p>}
+      {me?.isAdmin && p.exigir_dados && p.contrato_dados_em && p.contrato?.status !== "assinado" && <AcoesContrato p={p} onMudou={onMudou} />}
       {aberto && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {naSala && p.evento_id && <><Button size="sm" variant="outline" className="h-7" onClick={() => acao.mutate({ url: `/api/placepay/pedidos/${p.id}/mostrar`, corpo: { abrir: true } })}><Eye className="h-3.5 w-3.5" />Mostrar</Button>
@@ -260,6 +262,22 @@ export function CartaoPedido({ p, naSala, onMudou }: { p: PedidoPP; naSala?: boo
           <Button size="sm" variant="ghost" className="h-7 text-coral-600" onClick={() => { if (confirm("Cancelar este pedido? As cobranças em aberto param.")) acao.mutate({ url: `/api/placepay/pedidos/${p.id}/cancelar` }); }}><X className="h-3.5 w-3.5" />Cancelar</Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Gestor: colar o link da Autentique (enquanto o CRM não devolve sozinho), validar pelo jurídico, marcar assinado. */
+function AcoesContrato({ p, onMudou }: { p: PedidoPP; onMudou: () => void }) {
+  const [link, setLink] = useState("");
+  const m = useMutation({ mutationFn: ({ url, corpo }: { url: string; corpo?: unknown }) => api.post<{ status: string }>(url, corpo ?? {}), onSuccess: (r) => { toast.success(CONTRATO[r.status] ?? r.status); setLink(""); onMudou(); }, onError: (e) => toast.error((e as Error).message) });
+  const st = p.contrato?.status;
+  return (
+    <div className="mt-2 space-y-1.5 rounded-xl bg-canvas p-2 text-xs">
+      {(!st || st === "preparando" || st === "ajuste_juridico" || st === "erro") && (
+        <div className="flex gap-1.5"><Input className="h-7 text-xs" value={link} onChange={(e) => setLink(e.target.value)} placeholder="Link de assinatura da Autentique (https://…)" /><Button size="sm" className="h-7" disabled={!link.startsWith("https://")} loading={m.isPending} onClick={() => m.mutate({ url: `/api/placepay/pedidos/${p.id}/contrato`, corpo: { link_assinatura: link } })}>Contrato gerado</Button></div>
+      )}
+      {st === "analise_juridica" && <div className="flex gap-1.5"><Button size="sm" className="h-7" onClick={() => m.mutate({ url: `/api/placepay/pedidos/${p.id}/juridico`, corpo: { decisao: "ok" } })}>Jurídico OK · liberar</Button><Button size="sm" variant="ghost" className="h-7" onClick={() => { const obs = prompt("O que o jurídico pediu para ajustar?"); if (obs !== null) m.mutate({ url: `/api/placepay/pedidos/${p.id}/juridico`, corpo: { decisao: "ajuste", obs } }); }}>Pedir ajuste</Button></div>}
+      {st === "aguardando_assinatura" && <Button size="sm" variant="outline" className="h-7" onClick={() => m.mutate({ url: `/api/placepay/pedidos/${p.id}/assinado` })}>Marcar como assinado</Button>}
     </div>
   );
 }

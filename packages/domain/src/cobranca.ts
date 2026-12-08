@@ -113,6 +113,17 @@ export function lerRespostaAprovacao(texto: string): { decisao: "aprovado" | "re
   return { decisao: /^(nao|n|recus)/.test(m[1]) ? "recusado" : "aprovado", codigo: m[2] ?? null };
 }
 
+/** Resposta do jurídico no WhatsApp: "OK 4821" libera a assinatura; "AJUSTE 4821 cláusula 5 …" devolve para correção. */
+export function lerRespostaJuridico(texto: string): { decisao: "ok" | "ajuste"; codigo: string; obs: string | null } | null {
+  const t = texto.trim();
+  const sem = t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const ok = /^(ok|validado|valido|aprovado|aprovo|liberado|liberar|pode liberar|sim)\b[\s.!,:-]*(\d{4})\s*$/.exec(sem);
+  if (ok) return { decisao: "ok", codigo: ok[2], obs: null };
+  const aj = /^(ajuste|ajustar|corrigir|correcao|nao|recusado)\b[\s.!,:-]*(\d{4})\b[\s.!,:-]*/.exec(sem);
+  if (aj) return { decisao: "ajuste", codigo: aj[2], obs: t.slice(aj[0].length).trim() || null };
+  return null;
+}
+
 /* ═══════════════ Tarifas ═══════════════ */
 
 export interface Tarifas {
