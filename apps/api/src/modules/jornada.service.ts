@@ -101,3 +101,30 @@ export async function certificadoPublico(codigo: string) {
   if (!c) throw notFound("Certificado não encontrado. Confira o código.");
   return { codigo: c.codigo, emitido_em: c.emitido_em, dados: c.dados, hash: c.hash, valido: C.sha256Hex(C.jsonCanonico({ codigo: c.codigo, ...c.dados })) === c.hash };
 }
+
+/**
+ * Relatório do que foi visto: para cada item da jornada, quando foi enviado ao cliente, quando abriu pela primeira vez,
+ * quantas pessoas do cliente abriram, quanto do vídeo foi assistido (a melhor pessoa) e o estado.
+ */
+export async function consumoDoContrato(contratoId: string) {
+  const j = await jornadaDoContrato(contratoId);
+  const itens = j.etapas.flatMap((e) => e.itens.map((i) => ({ ...i, etapa: e.curto })));
+  const ids = itens.map((i) => i.ref_id);
+  const [regs, vistos] = ids.length ? await Promise.all([
+    sql<Row[]>`SELECT tarefa_id, min(em) FILTER (WHERE tipo = 'orientacao_enviada') AS enviado_em, min(em) FILTER (WHERE tipo = 'vista') AS aberto_em, count(*) FILTER (WHERE tipo = 'vista')::int AS aberturas
+      FROM tarefa_registros WHERE tarefa_id = ANY(${ids}) GROUP BY tarefa_id`,
+    sql<Row[]>`SELECT ref_id, count(DISTINCT quem)::int AS pessoas, min(primeiro_em) AS primeiro_em, max(ultimo_em) AS ultimo_em,
+      max(CASE WHEN duracao_s > 0 THEN round(100 * assistido_s / duracao_s) END)::int AS pct, sum(tentativas_sem_ver)::int AS sem_ver
+      FROM video_views WHERE ref_id = ANY(${ids}) GROUP BY ref_id`,
+  ]) : [[], []];
+  const linhas = itens.map((i) => {
+    const r = regs.find((x) => x.tarefa_id === i.ref_id), v = vistos.find((x) => x.ref_id === i.ref_id);
+    const aberto_em = r?.aberto_em ?? v?.primeiro_em ?? null;
+    const pct = v?.pct != null ? Math.min(100, v.pct) : null;
+    return { chave: i.chave, tipo: i.tipo, ref_id: i.ref_id, titulo: i.titulo, etapa: i.etapa, obrigatorio: i.obrigatorio, n_videos: i.n_videos, prazo: i.prazo,
+      enviado_em: r?.enviado_em ?? null, aberto_em, aberturas: r?.aberturas ?? 0, pessoas: v?.pessoas ?? 0, ultimo_em: v?.ultimo_em ?? null, pct, sem_ver: v?.sem_ver ?? 0,
+      status: J.statusConsumo({ aberto: !!aberto_em, pct, n_videos: i.n_videos, concluido: i.cumprido }) };
+  });
+  const conta = (s: J.StatusConsumo) => linhas.filter((l) => l.status === s).length;
+  return { resumo: { total: linhas.length, nao_abriu: conta("nao_abriu"), abriu: conta("abriu"), assistindo: conta("assistindo"), concluido: conta("concluido") }, linhas, minimo: j.resumo };
+}

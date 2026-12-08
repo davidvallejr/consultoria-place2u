@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Dumbbell, Link2, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { ETAPAS_DO_MOMENTO, SETORES, FAIXAS, FAIXA_TXT, FASES, FASE_TXT, MOMENTOS, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
 import { Classificacao, FiltrosConteudo } from "@/components/FiltrosConteudo";
+import { CriarPlanoDialog } from "@/components/Jornada";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
@@ -35,7 +36,7 @@ export default function TreinosPage() {
   const me = useMe();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["treinos"], queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
-  const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; status: string; cliente_empresa: string | null; cliente_nome: string; especialista_nome: string; tipo: string }[] }>("/api/contratos") });
+  const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: { id: string; status: string; cliente_id: string; cliente_empresa: string | null; cliente_nome: string; especialista_nome: string; tipo: string }[] }>("/api/contratos") });
   const [busca, setBusca] = useState("");
   const [frente, setFrente] = useState("");
   const [fase, setFase] = useState<"" | Fase | "sem">("");
@@ -43,6 +44,10 @@ export default function TreinosPage() {
   const [filtro, setFiltro] = useState<FiltroConteudo>({});
   const [momento, setMomento] = useState<"" | Momento>("");
   const [playbook, setPlaybook] = useState("");
+  // selecionar conteúdos → "Criar o plano para o cliente"
+  const [sel, setSel] = useState<Map<string, string>>(new Map());
+  const [criarPlano, setCriarPlano] = useState(false);
+  const marcar = (t: { id: string; titulo: string }) => setSel((m) => { const n = new Map(m); if (n.has(t.id)) n.delete(t.id); else n.set(t.id, t.titulo); return n; });
   const [avancado, setAvancado] = useState(false);
   const [edit, setEdit] = useState<(typeof VAZIO & { id?: string }) | null>(null);
   const [aplicar, setAplicar] = useState<Treino | null>(null);
@@ -62,7 +67,7 @@ export default function TreinosPage() {
   const errosUsados = [...new Set((q.data?.items ?? []).flatMap((t) => t.erros ?? []))].sort();
   const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!momento || serveMomento(t, momento)) && (!playbook || (t.publicos ?? []).includes(playbook)) && (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
   const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
-  const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
+  const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, cliente_id: k.cliente_id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
     <div className="page py-6">
       <PageHeader title="Biblioteca de treinos" subtitle="O processo de treinamento da Place2u em treinos: deveres de casa do cliente e rotina da equipe, por fase da jornada e segmentados por nicho, região e faixa de faturamento. Vieram dos playbooks e das vitórias; edite e crie os seus." actions={me.data?.papel !== "marketing" && <Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button>} />
@@ -100,17 +105,27 @@ export default function TreinosPage() {
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {itens.map((t) => (
-            <article key={t.id} className="card flex flex-col gap-2 p-4">
+            <article key={t.id} className={cn("card relative flex flex-col gap-2 p-4", sel.has(t.id) && "ring-2 ring-brand-500")}>
               {t.midias.find((m) => m.tipo === "imagem") && <img src={t.midias.find((m) => m.tipo === "imagem")!.url} alt="" className="h-28 w-full rounded-xl object-cover" loading="lazy" />}
               <div className="flex items-start gap-2"><Dumbbell className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" /><h3 className="flex-1 font-semibold leading-tight">{t.titulo}</h3></div>
               <p className="line-clamp-2 text-xs text-ink-muted">{t.descricao}</p>
               <div className="flex flex-wrap gap-1 text-[11px]"><Badge>{t.frente ?? "Geral"}</Badge><Badge>{RESP_TXT[t.responsavel]}</Badge>{t.fase && <Badge tone="bg-brand-50 text-brand-900 ring-brand-300">{FASES.find((f) => f.id === t.fase)?.curto}{t.semana ? ` · sem. ${t.semana}` : ""}</Badge>}{t.tipo && <Badge tone="bg-violet-950/50 text-violet-300 ring-violet-900">{TIPOS_CONTEUDO.find((x) => x.id === t.tipo)?.label ?? t.tipo}</Badge>}{t.publicos?.map((p) => <Badge key={p}>{PUBLICOS.find((x) => x.id === p)?.label ?? p}</Badge>)}{t.nivel && <Badge>{t.nivel}</Badge>}{(t.canais?.length ? t.canais : t.canal ? [t.canal] : []).map((c) => <Badge key={c}>{c}</Badge>)}{t.erros?.map((x) => <Badge key={x} tone="bg-coral-950 text-coral-700 ring-coral-900">⚠ {x}</Badge>)}{t.nichos?.map((n) => <Badge key={n} tone="bg-sky-950/50 text-sky-300 ring-sky-900">{n}</Badge>)}{t.ufs?.map((u) => <Badge key={u} tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">{u}</Badge>)}{t.faixas?.map((x) => <Badge key={x} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{FAIXA_TXT[x].replace("/mês", "")}</Badge>)}<span className="ml-auto text-ink-soft">{t.passos.length} passos · {t.midias.length} mídias{t.usos ? ` · usado ${t.usos}×` : ""}</span></div>
-              <div className="mt-auto flex gap-2 pt-1"><Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar a um cliente</Button>{me.data?.papel !== "marketing" && t.pode_editar !== false && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
+              <div className="mt-auto flex gap-2 pt-1">{me.data?.papel !== "marketing" && <label className={cn("flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold", sel.has(t.id) ? "border-brand-500 bg-brand-50 text-brand-800" : "border-line")} title="Selecionar para criar o plano do cliente"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={sel.has(t.id)} onChange={() => marcar(t)} />{sel.has(t.id) ? "✓" : "Selecionar"}</label>}<Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar</Button>{me.data?.papel !== "marketing" && t.pode_editar !== false && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
             </article>
           ))}
           {!itens.length && <p className="col-span-full p-8 text-center text-sm text-ink-muted">Nenhum treino aqui.</p>}
         </div>
       )}
+      {sel.size > 0 && (
+        <div className="fixed inset-x-0 bottom-24 z-40 flex justify-center px-4">
+          <div className="flex flex-wrap items-center gap-2 rounded-full bg-ink px-4 py-2 text-sm text-canvas shadow-pop">
+            <b>{sel.size} selecionado(s)</b>
+            <button type="button" className="text-xs underline opacity-80" onClick={() => setSel(new Map())}>limpar</button>
+            <Button size="sm" onClick={() => setCriarPlano(true)}>Criar o plano para o cliente</Button>
+          </div>
+        </div>
+      )}
+      <CriarPlanoDialog aberto={criarPlano} onClose={() => setCriarPlano(false)} onCriado={() => setSel(new Map())} contratos={contratosAtivos} selecionados={[...sel].map(([id, titulo]) => ({ id, titulo }))} />
       <AplicarTreinoDialog treino={aplicar} contratos={contratosAtivos} onClose={() => setAplicar(null)} />
       <Dialog open={!!edit} onOpenChange={(v) => !v && setEdit(null)} size="lg" title={edit?.id ? "Editar treino" : "Novo treino"} description="Título, frente, como fazer, checklist de passos e o passo a passo em imagens/vídeos."
         footer={edit && <>{edit.id && !(q.data?.items.find((t) => t.id === edit.id)?.padrao) && <Button variant="ghost" className="mr-auto text-coral-600" onClick={() => { if (confirm("Tirar este treino da biblioteca?")) desativar.mutate(edit.id!); }}><Trash2 className="h-4 w-4" />Remover</Button>}<Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button loading={salvar.isPending} disabled={edit.titulo.trim().length < 3} onClick={() => salvar.mutate(edit)}>Salvar</Button></>}>

@@ -7,7 +7,8 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Award, CheckCircle2, GraduationCap, GripVertical, ListChecks, Lock, Medal, PlayCircle, Plus, Trash2 } from "lucide-react";
-import { conteudoServe, type FiltroConteudo } from "@place2u/domain";
+import { conteudoServe, jornada as JD, type FiltroConteudo } from "@place2u/domain";
+const J_ETAPAS = JD.ETAPAS;
 import { api } from "@/lib/api";
 import { Badge, Button, Card, Dialog, Field, Input, Select } from "@/components/ui";
 import { FiltrosConteudo } from "@/components/FiltrosConteudo";
@@ -173,5 +174,88 @@ function AdicionarAula({ aberto, onClose, reunioes, faseAtual, etapas, jaTem, on
         </ul>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * "Criar o plano para o cliente" a partir dos conteúdos selecionados na biblioteca: escolhe o cliente, se é obrigatório,
+ * a etapa, o prazo e a reunião em que foi combinado; opcionalmente avisa o cliente no WhatsApp. Depois leva à ficha dele.
+ */
+export function CriarPlanoDialog({ selecionados, contratos, aberto, onClose, onCriado }: { selecionados: { id: string; titulo: string }[]; contratos: { id: string; label: string; cliente_id?: string }[]; aberto: boolean; onClose: () => void; onCriado: () => void }) {
+  const [o, setO] = useState({ contrato: "", obrigatorio: true, fase: "", prazo: "", evento_id: "", avisar: false });
+  const [busca, setBusca] = useState("");
+  const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const lista = contratos.filter((x) => !busca || norm(x.label).includes(norm(busca)) || x.id === o.contrato);
+  const contrato = o.contrato || lista[0]?.id || "";
+  const reunioes = useQuery({ queryKey: ["jornada-reunioes", contrato], enabled: aberto && !!contrato, queryFn: () => api.get<{ items: Reuniao[] }>(`/api/jornada/contrato/${contrato}/reunioes`) });
+  const [feito, setFeito] = useState<{ criadas: number; ja_estavam: number; sem_acesso: number; avisados: number } | null>(null);
+  const criar = useMutation({
+    mutationFn: () => api.post<{ criadas: number; ja_estavam: number; sem_acesso: number; avisados: number }>(`/api/jornada/contrato/${contrato}/plano`, { treinos: selecionados.map((s) => s.id), obrigatorio: o.obrigatorio, fase: o.fase || null, prazo: o.prazo || null, evento_id: o.evento_id || null, avisar: o.avisar }),
+    onSuccess: (r) => { setFeito(r); onCriado(); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const k = contratos.find((x) => x.id === contrato);
+  const fechar = () => { setFeito(null); onClose(); };
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => !v && fechar()} size="md" title={feito ? "Plano criado" : "Criar o plano para o cliente"} description={feito ? undefined : `${selecionados.length} conteúdo(s) viram deveres de casa com passo a passo e vídeo medido, na jornada do cliente.`}
+      footer={feito ? <><Button variant="ghost" onClick={fechar}>Fechar</Button>{k?.cliente_id && <Link to={`/clientes/${k.cliente_id}`} onClick={fechar} className="inline-flex h-10 items-center rounded-full bg-brand-600 px-4 text-sm font-semibold text-white">Abrir a ficha e o relatório</Link>}</>
+        : <><Button variant="ghost" onClick={fechar}>Cancelar</Button><Button loading={criar.isPending} disabled={!contrato} onClick={() => criar.mutate()}>Criar o plano{o.avisar ? " e avisar" : ""}</Button></>}>
+      {feito ? (
+        <div className="space-y-1 text-sm">
+          <p><b>{feito.criadas}</b> conteúdo(s) entraram no plano de {k?.label.split(" · ")[0]}.</p>
+          {feito.ja_estavam > 0 && <p className="text-ink-muted">{feito.ja_estavam} já estavam no plano dele (não repeti).</p>}
+          {feito.sem_acesso > 0 && <p className="text-ink-muted">{feito.sem_acesso} são de outro setor e ficaram de fora.</p>}
+          {o.avisar && <p className="text-ink-muted">{feito.avisados ? "Aviso no WhatsApp na fila (sai pela automação de deveres de casa)." : "Sem aviso: cliente sem WhatsApp ou automação desligada."}</p>}
+          <p className="pt-2 text-ink-muted">Na ficha do cliente, o "Relatório do cliente" mostra o que ele abriu, quanto assistiu e o que concluiu.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <ul className="max-h-32 space-y-0.5 overflow-y-auto rounded-xl bg-canvas p-2 text-xs">{selecionados.map((s) => <li key={s.id}>• {s.titulo}</li>)}</ul>
+          <Field label="Cliente"><div className="space-y-1.5"><Input value={busca} onChange={(e) => { setBusca(e.target.value); setO({ ...o, contrato: "", evento_id: "" }); }} placeholder="Buscar cliente…" className="h-9" /><Select value={contrato} onChange={(e) => setO({ ...o, contrato: e.target.value, evento_id: "" })}>{lista.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select></div></Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Peso na jornada"><Select value={o.obrigatorio ? "1" : ""} onChange={(e) => setO({ ...o, obrigatorio: !!e.target.value })}><option value="1">Obrigatório (mínimo necessário)</option><option value="">Recomendado</option></Select></Field>
+            <Field label="Etapa"><Select value={o.fase} onChange={(e) => setO({ ...o, fase: e.target.value })}><option value="">A fase de cada conteúdo</option>{J_ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.curto}</option>)}</Select></Field>
+            <Field label="Prazo (opcional)" hint="Vazio: o prazo padrão de cada conteúdo."><Input type="date" value={o.prazo} onChange={(e) => setO({ ...o, prazo: e.target.value })} /></Field>
+            <Field label="Combinado na reunião"><Select value={o.evento_id} onChange={(e) => setO({ ...o, evento_id: e.target.value })}><option value="">—</option>{(reunioes.data?.items ?? []).map((r) => <option key={r.id} value={r.id}>{ddmm(r.inicio)}</option>)}</Select></Field>
+          </div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={o.avisar} onChange={(e) => setO({ ...o, avisar: e.target.checked })} />Avisar o cliente no WhatsApp com a lista e o link</label>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+interface LinhaConsumo { chave: string; tipo: "tarefa" | "aula"; ref_id: string; titulo: string; etapa: string; obrigatorio: boolean; n_videos: number; prazo: string | null; enviado_em: string | null; aberto_em: string | null; aberturas: number; pessoas: number; ultimo_em: string | null; pct: number | null; sem_ver: number; status: keyof typeof STATUS_CONSUMO }
+const STATUS_CONSUMO = { nao_abriu: "Não abriu", abriu: "Abriu, não assistiu", assistindo: "Começou e parou", concluido: "Concluído" } as const;
+const COR_STATUS: Record<keyof typeof STATUS_CONSUMO, string> = { nao_abriu: "text-coral-700", abriu: "text-amber-300", assistindo: "text-amber-300", concluido: "text-emerald-400" };
+/** Relatório do cliente: o que foi enviado, aberto, assistido (de verdade) e concluído — para cobrar com dado na reunião. */
+export function RelatorioConsumo({ contratoId }: { contratoId: string }) {
+  const q = useQuery({ queryKey: ["consumo", contratoId], queryFn: () => api.get<{ resumo: { total: number } & Record<keyof typeof STATUS_CONSUMO, number>; linhas: LinhaConsumo[]; minimo: JornadaJ["resumo"] }>(`/api/jornada/contrato/${contratoId}/consumo`) });
+  const [filtro, setFiltro] = useState<"" | keyof typeof STATUS_CONSUMO>("");
+  const d = q.data;
+  if (!d || !d.linhas.length) return null;
+  const quando = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+  const linhas = d.linhas.filter((l) => !filtro || l.status === filtro);
+  return (
+    <Card className="p-5">
+      <div className="mb-1 flex flex-wrap items-center gap-2"><h2 className="font-semibold">Relatório do cliente: o que foi visto</h2><span className="text-xs text-ink-muted">mínimo necessário {d.minimo.cumpridos}/{d.minimo.obrigatorios}</span></div>
+      <p className="mb-3 text-xs text-ink-muted">Cada conteúdo do plano e da jornada: quando foi enviado, quando o cliente abriu, quanto do vídeo foi assistido de verdade (sem pular) e se concluiu.</p>
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{(Object.keys(STATUS_CONSUMO) as (keyof typeof STATUS_CONSUMO)[]).map((s) => (
+        <button key={s} type="button" onClick={() => setFiltro(filtro === s ? "" : s)} className={cn("rounded-2xl border p-3 text-left transition", filtro === s ? "border-brand-500 bg-brand-50" : "border-line bg-canvas hover:border-brand-300")}>
+          <p className={cn("text-2xl font-bold tabular-nums", COR_STATUS[s])}>{d.resumo[s]}</p><p className="text-xs text-ink-muted">{STATUS_CONSUMO[s]}</p>
+        </button>))}
+      </div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm">
+        <thead><tr className="text-left text-xs text-ink-muted"><th className="py-1 pr-2 font-medium">Conteúdo</th><th className="pr-2 font-medium">Enviado</th><th className="pr-2 font-medium">Abriu</th><th className="pr-2 font-medium">Vídeo</th><th className="font-medium">Situação</th></tr></thead>
+        <tbody>{linhas.map((l) => (
+          <tr key={l.chave} className="border-t border-line align-top">
+            <td className="py-2 pr-2"><b>{l.titulo}</b><span className="block text-[11px] text-ink-muted">{l.tipo === "aula" ? "Aula" : "Tarefa"} · {l.etapa} · {l.obrigatorio ? "obrigatório" : "recomendado"}{l.prazo ? ` · até ${l.prazo.slice(8, 10)}/${l.prazo.slice(5, 7)}` : ""}</span></td>
+            <td className="pr-2 text-xs">{quando(l.enviado_em)}</td>
+            <td className="pr-2 text-xs">{quando(l.aberto_em)}{l.aberturas > 1 ? ` · ${l.aberturas} dias` : ""}{l.pessoas > 1 ? ` · ${l.pessoas} pessoas` : ""}</td>
+            <td className="pr-2 text-xs tabular-nums">{l.n_videos ? (l.pct != null ? `${l.pct}%` : "0%") : "sem vídeo"}{l.sem_ver ? <span className="block text-coral-700">clicou "concluí" sem ver</span> : null}</td>
+            <td className={cn("text-xs font-semibold", COR_STATUS[l.status])}>{STATUS_CONSUMO[l.status]}</td>
+          </tr>))}
+        </tbody>
+      </table></div>
+    </Card>
   );
 }

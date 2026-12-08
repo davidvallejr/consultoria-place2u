@@ -8,7 +8,10 @@ import { pessoaDe, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
-import { certificadoPublico, emitirCertificado, escola, jornadaDoContrato, salvarEscola, salvarItem } from "./jornada.service.ts";
+import { certificadoPublico, consumoDoContrato, emitirCertificado, escola, jornadaDoContrato, salvarEscola, salvarItem } from "./jornada.service.ts";
+import { aplicarTreino } from "./treinos.routes.ts";
+import { enviarLicoes } from "./licoes.service.ts";
+import { autorDe } from "./evidencias.service.ts";
 
 export const jornadaRoutes = new Hono();
 export const escolaRoutes = new Hono();
@@ -60,6 +63,31 @@ jornadaRoutes.get("/aulas", async (c) => {
     FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN cursos k ON k.id = m.curso_id JOIN treinos t ON t.id = a.treino_id ORDER BY k.ordem, k.titulo, m.ordem, a.ordem`;
   return c.json({ items: items.filter((a) => equipeVe(a.curso_publicos, pessoaDe(v))) });
 });
+/**
+ * Criar o plano para o cliente a partir do que foi selecionado na biblioteca: cada treino vira tarefa do cliente (com blocos,
+ * vídeo medido e checklist), entra na jornada como obrigatório ou recomendado e, se pedido, o cliente é avisado no WhatsApp.
+ */
+jornadaRoutes.post("/contrato/:id/plano", async (c) => {
+  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));
+  const b = await body(c, z.object({ treinos: z.array(z.string().min(1).max(80)).min(1, "Selecione pelo menos um conteúdo.").max(50), obrigatorio: z.boolean().default(true),
+    fase: FASE.nullable().optional(), evento_id: z.string().uuid().nullable().optional(), prazo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), avisar: z.boolean().default(false) }));
+  const p = pessoaDe(v);
+  const treinos = (await sql<Record<string, any>[]>`SELECT * FROM treinos WHERE id = ANY(${b.treinos}) AND ativo`).filter((t) => equipeVe(t.publicos, p));
+  const ja = new Set((await sql<{ treino_id: string }[]>`SELECT treino_id FROM tarefas WHERE contrato_id = ${k.id} AND treino_id = ANY(${b.treinos}) AND status <> 'cancelada'`).map((t) => t.treino_id));
+  const criadas: string[] = [];
+  for (const t of treinos) {
+    if (ja.has(t.id)) continue; // já está no plano deste cliente
+    const id = await aplicarTreino(t, k.id, { responsavel: "cliente", prazo: b.prazo ?? undefined, evento_id: b.evento_id ?? undefined, por: autorDe(v) });
+    await salvarItem(k.id, { tipo: "tarefa", ref_id: id, obrigatorio: b.obrigatorio, fase: b.fase ?? undefined, evento_id: b.evento_id ?? undefined }, v.userId);
+    criadas.push(id);
+  }
+  let avisados = 0;
+  if (b.avisar && criadas.length) { avisados = await enviarLicoes(k.id, criadas); if (avisados === -1) avisados = 0; }
+  await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "plano_da_biblioteca", depois: { treinos: b.treinos, criadas: criadas.length, obrigatorio: b.obrigatorio, avisar: b.avisar } });
+  return c.json({ criadas: criadas.length, ja_estavam: treinos.filter((t) => ja.has(t.id)).length, sem_acesso: b.treinos.length - treinos.length, avisados }, 201);
+});
+/** relatório do que foi visto: enviado, aberto, % do vídeo, concluído — por item da jornada */
+jornadaRoutes.get("/contrato/:id/consumo", async (c) => c.json(await consumoDoContrato((await contratoDe(c.get("viewer"), c.req.param("id"))).id)));
 jornadaRoutes.post("/contrato/:id/certificado", async (c) => {
   const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));
   const b = await body(c, z.object({ excecao: z.string().trim().min(5, "Diga o motivo da exceção.").max(300).optional() }));

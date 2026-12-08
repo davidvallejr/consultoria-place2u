@@ -39,3 +39,12 @@ export const VARIAVEIS_CERTIFICADO = ["CLIENTE", "EMPRESA", "CONSULTORIA", "INIC
 export const textoCertificado = (modelo: string, vars: Partial<Record<(typeof VARIAVEIS_CERTIFICADO)[number], string | number>>) =>
   modelo.replace(/\{([A-Z_]+)\}/g, (m, k: string) => (vars[k as keyof typeof vars] != null ? String(vars[k as keyof typeof vars]) : m));
 export const horasTxt = (segundos: number) => { const h = Math.floor(segundos / 3600), m = Math.round((segundos % 3600) / 60); return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`; };
+
+/** Relatório do que o cliente consumiu: cada item da jornada num de quatro estados (para o consultor cobrar com dado, não com impressão). */
+export const STATUS_CONSUMO = { nao_abriu: "Não abriu", abriu: "Abriu, não assistiu", assistindo: "Começou e parou", concluido: "Concluído" } as const;
+export type StatusConsumo = keyof typeof STATUS_CONSUMO;
+export function statusConsumo(o: { aberto: boolean; pct: number | null; n_videos: number; concluido: boolean }): StatusConsumo {
+  if (o.concluido) return "concluido";
+  if (o.pct && o.pct > 0) return "assistindo";
+  return o.aberto ? "abriu" : "nao_abriu";
+}

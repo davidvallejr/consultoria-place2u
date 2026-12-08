@@ -24,3 +24,13 @@ describe("jornada do cliente", () => {
     expect(horasTxt(5400)).toBe("1 h 30 min"); expect(horasTxt(600)).toBe("10 min");
   });
 });
+
+import { statusConsumo } from "./jornada.ts";
+describe("relatório de consumo", () => {
+  it("quatro estados", () => {
+    expect(statusConsumo({ aberto: false, pct: null, n_videos: 1, concluido: false })).toBe("nao_abriu");
+    expect(statusConsumo({ aberto: true, pct: 0, n_videos: 1, concluido: false })).toBe("abriu");
+    expect(statusConsumo({ aberto: true, pct: 13, n_videos: 1, concluido: false })).toBe("assistindo");
+    expect(statusConsumo({ aberto: true, pct: 90, n_videos: 1, concluido: true })).toBe("concluido");
+  });
+});
