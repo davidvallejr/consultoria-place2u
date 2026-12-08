@@ -41,3 +41,11 @@ consultoriaRoutes.put("/primeiro-acesso", async (c) => {
   if (b.concluir) await sql`INSERT INTO config (chave, valor) VALUES ('primeiro_acesso', ${sql.json({ em: new Date().toISOString(), por: v.userId })}) ON CONFLICT (chave) DO NOTHING`;
   return c.json({ ok: true, criados });
 });
+
+/** o nome do assistente (o macaquinho do canto da tela): o admin da consultoria escolhe */
+consultoriaRoutes.put("/assistente", async (c) => {
+  if (!c.get("viewer").isAdmin) throw new AppError(403, "Só o administrador muda o nome do assistente.");
+  const b = await body(c, z.object({ nome: z.string().trim().min(2, "Use pelo menos 2 letras.").max(24, "Até 24 letras.") }));
+  await sql`INSERT INTO config (chave, valor) VALUES ('assistente', ${sql.json({ nome: b.nome })}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;
+  return c.json({ nome: b.nome });
+});

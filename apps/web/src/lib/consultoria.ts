@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-export interface Consultoria { slug: string; nome: string; status: string; casa: boolean; segmento: string | null; plano: string | null; modulos: string[]; limites: { equipe?: number | null; clientes?: number | null }; liberada: boolean; marca: { nome: string; logo_url: string | null; cor: string | null } }
+export interface Consultoria { assistente?: string; slug: string; nome: string; status: string; casa: boolean; segmento: string | null; plano: string | null; modulos: string[]; limites: { equipe?: number | null; clientes?: number | null }; liberada: boolean; marca: { nome: string; logo_url: string | null; cor: string | null } }
 export function useConsultoria() {
   return useQuery({ queryKey: ["consultoria"], staleTime: 5 * 60_000, queryFn: async () => {
     const c = await api.get<Consultoria>("/api/consultoria");
@@ -15,6 +15,6 @@ export const temModulo = (c: Consultoria | undefined, m: string) => !c || c.modu
 /** funções só de marketplace (canais ML/Shopee/Amazon/TikTok, diagnóstico por canal, temas): a Place2u e consultorias do segmento marketplace */
 export function useMarketplace() { const c = useConsultoria().data; return !c || c.casa || c.segmento === "marketplace"; }
 /** nome do assistente: Chico na Place2u; nas outras consultorias, "Assistente" */
-export function useNomeAssistente() { const c = useConsultoria().data; return !c || c.casa ? "Chico" : "Assistente"; }
+export function useNomeAssistente() { const c = useConsultoria().data; return c?.assistente || (!c || c.casa ? "Chico" : "Assistente"); }
 /** rótulo de etapa sem a metodologia da Place2u fora dela ("Mês 1 · Setup (P+L+A)" → "Mês 1") */
 export const rotuloEtapa = (label: string, casa: boolean) => (casa ? label : label.replace(/ · .*$/, "").replace(/ \(.*\)$/, ""));

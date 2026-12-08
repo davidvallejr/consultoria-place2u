@@ -6,7 +6,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { diaDe, hora, type Agenda, type Evento } from "@/lib/agenda";
@@ -108,7 +109,8 @@ export function Chico() {
       )}
       {aberto && (
         <div className="pointer-events-auto max-h-[min(560px,calc(100vh-140px))] w-[360px] max-w-[calc(100vw-32px)] overflow-auto rounded-[20px] bg-surface shadow-2xl">
-          <div className="flex items-center gap-3 rounded-t-[20px] bg-gradient-to-br from-[#fff3dc] to-[#ffe2b0] px-4 py-4"><ChicoSVG size={52} /><div><h3 className="text-lg font-bold leading-tight">{saudacao()}! Eu sou o {nomeAssistente}</h3><p className="text-[13px] font-semibold text-[#7a5a32]">{tarefas.length ? `Separei ${tarefas.length} coisa(s) pra você:` : "Tudo em dia por aqui!"}</p></div></div>
+          <div className="flex items-center gap-3 rounded-t-[20px] bg-gradient-to-br from-[#fff3dc] to-[#ffe2b0] px-4 py-4 text-[#151b2b]"><ChicoSVG size={52} /><div><h3 className="text-lg font-bold leading-tight">{saudacao()}! {nomeAssistente} por aqui.</h3><p className="text-[13px] font-semibold text-[#7a5a32]">{tarefas.length ? `Separei ${tarefas.length} coisa(s) pra você:` : "Tudo em dia por aqui!"}</p></div></div>
+          {me.data?.isAdmin && <RenomearAssistente nome={nomeAssistente} />}
           {tarefas.length ? <ul className="p-2">{tarefas.map((x, i) => <li key={i}><button type="button" onClick={() => ir(x.go)} className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2.5 text-left text-sm font-semibold hover:bg-[#f7f4ec]"><span className="text-lg leading-tight">{x.ico}</span><span className="flex-1">{x.txt}</span><span className="whitespace-nowrap pt-0.5 text-xs font-extrabold text-brand-700">{x.cta} →</span></button></li>)}</ul> : <p className="px-4 pt-3 font-semibold text-ink-muted">Nenhuma pendência. Bora vender mais! 🍌</p>}
           {dica && <p className="mx-4 mb-4 mt-2 rounded-xl bg-[#f2f6ff] px-3 py-2.5 text-[13px] font-semibold text-[#34406a]">💡 {dica}</p>}
         </div>
@@ -119,5 +121,23 @@ export function Chico() {
         {tarefas.length > 0 && <span className="absolute -right-0.5 top-0 min-w-6 rounded-full bg-[#e0412f] px-1.5 text-center text-[13px] font-extrabold leading-6 text-white ring-[3px] ring-canvas">{tarefas.length}</span>}
       </button>
     </div>
+  );
+}
+
+/** o admin dá o nome que quiser ao assistente (vale para toda a consultoria) */
+function RenomearAssistente({ nome }: { nome: string }) {
+  const qc = useQueryClient();
+  const [editando, setEditando] = useState(false);
+  const [novo, setNovo] = useState(nome);
+  const salvar = useMutation({ mutationFn: () => api.put<{ nome: string }>("/api/consultoria/assistente", { nome: novo.trim() }),
+    onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ["consultoria"] }); setEditando(false); toast.success(`Agora eu me chamo ${r.nome}.`); },
+    onError: (e) => toast.error((e as Error).message) });
+  if (!editando) return <button type="button" onClick={() => { setNovo(nome); setEditando(true); }} className="w-full border-b border-line px-4 py-2 text-left text-xs font-semibold text-[#9a5a22] hover:underline">Mudar o nome do assistente</button>;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (novo.trim().length >= 2) salvar.mutate(); }} className="flex items-center gap-2 border-b border-line px-4 py-2">
+      <input autoFocus onFocus={(e) => e.currentTarget.select()} value={novo} maxLength={24} onChange={(e) => setNovo(e.target.value)} aria-label="Nome do assistente" className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 text-sm" />
+      <button type="submit" disabled={novo.trim().length < 2 || salvar.isPending} className="h-8 rounded-lg bg-amber-400 px-3 text-xs font-bold text-[#151b2b] disabled:opacity-50">Salvar</button>
+      <button type="button" onClick={() => setEditando(false)} className="text-xs text-ink-muted">cancelar</button>
+    </form>
   );
 }
