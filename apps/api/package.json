@@ -12,6 +12,7 @@
     "seed:mfit": "tsx --env-file=../../.env src/seed-mfit.ts",
     "importar:notion": "tsx --env-file=../../.env src/importar-notion.ts",
     "importar:crm": "tsx --env-file=../../.env src/importar-crm.ts",
+    "importar:agendas": "tsx --env-file=../../.env src/importar-agendas.ts",
     "consultoria:criar": "tsx --env-file=../../.env src/plataforma/criar-cli.ts"
   },
   "devDependencies": {
