@@ -5,6 +5,7 @@
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
 import { Store, Bot, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { plataforma as P } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string }
@@ -59,10 +60,12 @@ const TODOS = [...GRUPOS, CONFIGURACOES];
 /** Abas que este usuário vê no grupo. */
 /** o plano da consultoria libera o módulo? (sem `modulos` no /api/me = Place2u, tudo liberado) */
 export const liberado = (me: Me, modulo?: string) => !modulo || !me.modulos || me.modulos.includes("*") || me.modulos.includes(modulo);
-export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && liberado(me, a.modulo));
+export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && liberado(me, a.modulo) && P.menuDoUso(me.usos, a.to));
 /** Grupos com pelo menos uma aba visível; `to` = primeira aba visível. */
 export function gruposDo(me: Me): (Grupo & { to: string; end?: boolean })[] {
-  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me); return abas.length ? [{ ...g, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
+  // só equipe: o grupo "Clientes" fica só com biblioteca e aulas, então vira "Treinamentos"
+  const soEquipe = !!me.usos?.length && !me.usos.includes("clientes");
+  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me); return abas.length ? [{ ...g, label: soEquipe && g.id === "clientes" ? "Treinamentos" : g.label, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
 }
 /** A aba e o grupo da página atual (prefixo mais longo que casa, p/ /especialistas/<id>). */
 export function ondeEstou(caminho: string): { grupo: Grupo; aba: Aba } | null {

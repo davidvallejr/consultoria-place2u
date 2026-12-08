@@ -98,14 +98,14 @@ export async function provisionar(slug: string, log = console.log) {
  * Cria a consultoria (registro na plataforma + espaço em branco) e o login da dona/dono, que entra como admin dela.
  * Usado pelo cadastro (venda), pelo painel da plataforma e pela CLI. A senha chega já com hash.
  */
-export async function criarConsultoria(o: { slug: string; nome: string; plano: string | null; segmento?: string | null; status: "aguardando" | "ativa"; trial_ate?: string | null;
+export async function criarConsultoria(o: { slug: string; nome: string; plano: string | null; segmento?: string | null; usos?: string[] | null; status: "aguardando" | "ativa"; trial_ate?: string | null;
   dono: { nome: string; email: string; telefone?: string | null; senha_hash: string | null } }) {
   const erro = P.problemaNoSlug(o.slug);
   if (erro) throw new Error(erro);
   const [ja] = await sqlPlataforma().unsafe(`SELECT 1 FROM plataforma.consultorias WHERE slug = $1`, [o.slug]);
   if (ja) throw new Error("Este endereço já está em uso. Escolha outro.");
-  const [c] = await sqlPlataforma().unsafe(`INSERT INTO plataforma.consultorias (slug, nome, status, plano, segmento, dono_nome, dono_email, dono_telefone, trial_ate, ativada_em)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $3 = 'ativa' THEN now() END) RETURNING id`, [o.slug, o.nome, o.status, o.plano, o.segmento ?? null, o.dono.nome, o.dono.email.toLowerCase(), o.dono.telefone ?? null, o.trial_ate ?? null]);
+  const [c] = await sqlPlataforma().unsafe(`INSERT INTO plataforma.consultorias (slug, nome, status, plano, segmento, dono_nome, dono_email, dono_telefone, trial_ate, ativada_em, usos)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $3 = 'ativa' THEN now() END, COALESCE($10::text[], '{clientes,equipe}')) RETURNING id`, [o.slug, o.nome, o.status, o.plano, o.segmento ?? null, o.dono.nome, o.dono.email.toLowerCase(), o.dono.telefone ?? null, o.trial_ate ?? null, o.usos?.length ? o.usos : null]);
   esquecerCache();
   const t = await provisionar(o.slug);
   await comTenant(t, async () => {

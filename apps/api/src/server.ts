@@ -67,7 +67,7 @@ app.onError((e, c) => {
 });
 
 /** a consultoria deste endereço: nome, status e o que o plano libera (a tela de login e o menu usam) */
-app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = liberada(t) ? await sql<{ valor: { nome?: string; logo_url?: string | null; cor?: string } }[]>`SELECT valor FROM config WHERE chave = 'escola'` : []; const [a] = liberada(t) ? await sql<{ valor: { nome?: string } }[]>`SELECT valor FROM config WHERE chave = 'assistente'` : []; return c.json({ assistente: a?.valor?.nome || (ehCasa() ? "Chico" : "Assistente"), marca: { nome: e?.valor?.nome ?? t.nome, logo_url: e?.valor?.logo_url ?? null, cor: e?.valor?.cor ?? null }, slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, limites: t.limites, liberada: liberada(t) }); });
+app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = liberada(t) ? await sql<{ valor: { nome?: string; logo_url?: string | null; cor?: string } }[]>`SELECT valor FROM config WHERE chave = 'escola'` : []; const [a] = liberada(t) ? await sql<{ valor: { nome?: string } }[]>`SELECT valor FROM config WHERE chave = 'assistente'` : []; return c.json({ assistente: a?.valor?.nome || (ehCasa() ? "Chico" : "Assistente"), marca: { nome: e?.valor?.nome ?? t.nome, logo_url: e?.valor?.logo_url ?? null, cor: e?.valor?.cor ?? null }, slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, usos: t.usos, limites: t.limites, liberada: liberada(t) }); });
 app.get("/api/health", async (c) => {
   await sql`SELECT 1`;
   return c.json({ ok: true });
@@ -125,7 +125,7 @@ app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo li
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria
 app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
-app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, modulos: tenantAtual().modulos }); });
+app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, modulos: tenantAtual().modulos, usos: tenantAtual().usos }); });
 app.route("/api", panel);
 
 // arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>

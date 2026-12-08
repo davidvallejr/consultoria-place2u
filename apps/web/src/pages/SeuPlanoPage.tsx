@@ -6,6 +6,7 @@ import { Check, Lock } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, Card, Input, LoadError, PageHeader, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { EscolherUsos } from "@/components/PrimeiroAcesso";
 
 interface Plano { id: string; nome: string; preco_centavos: number; modulos: string[]; limite_equipe: number | null; limite_clientes: number | null; ordem: number; checkout: string | null }
 interface Upgrade { casa: boolean; atual: string | null; limites: { equipe?: number | null; clientes?: number | null }; modulos: string[]; planos: Plano[]; nomes: Record<string, string> }
@@ -30,6 +31,7 @@ export default function SeuPlanoPage() {
             <span className={tem ? "" : "text-ink-muted"}>{nome}{!tem && p && <span className="block text-xs">Disponível no plano {p.nome}</span>}</span></li>; })}
         </ul>
       </Card>
+      <SeuUso />
       <SeuDominio liberado={d.modulos.includes("*") || d.modulos.includes("dominio")} plano={primeiroQueLibera("dominio")?.nome ?? null} />
       <div className="grid gap-4 md:grid-cols-3">{d.planos.map((p) => (
         <Card key={p.id} className={cn("flex flex-col p-5", p.id === d.atual && "ring-2 ring-brand-500")}>
@@ -47,6 +49,21 @@ export default function SeuPlanoPage() {
 
 interface Dominio { casa: boolean; dominio: string | null; verificado_em: string | null; cname: string; subdominio: string }
 /** Seu domínio: o endereço da plataforma agora e, no plano certo, o domínio da própria empresa (CNAME + verificar). */
+function SeuUso() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["consultoria-painel"], queryFn: () => api.get<{ usos: string[] }>("/api/consultoria/painel") });
+  const salvar = useMutation({ mutationFn: (usos: string[]) => api.put("/api/consultoria/primeiro-acesso", { usos }),
+    onSuccess: () => { toast.success("Pronto: o menu já mostra só o que você usa."); for (const k of ["consultoria-painel", "consultoria", "me"]) void qc.invalidateQueries({ queryKey: [k] }); }, onError: (e) => toast.error((e as Error).message) });
+  if (!q.data) return null;
+  return (
+    <Card className="mb-5 p-5">
+      <h2 className="font-semibold">Para que você usa a plataforma</h2>
+      <p className="mb-3 text-sm text-ink-muted">Só a equipe: o menu esconde contratos, clientes e mensagens, e o Início mostra os treinamentos da equipe.</p>
+      <EscolherUsos key={q.data.usos.join()} usos={q.data.usos} salvando={salvar.isPending} salvar={(u) => salvar.mutate(u)} />
+    </Card>
+  );
+}
+
 function SeuDominio({ liberado, plano }: { liberado: boolean; plano: string | null }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["dominio"], enabled: liberado, queryFn: () => api.get<Dominio>("/api/consultoria/dominio") });

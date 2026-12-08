@@ -18,15 +18,18 @@ consultoriaRoutes.get("/painel", async (c) => {
   const [feito] = await sql<{ valor: unknown }[]>`SELECT valor FROM config WHERE chave = 'primeiro_acesso'`;
   const [n] = await sql<{ equipe: number; clientes: number; treinos: number }[]>`SELECT (SELECT count(*)::int FROM usuarios WHERE papel <> 'cliente' AND ativo) AS equipe,
     (SELECT count(*)::int FROM clientes) AS clientes, (SELECT count(*)::int FROM treinos WHERE ativo) AS treinos`;
-  return c.json({ casa: ehCasa(), nome: t.nome, segmento: t.segmento, primeiro_acesso_feito: ehCasa() || !!feito, contagem: n });
+  return c.json({ casa: ehCasa(), nome: t.nome, segmento: t.segmento, usos: t.usos ?? ["clientes", "equipe"], primeiro_acesso_feito: ehCasa() || !!feito, contagem: n });
 });
 
 consultoriaRoutes.put("/primeiro-acesso", async (c) => {
   const v = c.get("viewer");
   if (!v.isAdmin) throw new AppError(403, "Só o administrador da consultoria configura.");
   if (ehCasa()) throw new AppError(400, "A Place2u já está configurada.");
-  const b = await body(c, z.object({ segmento: z.enum(P.SEGMENTOS.map((s) => s.id) as [P.Segmento, ...P.Segmento[]]).optional(), modelo: z.boolean().optional(), concluir: z.boolean().optional() }));
+  const b = await body(c, z.object({ segmento: z.enum(P.SEGMENTOS.map((s) => s.id) as [P.Segmento, ...P.Segmento[]]).optional(), modelo: z.boolean().optional(), concluir: z.boolean().optional(),
+    usos: z.array(z.enum(P.USOS.map((u) => u.id) as [P.Uso, ...P.Uso[]])).min(1, "Escolha pelo menos um uso.").max(2).optional() }));
   const t = tenantAtual();
+  // ponytail: Seu plano também usa esta rota para trocar os usos (mesmo admin, mesma tabela)
+  if (b.usos) { await sqlPlataforma().unsafe(`UPDATE plataforma.consultorias SET usos = $1 WHERE slug = $2`, [[...new Set(b.usos)], t.slug]); esquecerCache(); }
   if (b.segmento) { await sqlPlataforma().unsafe(`UPDATE plataforma.consultorias SET segmento = $1 WHERE slug = $2`, [b.segmento, t.slug]); esquecerCache(); }
   let criados = 0;
   if (b.modelo) {

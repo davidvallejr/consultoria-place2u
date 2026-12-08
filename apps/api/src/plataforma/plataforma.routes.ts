@@ -16,6 +16,7 @@ import { rateLimit } from "../lib/ratelimit.ts";
 import { consultoriaPorSlug, criarConsultoria, esquecerCache, esquecerPlanos, planos, urlBase } from "./consultorias.service.ts";
 import { assinaturaValida, consultoriaDoPayload, ofertaDoPayload } from "./vallepay.ts";
 
+const usosZ = z.array(z.enum(P.USOS.map((u) => u.id) as [P.Uso, ...P.Uso[]])).min(1, "Escolha pelo menos um uso.").max(2);
 export const plataformaPublicRoutes = new Hono();
 export const plataformaAdminRoutes = new Hono();
 type Row = Record<string, any>;
@@ -44,14 +45,14 @@ plataformaPublicRoutes.post("/cadastro", rateLimit("plataforma-cadastro", 5, 10 
   if (!(await config("vendas_abertas", false))) throw new AppError(403, "As vendas estão fechadas no momento.");
   const b = await body(c, z.object({ nome: z.string().trim().min(2, "Diga seu nome.").max(120), empresa: z.string().trim().min(2, "Diga o nome da consultoria.").max(120),
     email: z.string().trim().toLowerCase().email("E-mail inválido."), telefone: z.string().trim().max(30).optional(), senha: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200),
-    slug: z.string().trim().max(60), plano: z.string().max(40), segmento: z.enum(P.SEGMENTOS.map((s) => s.id) as [P.Segmento, ...P.Segmento[]]).optional() }));
+    slug: z.string().trim().max(60), plano: z.string().max(40), segmento: z.enum(P.SEGMENTOS.map((s) => s.id) as [P.Segmento, ...P.Segmento[]]).optional(), usos: usosZ.optional() }));
   const plano = (await planos()).find((p) => p.id === b.plano && p.ativo);
   if (!plano) throw new AppError(422, "Escolha um plano.");
   const slug = P.normalizarSlug(b.slug || b.empresa);
   const dias = Number(await config("trial_dias", 0)) || 0;
   let r;
   try {
-    r = await criarConsultoria({ slug, nome: b.empresa, plano: plano.id, segmento: b.segmento ?? null, status: "aguardando", trial_ate: dias ? new Date(Date.now() + dias * 86400_000).toISOString().slice(0, 10) : null,
+    r = await criarConsultoria({ slug, nome: b.empresa, plano: plano.id, segmento: b.segmento ?? null, usos: b.usos ?? null, status: "aguardando", trial_ate: dias ? new Date(Date.now() + dias * 86400_000).toISOString().slice(0, 10) : null,
       dono: { nome: b.nome, email: b.email, telefone: b.telefone ?? null, senha_hash: await hashPassword(b.senha) } });
   } catch (e) { throw new AppError(422, (e as Error).message); }
   return c.json({ id: r.id, url: r.url, checkout: checkoutDe(plano.link_checkout, r.id), teste_gratis: dias || null }, 201);

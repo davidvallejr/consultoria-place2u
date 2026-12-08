@@ -70,6 +70,8 @@ export default function HojePage() {
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
       <div className="float-right mt-1">{botao}</div>
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
+      {/* white label só para a equipe: o Início abre nos treinamentos de cada pessoa */}
+      {me.data && !!me.data.usos?.length && !me.data.usos.includes("clientes") && (me.data.isAdmin || me.data.papel === "head") && <TreinamentosDaEquipe />}
       {q.error ? <div className="mt-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !q.data ? <div className="mt-10"><Spinner /></div> : (
         <>
           {me.data?.isAdmin && mkt && ve("canais") && <CanaisResumo />}
@@ -169,6 +171,28 @@ function CanaisResumo() {
           </Link>
         ); })}
       </div>
+    </section>
+  );
+}
+
+interface PessoaTreino { id: string; nome: string; cargo: string | null; aulas_feitas: number; ultimo_acesso: string | null; trilhas?: { total: number; concluidas: number; atrasadas: number; status: string } }
+const TOM_TRILHA: Record<string, string> = { concluido: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", atrasado: "bg-coral-950 text-coral-700 ring-coral-900", em_dia: "bg-amber-950/50 text-amber-300 ring-amber-900" };
+function TreinamentosDaEquipe() {
+  const q = useQuery({ queryKey: ["aprender-equipe"], queryFn: () => api.get<{ pessoas: PessoaTreino[] }>("/api/aprender/equipe") });
+  const ps = q.data?.pessoas ?? [];
+  const n = (s: string) => ps.filter((p) => p.trilhas?.status === s).length;
+  return (
+    <section className="mt-6">
+      <div className="mb-2 flex items-baseline justify-between"><h2 className="text-lg font-semibold">Treinamentos da equipe</h2><Link to="/aprender" className="text-sm font-semibold text-brand-700 underline">Ver tudo</Link></div>
+      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : <>
+        <div className="grid grid-cols-3 gap-3">{[[n("em_dia"), "em dia"], [n("atrasado"), "atrasados"], [n("concluido"), "concluíram"]].map(([v, l]) => <div key={String(l)} className="card px-4 py-3"><b className="block text-[28px] font-bold leading-tight">{v}</b><small className="text-[13px] font-semibold text-ink-muted">{l}</small></div>)}</div>
+        <ul className="card mt-3 divide-y divide-line">{ps.length ? ps.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+            <span className="min-w-0 flex-1 truncate font-medium">{p.nome}{p.cargo && <span className="text-ink-muted"> · {p.cargo}</span>}</span>
+            <span className="text-ink-muted">{p.aulas_feitas} aula(s)</span>
+            {p.trilhas?.total ? <Badge tone={TOM_TRILHA[p.trilhas.status]}>{p.trilhas.concluidas}/{p.trilhas.total} trilhas{p.trilhas.atrasadas ? ` · ${p.trilhas.atrasadas} atrasada(s)` : ""}</Badge> : null}
+          </li>)) : <li className="px-4 py-3 text-sm text-ink-muted">Cadastre a equipe em Pessoas para acompanhar os treinamentos.</li>}</ul>
+      </>}
     </section>
   );
 }
