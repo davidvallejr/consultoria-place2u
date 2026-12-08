@@ -8,10 +8,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowDown, ArrowLeft, ArrowUp, Film, GraduationCap, ImagePlus, Plus, Trash2, X } from "lucide-react";
-import { PUBLICOS, conteudoServe, type FiltroConteudo } from "@place2u/domain";
+import { PUBLICOS, SETORES, conteudoServe, type FiltroConteudo } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { Badge, Button, Card, Dialog, Field, Input, LoadError, Spinner, Switch, Textarea } from "@/components/ui";
+import { liberado } from "@/components/panel/menu";
+import { Badge, Button, Card, Dialog, Field, Input, LoadError, Select, Spinner, Switch, Textarea } from "@/components/ui";
 import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
 import { cn } from "@/lib/cn";
 import { FiltrosConteudo } from "@/components/FiltrosConteudo";
@@ -119,6 +120,7 @@ export default function CursoPage() {
             <Switch checked={k.incluso_no_contrato} disabled={!gestao} onChange={(v) => patch.mutate({ incluso_no_contrato: v })} label="Incluso no contrato" description="Todo cliente com contrato ativo vê. Desligado, só quem for liberado avulso." />
             {gestao && <button type="button" onClick={() => { if (confirm(`Apagar o curso "${k.titulo}"? As aulas continuam na biblioteca.`)) apagar.mutate(); }} className="text-xs text-coral-600 underline">apagar curso</button>}
           </Card>
+          {ehGestao && me.data && liberado(me.data, "trilhas") && <AtribuirCard curso={k} />}
           <AcessosCard curso={k} podeTirar={gestao} onMudou={inval} />
         </div>
       </div>
@@ -190,6 +192,37 @@ function AcessosCard({ curso, podeTirar, onMudou }: { curso: Curso; podeTirar: b
       <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente para liberar…" className="h-9" />
       {achados.length > 0 && <ul className="space-y-1">{achados.map((c) => <li key={c.id}><button type="button" onClick={() => liberar.mutate(c.id)} className="w-full rounded-xl border border-line px-3 py-1.5 text-left text-sm hover:border-brand-300">{c.empresa || c.nome}</button></li>)}</ul>}
       <ul className="space-y-1">{curso.acessos.map((a) => <li key={a.cliente_id} className="flex items-center gap-2 text-sm"><span className="flex-1">{a.empresa || a.nome}</span><Badge>{new Date(a.liberado_em).toLocaleDateString("pt-BR")}</Badge>{podeTirar && <button type="button" aria-label="Tirar acesso" onClick={() => tirar.mutate(a.cliente_id)} className="text-ink-soft hover:text-coral-600"><X className="h-3.5 w-3.5" /></button>}</li>)}</ul>
+    </Card>
+  );
+}
+
+/** Trilha de integração: atribui o curso a uma pessoa, a um setor ou a todo novato (quem ganhar login daqui em diante), com prazo. */
+interface Atrib { id: string; usuario_id: string | null; pessoa: string | null; setor: string | null; todo_novato: boolean; obrigatorio: boolean; prazo_dias: number | null }
+function AtribuirCard({ curso }: { curso: Curso }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["atribuicoes", curso.id], queryFn: () => api.get<{ items: Atrib[]; pessoas: { id: string; nome: string }[] }>(`/api/aprender/atribuicoes?curso_id=${curso.id}`) });
+  const [para, setPara] = useState<"pessoa" | "setor" | "novato">("novato");
+  const [alvo, setAlvo] = useState("");
+  const [prazo, setPrazo] = useState("7");
+  const [obrigatorio, setObrigatorio] = useState(true);
+  const ok = () => { qc.invalidateQueries({ queryKey: ["atribuicoes", curso.id] }); qc.invalidateQueries({ queryKey: ["aprender-equipe"] }); };
+  const atribuir = useMutation({
+    mutationFn: () => api.post("/api/aprender/atribuicoes", { curso_id: curso.id, obrigatorio, prazo_dias: prazo ? Number(prazo) : null, ...(para === "pessoa" ? { usuario_id: alvo } : para === "setor" ? { setor: alvo } : { todo_novato: true }) }),
+    onSuccess: () => { setAlvo(""); toast.success("Curso atribuído."); ok(); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const tirar = useMutation({ mutationFn: (aid: string) => api.del(`/api/aprender/atribuicoes/${aid}`), onSuccess: ok, onError: (e) => toast.error((e as Error).message) });
+  const destino = (a: Atrib) => a.pessoa ?? (a.setor ? `Setor ${SETORES.find((x) => x.id === a.setor)?.label ?? a.setor}` : "Todo novato");
+  return (
+    <Card className="space-y-3 p-5">
+      <h2 className="font-semibold">Atribuir à equipe</h2>
+      <p className="text-xs text-ink-muted">Vira trilha em "Para você fazer", com prazo contado da atribuição (ou da chegada do novato). {curso.publicado ? "" : "Publique para a equipe ver."}</p>
+      <ul className="space-y-1">{(q.data?.items ?? []).map((a) => <li key={a.id} className="flex items-center gap-2 text-sm"><span className="flex-1">{destino(a)}{!a.obrigatorio && <span className="text-xs text-ink-muted"> · recomendado</span>}</span><Badge>{a.prazo_dias ? `${a.prazo_dias} dias` : "sem prazo"}</Badge><button type="button" aria-label="Tirar atribuição" onClick={() => tirar.mutate(a.id)} className="text-ink-soft hover:text-coral-600"><X className="h-3.5 w-3.5" /></button></li>)}</ul>
+      <div className="flex flex-wrap gap-1">{(["novato", "setor", "pessoa"] as const).map((x) => <button key={x} type="button" onClick={() => { setPara(x); setAlvo(""); }} className={cn("chip h-8 px-3 text-xs", para === x && "chip-on")}>{x === "novato" ? "Todo novato" : x === "setor" ? "Setor" : "Pessoa"}</button>)}</div>
+      {para === "setor" && <Select aria-label="Setor" value={alvo} onChange={(e) => setAlvo(e.target.value)}><option value="">Escolha o setor…</option>{SETORES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select>}
+      {para === "pessoa" && <Select aria-label="Pessoa" value={alvo} onChange={(e) => setAlvo(e.target.value)}><option value="">Escolha a pessoa…</option>{(q.data?.pessoas ?? []).map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</Select>}
+      <Field label="Prazo em dias" hint="Vazio = sem prazo"><Input type="number" min={1} max={365} value={prazo} onChange={(e) => setPrazo(e.target.value)} className="h-9" /></Field>
+      <Switch checked={obrigatorio} onChange={setObrigatorio} label="Obrigatório" description="Conta no andamento da equipe (em dia, atrasado, concluído)." />
+      <Button size="sm" loading={atribuir.isPending} disabled={para !== "novato" && !alvo} onClick={() => atribuir.mutate()}>Atribuir</Button>
     </Card>
   );
 }

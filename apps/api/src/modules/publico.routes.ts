@@ -157,8 +157,7 @@ app.post(`${p}/aulas/:id/concluir`, async (c) => {
   const r = await resolver(c);
   const b = await body(c, z.object({ feita: z.boolean() }));
   if (b.feita) await exigirAssistidos(r.cliente, quemDe(c, r), "aula", c.req.param("id"), (await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))).blocos as never);
-  await concluirAula(r.cliente.id, !!r.contrato, c.req.param("id"), b.feita);
-  return c.json({ ok: true });
+  return c.json({ ok: true, certificado: await concluirAula(r.cliente.id, !!r.contrato, c.req.param("id"), b.feita) });
 });
 /** Player medido: estado ao abrir (de onde continuar, até onde pode voltar) e batimentos com os trechos assistidos. */
 const blocosDe = async (c: Context, r: { cliente: Row; contrato: Row | null }, fonte: "tarefa" | "aula", id: string) => {

@@ -10,3 +10,4 @@ export * as crm from "./crm.ts";
 export * as video from "./video.ts";
 export * as jornada from "./jornada.ts";
 export * as plataforma from "./plataforma.ts";
+export * as trilhas from "./trilhas.ts";

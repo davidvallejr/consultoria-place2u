@@ -1,12 +1,14 @@
 /** O certificado em si (A4 deitado): usado na página pública e na prévia do editor da escola. */
 import { jornada as J } from "@place2u/domain";
 
-export interface DadosCertificado { cliente: string; empresa: string; consultoria: string; inicio: string; fim: string; consultor: string; itens: number; horas: string; modelo: J.ModeloCertificado; escola: { nome: string; logo_url: string | null } }
+/** consultoria (padrão) ou curso concluído (tipo "curso": curso, aulas e concluido_em no lugar de consultoria/início/fim) */
+export interface DadosCertificado { tipo?: "consultoria" | "curso"; cliente: string; empresa: string; consultoria: string; inicio: string; fim: string; consultor: string; itens: number; horas: string; curso?: string; aulas?: number; concluido_em?: string; modelo: J.ModeloCertificado; escola: { nome: string; logo_url: string | null } }
 const data = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 
 export function Certificado({ d, codigo }: { d: DadosCertificado; codigo: string }) {
   const m = d.modelo;
-  const texto = J.textoCertificado(m.texto, { CLIENTE: d.cliente, EMPRESA: d.empresa, CONSULTORIA: d.consultoria.toLowerCase(), INICIO: data(d.inicio), FIM: data(d.fim), CONSULTOR: d.consultor, ITENS: d.itens, HORAS: d.horas, CODIGO: codigo });
+  const texto = d.tipo === "curso" ? J.textoCertificado(m.texto, { CLIENTE: d.cliente, EMPRESA: d.empresa, CURSO: d.curso, AULAS: d.aulas, HORAS: d.horas, CODIGO: codigo })
+    : J.textoCertificado(m.texto, { CLIENTE: d.cliente, EMPRESA: d.empresa, CONSULTORIA: d.consultoria.toLowerCase(), INICIO: data(d.inicio), FIM: data(d.fim), CONSULTOR: d.consultor, ITENS: d.itens, HORAS: d.horas, CODIGO: codigo });
   return (
     <div className="certificado relative mx-auto aspect-[297/210] w-full max-w-[1000px] overflow-hidden bg-white text-[#151b2b] shadow-pop" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
       {m.fundo_url ? <img src={m.fundo_url} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <div className="absolute inset-[3%] border-[6px] border-double" style={{ borderColor: m.cor }} />}

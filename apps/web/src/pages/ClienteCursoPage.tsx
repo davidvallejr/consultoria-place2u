@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, CheckCircle2, ChevronRight, Circle } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, LoadError, Spinner } from "@/components/ui";
 import { MidiaView, type Midia } from "@/components/PlanoAcao";
@@ -11,7 +11,7 @@ import { BlocosView, type Bloco } from "@/components/TarefaPagina";
 import { cn } from "@/lib/cn";
 import { ClienteShell } from "@/components/ClienteShell";
 
-interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; concluida: boolean }[] }[] }
+interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; certificado?: string | null; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; concluida: boolean }[] }[] }
 interface AulaCliente { id: string; titulo: string; descricao: string | null; blocos: Bloco[]; passos: string[]; midias: Midia[]; concluida_em: string | null }
 
 export default function ClienteCursoPage() {
@@ -28,8 +28,8 @@ export default function ClienteCursoPage() {
   useEffect(() => { window.scrollTo({ top: 0 }); }, [aulaId]);
   const i = ordem.findIndex((a) => a.id === aulaId), proxima = ordem[i + 1];
   const concluir = useMutation({
-    mutationFn: (feita: boolean) => api.post(`${base}/aulas/${aulaId}/concluir`, { feita }),
-    onSuccess: (_r, feita) => { qc.invalidateQueries({ queryKey: ["cliente-curso", base, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", base, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", base] }); if (feita) { toast.success("Aula concluída! 🎉"); if (proxima) setSp({ aula: proxima.id }); } },
+    mutationFn: (feita: boolean) => api.post<{ certificado?: string | null }>(`${base}/aulas/${aulaId}/concluir`, { feita }),
+    onSuccess: (r, feita) => { if (feita && r?.certificado && !k?.certificado) toast.success("Curso concluído! Seu certificado está pronto."); qc.invalidateQueries({ queryKey: ["cliente-curso", base, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", base, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", base] }); if (feita) { toast.success("Aula concluída! 🎉"); if (proxima) setSp({ aula: proxima.id }); } },
     onError: (e) => toast.error((e as Error).message),
   });
   const a = aula.data, k = q.data;
@@ -45,6 +45,7 @@ export default function ClienteCursoPage() {
             <div className="card p-4">
               <p className="font-semibold">{k.titulo}</p>
               <div className="mt-2 flex items-center gap-2 text-xs text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div>
+              {k.certificado && <Link to={`/certificado/${k.certificado}`} target="_blank" className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-300 underline"><Award className="h-4 w-4" />Ver certificado</Link>}
             </div>
             <nav className="card max-h-[70vh] space-y-3 overflow-y-auto p-3">
               {k.modulos.map((m) => (

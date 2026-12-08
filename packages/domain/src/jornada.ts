@@ -34,7 +34,7 @@ export const MODELO_CERTIFICADO: ModeloCertificado = {
   texto: "Certificamos que {CLIENTE}, da empresa {EMPRESA}, concluiu a {CONSULTORIA} da Place2u de {INICIO} a {FIM}, acompanhada por {CONSULTOR}, cumprindo {ITENS} etapas do plano de entrega e {HORAS} de conteúdo assistido.",
   assinante: "David do Valle", cargo: "Place2u", fundo_url: null, assinatura_url: null, cor: "#ff6f21",
 };
-export const VARIAVEIS_CERTIFICADO = ["CLIENTE", "EMPRESA", "CONSULTORIA", "INICIO", "FIM", "CONSULTOR", "ITENS", "HORAS", "CODIGO"] as const;
+export const VARIAVEIS_CERTIFICADO = ["CLIENTE", "EMPRESA", "CONSULTORIA", "INICIO", "FIM", "CONSULTOR", "ITENS", "HORAS", "CODIGO", "CURSO", "AULAS"] as const;
 /** troca {VARIAVEL} pelo valor (as que não existem ficam como estão, para o editor perceber o erro) */
 export const textoCertificado = (modelo: string, vars: Partial<Record<(typeof VARIAVEIS_CERTIFICADO)[number], string | number>>) =>
   modelo.replace(/\{([A-Z_]+)\}/g, (m, k: string) => (vars[k as keyof typeof vars] != null ? String(vars[k as keyof typeof vars]) : m));

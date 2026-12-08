@@ -4,7 +4,7 @@
  * e o certificado da consultoria, congelado com hash e verificável pelo código.
  */
 import { randomBytes } from "node:crypto";
-import { contrato as C, faseDoContrato, jornada as J, todaySP, video as V, type Fase } from "@place2u/domain";
+import { contrato as C, faseDoContrato, jornada as J, todaySP, trilhas as T, video as V, type Fase } from "@place2u/domain";
 import { sql, tenantAtual } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import type { Quem } from "./video.service.ts";
@@ -54,7 +54,7 @@ export async function jornadaDoContrato(contratoId: string, quem: Quem | null = 
   const casa = tenantAtual().schema === "public";
   const etapas = J.ETAPAS.map((e) => ({ id: e.id, label: casa ? e.label : e.label.replace(/ · .*$/, "").replace(/ \(.*\)$/, ""), curto: e.curto, descricao: e.descricao, estado: J.estadoEtapa(e.id, atual),
     itens: itens.filter((i) => i.fase === e.id).sort((a, b) => Number(b.obrigatorio) - Number(a.obrigatorio) || a.ordem - b.ordem || a.titulo.localeCompare(b.titulo)) }));
-  const [cert] = await sql<Row[]>`SELECT codigo, emitido_em FROM certificados WHERE contrato_id = ${k.id}`;
+  const [cert] = await sql<Row[]>`SELECT codigo, emitido_em FROM certificados WHERE contrato_id = ${k.id} AND tipo = 'consultoria'`;
   return { contrato: { id: k.id, inicio: dia(k.inicio), fim: dia(k.fim), status: k.status, tipo: k.tipo, consultor: k.consultor }, fase_atual: atual, etapas, resumo,
     certificado: cert ? { codigo: cert.codigo, emitido_em: cert.emitido_em } : null, apto: J.aptoCertificado({ resumo, fim: dia(k.fim), status: k.status, hoje }) };
 }
@@ -96,8 +96,33 @@ export async function emitirCertificado(contratoId: string, por: { userId: strin
     itens: j.resumo.cumpridos, horas: J.horasTxt(Number(s ?? 0)), modelo: e.certificado, escola: { nome: e.nome, logo_url: e.logo_url } };
   const hash = C.sha256Hex(C.jsonCanonico({ codigo, ...dados }));
   await sql`INSERT INTO certificados ${sql({ codigo, contrato_id: contratoId, dados: sql.json(dados as never), hash, emitido_por: por.userId, motivo_excecao: j.apto.apto ? null : excecao })}
-    ON CONFLICT (contrato_id) DO UPDATE SET codigo = EXCLUDED.codigo, dados = EXCLUDED.dados, hash = EXCLUDED.hash, emitido_por = EXCLUDED.emitido_por, emitido_em = now(), motivo_excecao = EXCLUDED.motivo_excecao`;
+    ON CONFLICT (contrato_id) WHERE tipo = 'consultoria' DO UPDATE SET codigo = EXCLUDED.codigo, dados = EXCLUDED.dados, hash = EXCLUDED.hash, emitido_por = EXCLUDED.emitido_por, emitido_em = now(), motivo_excecao = EXCLUDED.motivo_excecao`;
   return { codigo };
+}
+/**
+ * Certificado do curso: sai quando a pessoa (equipe) ou o cliente conclui a última aula. Um por aluno e curso;
+ * já emitido, devolve o mesmo código. Mesmo modelo da escola, com o texto de curso ({CURSO}), e o mesmo hash.
+ */
+export async function emitirCertificadoCurso(cursoId: string, aluno: { usuario_id: string } | { cliente_id: string }): Promise<string | null> {
+  const equipe = "usuario_id" in aluno, col = equipe ? "usuario_id" : "cliente_id", id = equipe ? aluno.usuario_id : aluno.cliente_id;
+  const ja = async () => (await sql<Row[]>`SELECT codigo FROM certificados WHERE tipo = 'curso' AND curso_id = ${cursoId} AND ${sql(col)} = ${id}`)[0]?.codigo as string | undefined;
+  const existente = await ja();
+  if (existente) return existente;
+  const aulas = (await sql<Row[]>`SELECT a.id FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id WHERE m.curso_id = ${cursoId}`).map((a) => a.id as string);
+  const [{ n }] = await (equipe ? sql<{ n: number }[]>`SELECT count(*)::int AS n FROM curso_progresso_equipe WHERE usuario_id = ${id} AND aula_id = ANY(${aulas})`
+    : sql<{ n: number }[]>`SELECT count(*)::int AS n FROM curso_progresso WHERE cliente_id = ${id} AND aula_id = ANY(${aulas})`);
+  if (!aulas.length || n < aulas.length) return null;
+  const [k] = await sql<Row[]>`SELECT titulo FROM cursos WHERE id = ${cursoId}`;
+  const [p] = equipe ? await sql<Row[]>`SELECT nome, NULL AS empresa FROM usuarios WHERE id = ${id}` : await sql<Row[]>`SELECT nome, empresa FROM clientes WHERE id = ${id}`;
+  const [{ s }] = await (equipe ? sql<{ s: string | null }[]>`SELECT sum(assistido_s)::text AS s FROM video_views WHERE usuario_id = ${id} AND cliente_id IS NULL AND ref_id = ANY(${aulas})`
+    : sql<{ s: string | null }[]>`SELECT sum(assistido_s)::text AS s FROM video_views WHERE cliente_id = ${id} AND ref_id = ANY(${aulas})`);
+  const e = await escola();
+  const codigo = C.codigoVerificacao(randomBytes(12));
+  const dados = { tipo: "curso", cliente: p!.nome, empresa: p!.empresa || e.nome, curso: k!.titulo, aulas: aulas.length, horas: J.horasTxt(Number(s ?? 0)), concluido_em: todaySP(),
+    modelo: { ...e.certificado, texto: T.textoCertificadoCurso(aulas.length, Number(s ?? 0)) }, escola: { nome: e.nome, logo_url: e.logo_url } };
+  const hash = C.sha256Hex(C.jsonCanonico({ codigo, ...dados }));
+  await sql`INSERT INTO certificados ${sql({ codigo, tipo: "curso", curso_id: cursoId, [col]: id, dados: sql.json(dados as never), hash })} ON CONFLICT DO NOTHING`;
+  return (await ja()) ?? null;
 }
 /** página pública: o certificado congelado + a conferência do hash (adulteração no banco aparece como inválido) */
 export async function certificadoPublico(codigo: string) {

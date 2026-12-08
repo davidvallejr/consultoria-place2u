@@ -2,6 +2,7 @@
 import { clienteVeConteudo, podeVerCurso, progressoCurso } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { notFound } from "../lib/http.ts";
+import { emitirCertificadoCurso } from "./jornada.service.ts";
 
 type Row = Record<string, any>;
 async function aulasDe(cursoIds: string[]) {
@@ -26,7 +27,8 @@ export async function cursoDoCliente(clienteId: string, contratoAtivo: boolean, 
   const modulos = await sql<Row[]>`SELECT id, titulo FROM curso_modulos WHERE curso_id = ${k.id} ORDER BY ordem, titulo`;
   const aulas = await aulasDe([k.id]);
   const feitas = new Set((await sql<Row[]>`SELECT aula_id FROM curso_progresso WHERE cliente_id = ${clienteId} AND aula_id = ANY(${aulas.map((a) => a.id)})`).map((r) => r.aula_id as string));
-  return { id: k.id, titulo: k.titulo, descricao: k.descricao, capa_url: k.capa_url, progresso: progressoCurso(aulas.map((a) => a.id), feitas),
+  const [cert] = await sql<Row[]>`SELECT codigo FROM certificados WHERE tipo = 'curso' AND curso_id = ${k.id} AND cliente_id = ${clienteId}`;
+  return { id: k.id, titulo: k.titulo, descricao: k.descricao, capa_url: k.capa_url, progresso: progressoCurso(aulas.map((a) => a.id), feitas), certificado: (cert?.codigo as string) ?? null,
     modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id).map((a) => ({ id: a.id, titulo: a.titulo, tipo: a.tipo, concluida: feitas.has(a.id) })) })) };
 }
 /** Conteúdo da aula (só se o curso dela está liberado para o cliente). */
@@ -39,8 +41,10 @@ export async function aulaDoCliente(clienteId: string, contratoAtivo: boolean, a
   const blocos = ((a.blocos ?? []) as Row[]).map(({ transcricao, ...b }) => b);
   return { ...a, blocos, concluida_em: p?.concluida_em ?? null };
 }
-export async function concluirAula(clienteId: string, contratoAtivo: boolean, aulaId: string, feita: boolean) {
-  await aulaDoCliente(clienteId, contratoAtivo, aulaId);
-  if (feita) await sql`INSERT INTO curso_progresso (cliente_id, aula_id) VALUES (${clienteId}, ${aulaId}) ON CONFLICT DO NOTHING`;
-  else await sql`DELETE FROM curso_progresso WHERE cliente_id = ${clienteId} AND aula_id = ${aulaId}`;
+/** concluir a última aula emite o certificado do curso (devolve o código; desmarcar uma aula não o tira) */
+export async function concluirAula(clienteId: string, contratoAtivo: boolean, aulaId: string, feita: boolean): Promise<string | null> {
+  const a = await aulaDoCliente(clienteId, contratoAtivo, aulaId);
+  if (!feita) { await sql`DELETE FROM curso_progresso WHERE cliente_id = ${clienteId} AND aula_id = ${aulaId}`; return null; }
+  await sql`INSERT INTO curso_progresso (cliente_id, aula_id) VALUES (${clienteId}, ${aulaId}) ON CONFLICT DO NOTHING`;
+  return emitirCertificadoCurso((a as Row).curso_id, { cliente_id: clienteId });
 }
