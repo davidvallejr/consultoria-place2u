@@ -21,6 +21,8 @@ function sa() {
   return credenciais;
 }
 export const googleAtivo = () => !!sa();
+/** credencial trocada no painel de integrações: relê na próxima chamada */
+export const esquecerCredenciais = () => { credenciais = undefined; };
 
 /** cliente do Calendar agindo como `usuario` (delegação em todo o domínio) */
 function calendario(usuario: string): calendar_v3.Calendar | null {

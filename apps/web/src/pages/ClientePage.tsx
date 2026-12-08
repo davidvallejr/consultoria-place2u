@@ -2,6 +2,7 @@
  * Ficha do cliente ("ficha do aluno" do MFIT): contrato e cota do mês, plano de ação com progresso, reuniões com gravação,
  * diagnóstico e evolução por canal. Padrão PageHeader + Card do fork.
  */
+import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,7 +57,7 @@ export default function ClientePage() {
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
   const mkt = useMarketplace(); // diagnóstico por canal e canais só para marketplace
-  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "consumo", label: "Relatório: o que foi visto" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
+  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "consumo", label: "Relatório: o que foi visto" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "pagamentos", label: "Pagamentos (PlacePay)" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
   const enviarLicoes = useMutation({ mutationFn: (contratoId: string) => api.post<{ enviados: number }>(`/api/contratos/${contratoId}/enviar-licoes`, {}), onSuccess: (r) => toast.success(`${r.enviados} dever(es) de casa na fila do WhatsApp do cliente.`), onError: (e) => toast.error((e as Error).message) });
   const mover = useMutation({
     mutationFn: async ({ t, c }: { t: Tarefa; c: "a_fazer" | "fazendo" | "revisar" | "feito" }) => {
@@ -162,6 +163,7 @@ export default function ClientePage() {
           {ve("jornada") && ativo && me.data?.papel !== "marketing" && <JornadaEditor contratoId={ativo.id} linkCliente={cl.link} gestao={!!(me.data?.isAdmin || me.data?.papel === "head")} />}
           {ve("consumo") && ativo && me.data?.papel !== "marketing" && <RelatorioConsumo contratoId={ativo.id} />}
           {ve("videos") && me.data?.papel !== "marketing" && <VideosAssistidos clienteId={id} />}
+          {ve("pagamentos") && me.data?.papel !== "marketing" && <PagamentosDaFicha clienteId={id} />}
         </div>
         <div className="space-y-4">
           {ve("contratos") && <>
@@ -308,6 +310,17 @@ function AcessoCard({ clienteId, email, acesso, onMudou }: { clienteId: string; 
       <Dialog open={!!criado} onOpenChange={(v) => !v && setCriado(null)} size="sm" title="Acesso criado" description="A senha aparece só agora. Copie e mande para o cliente." footer={<><Button variant="outline" onClick={() => navigator.clipboard.writeText(msg).then(() => toast.success("Mensagem copiada."))}>Copiar mensagem</Button><Button onClick={() => setCriado(null)}>Fechar</Button></>}>
         {criado && <dl className="space-y-1 text-sm"><div><dt className="text-xs text-ink-muted">Entrar em</dt><dd className="font-mono">{criado.link}</dd></div><div><dt className="text-xs text-ink-muted">E-mail</dt><dd className="font-mono">{criado.email}</dd></div><div><dt className="text-xs text-ink-muted">Senha temporária</dt><dd className="font-mono text-lg font-bold tracking-wider">{criado.senha}</dd></div></dl>}
       </Dialog>
+    </Card>
+  );
+}
+
+/** Pagamentos do PlacePay deste cliente: o mesmo que ele vê no painel dele, com todas as parcelas. */
+function PagamentosDaFicha({ clienteId }: { clienteId: string }) {
+  const q = useQuery({ queryKey: ["pp-pagamentos-cliente", clienteId], queryFn: () => api.get<{ itens: PagamentoCliente[] }>(`/api/placepay/clientes/${clienteId}/pagamentos`), staleTime: 30_000 });
+  return (
+    <Card className="p-5">
+      <div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">Pagamentos</h2><Link to={`/placepay?aba=vender`} className="text-xs font-semibold text-brand-700 hover:underline">Nova cobrança</Link></div>
+      {!q.data ? <Spinner /> : <PagamentosCliente itens={q.data.itens} equipe />}
     </Card>
   );
 }

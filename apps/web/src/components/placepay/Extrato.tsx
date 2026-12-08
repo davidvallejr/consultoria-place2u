@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Bell, CalendarClock, Check, Copy, Lock, Plus, Search, Trash2, Unlock, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
 import { cn } from "@/lib/cn";
 import { Badge, Button, Field, Input, Select, Spinner, Switch } from "@/components/ui";
 import { brl } from "./Checkout";
@@ -123,33 +124,77 @@ function Tile({ rotulo, valor, sub, tom, onClick }: { rotulo: string; valor: num
 
 /* ═══════════════ Clientes: saldo e liberação dos encontros ═══════════════ */
 
-interface ClientePP { id: string; codigo: string; nome: string; produto: string; total_centavos: number; status: string; pago: number; aberto: number; vencido: number; proximo: string | null; encontros: number | null; inadimplente: boolean; aprovacao: string | null;
-  liberacao: { liberados: number; marcos: { encontro: number; necessario: number; pct: number; liberado: boolean; falta: number }[]; proximo: { encontro: number; falta: number } | null } | null; recebivel: { consultor: number; place2u: number } }
+type Liberacao = { liberados: number; marcos: { encontro: number; necessario: number; pct: number; liberado: boolean; falta: number }[]; proximo: { encontro: number; falta: number } | null };
+interface PedidoCarteira { id: string; codigo: string; token: string; produto: string; total_centavos: number; status: string; criado_em: string; pago: number; aberto: number; vencido: number; proximo: string | null; conta: boolean; encontros: number | null;
+  situacao: "aguardando_gestor" | "escolhendo_modalidade" | "sem_cobranca" | "quitado" | "em_atraso" | "em_dia" | "sem_pagamento"; liberacao: Liberacao | null; recebivel: { consultor: number; place2u: number } }
+interface ClienteCarteira { chave: string; cliente_id: string | null; link_painel: string | null; nome: string; contato: string; telefone: string | null; total_centavos: number; pago: number; aberto: number; vencido: number; proximo: string | null;
+  inadimplente: boolean; quitado: boolean; parados: number; recebivel: { consultor: number; place2u: number }; pedidos: PedidoCarteira[] }
+const SIT_PED: Record<PedidoCarteira["situacao"], [string, string]> = {
+  aguardando_gestor: ["esperando aprovação do gestor", "bg-amber-50 text-amber-800 ring-amber-200"], escolhendo_modalidade: ["cliente escolhendo a modalidade", "bg-amber-50 text-amber-800 ring-amber-200"],
+  sem_cobranca: ["sem cobrança gerada", "bg-canvas text-ink-muted ring-line"], quitado: ["quitado", "bg-emerald-50 text-emerald-800 ring-emerald-200"], em_atraso: ["em atraso", "bg-coral-50 text-coral-700 ring-coral-200"],
+  em_dia: ["em dia", "bg-emerald-50 text-emerald-800 ring-emerald-200"], sem_pagamento: ["nenhum pagamento ainda", "bg-canvas text-ink-muted ring-line"],
+};
 
+/** Carteira por cliente: um cartão por cliente com todos os pedidos dele, totais, encontros liberados e atalho para o painel. */
 export function ClientesCobranca() {
-  const q = useQuery({ queryKey: ["pp-clientes"], queryFn: () => api.get<{ itens: ClientePP[] }>("/api/placepay/clientes"), refetchInterval: 30_000 });
-  const [so, setSo] = useState<"todos" | "atraso">("todos");
+  const me = useMe().data;
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["pp-clientes"], queryFn: () => api.get<{ itens: ClienteCarteira[] }>("/api/placepay/clientes"), refetchInterval: 30_000 });
+  const [so, setSo] = useState<"todos" | "atraso" | "parados">("todos");
+  const [busca, setBusca] = useState("");
+  const cancelar = useMutation({ mutationFn: (id: string) => api.post(`/api/placepay/pedidos/${id}/cancelar`, {}), onSuccess: () => { toast.success("Pedido cancelado: as cobranças e a régua dele pararam."); qc.invalidateQueries({ queryKey: ["pp-clientes"] }); qc.invalidateQueries({ queryKey: ["pp-extrato"] }); }, onError: (e) => toast.error((e as Error).message) });
   if (!q.data) return <Spinner />;
-  const it = q.data.itens.filter((c) => so === "todos" || c.inadimplente);
+  const todos = q.data.itens, t = busca.trim().toLowerCase();
+  const it = todos.filter((c) => (so === "todos" || (so === "atraso" ? c.inadimplente : c.parados > 0 && c.pedidos.length > 1)) && (!t || `${c.nome} ${c.contato} ${c.telefone ?? ""}`.toLowerCase().includes(t)));
+  const podeCancelar = !!me && me.papel !== "closer";
   return (
     <div className="space-y-3">
-      <div className="flex gap-2"><Button size="sm" variant={so === "todos" ? "primary" : "outline"} onClick={() => setSo("todos")}>Todos</Button><Button size="sm" variant={so === "atraso" ? "primary" : "outline"} onClick={() => setSo("atraso")}>Em atraso ({q.data.itens.filter((c) => c.inadimplente).length})</Button></div>
-      <p className="text-xs text-ink-muted">Cada encontro libera quando o valor pago chega à fração dele no contrato. Em atraso, os próximos encontros ficam suspensos até regularizar — sem prorrogação automática.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant={so === "todos" ? "primary" : "outline"} onClick={() => setSo("todos")}>Todos ({todos.length})</Button>
+        <Button size="sm" variant={so === "atraso" ? "primary" : "outline"} onClick={() => setSo("atraso")}>Em atraso ({todos.filter((c) => c.inadimplente).length})</Button>
+        <Button size="sm" variant={so === "parados" ? "primary" : "outline"} onClick={() => setSo("parados")} title="Clientes com mais de um pedido e algum sem nenhum pagamento: provável duplicado ou teste">Pedidos parados ({todos.filter((c) => c.parados > 0 && c.pedidos.length > 1).length})</Button>
+        <div className="relative ml-auto w-full sm:w-64"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" /><Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente" className="pl-9" /></div>
+      </div>
+      <p className="text-xs text-ink-muted">Um cartão por cliente, com todos os pedidos dele. Cada encontro libera quando o valor pago chega à fração dele no contrato; em atraso, os próximos ficam suspensos até regularizar.</p>
+      {!it.length && <p className="card p-6 text-sm text-ink-muted">Nenhum cliente neste filtro.</p>}
       <div className="grid gap-3 lg:grid-cols-2">{it.map((c) => {
-        const pct = Math.min(100, Math.round((c.pago * 100) / c.total_centavos));
+        const pct = c.total_centavos ? Math.min(100, Math.round((c.pago * 100) / c.total_centavos)) : 0;
         return (
-          <div key={c.id} className={cn("card space-y-2 p-4", c.inadimplente && "ring-coral-200")}>
-            <div className="flex items-start justify-between gap-2"><div><p className="font-semibold">{c.nome}</p><p className="text-xs text-ink-muted">{c.produto} · {c.codigo}</p></div>{c.inadimplente ? <Badge tone="bg-coral-50 text-coral-700 ring-coral-200">em atraso {brl(c.vencido)}</Badge> : c.status === "pago" ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">quitado</Badge> : null}</div>
-            <div><div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div><p className="mt-1 text-xs text-ink-muted">{brl(c.pago)} de {brl(c.total_centavos)} ({pct}%) · em aberto {brl(c.aberto)}{c.proximo ? ` · próximo ${dBR(c.proximo)}` : ""}</p></div>
-            {c.liberacao && (
-              <div className="flex flex-wrap gap-1">{c.liberacao.marcos.map((m) => (
-                <span key={m.encontro} title={m.liberado ? "liberado" : `faltam ${brl(m.falta)}`} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", m.liberado ? (c.inadimplente ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-emerald-50 text-emerald-800 ring-emerald-200") : "bg-canvas text-ink-muted ring-line")}>
-                  {m.liberado ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}{m.encontro}º · {brl(m.necessario)}
-                </span>
-              ))}</div>
-            )}
-            {c.liberacao?.proximo && <p className="text-xs">Próximo encontro ({c.liberacao.proximo.encontro}º) libera com mais <b>{brl(c.liberacao.proximo.falta)}</b>{c.inadimplente ? " — e com o atraso regularizado" : ""}.</p>}
-            <p className="text-[11px] text-ink-muted">Recebível do consultor até agora: {brl(c.recebivel.consultor)} · Place2u {brl(c.recebivel.place2u)} (bruto, antes de taxas e impostos; cartão conforme liquidação)</p>
+          <div key={c.chave} className={cn("card space-y-3 p-4", c.inadimplente && "ring-1 ring-coral-200")}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0"><p className="truncate font-semibold">{c.nome}</p><p className="text-xs text-ink-muted">{c.contato !== c.nome ? `${c.contato} · ` : ""}{c.pedidos.length} pedido{c.pedidos.length > 1 ? "s" : ""}</p></div>
+              {c.inadimplente ? <Badge tone="bg-coral-50 text-coral-700 ring-coral-200">em atraso {brl(c.vencido)}</Badge> : c.quitado ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">quitado</Badge> : null}
+            </div>
+            <div><div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div>
+              <p className="mt-1 text-xs text-ink-muted"><b className="text-ink">{brl(c.pago)}</b> de {brl(c.total_centavos)} ({pct}%) · em aberto {brl(c.aberto)}{c.proximo ? ` · próximo ${dBR(c.proximo)}` : ""}</p></div>
+            <div className="flex flex-wrap gap-2">
+              {c.cliente_id && <a href={`/clientes/${c.cliente_id}`} className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs font-semibold hover:bg-canvas">Ficha do cliente</a>}
+              {c.link_painel && <><a href={c.link_painel} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-full border border-line px-3 text-xs font-semibold hover:bg-canvas">Painel do cliente</a>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(c.link_painel!).then(() => toast.success("Link do painel copiado."))} className="inline-flex h-8 items-center gap-1 rounded-full border border-line px-3 text-xs font-semibold hover:bg-canvas"><Copy className="h-3 w-3" />Link</button></>}
+              {!c.cliente_id && <span className="text-[11px] text-ink-muted">Sem cadastro em Clientes: o pagamento não aparece num painel de cliente.</span>}
+            </div>
+            <ul className="divide-y divide-line rounded-2xl border border-line">{c.pedidos.map((p) => {
+              const [rot, tom] = SIT_PED[p.situacao];
+              const parado = (p.situacao === "sem_pagamento" || p.situacao === "sem_cobranca") && c.pedidos.length > 1;
+              return (
+                <li key={p.id} className="space-y-1.5 px-3 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium">{p.produto} <span className="text-xs font-normal text-ink-muted">· {p.codigo} · {dBR(p.criado_em.slice(0, 10))}</span></p>
+                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", tom)}>{rot}</span>
+                  </div>
+                  <p className="text-xs text-ink-muted">{brl(p.pago)} de {brl(p.total_centavos)}{p.conta ? ` · em aberto ${brl(p.aberto)}` : ""}{p.proximo ? ` · próximo ${dBR(p.proximo)}` : ""}</p>
+                  {p.liberacao && <div className="flex flex-wrap gap-1">{p.liberacao.marcos.map((m) => (
+                    <span key={m.encontro} title={m.liberado ? "liberado" : `faltam ${brl(m.falta)}`} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", m.liberado ? (p.situacao === "em_atraso" ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-emerald-50 text-emerald-800 ring-emerald-200") : "bg-canvas text-ink-muted ring-line")}>
+                      {m.liberado ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}{m.encontro}º · {brl(m.necessario)}
+                    </span>))}</div>}
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => void navigator.clipboard.writeText(`${location.origin}/pp/${p.token}`).then(() => toast.success("Link de pagamento copiado."))}>Copiar link de pagamento</button>
+                    {parado && podeCancelar && <button type="button" className="font-semibold text-coral-700 hover:underline" disabled={cancelar.isPending} onClick={() => { if (confirm(`Cancelar o pedido ${p.codigo} (${brl(p.total_centavos)})? As cobranças em aberto e os lembretes dele param.`)) cancelar.mutate(p.id); }}>Cancelar (parado/duplicado)</button>}
+                  </div>
+                </li>
+              );
+            })}</ul>
+            <p className="text-[11px] text-ink-muted">Recebível do consultor até agora: {brl(c.recebivel.consultor)} · Place2u {brl(c.recebivel.place2u)} (bruto, antes de taxas e impostos)</p>
           </div>
         );
       })}</div>

@@ -20,7 +20,7 @@ import {
 import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
 import { contratoAssinado, contratoGerado, liberarAssinatura, pedirAjuste } from "./contrato-fluxo.service.ts";
 import { hashChave } from "./integracao.routes.ts";
-import { cancelarCobranca, clientesComCobranca, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
+import { cancelarCobranca, clientesComCobranca, pagamentosDoCliente, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
 
 type Row = Record<string, any>;
 export const placepayRoutes = new Hono();
@@ -241,6 +241,8 @@ placepayRoutes.get("/cobrancas", async (c) => {
   return c.json(await extrato({ situacao: q.situacao || null, de: d(q.de), ate: d(q.ate), q: q.q?.slice(0, 80) || null, pedido: q.pedido && /^[0-9a-f-]{36}$/.test(q.pedido) ? q.pedido : null, cliente: q.cliente?.slice(0, 80) || null, campo: q.campo === "pago_em" ? "pago_em" : "vencimento", criadoPor: soMeus(c.get("viewer")) }));
 });
 placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca(soMeus(c.get("viewer"))) }));
+/** Pagamentos de um cliente cadastrado (ficha do cliente na equipe). */
+placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => { naoCloser(c.get("viewer")); return c.json({ itens: await pagamentosDoCliente(c.req.param("clienteId")) }); });
 
 /* ───────── closers: acesso só ao gerador de cobranças (/cobrar) ───────── */
 placepayRoutes.get("/closers", admin, async (c) => c.json({ itens: await sql`SELECT u.id, u.nome, u.email, u.ativo, u.criado_em,

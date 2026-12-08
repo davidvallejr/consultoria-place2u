@@ -4,7 +4,7 @@
  * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
-import { Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Plug, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import { plataforma as P } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -50,6 +50,7 @@ export const GRUPOS: Grupo[] = [
 
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
+  { to: "/integracoes", label: "Integrações", icon: Plug, ve: admin, busca: "api crm whatsapp google agenda calendar meet drive meta facebook instagram calendly smtp email webhook chaves conectar" },
   { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número", modulo: "whatsapp" },
   { to: "/plano", label: "Seu plano", icon: Store, ve: (me) => me.isAdmin && !!me.modulos && !me.modulos.includes("*"), busca: "plano assinatura upgrade módulos limites mudar de plano" },
   { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), busca: "vender consultorias planos white label vallepay assinaturas" },

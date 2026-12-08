@@ -4,6 +4,8 @@ import { env } from "../env.ts";
 import { ehCasa, tenantAtual } from "../db.ts";
 
 let transporte: nodemailer.Transporter | null = null;
+/** SMTP trocado no painel de integrações */
+export const esquecerTransporte = () => { transporte = null; };
 export async function enviarEmail(para: string, assunto: string, texto: string) {
   if (!env.SMTP_URL) throw new Error("canal desligado: SMTP_URL não configurado");
   transporte ??= nodemailer.createTransport(env.SMTP_URL);

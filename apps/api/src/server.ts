@@ -22,6 +22,8 @@ import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { clienteRoutes, publicoRoutes } from "./modules/publico.routes.ts";
 import { processoRoutes } from "./modules/processo.routes.ts";
 import { iaRoutes } from "./modules/ia.routes.ts";
+import { integracoesRoutes, webhooksPublicRoutes } from "./modules/integracoes.routes.ts";
+import { aplicarCredenciais } from "./modules/integracoes.service.ts";
 import { googleOAuthPublicRoutes, googleOAuthRoutes } from "./modules/google-oauth.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
@@ -121,6 +123,7 @@ panel.route("/especialistas", carteiraRoutes);
 panel.route("/cliente", clienteRoutes); // área do cliente logado (papel cliente): só o próprio contrato
 panel.route("/contratos", processoRoutes); // processo de treinamento por fase e deveres de casa
 panel.route("/ia", iaRoutes);
+panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
 panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 
@@ -128,6 +131,7 @@ app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, ca
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
+app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
@@ -157,6 +161,7 @@ app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
 if (process.env.VITEST !== "true") {
   await migratePlataforma(); // extensões num schema comum + tabelas da plataforma (consultorias, planos, eventos)
   await migrate(); // Place2u (schema public)
+  await aplicarCredenciais().catch((e) => console.error("[integrações] credenciais do painel:", (e as Error).message)); // chaves salvas no painel valem por cima do ambiente
   await garantirPadrao(); // fluxos de automação padrão (editáveis em /automacoes)
   await garantirTreinosPadrao(); // biblioteca de treinos padrão da Place2u (editável em /treinos) — as outras consultorias nascem em branco
   for (const t of (await consultoriasEmUso()).slice(1)) await provisionar(t.slug).catch((e) => console.error(`[plataforma] ${t.slug}:`, (e as Error).message));

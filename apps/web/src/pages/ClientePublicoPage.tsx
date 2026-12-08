@@ -3,6 +3,7 @@
  * livre do seu especialista → confirma → recebe o convite do Google com Meet. Abaixo: próximas reuniões (remarcar até 24 h
  * antes), planos de ação aprovados e as tarefas dele.
  */
+import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { FASE_TXT, type Fase } from "@place2u/domain";
@@ -31,7 +32,8 @@ interface Dados {
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: Tarefa[];
   diagnosticos: Diag[]; progresso: number | null;
-  processo?: { fase: Fase; dia: number; proximo_passo: Tarefa | null };
+  processo?: { fase: Fase; dia: number; proximo_passo: Tarefa | null } | null;
+  pagamentos?: PagamentoCliente[];
 }
 
 export default function ClientePublicoPage() {
@@ -39,7 +41,7 @@ export default function ClientePublicoPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const mkt = useMarketplace();
-  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }]);
+  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   const q = useQuery({ queryKey: ["cliente-publico", token], queryFn: () => api.get<Dados>(base) });
@@ -66,7 +68,8 @@ export default function ClientePublicoPage() {
   });
   if (q.error) return <div className="page py-16"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
-  const d = q.data, k = d.contrato;
+  // defensivo: resposta antiga/parcial da API não derruba a tela
+  const d = { ...q.data, reunioes: q.data.reunioes ?? [], planos: q.data.planos ?? [], tarefas: q.data.tarefas ?? [], diagnosticos: q.data.diagnosticos ?? [], mes: q.data.mes ?? new Date().toISOString().slice(0, 7), usadas_no_mes: q.data.usadas_no_mes ?? 0 }, k = d.contrato;
   const restantes = k ? Math.max(0, k.reunioes_por_mes - d.usadas_no_mes) : 0;
   const mesNome = MESES_LONGOS[Number(d.mes.slice(5, 7)) - 1];
   const proximas = d.reunioes.filter((r) => r.status === "marcado" && r.fim >= new Date().toISOString()).sort((a, b) => a.inicio.localeCompare(b.inicio));
@@ -134,6 +137,14 @@ export default function ClientePublicoPage() {
                 <Button className="ml-auto" loading={marcar.isPending} onClick={() => marcar.mutate()}>{remarcando ? "Confirmar remarcação" : "Confirmar reunião"}</Button>
               </div>
             )}
+          </section>
+        )}
+
+        {ve("pagamentos") && !!d.pagamentos?.length && (
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Seus pagamentos</h2>
+            <p className="mb-6 mt-2 max-w-2xl text-ink-muted">Acompanhe as parcelas e pague a próxima por aqui. Cada encontro libera conforme o valor pago.</p>
+            <PagamentosCliente itens={d.pagamentos} />
           </section>
         )}
 

@@ -19,6 +19,7 @@ import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
+import { pagamentosDoCliente } from "./cobrancas.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 export const publicoRoutes = new Hono();
@@ -81,7 +82,11 @@ function registrar(app: Hono, p: string, resolver: Resolver) {
 
 app.get(p || "/", async (c) => {
   const { cliente, contrato: k } = await resolver(c);
-  if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa }, contrato: null });
+  // pagamentos do PlacePay: aparecem mesmo antes do contrato (quem acabou de comprar já acompanha as parcelas)
+  const pagamentos = await pagamentosDoCliente(cliente.id).catch(() => []);
+  // sem contrato ativo (acabou de comprar, encerrado, pausado): mesma forma de resposta, listas vazias — a tela nunca quebra
+  if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email }, contrato: null, pagamentos, mes: todaySP().slice(0, 7), usadas_no_mes: 0,
+    reunioes: [], planos: [], tarefas: [], diagnosticos: [], progresso: null, hoje: todaySP(), processo: null });
   const mes = todaySP().slice(0, 7);
   const [{ feitas }] = await sql<{ feitas: number }[]>`SELECT count(*)::int AS feitas FROM eventos WHERE contrato_id = ${k.id} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND status = 'realizado'`;
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
@@ -100,7 +105,7 @@ app.get(p || "/", async (c) => {
       produtos: k.produtos ?? [], reunioes: { ...reunioesDoContrato(k as never), feitas: feitas } },
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
-    planos, tarefas, hoje: todaySP(),
+    planos, tarefas, hoje: todaySP(), pagamentos,
     // onde o cliente está no processo e qual é o próximo dever de casa dele
     processo: { fase: faseDoContrato(String(k.inicio).slice(0, 10), todaySP()), dia: Math.max(1, Math.round((Date.parse(todaySP()) - Date.parse(String(k.inicio).slice(0, 10))) / 86400_000) + 1),
       proximo_passo: tarefas.find((t) => t.status === "aberta" && t.responsavel === "cliente") ?? null },

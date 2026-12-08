@@ -8,6 +8,7 @@
  */
 import { cobranca as C, placepay as PP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { enviarWhatsApp } from "./whatsapp.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
@@ -168,20 +169,82 @@ export async function extrato(f: FiltroExtrato) {
 }
 
 /** Clientes com cobrança: saldo, atraso e liberação dos encontros (por pedido). */
+const so = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+/**
+ * Carteira por CLIENTE (não por pedido): o mesmo cadastro, CPF/CNPJ ou WhatsApp = um cliente só, com todos os pedidos dentro.
+ * Pedido sem cobrança ainda (esperando o gestor aprovar ou o cliente escolher a modalidade) aparece, mas fora dos totais.
+ */
 export async function clientesComCobranca(criadoPor: string | null = null) {
   const cfg = await configPP();
   const hoje = todaySP();
-  const peds = await sql<Row[]>`SELECT p.id, p.codigo, p.nome, p.produto, p.total_centavos, p.status, p.encontros, p.consultor_pct, p.cliente_id, p.documento, p.telefone, p.criado_em, p.aprovacao->>'status' AS aprovacao,
+  const peds = await sql<Row[]>`SELECT p.id, p.codigo, p.token, p.nome, p.produto, p.total_centavos, p.status, p.encontros, p.consultor_pct, p.cliente_id, p.documento, p.telefone, p.criado_em, p.aprovacao->>'status' AS aprovacao, cl.id AS cliente_casado,
+      p.opcoes IS NOT NULL AND p.opcao_escolhida IS NULL AS escolhendo, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, cl.token_publico,
+      count(c.id) FILTER (WHERE c.status <> 'cancelado')::int AS n_cobrancas,
       coalesce(sum(c.pago_centavos) FILTER (WHERE c.status = 'pago'), 0)::int AS pago,
       coalesce(sum(c.centavos) FILTER (WHERE c.status IN ('pendente','em_analise')), 0)::int AS aberto,
       coalesce(sum(c.centavos) FILTER (WHERE c.status = 'pendente' AND c.vencimento < ${hoje}::date), 0)::int AS vencido,
       min(c.vencimento) FILTER (WHERE c.status IN ('pendente','em_analise'))::text AS proximo
-    FROM pp_pedidos p LEFT JOIN pp_cobrancas c ON c.pedido_id = p.id WHERE p.status <> 'cancelado' AND (${criadoPor}::uuid IS NULL OR p.criado_por = ${criadoPor}::uuid) GROUP BY p.id ORDER BY p.criado_em DESC LIMIT 500`;
+    FROM pp_pedidos p LEFT JOIN pp_cobrancas c ON c.pedido_id = p.id
+      -- pedido sem cadastro: casa com o cliente pelo WhatsApp (11 últimos dígitos)
+      LEFT JOIN clientes cl ON cl.id = coalesce(p.cliente_id, (SELECT x.id FROM clientes x WHERE length(regexp_replace(coalesce(p.telefone,''), '\D', '', 'g')) >= 10
+        AND right(regexp_replace(coalesce(x.telefone,''), '\D', '', 'g'), 11) = right(regexp_replace(p.telefone, '\D', '', 'g'), 11) LIMIT 1))
+    WHERE p.status <> 'cancelado' AND (${criadoPor}::uuid IS NULL OR p.criado_por = ${criadoPor}::uuid)
+    GROUP BY p.id, cl.id ORDER BY p.criado_em DESC LIMIT 1000`;
+  // 1ª passada: documento/WhatsApp de quem tem cadastro → o cadastro (assim o pedido avulso da mesma pessoa cai no mesmo cliente)
+  const doCadastro = new Map<string, string>();
+  for (const p of peds) p.cliente_id ??= p.cliente_casado;
+  for (const p of peds) if (p.cliente_id) { if (so(p.documento).length >= 11) doCadastro.set(`d${so(p.documento)}`, p.cliente_id); if (so(p.telefone).length >= 10) doCadastro.set(`t${so(p.telefone).slice(-11)}`, p.cliente_id); }
+  const chaveDe = (p: Row) => {
+    const d = so(p.documento), t = so(p.telefone).slice(-11);
+    return p.cliente_id ?? (d.length >= 11 && doCadastro.get(`d${d}`)) ?? (t.length >= 10 && doCadastro.get(`t${t}`)) ?? (d.length >= 11 ? `d${d}` : t.length >= 10 ? `t${t}` : `n${String(p.nome).trim().toLowerCase()}`);
+  };
+  const grupos = new Map<string, Row[]>();
+  for (const p of peds) { const k = chaveDe(p); grupos.set(k, [...(grupos.get(k) ?? []), p]); }
+  return [...grupos.entries()].map(([chave, ps]) => {
+    const pedidos = ps.map((p) => {
+      const pagoBruto = Math.min(p.pago, p.total_centavos); // juros do cartão não liberam encontro a mais
+      const situacao = p.aprovacao === "aguardando" ? "aguardando_gestor" : p.escolhendo ? "escolhendo_modalidade" : !p.n_cobrancas ? "sem_cobranca" : p.status === "pago" ? "quitado" : p.vencido > 0 ? "em_atraso" : p.pago > 0 ? "em_dia" : "sem_pagamento";
+      return { id: p.id, codigo: p.codigo, token: p.token, produto: p.produto, total_centavos: p.total_centavos, status: p.status, situacao, criado_em: p.criado_em, pago: p.pago, aberto: p.aberto, vencido: p.vencido, proximo: p.proximo,
+        conta: p.n_cobrancas > 0, encontros: p.encontros,
+        liberacao: p.encontros && p.n_cobrancas ? C.liberacaoEncontros({ totalCent: p.total_centavos, pagoCent: pagoBruto, encontros: p.encontros }) : null,
+        recebivel: C.recebivelConsultor(pagoBruto, Number(p.consultor_pct ?? cfg.tarifas.consultor_pct)) };
+    });
+    const contam = pedidos.filter((x) => x.conta);
+    const soma = (f: (x: (typeof pedidos)[number]) => number) => contam.reduce((t, x) => t + f(x), 0);
+    const cad = ps.find((p) => p.cliente_id);
+    const proximos = contam.map((x) => x.proximo).filter(Boolean).sort() as string[];
+    return {
+      chave, cliente_id: cad?.cliente_id ?? null, link_painel: cad?.token_publico ? `${urlBase()}/c/${cad.token_publico}` : null,
+      nome: cad?.cliente_empresa || cad?.cliente_nome || ps[0].nome, contato: ps[0].nome, telefone: ps.find((p) => p.telefone)?.telefone ?? null,
+      total_centavos: soma((x) => x.total_centavos), pago: soma((x) => x.pago), aberto: soma((x) => x.aberto), vencido: soma((x) => x.vencido), proximo: proximos[0] ?? null,
+      inadimplente: contam.some((x) => x.vencido > 0), quitado: contam.length > 0 && contam.every((x) => x.status === "pago"),
+      recebivel: { consultor: soma((x) => x.recebivel.consultor), place2u: soma((x) => x.recebivel.place2u) },
+      // pedidos abertos sem nenhum pagamento quando o cliente tem outro pedido: provável duplicado/teste (o painel sugere cancelar)
+      parados: pedidos.filter((x) => x.situacao === "sem_pagamento" || x.situacao === "sem_cobranca").length,
+      pedidos,
+    };
+  }).sort((a, b) => Number(b.inadimplente) - Number(a.inadimplente) || (a.proximo ?? "9").localeCompare(b.proximo ?? "9"));
+}
+
+/** Pagamentos de um cliente (painel do cliente e ficha do cliente na equipe). */
+export async function pagamentosDoCliente(clienteId: string) {
+  const hoje = todaySP();
+  const peds = await sql<Row[]>`SELECT p.id, p.codigo, p.token, p.produto, p.total_centavos, p.status, p.encontros, p.aprovacao->>'status' AS aprovacao, p.opcoes IS NOT NULL AND p.opcao_escolhida IS NULL AS escolhendo, p.contrato->>'status' AS contrato_status, p.contrato->>'link_assinatura' AS link_assinatura
+    FROM pp_pedidos p WHERE p.status <> 'cancelado' AND (p.cliente_id = ${clienteId} OR (p.cliente_id IS NULL AND length(regexp_replace(coalesce(p.telefone,''), '\D', '', 'g')) >= 10
+      AND right(regexp_replace(p.telefone, '\D', '', 'g'), 11) = (SELECT right(regexp_replace(coalesce(telefone,''), '\D', '', 'g'), 11) FROM clientes WHERE id = ${clienteId})))
+    ORDER BY p.criado_em DESC LIMIT 30`;
+  if (!peds.length) return [];
+  const cobs = await sql<Row[]>`SELECT pedido_id, n, tipo, centavos, pago_centavos, vencimento::text, status, descricao FROM pp_cobrancas WHERE pedido_id = ANY(${peds.map((p) => p.id)}) AND status <> 'cancelado' ORDER BY vencimento, n`;
   return peds.map((p) => {
-    const pagoBruto = Math.min(p.pago, p.total_centavos); // juros do cartão não liberam encontro a mais
-    return { ...p, cliente_chave: p.cliente_id ?? (p.documento || p.telefone || p.nome),
-      liberacao: p.encontros ? C.liberacaoEncontros({ totalCent: p.total_centavos, pagoCent: pagoBruto, encontros: p.encontros }) : null,
-      recebivel: C.recebivelConsultor(pagoBruto, Number(p.consultor_pct ?? cfg.tarifas.consultor_pct)), inadimplente: p.vencido > 0 };
+    const cs = cobs.filter((c) => c.pedido_id === p.id);
+    const pago = cs.filter((c) => c.status === "pago").reduce((t, c) => t + (c.pago_centavos ?? c.centavos), 0);
+    const abertas = cs.filter((c) => c.status === "pendente" || c.status === "em_analise");
+    return { id: p.id, codigo: p.codigo, produto: p.produto, total_centavos: p.total_centavos, status: p.status, link: linkPedido(p.token),
+      situacao: p.aprovacao === "aguardando" ? "preparando" : p.escolhendo ? "escolher" : p.status === "pago" ? "quitado" : abertas.some((c) => c.status === "pendente" && c.vencimento < hoje) ? "em_atraso" : "em_dia",
+      pago, aberto: abertas.reduce((t, c) => t + c.centavos, 0), proxima: abertas[0] ? { vencimento: abertas[0].vencimento, centavos: abertas[0].centavos, descricao: abertas[0].descricao } : null,
+      contrato: p.contrato_status === "aguardando_assinatura" ? { status: "assinar", link: p.link_assinatura } : p.contrato_status === "assinado" ? { status: "assinado", link: null } : null,
+      liberacao: p.encontros && cs.length ? C.liberacaoEncontros({ totalCent: p.total_centavos, pagoCent: Math.min(pago, p.total_centavos), encontros: p.encontros }) : null,
+      cobrancas: cs.map((c) => ({ n: c.n, vencimento: c.vencimento, centavos: c.centavos, status: c.status === "pendente" && c.vencimento < hoje ? "vencida" : c.status, descricao: c.descricao })) };
   });
 }
 

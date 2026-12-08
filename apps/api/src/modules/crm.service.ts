@@ -24,6 +24,7 @@ async function chamar(endpoint: string, corpo: unknown, chave?: string): Promise
 
 /** Funis e etapas do CRM (para mover o negócio ao encerrar). ponytail: cache de 5 min em memória, um processo só. */
 let etapasCache: { em: number; dados: unknown } | null = null;
+export const esquecerCache = () => { etapasCache = null; };
 export async function etapasCRM() {
   if (etapasCache && Date.now() - etapasCache.em < 5 * 60_000) return etapasCache.dados;
   const r = await chamar("/functions/v1/sdr-ai-list-stages", {});
