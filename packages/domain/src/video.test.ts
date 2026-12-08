@@ -28,6 +28,15 @@ describe("vídeo medido", () => {
     expect(fonteDoVideo("https://www.loom.com/share/abc")).toBeNull();
     expect(videosDosBlocos([{ id: "b1", tipo: "texto" }, { id: "b2", tipo: "link", url: "https://youtu.be/abcdef123", legenda: "XPTO 14 Amazon" }]).map((v) => v.bloco_id)).toEqual(["b2"]);
   });
+  it("áudio é medido como vídeo; arquivo para baixar não", () => {
+    expect(fonteDoVideo("/files/cursos/a.m4a", "audio")).toEqual({ tipo: "arquivo", url: "/files/cursos/a.m4a", audio: true });
+    expect(fonteDoVideo("https://x.com/podcast.mp3?v=1", "link")).toEqual({ tipo: "arquivo", url: "https://x.com/podcast.mp3?v=1", audio: true });
+    expect(fonteDoVideo("/files/tarefas/x.mp4", "video")).not.toHaveProperty("audio");
+    expect(fonteDoVideo("/files/tarefas/modelo.pdf", "arquivo")).toBeNull();
+    expect(fonteDoVideo("/files/tarefas/a.mp3", "arquivo")).toBeNull();
+    const vs = videosDosBlocos([{ id: "a", tipo: "audio", url: "/files/t/a.mp3" }, { id: "f", tipo: "arquivo", url: "/files/t/m.xlsx", legenda: "Planilha" }, { id: "v", tipo: "video", url: "/files/t/v.mp4", legenda: "Aula" }]);
+    expect(vs).toEqual([{ bloco_id: "a", url: "/files/t/a.mp3", titulo: "áudio" }, { bloco_id: "v", url: "/files/t/v.mp4", titulo: "Aula" }]);
+  });
 });
 
 import { AUTOMACOES_PADRAO, preencher } from "./automacoes.ts";

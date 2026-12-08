@@ -36,10 +36,12 @@ export const percentual = (assistido: number, duracao: number) => (duracao > 0 ?
 export const podeConcluir = (assistido: number, duracao: number) => duracao > 0 && assistido >= PCT_CONCLUIR * duracao;
 export const mmss = (s: number) => { const t = Math.max(0, Math.round(s)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60; return `${h ? `${h}:${String(m).padStart(2, "0")}` : m}:${String(x).padStart(2, "0")}`; };
 
-export type FonteVideo = { tipo: "arquivo"; url: string } | { tipo: "youtube"; id: string } | { tipo: "vimeo"; id: string };
-/** O que dá para medir: arquivo enviado à plataforma, YouTube e Vimeo. Loom, Drive, Panda e Bunny abrem sem medição. */
+export type FonteVideo = { tipo: "arquivo"; url: string; audio?: true } | { tipo: "youtube"; id: string } | { tipo: "vimeo"; id: string };
+export const AUDIO_EXT = /\.(mp3|m4a|ogg|oga|wav|aac)(\?|$)/i;
+/** O que dá para medir: arquivo enviado à plataforma (vídeo ou áudio), YouTube e Vimeo. Loom, Drive, Panda e Bunny abrem sem medição. */
 export function fonteDoVideo(url: string | null | undefined, tipoBloco?: string): FonteVideo | null {
-  if (!url) return null;
+  if (!url || tipoBloco === "arquivo" || tipoBloco === "imagem") return null;
+  if (tipoBloco === "audio" || AUDIO_EXT.test(url)) return /^(\/files\/|https?:\/\/)/.test(url) ? { tipo: "arquivo", url, audio: true } : null;
   const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/))([\w-]{6,})/);
   if (yt) return { tipo: "youtube", id: yt[1]! };
   const vm = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
@@ -47,7 +49,8 @@ export function fonteDoVideo(url: string | null | undefined, tipoBloco?: string)
   if (/^\/files\//.test(url) || (tipoBloco === "video" && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url))) return { tipo: "arquivo", url };
   return null;
 }
-/** vídeos medidos de uma página em blocos (tarefa ou aula) */
+export const MEDIDOS = ["video", "audio", "link"];
+/** vídeos e áudios medidos de uma página em blocos (tarefa ou aula) */
 export function videosDosBlocos(blocos: { id: string; tipo: string; url?: string | null; legenda?: string | null }[] | null | undefined) {
-  return (blocos ?? []).filter((b) => (b.tipo === "video" || b.tipo === "link") && fonteDoVideo(b.url, b.tipo)).map((b) => ({ bloco_id: b.id, url: b.url!, titulo: b.legenda || "vídeo" }));
+  return (blocos ?? []).filter((b) => MEDIDOS.includes(b.tipo) && fonteDoVideo(b.url, b.tipo)).map((b) => ({ bloco_id: b.id, url: b.url!, titulo: b.legenda || (b.tipo === "audio" ? "áudio" : "vídeo") }));
 }

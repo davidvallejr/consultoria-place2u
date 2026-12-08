@@ -1,13 +1,13 @@
 /**
  * Página da tarefa estilo Notion: título, propriedades, objetivo/estratégia, passo a passo em blocos (texto, título, passo
- * numerado, imagem, vídeo, link, aviso), checklist e a trilha de provas (orientado, enviado, visto, marcado, revisado).
+ * numerado, imagem, vídeo, áudio, arquivo para baixar, link, aviso), checklist e a trilha de provas (orientado, enviado, visto, marcado, revisado).
  * A mesma página abre na lateral (TarefaDialog), em tela cheia (/tarefas/:id) e, só leitura, para o cliente.
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, Captions, Wand2, CheckCircle2, Film, Heading2, Image as ImageIcon, Link2, ListOrdered, Maximize2, Pilcrow, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, Captions, Wand2, CheckCircle2, Download, File as FileIcon, FileArchive, FileSpreadsheet, FileText, Film, Headphones, Paperclip, Heading2, Image as ImageIcon, Link2, ListOrdered, Maximize2, Pilcrow, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { temas as T } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
@@ -17,7 +17,8 @@ import { PlayerMedido, type Medir } from "@/components/PlayerMedido";
 import { video } from "@place2u/domain";
 import { Checklist, MidiaView, RESP_TXT, embedDe, type Passo, type Resp, type Tarefa } from "@/components/PlanoAcao";
 
-export type TipoBloco = "texto" | "titulo" | "passo" | "imagem" | "video" | "link" | "aviso";
+export type TipoBloco = "texto" | "titulo" | "passo" | "imagem" | "video" | "audio" | "arquivo" | "link" | "aviso";
+export type Subida = { tipo: "imagem" | "video" | "audio" | "arquivo"; url: string; nome?: string };
 export interface Bloco { id: string; tipo: TipoBloco; texto?: string; url?: string; legenda?: string | null; capa?: string | null; transcricao?: string | null }
 export type Andamento = "a_fazer" | "fazendo" | "revisar";
 export const ANDAMENTO_TXT: Record<Andamento, string> = { a_fazer: "A fazer", fazendo: "Fazendo", revisar: "Revisar" };
@@ -42,7 +43,9 @@ export function BlocosView({ blocos, medir }: { blocos: Bloco[]; medir?: Medir }
         if (b.tipo === "texto") return <p key={b.id} className="whitespace-pre-wrap text-sm leading-relaxed">{b.texto}</p>;
         if (b.tipo === "aviso") return <p key={b.id} className="flex gap-2 rounded-2xl border border-amber-900 bg-amber-950/50 px-3 py-2 text-sm text-amber-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span className="whitespace-pre-wrap">{b.texto}</span></p>;
         if (b.tipo === "passo") { n++; return <div key={b.id} className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{n}</span><p className="flex-1 whitespace-pre-wrap pt-1 text-sm leading-relaxed">{b.texto}</p></div>; }
-        if (b.url && medir && (b.tipo === "video" || b.tipo === "link") && video.fonteDoVideo(b.url, b.tipo)) return <PlayerMedido key={b.id} bloco={{ ...b, url: b.url }} medir={medir} />;
+        if (b.tipo === "arquivo") return b.url ? <ArquivoView key={b.id} url={b.url} nome={b.legenda} /> : null;
+        if (b.url && medir && video.MEDIDOS.includes(b.tipo) && video.fonteDoVideo(b.url, b.tipo)) return <PlayerMedido key={b.id} bloco={{ ...b, url: b.url }} medir={medir} />;
+        if (b.tipo === "audio") return b.url ? <AudioView key={b.id} url={b.url} legenda={b.legenda} /> : null;
         if (b.url) return <MidiaView key={b.id} m={{ tipo: b.tipo === "imagem" ? "imagem" : b.tipo === "video" ? "video" : "link", url: b.url, legenda: b.legenda ?? null, capa: b.capa ?? null }} />;
         return null;
       })}
@@ -50,31 +53,51 @@ export function BlocosView({ blocos, medir }: { blocos: Bloco[]; medir?: Medir }
   );
 }
 
+/** Áudio sem medição (equipe e prévia do editor): player nativo. */
+function AudioView({ url, legenda }: { url: string; legenda?: string | null }) {
+  return <div className="rounded-xl border border-line bg-surface px-3 py-2">{legenda && <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold"><Headphones className="h-3.5 w-3.5" />{legenda}</p>}<audio src={url} controls preload="metadata" className="w-full" /></div>;
+}
+
+/** Arquivo para baixar: nome, ícone do tipo e "Baixar" (o download sai com o nome original). */
+export function ArquivoView({ url, nome }: { url: string; nome?: string | null }) {
+  const ext = (url.match(/\.(\w{1,5})(\?|$)/)?.[1] ?? "").toLowerCase();
+  const Icone = ext === "pdf" || ext === "docx" ? FileText : ext === "xlsx" || ext === "csv" ? FileSpreadsheet : ext === "zip" ? FileArchive : FileIcon;
+  const titulo = nome?.trim() || `arquivo.${ext}`;
+  const baixar = ext && !titulo.toLowerCase().endsWith(`.${ext}`) ? `${titulo}.${ext}` : titulo;
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-800"><Icone className="h-5 w-5" /></span>
+      <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{titulo}</p><p className="text-[11px] uppercase text-ink-soft">{ext || "arquivo"}</p></div>
+      <a href={url} download={baixar} className="inline-flex items-center gap-1 rounded-full bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800"><Download className="h-3.5 w-3.5" />Baixar</a>
+    </div>
+  );
+}
+
+const ACEITA: Record<"imagem" | "video" | "audio" | "arquivo", string> = { imagem: "image/*", video: "video/*", audio: ".mp3,.m4a,.ogg,.oga,.wav,.aac", arquivo: ".pdf,.xlsx,.docx,.csv,.zip" };
 const ADD: { tipo: TipoBloco; t: string; icon: typeof Pilcrow }[] = [
   { tipo: "texto", t: "Texto", icon: Pilcrow }, { tipo: "titulo", t: "Título", icon: Heading2 }, { tipo: "passo", t: "Passo", icon: ListOrdered },
-  { tipo: "imagem", t: "Imagem", icon: ImageIcon }, { tipo: "video", t: "Vídeo", icon: Film }, { tipo: "link", t: "Link / YouTube", icon: Link2 }, { tipo: "aviso", t: "Aviso", icon: AlertTriangle },
+  { tipo: "imagem", t: "Imagem", icon: ImageIcon }, { tipo: "video", t: "Vídeo", icon: Film }, { tipo: "audio", t: "Áudio", icon: Headphones }, { tipo: "arquivo", t: "Arquivo", icon: Paperclip }, { tipo: "link", t: "Link / YouTube", icon: Link2 }, { tipo: "aviso", t: "Aviso", icon: AlertTriangle },
 ];
 
 /** Editor de blocos: "+" adiciona, ↑↓ reordena, ✕ apaga; texto salva ao sair do campo, o resto na hora. */
-export function BlocosEditor({ blocos, onSalvar, subir, chave, onChecklist, titulo }: { blocos: Bloco[]; onSalvar: (b: Bloco[]) => void; subir: (f: File) => Promise<{ tipo: "imagem" | "video"; url: string }>; chave: string; /** itens gerados da transcrição entram no checklist */ onChecklist?: (itens: string[]) => void; titulo?: string }) {
+export function BlocosEditor({ blocos, onSalvar, subir, chave, onChecklist, titulo }: { blocos: Bloco[]; onSalvar: (b: Bloco[]) => void; subir: (f: File) => Promise<Subida>; chave: string; /** itens gerados da transcrição entram no checklist */ onChecklist?: (itens: string[]) => void; titulo?: string }) {
   const [bs, setBs] = useState<Bloco[]>(blocos ?? []);
   const [enviando, setEnviando] = useState(false);
   const [novo, setNovo] = useState<string | null>(null); // bloco recém-criado recebe o cursor
   const arquivo = useRef<HTMLInputElement>(null);
-  const alvoArquivo = useRef<"imagem" | "video">("imagem");
   useEffect(() => { setBs(blocos ?? []); }, [chave]); // eslint-disable-line react-hooks/exhaustive-deps
   const salvar = (novo: Bloco[]) => { setBs(novo); onSalvar(novo); };
   const mudar = (id: string, p: Partial<Bloco>) => setBs((x) => x.map((b) => (b.id === id ? { ...b, ...p } : b)));
   const mover = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= bs.length) return; const n = [...bs]; [n[i], n[j]] = [n[j], n[i]]; salvar(n); };
   const adicionar = (tipo: TipoBloco) => {
-    if (tipo === "imagem" || tipo === "video") { alvoArquivo.current = tipo; arquivo.current?.click(); return; }
+    if (tipo in ACEITA && arquivo.current) { arquivo.current.accept = ACEITA[tipo as keyof typeof ACEITA]; arquivo.current.click(); return; }
     const id = novoId(); setNovo(id);
     salvar([...bs, { id, tipo, texto: "", ...(tipo === "link" ? { url: "", legenda: "" } : {}) }]);
   };
   const aoEscolher = async (f: File | undefined) => {
     if (!f) return;
     setEnviando(true);
-    try { const r = await subir(f); salvar([...bs, { id: novoId(), tipo: r.tipo, url: r.url, legenda: "" }]); }
+    try { const r = await subir(f); salvar([...bs, { id: novoId(), tipo: r.tipo, url: r.url, legenda: r.tipo === "arquivo" ? (r.nome ?? "") : "" }]); }
     catch (e) { toast.error((e as Error).message); } finally { setEnviando(false); }
   };
   let n = 0;
@@ -100,6 +123,7 @@ export function BlocosEditor({ blocos, onSalvar, subir, chave, onChecklist, titu
               )}
               {(b.tipo === "imagem" || b.tipo === "video") && b.url && <div className="space-y-1"><MidiaView m={{ tipo: b.tipo, url: b.url, legenda: null, capa: b.capa ?? null }} /><Input value={b.legenda ?? ""} onChange={(e) => mudar(b.id, { legenda: e.target.value })} onBlur={() => onSalvar(bs)} placeholder={b.tipo === "video" ? "Título do vídeo (do que se trata)" : "Legenda (opcional)"} className="h-8 text-xs" />
                 {b.tipo === "video" && <VideoExtras b={b} titulo={titulo} subir={subir} mudar={(p) => { const n = bs.map((x) => (x.id === b.id ? { ...x, ...p } : x)); salvar(n); }} inserirPassos={(passos) => { const i = bs.findIndex((x) => x.id === b.id); salvar([...bs.slice(0, i + 1), ...passos.map((texto) => ({ id: novoId(), tipo: "passo" as const, texto })), ...bs.slice(i + 1)]); }} onChecklist={onChecklist} />}</div>}
+              {(b.tipo === "audio" || b.tipo === "arquivo") && b.url && <div className="space-y-1">{b.tipo === "audio" ? <AudioView url={b.url} /> : <ArquivoView url={b.url} nome={b.legenda} />}<Input value={b.legenda ?? ""} onChange={(e) => mudar(b.id, { legenda: e.target.value })} onBlur={() => onSalvar(bs)} placeholder={b.tipo === "audio" ? "Título do áudio (do que se trata)" : "Nome do arquivo"} className="h-8 text-xs" /></div>}
               {b.tipo === "link" && (
                 <div className="space-y-1">
                   <div className="flex gap-2"><Input autoFocus={b.id === novo} value={b.url ?? ""} onChange={(e) => mudar(b.id, { url: e.target.value })} onBlur={() => onSalvar(bs)} placeholder="https://youtube.com/… · Loom · Drive · artigo" className="h-9 text-xs" /><Input value={b.legenda ?? ""} onChange={(e) => mudar(b.id, { legenda: e.target.value })} onBlur={() => onSalvar(bs)} placeholder="Legenda" className="h-9 w-36 text-xs" /></div>
@@ -116,14 +140,14 @@ export function BlocosEditor({ blocos, onSalvar, subir, chave, onChecklist, titu
         <Plus className="h-4 w-4 text-ink-soft" />
         {ADD.map((a) => <button key={a.tipo} type="button" disabled={enviando} onClick={() => adicionar(a.tipo)} className="inline-flex items-center gap-1 rounded-full bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-muted hover:bg-brand-50 hover:text-brand-800 disabled:opacity-50"><a.icon className="h-3.5 w-3.5" />{a.t}</button>)}
         {enviando && <span className="flex items-center gap-1 text-xs text-ink-muted"><Upload className="h-3.5 w-3.5 animate-pulse" />enviando…</span>}
-        <input ref={arquivo} type="file" className="hidden" accept="image/*,video/*" onChange={(e) => { void aoEscolher(e.target.files?.[0]); e.target.value = ""; }} />
+        <input ref={arquivo} type="file" className="hidden" onChange={(e) => { void aoEscolher(e.target.files?.[0]); e.target.value = ""; }} />
       </div>
     </div>
   );
 }
 
 /** Abaixo do vídeo: capa (imagem) e "Transcrição e passo a passo" — transcreve (vídeo da plataforma) ou cola, e gera passos + checklist. */
-function VideoExtras({ b, titulo, subir, mudar, inserirPassos, onChecklist }: { b: Bloco; titulo?: string; subir: (f: File) => Promise<{ tipo: "imagem" | "video"; url: string }>; mudar: (p: Partial<Bloco>) => void; inserirPassos: (passos: string[]) => void; onChecklist?: (itens: string[]) => void }) {
+function VideoExtras({ b, titulo, subir, mudar, inserirPassos, onChecklist }: { b: Bloco; titulo?: string; subir: (f: File) => Promise<Subida>; mudar: (p: Partial<Bloco>) => void; inserirPassos: (passos: string[]) => void; onChecklist?: (itens: string[]) => void }) {
   const [texto, setTexto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<null | "capa" | "transcrever" | "passos">(null);
   const capa = useRef<HTMLInputElement>(null);
@@ -191,7 +215,7 @@ export function TarefaEditor({ tarefaId, podeEditar, telaCheia }: { tarefaId: st
   const geral = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/tarefas/${tarefaId}`, b), onSuccess: inval, onError: erro });
   const apagarMidia = useMutation({ mutationFn: (mid: string) => api.del(`/api/tarefas/${tarefaId}/midias/${mid}`), onSuccess: inval, onError: erro });
   const salvarTreino = useMutation({ mutationFn: () => api.post(`/api/tarefas/${tarefaId}/salvar-como-treino`), onSuccess: () => { toast.success("Salvo na biblioteca de treinos."); qc.invalidateQueries({ queryKey: ["treinos"] }); }, onError: erro });
-  const subir = (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<{ tipo: "imagem" | "video"; url: string }>(`/api/tarefas/${tarefaId}/arquivo`, fd); };
+  const subir = (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<Subida>(`/api/tarefas/${tarefaId}/arquivo`, fd); };
   if (q.error) return <p className="text-sm text-coral-700">{(q.error as Error).message}</p>;
   if (!t) return <Spinner />;
   const setPassos = (passos: Passo[]) => mfit.mutate({ passos });

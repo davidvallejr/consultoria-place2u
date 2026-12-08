@@ -5,7 +5,7 @@ import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { compress } from "hono/compress";
 import { readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { extname, join, relative } from "node:path";
 import { env, isProd } from "./env.ts";
 import { comTenant, ehCasa, fecharPools, sql, tenantAtual } from "./db.ts";
 import { migrate, migratePlataforma } from "./migrate.ts";
@@ -130,7 +130,9 @@ app.route("/api", panel);
 
 // arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>
 const arquivos = serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, prefixoArquivos()) });
-for (const pasta of ["treinos", "escola", "cursos", "tarefas"]) app.use(`/files/${pasta}/*`, arquivos); // abrem sem login (nome aleatório)
+// o serveStatic não conhece estes tipos (sairiam como octet-stream): áudio e planilha/documento dos blocos
+const MIME_EXTRA: Record<string, string> = { ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".wav": "audio/wav", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+for (const pasta of ["treinos", "escola", "cursos", "tarefas"]) app.use(`/files/${pasta}/*`, async (c, next) => { await next(); const t = MIME_EXTRA[extname(c.req.path).toLowerCase()]; if (t && c.res.status < 300) c.res.headers.set("Content-Type", t); }, arquivos); // abrem sem login (nome aleatório)
 app.use("/files/gravacoes/*", requireAuth, arquivos); // gravações: só quem está logado
 
 // ── Front (produção): arquivos estáticos + fallback do SPA
