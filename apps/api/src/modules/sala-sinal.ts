@@ -9,6 +9,10 @@
  *   {t:"placepay-status", token, status, msg} a todos (pago, "já paguei"). Quem entra depois recebe o checkout aberto.
  *  Chat e entregáveis: {t:"chat", texto} → {t:"chat", msg} a todos · {t:"check-add", texto} | {t:"check-feito", id} | {t:"check-del", id}
  *   → {t:"checklist", itens} a todos. Quem entra recebe {t:"sala-estado", chat, checklist}. Guardados em memória por sala.
+ *  Queda e volta (reunião longa sem cair): o navegador manda ?pid= (fixo por aba/sala) e, depois de reconectar, ?retomada=1.
+ *   Quem cai fica 60 s "segurando o lugar" antes do {t:"saiu"}; se voltar nesse tempo os outros nem percebem (a mídia é P2P e
+ *   continua). Sinal de vida {t:"hb"} a cada 20 s nos dois sentidos — o proxy (90 s) e o Cloudflare (100 s) não derrubam o
+ *   socket ocioso. ping/pong do protocolo derruba o socket morto (3 faltas). Quem recarrega a página volta com o mesmo pid.
  *  ponytail: malha P2P serve bem até ~4 pessoas (reunião de cliente). Sala grande/gravação de vídeo composto = LiveKit.
  */
 import type { Server as HttpServer } from "node:http";
@@ -16,7 +20,10 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { sql } from "../db.ts";
 import { loadViewer, COOKIE } from "../lib/auth.ts";
 
-interface Par { id: string; nome: string; equipe: boolean; consente: boolean; ws: WebSocket }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; ws: WebSocket; adeus?: ReturnType<typeof setTimeout> | null; vivo?: number }
+const ESPERA_VOLTA_MS = 60_000;
+/** salas com gente agora (para não publicar versão nova no meio de uma reunião) */
+export const salasAtivas = () => [...salas.entries()].map(([codigo, s]) => ({ codigo, pessoas: s.size }));
 const info = (p: Par) => ({ id: p.id, nome: p.nome, equipe: p.equipe, consente: p.consente });
 const salas = new Map<string, Map<string, Par>>();
 const envia = (ws: WebSocket, m: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
@@ -47,6 +54,15 @@ export const convidadosNaSala = (codigo: string) => [...(salas.get(codigo)?.valu
 
 export function ligarSinalizacao(server: HttpServer) {
   const wss = new WebSocketServer({ noServer: true });
+  // sinal de vida: mantém o socket ocupado para o proxy/Cloudflare e derruba o que morreu (sem resposta há 70 s)
+  setInterval(() => {
+    for (const sala of salas.values()) for (const p of sala.values()) {
+      if (p.ws.readyState !== p.ws.OPEN) continue;
+      if (p.vivo && Date.now() - p.vivo > 70_000) { try { p.ws.terminate(); } catch { /* fechado */ } continue; }
+      try { p.ws.ping(); } catch { /* fechado */ }
+      envia(p.ws, { t: "hb" });
+    }
+  }, 20_000).unref();
   server.on("upgrade", async (req, socket, head) => {
     const url = new URL(req.url ?? "/", "http://x");
     const m = /^\/api\/public\/sala\/([A-Za-z0-9]+)\/sinal$/.exec(url.pathname);
@@ -59,10 +75,22 @@ export function ligarSinalizacao(server: HttpServer) {
     const nome = (v?.nome ?? url.searchParams.get("nome") ?? "Convidado").slice(0, 80);
     wss.handleUpgrade(req, socket, head, (ws) => {
       const sala = salas.get(codigo) ?? new Map<string, Par>(); salas.set(codigo, sala);
-      const eu: Par = { id: Math.random().toString(36).slice(2, 10), nome, equipe: !!v, consente: url.searchParams.get("consente") === "1", ws };
-      envia(ws, { t: "bem-vindo", eu: info(eu), pares: [...sala.values()].map(info) });
-      for (const p of sala.values()) envia(p.ws, { t: "entrou", par: info(eu) });
-      sala.set(eu.id, eu);
+      const pid = /^[a-z0-9]{6,24}$/.test(url.searchParams.get("pid") ?? "") ? url.searchParams.get("pid")! : Math.random().toString(36).slice(2, 10);
+      const antigo = sala.get(pid);
+      let eu: Par;
+      if (antigo) { // voltou (rede caiu, trocou de wifi/4G, recarregou): assume o lugar sem avisar "saiu"/"entrou"
+        if (antigo.adeus) clearTimeout(antigo.adeus);
+        const velho = antigo.ws; antigo.ws = ws; antigo.adeus = null; antigo.nome = nome; eu = antigo;
+        // a conexão velha (se ainda respirar — outra aba com o mesmo pid) para de tentar voltar
+        if (velho !== ws) { envia(velho, { t: "substituido" }); try { velho.terminate(); } catch { /* já fechado */ } }
+      } else {
+        eu = { id: pid, nome, equipe: !!v, consente: url.searchParams.get("consente") === "1", ws };
+        sala.set(eu.id, eu);
+      }
+      eu.vivo = Date.now();
+      const outros = [...sala.values()].filter((p) => p !== eu);
+      envia(ws, { t: "bem-vindo", eu: info(eu), pares: outros.map(info), retomada: !!antigo });
+      for (const p of outros) envia(p.ws, { t: antigo ? "voltou" : "entrou", par: info(eu), recarregou: !!antigo && url.searchParams.get("retomada") !== "1" });
       const aberto = checkoutAberto.get(codigo); if (aberto) envia(ws, { t: "placepay", token: aberto });
       const est = estadoDa(codigo);
       if (!est.checklist.length && Array.isArray(ev.entregaveis)) est.checklist = ev.entregaveis;
@@ -73,6 +101,8 @@ export function ligarSinalizacao(server: HttpServer) {
       const todos = (m: unknown) => { for (const p of sala.values()) envia(p.ws, m); };
       ws.on("message", (raw) => {
         let msg: any; try { msg = JSON.parse(String(raw)); } catch { return; }
+        eu.vivo = Date.now();
+        if (msg?.t === "hb") { envia(ws, { t: "hb" }); return; }
         if (msg?.t === "sinal" && typeof msg.para === "string") { const alvo = sala.get(msg.para); if (alvo) envia(alvo.ws, { t: "sinal", de: eu.id, dados: msg.dados }); }
         else if (msg?.t === "fala" && typeof msg.texto === "string" && (eu.consente || eu.equipe)) { const texto = msg.texto.slice(0, 2000); for (const p of sala.values()) if (p.equipe && p !== eu) envia(p.ws, { t: "fala", de: eu.id, nome: eu.nome, texto }); }
         else if (msg?.t === "chat" && typeof msg.texto === "string" && msg.texto.trim()) {
@@ -88,9 +118,16 @@ export function ligarSinalizacao(server: HttpServer) {
         else if (msg?.t === "check-del" && typeof msg.id === "string") {
           const i = est.checklist.findIndex((x) => x.id === msg.id && (x.criadoPor === eu.id || eu.equipe)); if (i >= 0) { est.checklist.splice(i, 1); todos({ t: "checklist", itens: est.checklist }); salvarChecklist(); }
         }
+        else if (msg?.t === "tchau") { (ws as any).tchau = true; ws.close(); }
         else if (msg?.t === "consente" && typeof msg.valor === "boolean") { eu.consente = msg.valor; for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "consente", id: eu.id, valor: eu.consente }); }
       });
-      ws.on("close", () => { sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (!sala.size) { salas.delete(codigo); checkoutAberto.delete(codigo); } });
+      ws.on("pong", () => { eu.vivo = Date.now(); });
+      ws.on("close", () => {
+        if (eu.ws !== ws) return; // já voltou por outra conexão
+        const sair = () => { if (sala.get(eu.id) !== eu || eu.ws !== ws) return; sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (!sala.size) { salas.delete(codigo); checkoutAberto.delete(codigo); } };
+        // {t:"tchau"} = saiu de verdade (botão Sair): libera na hora; senão segura o lugar para a volta
+        if ((ws as any).tchau) sair(); else { for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "instavel", id: eu.id }); eu.adeus = setTimeout(sair, ESPERA_VOLTA_MS); }
+      });
     });
   });
   void COOKIE;

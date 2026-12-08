@@ -44,7 +44,7 @@ import { salaPublicRoutes } from "./modules/sala.routes.ts";
 import { rituaisRoutes } from "./modules/rituais.routes.ts";
 import { automacoesRoutes, conversasRoutes } from "./modules/automacoes.routes.ts";
 import { garantirPadrao } from "./modules/automacao.service.ts";
-import { ligarSinalizacao } from "./modules/sala-sinal.ts";
+import { ligarSinalizacao, salasAtivas } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
 
 export const app = new Hono();
@@ -73,7 +73,8 @@ app.onError((e, c) => {
 app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = liberada(t) ? await sql<{ valor: { nome?: string; logo_url?: string | null; cor?: string } }[]>`SELECT valor FROM config WHERE chave = 'escola'` : []; const [a] = liberada(t) ? await sql<{ valor: { nome?: string } }[]>`SELECT valor FROM config WHERE chave = 'assistente'` : []; return c.json({ assistente: a?.valor?.nome || (ehCasa() ? "Merovíngio" : "Assistente"), marca: { nome: e?.valor?.nome ?? t.nome, logo_url: e?.valor?.logo_url ?? null, cor: e?.valor?.cor ?? null }, slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, usos: t.usos, limites: t.limites, liberada: liberada(t) }); });
 app.get("/api/health", async (c) => {
   await sql`SELECT 1`;
-  return c.json({ ok: true });
+  // salas_ao_vivo: não publicar versão nova com reunião acontecendo (o restart derruba a sinalização)
+  return c.json({ ok: true, salas_ao_vivo: salasAtivas().filter((s) => s.pessoas > 0).length });
 });
 
 // ── API do painel (login obrigatório)

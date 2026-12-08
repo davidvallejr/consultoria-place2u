@@ -4,10 +4,9 @@
  *  ponytail: malha P2P — ótima até ~4 pessoas; sem TURN configurado, redes corporativas muito fechadas podem não conectar.
  */
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Circle, ClipboardList, MessageCircle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, VideoOff } from "lucide-react";
-import { api } from "@/lib/api";
+import { chave, enviarPendentes, finalizar, guardarParte, novaSessao, partesDoEvento, type Parte } from "@/components/sala/gravacao-segura";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { LeituraExpressao } from "@/components/LeituraExpressao";
@@ -17,7 +16,15 @@ import { CameraMelhorada } from "@/components/sala/CameraMelhorada";
 import { ChatSala, type Mensagem } from "@/components/sala/ChatSala";
 import { ChecklistEntregaveis, type ItemChecklist } from "@/components/sala/ChecklistEntregaveis";
 
-interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream; instavel?: boolean }
+/** id fixo desta aba nesta sala: ao recarregar ou reconectar, o servidor devolve o mesmo lugar (ninguém vê "saiu/entrou") */
+function meuPid(codigo: string) {
+  const k = `placemeet-pid-${codigo}`;
+  let p = sessionStorage.getItem(k);
+  if (!p || !/^[a-z0-9]{6,24}$/.test(p)) { p = (Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8)).slice(0, 14); sessionStorage.setItem(k, p); }
+  return p;
+}
+const quebrado = (pc: RTCPeerConnection) => ["failed", "disconnected"].includes(pc.connectionState) || ["failed", "disconnected"].includes(pc.iceConnectionState);
 /** consente: o convidado autorizou a leitura automática (fala, voz e expressão) — sem isso, nada dele é analisado */
 interface Props { codigo: string; nome: string | null; ice: RTCIceServer[]; eventoId: string; equipe: boolean; consente?: boolean; onSair: () => void }
 
@@ -28,11 +35,15 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const [pares, setPares] = useState<Record<string, Par>>({});
   const [mic, setMic] = useState(true); const [cam, setCam] = useState(true); const [tela, setTela] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // rede: "ok" | "caiu" (reconectando sozinho — a mídia P2P e a gravação seguem)
+  const [rede, setRede] = useState<"ok" | "caiu">("ok");
+  const saindo = useRef(false);
   const ws = useRef<WebSocket | null>(null);
   const paresRef = useRef<Record<string, Par>>({});
   const localRef = useRef<MediaStream | null>(null);
   const telaRef = useRef<MediaStream | null>(null);
   const meuId = useRef<string>("");
+  const limpar = useRef<(() => void) | null>(null);
   // PlacePay: o vendedor abre o checkout na tela do cliente (por cima do vídeo); o cliente pode minimizar e voltar
   const [checkout, setCheckout] = useState<string | null>(null);
   const [minimizado, setMinimizado] = useState(false);
@@ -52,31 +63,83 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
       if (!vivo) { stream.getTracks().forEach((t) => t.stop()); return; }
       localRef.current = stream; setLocal(stream);
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      const qs = new URLSearchParams(); if (nome) qs.set("nome", nome); if (consente) qs.set("consente", "1");
-      const sock = new WebSocket(`${proto}://${location.host}/api/public/sala/${codigo}/sinal${qs.size ? `?${qs}` : ""}`);
-      sock.onopen = () => setConectado(true);
-      ws.current = sock;
-      sock.onmessage = async (ev) => {
-        const m = JSON.parse(ev.data);
-        if (m.t === "bem-vindo") { meuId.current = m.eu.id; for (const p of m.pares) await criarPar(p, true); }
-        else if (m.t === "entrou") await criarPar(m.par, false);
-        else if (m.t === "saiu") fecharPar(m.id);
-        else if (m.t === "sinal") await aoSinal(m.de, m.dados);
-        else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
-        else if (m.t === "placepay") { if (!equipe) { setCheckout(m.token ?? null); setMinimizado(false); } }
-        else if (m.t === "placepay-status") { if (equipe) toast[m.status === "em_analise" ? "message" : "success"](m.msg, { duration: 10_000 }); else if (m.status === "pago" || m.status === "parcial") setMinimizado(false); }
-        else if (m.t === "sala-estado") { setMensagens(m.chat ?? []); setItens(m.checklist ?? []); }
-        else if (m.t === "chat") { setMensagens((xs) => [...xs, m.msg].slice(-200)); if (m.msg.de !== meuId.current && painelRef.current !== "chat") setNaoLidas((n) => n + 1); }
-        else if (m.t === "checklist") setItens(m.itens ?? []);
-        else if (m.t === "consente") { const p = paresRef.current[m.id]; if (p) { p.consente = !!m.valor; atualizar(); } }
+      const pid = meuPid(codigo);
+      let tentativas = 0, ultimaMsg = Date.now(), substituido = false;
+      const conectar = (retomada: boolean) => {
+        if (!vivo || saindo.current || substituido) return;
+        const qs = new URLSearchParams(); if (nome) qs.set("nome", nome); if (consente) qs.set("consente", "1"); qs.set("pid", pid); if (retomada) qs.set("retomada", "1");
+        const sock = new WebSocket(`${proto}://${location.host}/api/public/sala/${codigo}/sinal?${qs}`);
+        ws.current = sock; ultimaMsg = Date.now();
+        sock.onopen = () => { if (sock !== ws.current) return; setConectado(true); setRede("ok"); tentativas = 0; };
+        sock.onmessage = async (ev) => {
+          if (sock !== ws.current) return; // mensagem atrasada da conexão velha
+          ultimaMsg = Date.now();
+          const m = JSON.parse(ev.data);
+          if (m.t === "hb") return;
+          if (m.t === "substituido") { substituido = true; setErro("Esta sala foi aberta em outra aba ou janela. Continue por lá."); return; }
+          if (m.t === "bem-vindo") {
+            meuId.current = m.eu.id;
+            if (!m.retomada) for (const id of Object.keys(paresRef.current)) fecharPar(id); // o servidor não segurou o lugar: começa do zero
+            const ids = new Set<string>(m.pares.map((p: { id: string }) => p.id));
+            for (const id of Object.keys(paresRef.current)) if (!ids.has(id)) fecharPar(id);
+            for (const p of m.pares) {
+              const atual = paresRef.current[p.id];
+              if (!atual) await criarPar(p, true);
+              else { atual.instavel = false; if (quebrado(atual.pc)) await reiniciarIce(p.id); }
+            }
+            atualizar();
+          }
+          else if (m.t === "entrou") { if (paresRef.current[m.par.id]) fecharPar(m.par.id); await criarPar(m.par, false); }
+          else if (m.t === "voltou") {
+            const atual = paresRef.current[m.par.id];
+            if (m.recarregou || !atual) { if (atual) fecharPar(m.par.id); await criarPar(m.par, false); } // recarregou a página: vem oferta nova
+            else { atual.instavel = false; atualizar(); if (quebrado(atual.pc)) await reiniciarIce(m.par.id); }
+          }
+          else if (m.t === "instavel") { const p = paresRef.current[m.id]; if (p) { p.instavel = true; atualizar(); } }
+          else if (m.t === "saiu") fecharPar(m.id);
+          else if (m.t === "sinal") await aoSinal(m.de, m.dados);
+          else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
+          else if (m.t === "placepay") { if (!equipe) { setCheckout(m.token ?? null); setMinimizado(false); } }
+          else if (m.t === "placepay-status") { if (equipe) toast[m.status === "em_analise" ? "message" : "success"](m.msg, { duration: 10_000 }); else if (m.status === "pago" || m.status === "parcial") setMinimizado(false); }
+          else if (m.t === "sala-estado") { setMensagens(m.chat ?? []); setItens(m.checklist ?? []); }
+          else if (m.t === "chat") { setMensagens((xs) => (xs.some((x) => x.id === m.msg.id) ? xs : [...xs, m.msg].slice(-200))); if (m.msg.de !== meuId.current && painelRef.current !== "chat") setNaoLidas((n) => n + 1); }
+          else if (m.t === "checklist") setItens(m.itens ?? []);
+          else if (m.t === "consente") { const p = paresRef.current[m.id]; if (p) { p.consente = !!m.valor; atualizar(); } }
+        };
+        sock.onclose = () => { if (sock !== ws.current) return; reconectar(); };
       };
-      sock.onclose = () => { if (vivo) setErro("Conexão com a sala caiu. Recarregue a página."); };
+      // reconecta com espera crescente (1 s, 2 s, 4 s… até 5 s), para sempre — a sala segura o lugar por 60 s no servidor
+      const reconectar = () => {
+        if (!vivo || saindo.current || substituido) return;
+        const velho = ws.current; ws.current = null; try { velho?.close(); } catch { /* fechado */ }
+        setRede("caiu");
+        const espera = Math.min(5000, 1000 * 2 ** tentativas++);
+        setTimeout(() => { if (!ws.current) conectar(true); }, espera);
+      };
+      conectar(false);
+      // sinal de vida a cada 15 s; 45 s sem nada do servidor = conexão morta (wifi trocou, 4G caiu) → reconecta já
+      const vigia = setInterval(() => {
+        const sock = ws.current;
+        if (sock?.readyState === WebSocket.OPEN) { sock.send(JSON.stringify({ t: "hb" })); if (Date.now() - ultimaMsg > 45_000) reconectar(); }
+        // vídeo travado há tempo: tenta de novo o caminho de rede (ICE restart)
+        for (const p of Object.values(paresRef.current)) if (quebrado(p.pc)) void reiniciarIce(p.id);
+      }, 15_000);
+      const voltouRede = () => { if (ws.current?.readyState !== WebSocket.OPEN) { tentativas = 0; reconectar(); } for (const p of Object.values(paresRef.current)) if (quebrado(p.pc)) void reiniciarIce(p.id); };
+      window.addEventListener("online", voltouRede);
+      limpar.current = () => { clearInterval(vigia); window.removeEventListener("online", voltouRede); };
     })();
-    return () => { vivo = false; ws.current?.close(); for (const p of Object.values(paresRef.current)) p.pc.close(); localRef.current?.getTracks().forEach((t) => t.stop()); telaRef.current?.getTracks().forEach((t) => t.stop()); };
+    return () => { vivo = false; limpar.current?.(); const w = ws.current; ws.current = null; w?.close(); for (const p of Object.values(paresRef.current)) p.pc.close(); localRef.current?.getTracks().forEach((t) => t.stop()); telaRef.current?.getTracks().forEach((t) => t.stop()); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [codigo]);
 
-  const enviar = (para: string, dados: unknown) => ws.current?.send(JSON.stringify({ t: "sinal", para, dados }));
+  const enviar = (para: string, dados: unknown) => { const w = ws.current; if (w?.readyState === WebSocket.OPEN) w.send(JSON.stringify({ t: "sinal", para, dados })); };
+  /** Refaz o caminho de rede do vídeo sem derrubar a chamada. Só um lado oferece (o de id menor); o outro pede. */
+  async function reiniciarIce(id: string, forcar = false) {
+    const par = paresRef.current[id]; if (!par || ws.current?.readyState !== WebSocket.OPEN) return; // sem sinalização: tenta quando reconectar
+    if (meuId.current > id && !forcar) { enviar(id, { reiniciar: true }); return; }
+    if (par.pc.signalingState !== "stable") return;
+    try { const o = await par.pc.createOffer({ iceRestart: true }); await par.pc.setLocalDescription(o); enviar(id, { sdp: par.pc.localDescription }); } catch { /* tenta na próxima volta */ }
+  }
   function atualizar() { setPares({ ...paresRef.current }); }
   async function criarPar(info: { id: string; nome: string; equipe: boolean; consente?: boolean }, iniciar: boolean) {
     const pc = new RTCPeerConnection({ iceServers: ice });
@@ -86,14 +149,28 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
     for (const t of localRef.current?.getTracks() ?? []) pc.addTrack(t, localRef.current!);
     pc.ontrack = (e) => { stream.addTrack(e.track); atualizar(); };
     pc.onicecandidate = (e) => { if (e.candidate) enviar(info.id, { candidate: e.candidate }); };
-    pc.onconnectionstatechange = () => { if (["failed", "closed"].includes(pc.connectionState)) fecharPar(info.id); else atualizar(); };
+    // caiu o caminho de rede: NÃO fecha a chamada — refaz (ICE restart). "disconnected" costuma voltar sozinho: espera 3 s.
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === "failed") void reiniciarIce(info.id);
+      else if (st === "disconnected") setTimeout(() => { if (paresRef.current[info.id]?.pc === pc && quebrado(pc)) void reiniciarIce(info.id); }, 3000);
+      atualizar();
+    };
     if (iniciar) { const oferta = await pc.createOffer(); await pc.setLocalDescription(oferta); enviar(info.id, { sdp: pc.localDescription }); }
   }
   async function aoSinal(de: string, dados: any) {
     const par = paresRef.current[de]; if (!par) return;
+    if (dados.reiniciar) { await reiniciarIce(de, true); return; }
     if (dados.sdp) {
-      await par.pc.setRemoteDescription(dados.sdp);
-      if (dados.sdp.type === "offer") { const resp = await par.pc.createAnswer(); await par.pc.setLocalDescription(resp); enviar(de, { sdp: par.pc.localDescription }); }
+      try {
+        // duas ofertas ao mesmo tempo: o lado de id menor mantém a dele; o outro desfaz a sua e responde
+        const colisao = dados.sdp.type === "offer" && par.pc.signalingState !== "stable";
+        if (colisao && meuId.current < de) return;
+        if (colisao) await par.pc.setLocalDescription({ type: "rollback" });
+        if (dados.sdp.type === "answer" && par.pc.signalingState !== "have-local-offer") return; // resposta atrasada
+        await par.pc.setRemoteDescription(dados.sdp);
+        if (dados.sdp.type === "offer") { const resp = await par.pc.createAnswer(); await par.pc.setLocalDescription(resp); enviar(de, { sdp: par.pc.localDescription }); }
+      } catch (e) { console.warn("[sala] sinal:", (e as Error).message); }
     } else if (dados.candidate) { try { await par.pc.addIceCandidate(dados.candidate); } catch { /* candidato atrasado */ } }
   }
   function fecharPar(id: string) { const p = paresRef.current[id]; if (!p) return; p.pc.close(); delete paresRef.current[id]; atualizar(); }
@@ -111,9 +188,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
       s.getVideoTracks()[0].onended = () => { void alternarTela(); };
     } catch { /* cancelou */ }
   }
-  const mandar = (m: unknown) => ws.current?.send(JSON.stringify(m));
+  const mandar = (m: unknown) => { const w = ws.current; if (w?.readyState === WebSocket.OPEN) w.send(JSON.stringify(m)); else toast.message("Reconectando… tente de novo em alguns segundos."); };
   function abrirPainel(p: "chat" | "check") { setPainel((x) => (x === p ? null : p)); if (p === "chat") setNaoLidas(0); }
-  function sair() { ws.current?.close(); onSair(); }
+  function sair() { saindo.current = true; const w = ws.current; try { w?.send(JSON.stringify({ t: "tchau" })); } catch { /* já caiu */ } setTimeout(() => w?.close(), 200); onSair(); }
 
   const lista = Object.values(pares);
   // leitura ao vivo (equipe): voz dos dois lados e rosto do cliente — só de quem consentiu
@@ -127,12 +204,12 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
     const SR = (window as any).webkitSpeechRecognition ?? (window as any).SpeechRecognition; if (!SR) return;
     const r = new SR(); let ativo = true;
     r.lang = "pt-BR"; r.continuous = true; r.interimResults = false;
-    r.onresult = (e: any) => { let t = ""; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript + " "; if (t.trim()) ws.current?.send(JSON.stringify({ t: "fala", texto: t.trim() })); };
+    r.onresult = (e: any) => { let t = ""; for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) t += e.results[i][0].transcript + " "; if (t.trim() && ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ t: "fala", texto: t.trim() })); };
     r.onend = () => { if (ativo) try { r.start(); } catch { /* já rodando */ } };
     try { r.start(); } catch { /* sem permissão */ }
     return () => { ativo = false; try { r.stop(); } catch { /* parado */ } };
   }, [equipe, leituraLigada, conectado]);
-  function desligarLeitura() { setLeituraLigada(false); ws.current?.send(JSON.stringify({ t: "consente", valor: false })); }
+  function desligarLeitura() { setLeituraLigada(false); mandar({ t: "consente", valor: false }); }
   const n = lista.length + 1;
   const cols = n <= 1 ? "grid-cols-1" : n <= 4 ? "grid-cols-2" : "grid-cols-3";
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
@@ -141,9 +218,10 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
       {checkout && !equipe && !minimizado && <div className="pointer-events-none absolute inset-0 z-40"><CheckoutPlacePay token={checkout} naCall onFechar={() => setMinimizado(true)} /></div>}
       {checkout && !equipe && minimizado && <button type="button" onClick={() => setMinimizado(false)} className="absolute left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-full bg-white px-5 py-2 text-sm font-bold text-ink shadow-xl">💳 Seu pagamento está aberto · tocar para ver</button>}
       {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}
+      {!erro && rede === "caiu" && <p className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-ink shadow-lg">Internet oscilou · reconectando sozinho… a gravação continua</p>}
       <div className={cn("grid flex-1 gap-2 p-2", cols)}>
         <CameraMelhorada stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />
-        {lista.map((p) => <CameraMelhorada key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "")} />)}
+        {lista.map((p) => <CameraMelhorada key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "") + (p.instavel || quebrado(p.pc) ? " · reconectando…" : "")} />)}
         {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-surface/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
       </div>
       {painel && (
@@ -182,30 +260,82 @@ function BotaoPainel({ ativo, onClick, Icon, label, badge = 0, discreto }: { ati
   );
 }
 
-/** Grava o áudio de todos (local + remotos) num arquivo e, ao parar, sobe como gravação do evento → transcrição → plano. */
+/**
+ * Grava o áudio de todos (local + remotos) à prova de queda: trecho de 5 s → IndexedDB → sobe na hora (gravacao-segura.ts).
+ * Internet caiu: os trechos esperam no navegador e sobem quando voltar. "Parar e salvar" (ou sair da sala) espera tudo
+ * subir e o servidor monta o arquivo → transcrição → plano. Fechou o navegador: o que ficou sobe na próxima abertura e o
+ * servidor finaliza sozinho depois de 15 min.
+ */
+interface Gravacao { mr: MediaRecorder; ctx: AudioContext; dest: MediaStreamAudioDestinationNode; ligados: Set<string>; sessao: string; n: number; memoria: Parte[]; salvando: Promise<unknown>[]; enviando: Promise<number> | null; inicio: number }
+async function subirTrechos(evento: string, r: Pick<Gravacao, "memoria" | "enviando">) {
+  while (r.enviando) await r.enviando;
+  r.enviando = enviarPendentes(evento, r.memoria).finally(() => { r.enviando = null; });
+  return r.enviando;
+}
+const esperar = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Para o gravador, espera todos os trechos subirem (tenta por ~5 min) e pede ao servidor para montar o arquivo. */
+async function encerrarGravacao(evento: string, r: Gravacao, aoMudar?: (faltam: number) => void) {
+  await new Promise<void>((ok) => { if (r.mr.state === "inactive") return ok(); r.mr.addEventListener("stop", () => ok(), { once: true }); r.mr.stop(); });
+  await esperar(200); await Promise.all(r.salvando);
+  void r.ctx.close();
+  let faltam = 1;
+  for (let i = 0; i < 20 && faltam > 0; i++) { faltam = await subirTrechos(evento, r); aoMudar?.(faltam); if (faltam) await esperar(Math.min(20_000, 3000 * (i + 1))); }
+  if (faltam) { toast.warning(`Gravação guardada neste navegador (${faltam} trechos esperando a internet). Não limpe o navegador: ela sobe sozinha ao reabrir a sala.`, { duration: 20_000 }); return; }
+  try { const f = await finalizar(evento); toast[f.erro ? "warning" : "success"](f.erro ?? `Gravação salva (${f.minutos} min). Transcrevendo…`, { duration: 10_000 }); }
+  catch (e) { toast.error(`A gravação subiu, mas não montou agora (${(e as Error).message}). O servidor monta sozinho em até 20 min.`, { duration: 20_000 }); }
+}
+
 export function GravadorAudio({ eventoId, faixas }: { eventoId: string; faixas: MediaStreamTrack[] }) {
   const [gravando, setGravando] = useState(false);
-  const rec = useRef<{ mr: MediaRecorder; ctx: AudioContext; dest: MediaStreamAudioDestinationNode; ligados: Set<string> } | null>(null);
-  const subir = useMutation({
-    mutationFn: (blob: Blob) => { const fd = new FormData(); fd.append("arquivo", new File([blob], `reuniao-${eventoId}.webm`, { type: "audio/webm" })); return api.post<{ status: string; erro?: string | null }>(`/api/eventos/${eventoId}/gravacao`, fd); },
-    onSuccess: (r) => toast[r.erro ? "warning" : "success"](r.erro ?? "Gravação salva. Transcrevendo…"), onError: (e) => toast.error((e as Error).message),
-  });
+  const [salvando, setSalvando] = useState(false);
+  const [faltam, setFaltam] = useState(0);
+  const [, setTique] = useState(0);
+  const rec = useRef<Gravacao | null>(null);
+  // sobra de uma gravação anterior (página recarregou/fechou no meio): sobe agora
+  useEffect(() => {
+    void partesDoEvento(eventoId).then((ps) => { if (!ps.length) return; toast.message(`Recuperando ${ps.length} trechos de gravação guardados neste navegador…`); void enviarPendentes(eventoId).then((f) => { if (!f) toast.success("Trechos recuperados. Ao parar a gravação (ou em até 20 min) entram no arquivo da reunião."); }); });
+  }, [eventoId]);
   useEffect(() => {
     const r = rec.current; if (!r) return;
     for (const t of faixas) { if (r.ligados.has(t.id)) continue; r.ligados.add(t.id); r.ctx.createMediaStreamSource(new MediaStream([t])).connect(r.dest); }
   }, [faixas, gravando]);
+  // relógio + nova tentativa de subir a cada 10 s; aviso ao fechar a aba gravando; sair da sala = parar e salvar
+  useEffect(() => {
+    if (!gravando) return;
+    const t = setInterval(() => { setTique((x) => x + 1); const r = rec.current; if (r) void subirTrechos(eventoId, r).then(setFaltam); }, 10_000);
+    const aviso = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", aviso);
+    return () => { clearInterval(t); window.removeEventListener("beforeunload", aviso); };
+  }, [gravando, eventoId]);
+  useEffect(() => () => { const r = rec.current; if (r) { rec.current = null; void encerrarGravacao(eventoId, r); } }, [eventoId]);
+
   function iniciar() {
     const ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
-    const mr = new MediaRecorder(dest.stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm" });
-    const partes: Blob[] = [];
-    mr.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
-    mr.onstop = () => { const blob = new Blob(partes, { type: "audio/webm" }); if (blob.size > 10_000) subir.mutate(blob); else toast.error("Gravação vazia."); void ctx.close(); };
-    rec.current = { mr, ctx, dest, ligados: new Set() };
+    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
+    const mr = new MediaRecorder(dest.stream, { mimeType: mime, audioBitsPerSecond: 64_000 }); // 64 kbps: ~45 MB em 90 min, ótimo para transcrever
+    const r: Gravacao = { mr, ctx, dest, ligados: new Set(), sessao: novaSessao(), n: 0, memoria: [], salvando: [], enviando: null, inicio: Date.now() };
+    mr.ondataavailable = (e) => {
+      if (!e.data.size) return;
+      const parte = { evento: eventoId, sessao: r.sessao, n: r.n++, blob: e.data };
+      const p = guardarParte(parte).then((ok) => { if (!ok) r.memoria.push({ ...parte, k: chave(parte.evento, parte.sessao, parte.n) }); return subirTrechos(eventoId, r).then(setFaltam); });
+      r.salvando.push(p);
+    };
+    mr.onerror = () => toast.error("O gravador do navegador parou. Clique em Gravar de novo: o que já foi gravado está salvo.");
+    rec.current = r;
     mr.start(5_000); setGravando(true);
-    toast.message("Gravando o áudio da reunião. Avise os participantes.");
+    toast.message("Gravando o áudio da reunião (salvo a cada 5 s). Avise os participantes.");
   }
-  function parar() { rec.current?.mr.stop(); rec.current = null; setGravando(false); }
+  async function parar() {
+    const r = rec.current; if (!r) return;
+    rec.current = null; setGravando(false); setSalvando(true);
+    try { await encerrarGravacao(eventoId, r, setFaltam); } finally { setSalvando(false); }
+  }
+  const r = rec.current, seg = r ? Math.floor((Date.now() - r.inicio) / 1000) : 0;
+  const tempo = `${Math.floor(seg / 3600) ? `${Math.floor(seg / 3600)}:` : ""}${String(Math.floor(seg / 60) % 60).padStart(2, "0")}:${String(seg % 60).padStart(2, "0")}`;
+  if (salvando) return <Button size="sm" variant="dark" className="h-10" loading>Salvando{faltam ? ` (${faltam})` : ""}…</Button>;
   return !gravando
     ? <Button size="sm" variant="danger" className="h-10" onClick={iniciar}><Circle className="h-3 w-3 fill-current" />Gravar</Button>
-    : <Button size="sm" variant="dark" className="h-10 animate-pulse" loading={subir.isPending} onClick={parar}><Square className="h-3 w-3 fill-current" />Parar e salvar</Button>;
+    : <Button size="sm" variant="dark" className="h-10" onClick={() => void parar()} title={faltam ? `${faltam} trechos esperando a internet (guardados no navegador)` : "Tudo salvo no servidor"}>
+        <Square className="h-3 w-3 fill-current text-coral-500" />{tempo}{faltam > 1 ? ` · ⏳${faltam}` : " · ✓"} · Parar e salvar
+      </Button>;
 }
