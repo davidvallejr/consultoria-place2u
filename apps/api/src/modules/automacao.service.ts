@@ -6,13 +6,14 @@
  *  - Cada envio ao WhatsApp entra na conversa do contato (caixa de Mensagens).
  */
 import { AUTOMACOES_PADRAO, EVENTOS, canalDe, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
-import { sql } from "../db.ts";
+import { sql, tenantAtual } from "../db.ts";
 import { env } from "../env.ts";
 import { enviarWhatsApp } from "./whatsapp.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { registrarMensagem, conversaDoContato } from "./conversas.service.ts";
 import { registrarSemFalhar } from "./evidencias.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { enviarEmail } from "./email.service.ts";
 
 type Row = Record<string, any>;
@@ -21,9 +22,12 @@ const fmtHora = (iso: string | Date) => new Date(iso).toLocaleTimeString("pt-BR"
 
 /** Garante os fluxos padrão no banco (novos padrões entram; os editados ficam como estão). */
 export async function garantirPadrao() {
+  // outra consultoria (white label): os fluxos nascem DESLIGADOS e com o nome dela no lugar de "Place2u"
+  const t = tenantAtual(), casa = t.schema === "public";
   for (const a of AUTOMACOES_PADRAO) {
+    const nome = casa ? a.nome : a.nome.replaceAll("Place2u", t.nome), msg = casa ? a.mensagem : a.mensagem.replaceAll("Place2u", t.nome);
     await sql`INSERT INTO automacoes (id, nome, ativo, evento, deslocamento_horas, para, mensagem, respeita_janela)
-      VALUES (${a.id}, ${a.nome}, ${a.ativo}, ${a.evento}, ${a.deslocamento_horas ?? null}, ${a.para}, ${a.mensagem}, ${!!a.respeita_janela}) ON CONFLICT (id) DO NOTHING`;
+      VALUES (${a.id}, ${nome}, ${casa ? a.ativo : false}, ${a.evento}, ${a.deslocamento_horas ?? null}, ${a.para}, ${msg}, ${!!a.respeita_janela}) ON CONFLICT (id) DO NOTHING`;
   }
 }
 export async function automacoes(evento?: Evento): Promise<Automacao[]> {
@@ -42,7 +46,7 @@ export async function contexto(eventoId: string) {
   const vars: Record<string, unknown> = {
     cliente: (ev.cliente_nome ?? "").split(" ")[0], empresa: ev.empresa || ev.cliente_nome || "", consultor: consultor?.nome ?? ev.dono_nome, especialista: ev.dono_funcao === "especialista" ? ev.dono_nome : "",
     participantes: parts.map((p) => p.nome.split(" ")[0]).join(", "), data: fmtData(ev.inicio), hora: fmtHora(ev.inicio), titulo: String(ev.titulo).replace(/^\[Place2u\]\s*/, ""),
-    link_sala: linkSala(ev.sala) ?? "", link_cliente: ev.token_publico ? `${env.PUBLIC_URL}/c/${ev.token_publico}` : "",
+    link_sala: linkSala(ev.sala) ?? "", link_cliente: ev.token_publico ? `${urlBase()}/c/${ev.token_publico}` : "",
   };
   const fones: Record<Destino, { fone: string | null; nome: string }[]> = {
     cliente: [{ fone: telefoneWhats(ev.cliente_fone), nome: ev.cliente_nome ?? "cliente" }],

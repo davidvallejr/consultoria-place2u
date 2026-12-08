@@ -13,6 +13,7 @@ import { env } from "../env.ts";
 import { linkPublico } from "./clientes.routes.ts";
 import { linkSala } from "./sala.service.ts";
 import { videosDoCliente } from "./video.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { audit } from "../lib/audit.ts";
 
 export const fichaClientesRoutes = new Hono();
@@ -104,7 +105,7 @@ fichaClientesRoutes.post("/:id/acesso", async (c) => {
   const senha = randomBytes(6).toString("base64url"); // 8 caracteres; o cliente troca depois ou entra pelo código no WhatsApp
   await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id, vinculo) VALUES (${email}, ${cl.nome}, ${await hashPassword(senha)}, 'cliente', ${id}, 'dono')
     ON CONFLICT (cliente_id) WHERE vinculo = 'dono' DO UPDATE SET email = EXCLUDED.email, senha_hash = EXCLUDED.senha_hash, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL`;
-  return c.json({ email, senha, link: `${env.PUBLIC_URL}/entrar` }, 201);
+  return c.json({ email, senha, link: `${urlBase()}/entrar` }, 201);
 });
 fichaClientesRoutes.delete("/:id/acesso", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");
@@ -127,7 +128,7 @@ fichaClientesRoutes.post("/:id/funcionarios", async (c) => {
   if (outro) await sql`UPDATE usuarios SET nome = ${b.nome}, senha_hash = ${await hashPassword(senha)}, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL WHERE id = ${outro.id}`;
   else await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id, vinculo) VALUES (${b.email}, ${b.nome}, ${await hashPassword(senha)}, 'cliente', ${id}, 'funcionario')`;
   await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: id, acao: "funcionario_acesso", depois: { email: b.email, nome: b.nome } });
-  return c.json({ email: b.email, senha, link: `${env.PUBLIC_URL}/entrar` }, 201);
+  return c.json({ email: b.email, senha, link: `${urlBase()}/entrar` }, 201);
 });
 fichaClientesRoutes.delete("/:id/funcionarios/:uid", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");

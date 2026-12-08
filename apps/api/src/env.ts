@@ -36,6 +36,10 @@ const schema = z.object({
   /** e-mail das automações (ex.: smtps://usuario:senha@smtp.gmail.com:465) e o remetente */
   SMTP_URL: z.string().optional().or(z.literal("")),
   SMTP_FROM: z.string().optional().or(z.literal("")),
+  /** white label: domínio das consultorias (subdomínio = consultoria: minha.DOMINIO). Vazio = só *.localhost em dev */
+  PLATAFORMA_DOMINIO: z.string().optional().or(z.literal("")),
+  /** segredo do webhook da VallePay (HMAC-SHA256 do corpo, cabeçalho X-Litoral-Signature) */
+  VALLEPAY_WEBHOOK_SECRET: z.string().optional().or(z.literal("")),
   RAD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")), // plano aprovado → RAD (Health Score)
 });
 

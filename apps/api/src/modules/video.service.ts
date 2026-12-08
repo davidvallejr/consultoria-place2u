@@ -9,6 +9,7 @@ import { env } from "../env.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { emitirRotina } from "./automacao.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { registrarSemFalhar, type Autor } from "./evidencias.service.ts";
 
 type Row = Record<string, any>;
@@ -75,7 +76,7 @@ async function avisarIncompleto(v: Row, cliente: Row, pessoa: string, motivo: st
   const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email, telefone, token_publico FROM clientes WHERE id = ${cliente.id}`;
   if (!cl) return;
   const [t] = v.fonte === "tarefa" ? await sql<Row[]>`SELECT contrato_id FROM tarefas WHERE id = ${v.ref_id}` : [];
-  const link = cl.token_publico ? `${env.PUBLIC_URL}/c/${cl.token_publico}${v.fonte === "tarefa" ? `/t/${v.ref_id}` : ""}` : `${env.PUBLIC_URL}/meu`;
+  const link = cl.token_publico ? `${urlBase()}/c/${cl.token_publico}${v.fonte === "tarefa" ? `/t/${v.ref_id}` : ""}` : `${urlBase()}/meu`;
   await emitirRotina("video.incompleto", `video:${v.id}:${todaySP()}`, {
     cliente: String(cl.nome ?? "").split(" ")[0], empresa: cl.empresa || cl.nome, pessoa, video: v.titulo, motivo,
     percentual: V.percentual(Number(v.assistido_s), Number(v.duracao_s)), assistido: V.mmss(Number(v.assistido_s)), duracao: Number(v.duracao_s) ? V.mmss(Number(v.duracao_s)) : "?", parou_em: V.mmss(Number(v.posicao_s)), link_cliente: link,

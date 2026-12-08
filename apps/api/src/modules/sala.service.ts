@@ -4,10 +4,11 @@
  * Sem LIVEKIT_* configurado: `salaAtiva()` = false e a página explica o que falta.
  */
 import { AccessToken } from "livekit-server-sdk";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { env } from "../env.ts";
 
 export const salaAtiva = () => !!(env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET);
-export const linkSala = (sala: string | null | undefined) => (sala ? `${env.PUBLIC_URL}/sala/${sala}` : null);
+export const linkSala = (sala: string | null | undefined) => (sala ? `${urlBase()}/sala/${sala}` : null);
 
 /** Token para entrar na sala `codigo` como `nome`. Equipe = pode gravar/admin; cliente = publica e assiste. */
 export async function tokenSala(codigo: string, identidade: string, nome: string, equipe: boolean): Promise<string> {

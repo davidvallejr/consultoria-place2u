@@ -3,7 +3,8 @@
  * da API nunca executa o mesmo job em paralelo. Jobs: sync do Google (5 min) e busca de gravações (15 min).
  */
 import postgres from "postgres";
-import { sql } from "../db.ts";
+import { comTenant, sql, type Tenant } from "../db.ts";
+import { consultoriasEmUso } from "../plataforma/consultorias.service.ts";
 import { env } from "../env.ts";
 import { syncGoogle } from "../modules/sync.service.ts";
 import { buscarGravacoes } from "../modules/gravacoes.service.ts";
@@ -30,12 +31,17 @@ let travas: ReturnType<typeof postgres> | null = null;
 const conexaoTravas = () => (travas ??= postgres(env.DATABASE_URL, { max: 1, idle_timeout: 0, max_lifetime: null as unknown as number, onnotice: () => undefined }));
 const rodando = new Set<string>();
 
+/** cada job roda para cada consultoria em uso (Place2u primeiro), no schema dela; a trava é por job × consultoria */
 export async function runJob(job: Job) {
-  if (rodando.has(job.name)) return;
-  rodando.add(job.name);
+  for (const t of await consultoriasEmUso().catch(() => [] as Tenant[])) await comTenant(t, () => runJobDe(job, t.slug));
+}
+async function runJobDe(job: Job, slug: string) {
+  const chave = slug === "place2u" ? job.name : `${job.name}@${slug}`;
+  if (rodando.has(chave)) return;
+  rodando.add(chave);
   const lk = conexaoTravas();
   try {
-    const [{ ok }] = await lk<{ ok: boolean }[]>`SELECT pg_try_advisory_lock(${lockKey(job.name)}) AS ok`;
+    const [{ ok }] = await lk<{ ok: boolean }[]>`SELECT pg_try_advisory_lock(${lockKey(chave)}) AS ok`;
     if (!ok) return;
     try {
       await sql`INSERT INTO job_runs (job, iniciado_em) VALUES (${job.name}, now()) ON CONFLICT (job) DO UPDATE SET iniciado_em = now()`;
@@ -45,9 +51,9 @@ export async function runJob(job: Job) {
       console.error(`[job ${job.name}]`, e);
       await sql`UPDATE job_runs SET terminado_em = now(), status = 'erro', erro = ${String(e?.message || e).slice(0, 1000)} WHERE job = ${job.name}`.catch(() => undefined);
     } finally {
-      await lk`SELECT pg_advisory_unlock(${lockKey(job.name)})`.catch(() => undefined);
+      await lk`SELECT pg_advisory_unlock(${lockKey(chave)})`.catch(() => undefined);
     }
-  } finally { rodando.delete(job.name); }
+  } finally { rodando.delete(chave); }
 }
 
 export function startScheduler() {

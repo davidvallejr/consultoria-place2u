@@ -14,6 +14,7 @@ import { env } from "../env.ts";
 import { AppError } from "../lib/http.ts";
 import { transcrever, transcricaoDisponivel } from "../lib/transcricao.ts";
 import { copiarParaDrive, driveAtivo, googleAtivo, gravacaoDoMeet, pastaDoCliente, subirParaDrive } from "./google.service.ts";
+import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { gerarPlano } from "./plano.service.ts";
 
 type Row = Record<string, any>;
@@ -67,7 +68,7 @@ export async function subirGravacao(eventoId: string, arquivo: File | null, tran
   let arquivo_url: string | null = null, caminho: string | null = null;
   if (arquivo) {
     const ext = (extname(arquivo.name) || ".mp4").toLowerCase().slice(0, 8);
-    const dir = join(env.UPLOAD_DIR, "gravacoes");
+    const dir = join(pastaUploads(), "gravacoes");
     await mkdir(dir, { recursive: true });
     caminho = join(dir, `${eventoId}${ext}`);
     await writeFile(caminho, Buffer.from(await arquivo.arrayBuffer()));

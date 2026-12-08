@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "tsx watch --env-file=../../.env src/server.ts",
     "start": "node dist/server.js",
-    "build": "esbuild src/server.ts src/migrate-cli.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --packages=external --sourcemap",
+    "build": "esbuild src/server.ts src/migrate-cli.ts src/plataforma/criar-cli.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist --packages=external --sourcemap",
     "migrate": "tsx --env-file=../../.env src/migrate-cli.ts",
     "seed:demo": "tsx --env-file=../../.env src/seed-demo.ts",
     "seed:mfit": "tsx --env-file=../../.env src/seed-mfit.ts",
     "importar:notion": "tsx --env-file=../../.env src/importar-notion.ts",
-    "importar:crm": "tsx --env-file=../../.env src/importar-crm.ts"
+    "importar:crm": "tsx --env-file=../../.env src/importar-crm.ts",
+    "consultoria:criar": "tsx --env-file=../../.env src/plataforma/criar-cli.ts"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

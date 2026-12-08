@@ -7,6 +7,7 @@ import { licoesParaLembrar, listaLicoes, todaySP, type LicaoItem } from "@place2
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { emitirRotina } from "./automacao.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 
 type Row = Record<string, any>;
@@ -18,7 +19,7 @@ async function contratoCtx(contratoId: string) {
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id WHERE k.id = ${contratoId}`;
   return k ?? null;
 }
-const linkTarefa = (token: string | null) => (id: string) => (token ? `${env.PUBLIC_URL}/c/${token}/t/${id}` : `${env.PUBLIC_URL}/meu/t/${id}`);
+const linkTarefa = (token: string | null) => (id: string) => (token ? `${urlBase()}/c/${token}/t/${id}` : `${urlBase()}/meu/t/${id}`);
 const abertasDoCliente = (contratoId: string, ids?: string[]) => sql<Row[]>`SELECT id, titulo, prazo, status, responsavel FROM tarefas
   WHERE contrato_id = ${contratoId} AND responsavel = 'cliente' AND status = 'aberta' ${ids ? sql`AND id = ANY(${ids})` : sql``} ORDER BY prazo NULLS LAST, prioridade, criado_em`;
 
@@ -27,7 +28,7 @@ async function emitir(evento: "licao.enviada" | "licao.lembrete" | "licao.antes_
   const hoje = todaySP();
   await emitirRotina(evento, chave, {
     cliente: String(k.nome ?? "").split(" ")[0], empresa: k.empresa || k.nome, consultor: k.consultor, quantidade: ts.length,
-    lista: listaLicoes(ts as never, linkTarefa(k.token_publico), hoje), link_cliente: k.token_publico ? `${env.PUBLIC_URL}/c/${k.token_publico}` : `${env.PUBLIC_URL}/meu`, ...extra,
+    lista: listaLicoes(ts as never, linkTarefa(k.token_publico), hoje), link_cliente: k.token_publico ? `${urlBase()}/c/${k.token_publico}` : `${urlBase()}/meu`, ...extra,
   }, { cliente: [{ fone: telefoneWhats(k.telefone), nome: k.nome }] }, { contrato_id: k.id, tarefas: ts.map((t) => t.id) });
   return ts.length;
 }

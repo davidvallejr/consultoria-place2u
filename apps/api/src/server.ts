@@ -7,8 +7,9 @@ import { compress } from "hono/compress";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { env, isProd } from "./env.ts";
-import { sql } from "./db.ts";
-import { migrate } from "./migrate.ts";
+import { comTenant, ehCasa, fecharPools, sql, tenantAtual } from "./db.ts";
+import { migrate, migratePlataforma } from "./migrate.ts";
+import { consultoriaDoHost, consultoriasEmUso, liberada, prefixoArquivos, provisionar } from "./plataforma/consultorias.service.ts";
 import { toHttpError } from "./lib/http.ts";
 import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
 import { startScheduler } from "./jobs/scheduler.ts";
@@ -43,6 +44,16 @@ import type { Server as HttpServer } from "node:http";
 
 export const app = new Hono();
 
+// white label: a consultoria vem do host (minha.DOMINIO → schema t_minha; qualquer outro host → Place2u, schema public).
+// Tudo dali para a frente (sql, arquivos, URLs) roda no contexto dela.
+app.use("*", async (c, next) => {
+  const t = await consultoriaDoHost(c.req.header("x-forwarded-host") ?? c.req.header("host"));
+  if (!t) return c.req.path.startsWith("/api/") ? c.json({ error: "Consultoria não encontrada. Confira o endereço." }, 404) : c.text("Consultoria não encontrada. Confira o endereço.", 404);
+  // suspensa/aguardando sem teste: só o status da própria consultoria responde (o front mostra "regularize a assinatura")
+  if (!liberada(t) && c.req.path.startsWith("/api/") && c.req.path !== "/api/consultoria" && c.req.path !== "/api/health")
+    return c.json({ error: "A assinatura desta consultoria está pendente. Regularize para voltar a usar.", code: "assinatura_pendente" }, 402);
+  return comTenant(t, () => next());
+});
 app.use("*", secureHeaders({ crossOriginResourcePolicy: "same-site", contentSecurityPolicy: undefined }));
 app.use("*", compress());
 if (!isProd) app.use("/api/*", logger());
@@ -53,6 +64,8 @@ app.onError((e, c) => {
   return c.json(code ? { error: message, code } : { error: message }, status as 400);
 });
 
+/** a consultoria deste endereço: nome, status e o que o plano libera (a tela de login e o menu usam) */
+app.get("/api/consultoria", (c) => { const t = tenantAtual(); return c.json({ slug: t.slug, nome: t.nome, status: t.status, casa: ehCasa(), segmento: t.segmento, plano: t.plano, modulos: t.modulos, limites: t.limites, liberada: liberada(t) }); });
 app.get("/api/health", async (c) => {
   await sql`SELECT 1`;
   return c.json({ ok: true });
@@ -105,12 +118,10 @@ app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth d
 app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena }); });
 app.route("/api", panel);
 
-// gravações enviadas à mão (só quem está logado)
-app.use("/files/treinos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
-app.use("/files/escola/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // capa, logo e fundo do certificado
-app.use("/files/cursos/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // capas dos cursos
-app.use("/files/tarefas/*", serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") })); // passo a passo das tarefas: o cliente abre sem login (nome aleatório)
-app.use("/files/gravacoes/*", requireAuth, serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, "") }));
+// arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>
+const arquivos = serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, prefixoArquivos()) });
+for (const pasta of ["treinos", "escola", "cursos", "tarefas"]) app.use(`/files/${pasta}/*`, arquivos); // abrem sem login (nome aleatório)
+app.use("/files/gravacoes/*", requireAuth, arquivos); // gravações: só quem está logado
 
 // ── Front (produção): arquivos estáticos + fallback do SPA
 if (env.WEB_DIST) {
@@ -124,12 +135,14 @@ if (env.WEB_DIST) {
 app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
 
 if (process.env.VITEST !== "true") {
-  await migrate();
+  await migratePlataforma(); // extensões num schema comum + tabelas da plataforma (consultorias, planos, eventos)
+  await migrate(); // Place2u (schema public)
   await garantirPadrao(); // fluxos de automação padrão (editáveis em /automacoes)
-  await garantirTreinosPadrao(); // biblioteca de treinos padrão (editável em /treinos)
+  await garantirTreinosPadrao(); // biblioteca de treinos padrão da Place2u (editável em /treinos) — as outras consultorias nascem em branco
+  for (const t of (await consultoriasEmUso()).slice(1)) await provisionar(t.slug).catch((e) => console.error(`[plataforma] ${t.slug}:`, (e as Error).message));
   const servidor = serve({ fetch: app.fetch, port: env.PORT, hostname: env.HOST ?? (isProd ? "0.0.0.0" : "127.0.0.1") }, (i) => console.log(`API Agenda Place2u em http://${i.address}:${i.port}`));
   ligarSinalizacao(servidor as unknown as HttpServer); // PlaceMeet nativo (WebRTC ponto a ponto) quando não há LiveKit
   if (env.JOBS_ENABLED === "true") { startScheduler(); religarWhatsApp(); }
-  const stop = async () => { await sql.end({ timeout: 5 }); process.exit(0); };
+  const stop = async () => { await fecharPools(); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
 }

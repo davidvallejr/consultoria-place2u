@@ -2,9 +2,10 @@
  * "Conectar minha agenda Google": cada pessoa autoriza uma vez (OAuth) e o painel passa a ler a agenda dela — livre/ocupado
  * e sync — mesmo fora do Workspace. Tokens ficam em especialistas.google_oauth. Callback público em /api/public/google/callback.
  */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { sql } from "../db.ts";
+import { comTenant, PLACE2U, sql, tenantAtual } from "../db.ts";
+import { consultoriaPorSlug, urlBase } from "../plataforma/consultorias.service.ts";
 import { env } from "../env.ts";
 import { AppError, query } from "../lib/http.ts";
 import { newToken } from "../lib/auth.ts";
@@ -21,15 +22,22 @@ googleOAuthRoutes.post("/conectar", async (c) => {
   const v = c.get("viewer");
   if (!oauthAtivo()) throw new AppError(503, "Conexão por pessoa desligada: faltam GOOGLE_OAUTH_CLIENT_ID/SECRET no servidor.");
   if (!v.especialistaId) throw new AppError(422, "Este login não está ligado a uma pessoa da equipe.");
-  const state = newToken(24);
+  // white label: o callback chega no endereço global; o slug da consultoria vai no state para voltar ao schema certo
+  const state = `${tenantAtual().slug}.${newToken(24)}`;
   await sql`INSERT INTO config (chave, valor) VALUES (${"oauth-state:" + state}, ${sql.json({ especialista_id: v.especialistaId, em: Date.now() })})`;
   return c.json({ url: urlConectarAgenda(state) });
 });
 
 googleOAuthPublicRoutes.get("/callback", async (c) => {
   const q = query(c, z.object({ code: z.string().optional(), state: z.string().optional(), error: z.string().optional() }));
+  const slug = q.state?.split(".")[0] ?? "place2u";
+  const t = slug === "place2u" ? PLACE2U : await consultoriaPorSlug(slug);
+  if (!t) return c.redirect(`${env.PUBLIC_URL}/hoje?google=erro`);
+  return comTenant(t, () => callback(c, q));
+});
+async function callback(c: Context, q: { code?: string; state?: string; error?: string }) {
   const [st] = q.state ? await sql<{ valor: { especialista_id: string; em: number } }[]>`DELETE FROM config WHERE chave = ${"oauth-state:" + q.state} RETURNING valor` : [];
-  const volta = (msg: string) => c.redirect(`${env.PUBLIC_URL}${st ? `/especialistas/${st.valor.especialista_id}` : "/hoje"}?google=${encodeURIComponent(msg)}`);
+  const volta = (msg: string) => c.redirect(`${urlBase()}${st ? `/especialistas/${st.valor.especialista_id}` : "/hoje"}?google=${encodeURIComponent(msg)}`);
   if (q.error || !q.code || !st) return volta("cancelado");
   if (Date.now() - st.valor.em > 15 * 60_000) return volta("expirado");
   try {
@@ -38,9 +46,9 @@ googleOAuthPublicRoutes.get("/callback", async (c) => {
     await sql`UPDATE especialistas SET google_oauth = ${sql.json(tokens as never)}, google_oauth_em = now(), email_google = coalesce(email_google, ${email}) WHERE id = ${st.valor.especialista_id}`;
     limparCacheOAuth();
     await audit(sql, { origem: "google", entidade: "especialista", entidadeId: st.valor.especialista_id, acao: "conectar_agenda", depois: { email } });
-    return c.redirect(`${env.PUBLIC_URL}/especialistas/${st.valor.especialista_id}?google=ok`);
+    return c.redirect(`${urlBase()}/especialistas/${st.valor.especialista_id}?google=ok`);
   } catch (e) { console.error("[google] oauth callback:", (e as Error).message); return volta("erro"); }
-});
+}
 
 /** a própria pessoa ou o gestor desconecta */
 googleOAuthRoutes.delete("/conectar/:id", async (c) => {

@@ -11,13 +11,14 @@ import { env } from "../env.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { enviarWhatsApp, whatsappConectado } from "./whatsapp.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { emitirRotina } from "./automacao.service.ts";
 
 type Row = Record<string, any>;
 const sha256 = (t: string) => createHash("sha256").update(t).digest("hex");
 const f8 = (f: unknown) => String(f ?? "").replace(/\D/g, "").slice(-8);
-export const linkAssinatura = (token: string) => `${env.PUBLIC_URL}/assinar/${token}`;
-export const linkVerificacao = (codigo: string) => `${env.PUBLIC_URL}/verificar/${codigo}`;
+export const linkAssinatura = (token: string) => `${urlBase()}/assinar/${token}`;
+export const linkVerificacao = (codigo: string) => `${urlBase()}/verificar/${codigo}`;
 export const ultimoOtpTeste = new Map<string, string>();
 
 // ── configuração (tabela config, chave "contrato"): dados da empresa, cláusulas próprias, exigir assinatura
@@ -200,7 +201,7 @@ export async function assinar(token: string, p: PedidoAssinatura, meta: { ip: st
   // contrato pendente vira ativo; avisa cliente e consultor pelo motor de automações
   await sql`UPDATE contratos SET status = 'ativo' WHERE id = ${doc.contrato_id} AND status = 'pendente'`;
   const { k, dados } = await dadosDoContrato(doc.contrato_id);
-  await emitirRotina("contrato.assinado", doc.id, { cliente: nome.split(" ")[0], empresa: dados.cliente.empresa || dados.cliente.nome, consultor: dados.consultor.nome, codigo: doc.dados?.codigo, link_verificacao: linkVerificacao(verificacao), link_cliente: `${env.PUBLIC_URL}/c/${k.token_publico}` },
+  await emitirRotina("contrato.assinado", doc.id, { cliente: nome.split(" ")[0], empresa: dados.cliente.empresa || dados.cliente.nome, consultor: dados.consultor.nome, codigo: doc.dados?.codigo, link_verificacao: linkVerificacao(verificacao), link_cliente: `${urlBase()}/c/${k.token_publico}` },
     { cliente: [{ fone: telefoneWhats(k.cliente_telefone ?? ""), nome: dados.cliente.nome }], consultor: [{ fone: telefoneWhats(k.consultor_fone ?? ""), nome: dados.consultor.nome }] });
   return { ok: true, verificacao, link_verificacao: `/verificar/${verificacao}`, hash_documento: doc.hash, hash_evidencias: hashEvid };
 }

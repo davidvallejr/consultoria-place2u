@@ -8,6 +8,7 @@ import { body, notFound, AppError } from "../lib/http.ts";
 import { requireAdmin } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
 
 export const clientesRoutes = new Hono();
@@ -15,7 +16,7 @@ export const contratosRoutes = new Hono();
 type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 
-export const linkPublico = (token: string) => `${env.PUBLIC_URL}/c/${token}`;
+export const linkPublico = (token: string) => `${urlBase()}/c/${token}`;
 
 // ── clientes
 const clienteSchema = z.object({

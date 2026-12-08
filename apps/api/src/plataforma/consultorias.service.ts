@@ -1,0 +1,98 @@
+/**
+ * Consultorias da plataforma (white label): resolver a consultoria pelo host, criar o espaço dela (schema + migrations),
+ * a URL base e a pasta de arquivos de cada uma. A Place2u é a "casa" (schema public, domínio atual).
+ */
+import { join } from "node:path";
+import { plataforma as P, todaySP } from "@place2u/domain";
+import { comTenant, PLACE2U, sqlPlataforma, tenantAtual, type Tenant } from "../db.ts";
+import { env } from "../env.ts";
+import { migrate } from "../migrate.ts";
+
+type Row = Record<string, any>;
+const dominio = () => (env.PLATAFORMA_DOMINIO || "localhost").toLowerCase();
+
+function paraTenant(r: Row): Tenant {
+  return { slug: r.slug, schema: P.schemaDoSlug(r.slug), nome: r.nome, status: r.status, plano: r.plano, segmento: r.segmento,
+    modulos: r.modulos ?? [], limites: { equipe: r.limite_equipe ?? null, clientes: r.limite_clientes ?? null } };
+}
+const SELECT = `SELECT c.*, p.modulos, p.limite_equipe, p.limite_clientes FROM plataforma.consultorias c LEFT JOIN plataforma.planos p ON p.id = c.plano`;
+
+// ponytail: cache de 30 s por slug (um processo); mudar status/plano chama esquecerCache()
+let cache = new Map<string, { em: number; t: (Tenant & { trial_ate: string | null }) | null }>();
+export const esquecerCache = () => { cache = new Map(); };
+export async function consultoriaPorSlug(slug: string) {
+  const c = cache.get(slug);
+  if (c && Date.now() - c.em < 30_000) return c.t;
+  const [r] = await sqlPlataforma().unsafe(`${SELECT} WHERE c.slug = $1`, [slug]);
+  const t = r ? { ...paraTenant(r), trial_ate: r.trial_ate as string | null } : null;
+  cache.set(slug, { em: Date.now(), t });
+  return t;
+}
+
+/** Host → consultoria. `<slug>.DOMINIO` é uma consultoria (ou null se não existe); qualquer outro host é a Place2u. */
+export async function consultoriaDoHost(host: string | undefined) {
+  const h = (host ?? "").split(":")[0]!.toLowerCase();
+  const d = dominio();
+  if (!h.endsWith(`.${d}`)) return PLACE2U;
+  const sub = h.slice(0, -(d.length + 1));
+  if (!sub || sub.includes(".") || P.RESERVADOS.has(sub)) return PLACE2U;
+  return consultoriaPorSlug(sub);
+}
+/** a consultoria pode usar o sistema agora? (ativa, ou aguardando dentro do teste grátis) */
+export const liberada = (t: Tenant & { trial_ate?: string | null }) => t.schema === "public" || P.podeEntrar(t.status, t.trial_ate ?? null, todaySP());
+
+/** todas as consultorias em uso (para os jobs e as migrations do boot), com a Place2u primeiro */
+export async function consultoriasEmUso(): Promise<Tenant[]> {
+  const rs = await sqlPlataforma().unsafe(`${SELECT} WHERE c.status IN ('ativa','aguardando') ORDER BY c.criado_em`);
+  return [PLACE2U, ...rs.map(paraTenant)];
+}
+
+/** URL base da consultoria atual (links do cliente, sala, convites): https://slug.DOMINIO — a Place2u segue em PUBLIC_URL */
+export function urlBase(t: Tenant = tenantAtual()): string {
+  if (t.schema === "public") return env.PUBLIC_URL;
+  const u = new URL(env.PUBLIC_URL);
+  u.hostname = `${t.slug}.${dominio()}`;
+  return u.origin;
+}
+/** pasta de arquivos da consultoria (a Place2u continua na raiz de UPLOAD_DIR) */
+export const pastaUploads = (t: Tenant = tenantAtual()) => (t.schema === "public" ? env.UPLOAD_DIR : join(env.UPLOAD_DIR, "t", t.slug));
+/** prefixo dos arquivos servidos em /files (a mesma URL para todos; o disco muda por consultoria) */
+export const prefixoArquivos = (t: Tenant = tenantAtual()) => (t.schema === "public" ? "" : `/t/${t.slug}`);
+
+/**
+ * Cria o espaço da consultoria: o schema t_<slug> com todas as tabelas (vazias) e o que ela precisa para nascer em branco.
+ * Idempotente (rodar de novo só aplica migrations novas).
+ */
+export async function provisionar(slug: string, log = console.log) {
+  const t = await consultoriaPorSlug(slug);
+  if (!t) throw new Error(`consultoria ${slug} não existe`);
+  await sqlPlataforma().unsafe(`CREATE SCHEMA IF NOT EXISTS ${t.schema}`);
+  await comTenant(t, async () => {
+    await migrate((m) => log(`[${slug}] ${m}`));
+    const { garantirPadrao } = await import("../modules/automacao.service.ts");
+    await garantirPadrao(); // fluxos de automação (nascem desligados fora da Place2u)
+  });
+  return t;
+}
+
+/**
+ * Cria a consultoria (registro na plataforma + espaço em branco) e o login da dona/dono, que entra como admin dela.
+ * Usado pelo cadastro (venda), pelo painel da plataforma e pela CLI. A senha chega já com hash.
+ */
+export async function criarConsultoria(o: { slug: string; nome: string; plano: string | null; segmento?: string | null; status: "aguardando" | "ativa"; trial_ate?: string | null;
+  dono: { nome: string; email: string; telefone?: string | null; senha_hash: string | null } }) {
+  const erro = P.problemaNoSlug(o.slug);
+  if (erro) throw new Error(erro);
+  const [ja] = await sqlPlataforma().unsafe(`SELECT 1 FROM plataforma.consultorias WHERE slug = $1`, [o.slug]);
+  if (ja) throw new Error("Este endereço já está em uso. Escolha outro.");
+  const [c] = await sqlPlataforma().unsafe(`INSERT INTO plataforma.consultorias (slug, nome, status, plano, segmento, dono_nome, dono_email, dono_telefone, trial_ate, ativada_em)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $3 = 'ativa' THEN now() END) RETURNING id`, [o.slug, o.nome, o.status, o.plano, o.segmento ?? null, o.dono.nome, o.dono.email.toLowerCase(), o.dono.telefone ?? null, o.trial_ate ?? null]);
+  esquecerCache();
+  const t = await provisionar(o.slug);
+  await comTenant(t, async () => {
+    const { sql } = await import("../db.ts");
+    await sql`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${o.dono.email.toLowerCase()}, ${o.dono.nome}, ${o.dono.senha_hash}, 'admin') ON CONFLICT (email) DO NOTHING`;
+    await sql`INSERT INTO config (chave, valor) VALUES ('escola', ${sql.json({ nome: o.nome })}) ON CONFLICT (chave) DO NOTHING`;
+  });
+  return { id: c!.id as string, slug: o.slug, url: urlBase(t) };
+}

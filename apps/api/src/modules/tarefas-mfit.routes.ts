@@ -9,6 +9,7 @@ import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
+import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { autorDe, hashConteudo, registrarSemFalhar, registrosDaTarefa } from "./evidencias.service.ts";
 
 export const tarefasMfitRoutes = new Hono();
@@ -28,7 +29,7 @@ export async function salvarArquivo(f: unknown, pasta: string, id: string) {
   const tipo = f.type.startsWith("video/") ? "video" as const : f.type.startsWith("image/") ? "imagem" as const : null;
   if (!tipo) throw new AppError(422, "Só imagem ou vídeo.");
   const nome = `${randomUUID()}${(extname(f.name) || (tipo === "video" ? ".mp4" : ".jpg")).toLowerCase().slice(0, 8)}`;
-  const dir = join(env.UPLOAD_DIR, pasta, id);
+  const dir = join(pastaUploads(), pasta, id);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, nome), Buffer.from(await f.arrayBuffer()));
   return { tipo, url: `/files/${pasta}/${id}/${nome}` };
@@ -91,7 +92,7 @@ tarefasMfitRoutes.delete("/:id/midias/:mid", async (c) => {
   const t = await tarefaDe(c.get("viewer"), c.req.param("id"));
   const [m] = await sql<Row[]>`DELETE FROM tarefa_midias WHERE id = ${c.req.param("mid")} AND tarefa_id = ${t.id} RETURNING url`;
   if (!m) throw notFound("Mídia não encontrada.");
-  if (m.url.startsWith("/files/tarefas/")) await rm(join(env.UPLOAD_DIR, m.url.replace(/^\/files\//, "")), { force: true }).catch(() => undefined);
+  if (m.url.startsWith("/files/tarefas/")) await rm(join(pastaUploads(), m.url.replace(/^\/files\//, "")), { force: true }).catch(() => undefined);
   return c.json({ ok: true });
 });
 

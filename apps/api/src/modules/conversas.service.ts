@@ -6,6 +6,7 @@
 import { interpretarResposta } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { cancelarEventoHub } from "./google.service.ts";
 
 type Row = Record<string, any>;
@@ -44,7 +45,7 @@ export async function aoReceber(telefone: string, texto: string, pushName: strin
   if (!acao) return null;
   const [prox] = await sql<Row[]>`SELECT ev.*, e.nome AS consultor FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.cliente_id = ${cv.cliente_id} AND ev.status = 'marcado' AND ev.inicio > now() ORDER BY ev.inicio LIMIT 1`;
   const [cli] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${cv.cliente_id}`;
-  const link = `${env.PUBLIC_URL}/c/${cli?.token_publico}`;
+  const link = `${urlBase()}/c/${cli?.token_publico}`;
   let resposta: string;
   if (!prox) resposta = `Não encontrei reunião marcada para você. Para marcar uma: ${link}`;
   else if (acao === "confirmar") {

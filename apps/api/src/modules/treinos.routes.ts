@@ -10,6 +10,7 @@ import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { blocosSchema, salvarArquivo } from "./tarefas-mfit.routes.ts";
+import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { autorDe, registrarSemFalhar, type Autor } from "./evidencias.service.ts";
 
 export const treinosRoutes = new Hono();
@@ -87,7 +88,7 @@ treinosRoutes.post("/:id/midias", async (c) => {
     const tipo = f.type.startsWith("video/") ? "video" : f.type.startsWith("image/") ? "imagem" : null;
     if (!tipo) throw new AppError(422, "Só imagem ou vídeo.");
     const nome = `${randomUUID()}${(extname(f.name) || (tipo === "video" ? ".mp4" : ".jpg")).toLowerCase().slice(0, 8)}`;
-    const dir = join(env.UPLOAD_DIR, "treinos", t.id); await mkdir(dir, { recursive: true });
+    const dir = join(pastaUploads(), "treinos", t.id); await mkdir(dir, { recursive: true });
     await writeFile(join(dir, nome), Buffer.from(await f.arrayBuffer()));
     nova = { tipo, url: `/files/treinos/${t.id}/${nome}`, legenda: String(form.get("legenda") ?? "").trim() || null };
   } else {

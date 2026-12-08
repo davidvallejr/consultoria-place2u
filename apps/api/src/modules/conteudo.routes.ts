@@ -10,6 +10,7 @@ import { passosDaTranscricao } from "@place2u/domain";
 import { env } from "../env.ts";
 import { body, AppError } from "../lib/http.ts";
 import { transcrever, transcricaoDisponivel } from "../lib/transcricao.ts";
+import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { chaveIA } from "./plano.service.ts";
 
 export const conteudoRoutes = new Hono();
@@ -23,7 +24,7 @@ conteudoRoutes.post("/transcrever", async (c) => {
   semAcesso(c);
   const b = await body(c, z.object({ url: z.string().regex(/^\/files\/(treinos|tarefas)\/[\w-]+\/[\w-]+\.\w{2,5}$/, "Só vídeos enviados à plataforma podem ser transcritos aqui; para os externos, cole a transcrição.") }));
   if (!(await transcricaoDisponivel())) throw new AppError(422, "A transcrição automática (Whisper) não está instalada neste servidor. Cole a transcrição no campo e gere o passo a passo.");
-  const texto = await transcrever(join(env.UPLOAD_DIR, b.url.replace(/^\/files\//, "")));
+  const texto = await transcrever(join(pastaUploads(), b.url.replace(/^\/files\//, "")));
   if (!texto) throw new AppError(422, "Não deu para transcrever este vídeo (muito longo ou sem áudio). Cole a transcrição.");
   return c.json({ texto });
 });
