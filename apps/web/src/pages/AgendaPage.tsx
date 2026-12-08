@@ -226,7 +226,7 @@ export default function AgendaPage() {
         </Secao>
         )}
         <Secao titulo="Função">
-          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Especialistas"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-white" : "text-ink-muted")}>{t}</button>)}</div>
+          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Outros cargos"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-white" : "text-ink-muted")}>{t}</button>)}</div>
         </Secao>
         <Secao titulo="Pessoas" dica={`${pessoas.length} de ${dados.especialistas.length}`}>
           <div className="mb-1 flex gap-2 text-xs"><button type="button" className="underline" onClick={() => setOcultos(new Set())}>todas</button><button type="button" className="underline" onClick={() => setOcultos(new Set(dados.especialistas.map((p) => p.id)))}>nenhuma</button></div>

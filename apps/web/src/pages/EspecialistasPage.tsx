@@ -5,22 +5,22 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Especialista } from "@/lib/agenda";
+import { CARGOS, type Especialista } from "@/lib/agenda";
 import { Avatar, Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner } from "@/components/ui";
 
 export default function EspecialistasPage() {
   const nav = useNavigate();
   const q = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas") });
   const [novo, setNovo] = useState(false);
-  const [f, setF] = useState({ nome: "", email_google: "", funcao: "consultor", cor: "#0d607d", senha: "" });
+  const [f, setF] = useState({ nome: "", email_google: "", cargo: "Consultor", cor: "#0d607d", senha: "" });
   const criar = useMutation({
     mutationFn: () => api.post<{ id: string }>("/api/especialistas", { ...f, email_google: f.email_google || null, senha: f.senha || undefined }),
-    onSuccess: (r) => { toast.success("Especialista criado. Agora defina as janelas de disponibilidade."); nav(`/especialistas/${r.id}`); },
+    onSuccess: (r) => { toast.success("Pessoa criada. Agora defina as janelas de disponibilidade."); nav(`/especialistas/${r.id}`); },
     onError: (e) => toast.error((e as Error).message),
   });
   return (
     <div className="page py-6">
-      <PageHeader title="Equipe" subtitle="Prestadores com cargo, área que cuida e capacidade de carteira (como Gestão → Usuários e Equipes do CRM). Consultores atendem clientes; os demais recebem escalações e treinam." actions={<Button onClick={() => setNovo(true)}><Plus className="h-4 w-4" />Nova pessoa</Button>} />
+      <PageHeader title="Equipe" subtitle="Prestadores com cargo, área que cuida e capacidade de carteira (como Gestão → Usuários e Equipes do CRM). Todos são prestadores de serviço; o cargo Consultor atende clientes e os demais cargos recebem escalações, treinam e cuidam da própria área." actions={<Button onClick={() => setNovo(true)}><Plus className="h-4 w-4" />Nova pessoa</Button>} />
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <ul className="card divide-y divide-line">
           {q.data.items.map((e) => (
@@ -41,11 +41,11 @@ export default function EspecialistasPage() {
           {!q.data.items.length && <li className="p-8 text-center text-sm text-ink-muted">Ninguém cadastrado ainda.</li>}
         </ul>
       )}
-      <Dialog open={novo} onOpenChange={setNovo} size="sm" title="Novo especialista"
+      <Dialog open={novo} onOpenChange={setNovo} size="sm" title="Nova pessoa"
         footer={<><Button variant="ghost" onClick={() => setNovo(false)}>Cancelar</Button><Button loading={criar.isPending} disabled={!f.nome} onClick={() => criar.mutate()}>Criar</Button></>}>
         <div className="space-y-3">
           <Field label="Nome"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} autoFocus /></Field>
-          <Field label="Função"><Select value={f.funcao} onChange={(e) => setF({ ...f, funcao: e.target.value })}><option value="consultor">Consultor (atende cliente)</option><option value="especialista">Especialista (escalação e treinamento)</option></Select></Field>
+          <Field label="Cargo" hint="Só o cargo Consultor atende clientes (reuniões, cota, carteira)."><Select value={f.cargo} onChange={(e) => setF({ ...f, cargo: e.target.value })}>{CARGOS.map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
           <Field label="E-mail do Google" hint="A agenda pessoal entra como ocupado (free/busy) por este e-mail. Pode preencher depois."><Input type="email" value={f.email_google} onChange={(e) => setF({ ...f, email_google: e.target.value })} /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Cor"><Input type="color" value={f.cor} onChange={(e) => setF({ ...f, cor: e.target.value })} className="h-12 p-1" /></Field>

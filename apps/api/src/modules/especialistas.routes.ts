@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { DIAS_SEMANA, SETORES, TIPOS_EVENTO } from "@place2u/domain";
+import { CARGOS, CARGOS_CRM, DIAS_SEMANA, funcaoDoCargo, SETORES, TIPOS_EVENTO } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { hashPassword, requireAdmin } from "../lib/auth.ts";
@@ -16,8 +16,8 @@ export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => 
 
 const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, u.papel, u.setores, u.coordena, e.cargo, e.area, e.capacidade, e.responde_a, (e.google_oauth IS NOT NULL) AS google_conectado,
   (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS clientes_ativos`;
-/** cargos como no CRM (app.place2u.com.br → Gestão → Usuários) */
-export const CARGOS = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Consultor", "Analista", "Closer"] as const;
+/** cargo é o campo do painel (CARGOS); os do CRM (importar-crm) seguem aceitos para não quebrar quem já os tem */
+const CARGO_ACEITO = [...CARGOS, ...CARGOS_CRM] as unknown as [string, ...string[]];
 
 especialistasRoutes.get("/", async (c) => {
   const rows = await sql`SELECT ${COLS} FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
@@ -33,7 +33,7 @@ especialistasRoutes.get("/:id", async (c) => {
 const criar = z.object({
   nome: z.string().trim().min(2).max(120),
   email_google: z.string().trim().toLowerCase().email("E-mail inválido.").nullable(),
-  /** consultor atende o cliente; especialista recebe escalação e dá treinamento */
+  /** consultor atende o cliente; especialista recebe escalação e dá treinamento. Com cargo, vem dele (funcaoDoCargo). */
   funcao: z.enum(["consultor", "especialista"]).default("consultor"),
   /** squads: canais que atende (ML, SHO, AMZ, TTK, Legacy) */
   canais: z.array(z.enum(["ML", "SHO", "AMZ", "TTK", "Legacy"])).max(5).default([]),
@@ -43,8 +43,8 @@ const criar = z.object({
   foto_url: z.string().url().nullable().optional(),
   ordem: z.number().int().min(0).max(999).default(0),
   janelas: janelasSchema.default({}),
-  /** cargo (perfil do CRM), a área que cuida, capacidade de carteira e a quem o analista responde */
-  cargo: z.enum(CARGOS).nullable().optional(),
+  /** cargo na equipe (define a função), a área que cuida, capacidade de carteira e a quem o analista responde */
+  cargo: z.enum(CARGO_ACEITO).nullable().optional(),
   area: z.string().trim().max(120).nullable().optional(),
   capacidade: z.number().int().min(0).max(500).nullable().optional(),
   responde_a: z.string().uuid().nullable().optional(),
@@ -60,6 +60,7 @@ const criar = z.object({
 especialistasRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requireAdmin(v);
   const b = await body(c, criar);
+  if (b.cargo) b.funcao = funcaoDoCargo(b.cargo);
   if (b.senha) await conferirLimite("equipe"); // limite do plano da consultoria
   const id = await sql.begin(async (tx) => {
     let usuario_id: string | null = null;
@@ -88,6 +89,7 @@ especialistasRoutes.patch("/:id", async (c) => {
     const { senha, janelas, papel, setores, coordena, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
     if ((setores || coordena) && antes.usuario_id) await tx`UPDATE usuarios SET ${tx({ ...(setores ? { setores } : {}), ...(coordena ? { coordena } : {}) })} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;
     const campos: Record<string, unknown> = { ...resto };
+    if (resto.cargo) campos.funcao = funcaoDoCargo(resto.cargo); // o cargo manda na função
     if (papel && antes.usuario_id) await tx`UPDATE usuarios SET papel = ${papel} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;
     if (janelas) campos.janelas = tx.json(janelas as never);
     if (senha && !antes.usuario_id) await conferirLimite("equipe");

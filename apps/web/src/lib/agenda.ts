@@ -2,7 +2,8 @@
 export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento";
 export type Funcao = "consultor" | "especialista";
 /** cargos como no CRM da Place2u (Gestão → Usuários) */
-export const CARGOS = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Consultor", "Analista", "Closer"] as const;
+/** cargo da equipe (único campo no painel) e a regra "só Consultor atende cliente" vêm do domínio, iguais à API */
+export { CARGOS, funcaoDoCargo } from "@place2u/domain";
 export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
 /** Cores da Place2u: consultoria = azul-petróleo, assessoria = laranja. */
 export const AZUL = "#0d607d", LARANJA = "#ea580c";
