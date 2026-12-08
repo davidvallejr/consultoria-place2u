@@ -50,7 +50,9 @@ export async function jornadaDoContrato(contratoId: string, quem: Quem | null = 
       abordado_em: a.evento_id ? eventos.get(a.evento_id) ?? null : null, evento_id: a.evento_id ?? null, motivo: a.motivo ?? null, pct_video: pctDe(a.aula_id) })),
   ];
   const resumo = J.resumoJornada(itens);
-  const etapas = J.ETAPAS.map((e) => ({ id: e.id, label: e.label, curto: e.curto, descricao: e.descricao, estado: J.estadoEtapa(e.id, atual),
+  // fora da Place2u, sem a metodologia no nome da etapa ("Mês 1 · Setup (P+L+A)" → "Mês 1")
+  const casa = tenantAtual().schema === "public";
+  const etapas = J.ETAPAS.map((e) => ({ id: e.id, label: casa ? e.label : e.label.replace(/ · .*$/, "").replace(/ \(.*\)$/, ""), curto: e.curto, descricao: e.descricao, estado: J.estadoEtapa(e.id, atual),
     itens: itens.filter((i) => i.fase === e.id).sort((a, b) => Number(b.obrigatorio) - Number(a.obrigatorio) || a.ordem - b.ordem || a.titulo.localeCompare(b.titulo)) }));
   const [cert] = await sql<Row[]>`SELECT codigo, emitido_em FROM certificados WHERE contrato_id = ${k.id}`;
   return { contrato: { id: k.id, inicio: dia(k.inicio), fim: dia(k.fim), status: k.status, tipo: k.tipo, consultor: k.consultor }, fase_atual: atual, etapas, resumo,

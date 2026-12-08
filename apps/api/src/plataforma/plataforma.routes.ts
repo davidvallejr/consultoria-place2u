@@ -64,6 +64,14 @@ plataformaPublicRoutes.get("/checkout", async (c) => {
   return c.json({ checkout: r ? checkoutDe(r.link_checkout, r.id) : null, status: t.status });
 });
 
+/** "Seu plano" da consultoria: o plano atual, o que cada plano libera e o link para mudar (a VallePay troca o plano pela oferta paga) */
+plataformaPublicRoutes.get("/upgrade", async (c) => {
+  const t = tenantAtual();
+  if (ehCasa()) return c.json({ casa: true });
+  const [r] = await db().unsafe(`SELECT id FROM plataforma.consultorias WHERE slug = $1`, [t.slug]);
+  const itens = (await planos()).filter((p) => p.ativo).map(({ oferta_vallepay, link_checkout, ...p }) => ({ ...p, checkout: r ? checkoutDe(link_checkout, r.id) : null }));
+  return c.json({ casa: false, atual: t.plano, limites: t.limites, modulos: t.modulos, planos: itens, nomes: P.MODULOS });
+});
 /** Webhook da VallePay: assinatura conferida, idempotente pela entrega; pago ativa (ou troca de plano), cancelado/reembolso suspende. */
 plataformaPublicRoutes.post("/vallepay", async (c) => {
   const corpo = await c.req.text();

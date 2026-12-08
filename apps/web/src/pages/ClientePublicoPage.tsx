@@ -21,6 +21,7 @@ import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
 import { ClienteShell, Selo } from "@/components/ClienteShell";
 import { JornadaCliente, type JornadaJ } from "@/components/Jornada";
+import { useMarketplace } from "@/lib/consultoria";
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -37,6 +38,7 @@ export default function ClientePublicoPage() {
   const { token = "" } = useParams();
   const qc = useQueryClient();
   const nav = useNavigate();
+  const mkt = useMarketplace();
   const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
@@ -143,7 +145,7 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
-        {ve("evolucao") && k && d.diagnosticos.length > 0 && (
+        {ve("evolucao") && mkt && k && d.diagnosticos.length > 0 && (
           <section className="secao">
             <h2 className="text-[28px] font-semibold">Evolução da sua conta</h2>
             <p className="mb-3 text-sm text-ink-muted">Os números que {k.especialista.nome.split(" ")[0]} registra a cada reunião.</p>

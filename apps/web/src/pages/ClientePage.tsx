@@ -25,6 +25,7 @@ import { Dumbbell, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { FuncionariosCard, VideosAssistidos, type Funcionario } from "@/components/VideosCliente";
 import { JornadaEditor, RelatorioConsumo } from "@/components/Jornada";
+import { useMarketplace } from "@/lib/consultoria";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[] };
@@ -49,6 +50,7 @@ export default function ClientePage() {
   const [buscaTreino, setBuscaTreino] = useState("");
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
+  const mkt = useMarketplace(); // diagnóstico por canal e canais só para marketplace
   const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "consumo", label: "Relatório: o que foi visto" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
   const enviarLicoes = useMutation({ mutationFn: (contratoId: string) => api.post<{ enviados: number }>(`/api/contratos/${contratoId}/enviar-licoes`, {}), onSuccess: (r) => toast.success(`${r.enviados} dever(es) de casa na fila do WhatsApp do cliente.`), onError: (e) => toast.error((e as Error).message) });
   const mover = useMutation({
@@ -103,7 +105,7 @@ export default function ClientePage() {
           {ve("perfil") && <>
           <PerfilCard cl={cl} salvar={(b) => mfit.mutate(b)} />
           </>}
-          {ve("evolucao") && <>
+          {ve("evolucao") && mkt && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
             <Evolucao itens={diagnosticos} />
@@ -177,7 +179,7 @@ export default function ClientePage() {
             <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Copiar</Button><a href={cl.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
           </Card>
           </>}
-          {ve("diag") && <>
+          {ve("diag") && mkt && <>
           {ultimo && <Card className="p-5"><h2 className="mb-2 font-semibold">Último diagnóstico</h2><p className="text-xs text-ink-muted">{cap(fullDate(ultimo.registrado_em))} · {CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal}</p>
             <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{[["Vendas", ultimo.vendas == null ? "—" : `R$ ${Number(ultimo.vendas).toLocaleString("pt-BR")}`], ["Reputação", ultimo.reputacao == null ? "—" : `${ultimo.reputacao}/100`], ["Anúncios", ultimo.anuncios ?? "—"], ["ACOS", ultimo.acos == null ? "—" : `${ultimo.acos}%`]].map(([k, v]) => <div key={String(k)} className="rounded-xl bg-canvas p-2"><dt className="text-[11px] text-ink-muted">{k}</dt><dd className="font-bold">{v as string}</dd></div>)}</dl>
             {ultimo.observacao && <p className="mt-2 text-sm">{ultimo.observacao}</p>}</Card>}

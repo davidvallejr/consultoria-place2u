@@ -17,6 +17,7 @@ import { dayMonth } from "@/lib/format";
 import { diaDe } from "@/lib/agenda";
 import { Badge, Select, Spinner, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { useMarketplace } from "@/lib/consultoria";
 
 export interface Guia {
   evento: { id: string; titulo: string; inicio: string; anotacoes: string | null; contrato_id: string | null };
@@ -47,6 +48,7 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
   const revisar = useMutation({ mutationFn: (x: { id: string; resultado: string; observacao?: string | null }) => api.post(`/api/tarefas/${x.id}/revisao`, { evento_id: eventoId, resultado: x.resultado, observacao: x.observacao ?? null }), onSuccess: () => { inval(); qc.invalidateQueries({ queryKey: ["tarefa-registros"] }); }, onError: (e) => toast.error((e as Error).message) });
   const [obs, setObs] = useState<Record<string, string>>({});
   const [aberta, setAberta] = useState<string | null>(null);
+  const mkt = useMarketplace(); // temas sugeridos são de marketplace
   const { ve, botao } = usePersonalizar("guia-reuniao", [{ id: "onde", label: "Onde paramos" }, { id: "anotacoes", label: "Anotações" }, { id: "anterior", label: "O que ficou da última" }, { id: "revisao", label: "Revisão da lição de casa" }, { id: "pauta", label: "Pauta de hoje" }, { id: "temas", label: "Temas sugeridos" }, { id: "diag", label: "Último diagnóstico" }]);
   // ao vivo: temas detectados na fala
   const falados = useMemo(() => (texto.length > 40 && g?.cliente ? new Set(T.detectarTemas(texto, g.cliente.nivel, g.cliente.canais).map((t) => t.id)) : new Set<string>()), [texto, g?.cliente]);
@@ -94,7 +96,7 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
         </Bloco>
       )}
       {ve("pauta") && g.cliente && g.evento.contrato_id && <PautaDeHoje eventoId={eventoId} contratoId={g.evento.contrato_id} nesta={g.nesta_reuniao ?? []} podeEditar={podeEditar} onAbrir={setAberta} onMudou={inval} />}
-      {ve("temas") && g.temas_sugeridos.length > 0 && (
+      {ve("temas") && mkt && g.temas_sugeridos.length > 0 && (
         <Bloco icon={Lightbulb} titulo={<>💡 Temas sugeridos para hoje{falados.size > 0 && <span className="ml-auto normal-case text-emerald-400">{[...falados].filter((id) => g.temas_sugeridos.some((s) => s.id === id)).length} já falados</span>}</>}>
           <ul className="space-y-1.5">{g.temas_sugeridos.map((s) => <li key={s.id} className={cn("rounded-xl border px-2.5 py-1.5", falados.has(s.id) ? "border-emerald-900 bg-emerald-950/50" : "border-line bg-surface")}><span className="font-semibold">{falados.has(s.id) ? "✓ " : ""}{s.tema.titulo}</span><span className="text-ink-muted"> — {s.motivo}</span>{!compacto && <p className="mt-0.5 text-[12px] text-ink-muted">{s.tema.resumo}</p>}</li>)}</ul>
           {falados.size > 0 && [...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).length > 0 && <p className="mt-1.5 text-[11px] text-ink-muted">Também falado: {[...falados].filter((id) => !g.temas_sugeridos.some((s) => s.id === id)).map((id) => T.temaPorId(id)?.titulo).filter(Boolean).join(" · ")}</p>}

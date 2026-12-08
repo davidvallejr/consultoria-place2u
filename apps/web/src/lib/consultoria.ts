@@ -12,3 +12,9 @@ export function useConsultoria() {
 }
 /** o plano libera o módulo? ("*" = tudo, a Place2u) */
 export const temModulo = (c: Consultoria | undefined, m: string) => !c || c.modulos.includes("*") || c.modulos.includes(m);
+/** funções só de marketplace (canais ML/Shopee/Amazon/TikTok, diagnóstico por canal, temas): a Place2u e consultorias do segmento marketplace */
+export function useMarketplace() { const c = useConsultoria().data; return !c || c.casa || c.segmento === "marketplace"; }
+/** nome do assistente: Chico na Place2u; nas outras consultorias, "Assistente" */
+export function useNomeAssistente() { const c = useConsultoria().data; return !c || c.casa ? "Chico" : "Assistente"; }
+/** rótulo de etapa sem a metodologia da Place2u fora dela ("Mês 1 · Setup (P+L+A)" → "Mês 1") */
+export const rotuloEtapa = (label: string, casa: boolean) => (casa ? label : label.replace(/ · .*$/, "").replace(/ \(.*\)$/, ""));

@@ -17,6 +17,7 @@ import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/
 import { Avatar, Button, Dialog, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
 import { cn } from "@/lib/cn";
+import { useMarketplace } from "@/lib/consultoria";
 
 const WD = ["D", "S", "T", "Q", "Q", "S", "S"];
 const SEM_LONGO = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -50,6 +51,7 @@ const MAX_FAIXAS = 3, ALTO_BARRA = 18; // ponytail: até 3 faixas de contrato po
 const minSP = (iso: string) => { const [h, m] = hora(iso).split(":").map(Number); return h * 60 + m; };
 
 export default function AgendaPage() {
+  const mkt = useMarketplace(); // canais (squads) são de marketplace
   const me = useMe();
   const [sp, setSp] = useSearchParams();
   const today = todayISO();
@@ -218,9 +220,11 @@ export default function AgendaPage() {
     <Popover>
       <PopoverTrigger asChild><button type="button" className={cn("rounded-full p-1.5 hover:bg-canvas", filtrosAtivos && "text-brand-700")} aria-label="Filtros"><SlidersHorizontal className="h-4 w-4" /></button></PopoverTrigger>
       <PopoverContent className="max-h-[75dvh] w-[22rem] space-y-4 overflow-y-auto p-4 text-sm" align="start">
+        {mkt && (
         <Secao titulo="Squad (canal)">
           <div className="flex flex-wrap gap-1.5">{CANAIS.map((c) => { const on = canais.has(c.value); return <button key={c.value} type="button" onClick={() => { const n = new Set(canais); on ? n.delete(c.value) : n.add(c.value); setCanais(n); }} className={cn("chip h-8 px-3 text-xs", on && "chip-on")}>{c.label}</button>; })}</div>
         </Secao>
+        )}
         <Secao titulo="Função">
           <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Especialistas"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-white" : "text-ink-muted")}>{t}</button>)}</div>
         </Secao>

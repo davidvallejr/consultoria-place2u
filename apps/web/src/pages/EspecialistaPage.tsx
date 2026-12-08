@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 import { SETORES } from "@place2u/domain";
 import { Carteira } from "@/components/Carteira";
 import { liberado } from "@/components/panel/menu";
+import { useMarketplace } from "@/lib/consultoria";
 
 const NOVA: Faixa = { ini: "09:00", fim: "12:00", tipos: ["reuniao_cliente"] };
 const TIPOS_JANELA = (funcao: Funcao) => TIPOS.filter((t) => t.value !== "pessoal" && (funcao === "especialista" ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value)));
@@ -26,6 +27,7 @@ export default function EspecialistaPage() {
   const q = useQuery({ queryKey: ["especialista", id], queryFn: () => api.get<Especialista>(`/api/especialistas/${id}`) });
   const admin = !!me.data?.isAdmin;
   const todos = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas") });
+  const mkt = useMarketplace();
   const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; funcao: Funcao; canais: Canal[]; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas; cargo: string; area: string; capacidade: string; responde_a: string; papel: string; setores: string[]; coordena: string[] } | null>(null);
   useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", funcao: q.data.funcao ?? "consultor", canais: q.data.canais ?? [], cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {}, cargo: q.data.cargo ?? "", area: q.data.area ?? "", capacidade: q.data.capacidade == null ? "" : String(q.data.capacidade), responde_a: q.data.responde_a ?? "", papel: q.data.papel ?? "especialista", setores: q.data.setores ?? [], coordena: q.data.coordena ?? [] }); }, [q.data, f]);
   const salvar = useMutation({
@@ -45,7 +47,7 @@ export default function EspecialistaPage() {
         <section className="card mb-6 grid gap-3 p-5 sm:grid-cols-2">
           <Field label="Nome"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
           <Field label="Função" hint={f.funcao === "especialista" ? "Recebe escalações e dá treinamento; não atende cliente direto." : "Atende os clientes: reuniões, cota do contrato, link do cliente."}><Select value={f.funcao} onChange={(e) => setF({ ...f, funcao: e.target.value as Funcao })}><option value="consultor">Consultor</option><option value="especialista">Especialista</option></Select></Field>
-          <Field label="Squad (canais que atende)"><div className="flex flex-wrap gap-1.5 pt-1">{CANAIS.map((c) => { const on = f.canais.includes(c.value); return <button key={c.value} type="button" onClick={() => setF({ ...f, canais: on ? f.canais.filter((x) => x !== c.value) : [...f.canais, c.value] })} className={cn("chip h-9 px-3 text-sm", on && "chip-on")}>{c.label}</button>; })}</div></Field>
+          {mkt && <Field label="Squad (canais que atende)"><div className="flex flex-wrap gap-1.5 pt-1">{CANAIS.map((c) => { const on = f.canais.includes(c.value); return <button key={c.value} type="button" onClick={() => setF({ ...f, canais: on ? f.canais.filter((x) => x !== c.value) : [...f.canais, c.value] })} className={cn("chip h-9 px-3 text-sm", on && "chip-on")}>{c.label}</button>; })}</div></Field>}
           <Field label="Cargo" hint="Como no CRM: define o que a pessoa é na empresa."><Select value={f.cargo} onChange={(e) => setF({ ...f, cargo: e.target.value })}><option value="">Sem cargo</option>{CARGOS.map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
           <Field label="Área que cuida" hint="Ex.: Assessoria · ML, SHO · Cadastro e anúncios · Atendimento."><Input value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} placeholder="Assessoria · Mercado Livre e Shopee" /></Field>
           <Field label="Capacidade de carteira" hint={q.data.clientes_ativos != null ? `Hoje: ${q.data.clientes_ativos} contrato(s) ativo(s).` : undefined}><Input type="number" min={0} value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value })} placeholder="35" /></Field>
