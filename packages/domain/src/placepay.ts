@@ -1,0 +1,248 @@
+/**
+ * PlacePay — o módulo de pagamento da Place2u (portado do VallePay do Litoral Reservas, regras puras).
+ *
+ * Formas:
+ *  - pix          → Pix na chave CNPJ da Place2u (BR Code estático com valor e txid da cobrança). Sem gateway.
+ *  - cartao       → Mercado Pago, até 12×; acima de 1× os juros do parcelamento são do cliente (tabela Price).
+ *  - hibrido      → o vendedor divide: parte no Pix + parte no cartão.
+ *  - playparcela  → (ex-Carnê Maré) entrada hoje + parcelas no Pix espaçadas até a data-limite. Elástico pelo prazo.
+ *  - recorrente   → N parcelas mensais no Pix, mesmo dia do mês (o próprio PlacePay gera e cobra cada uma).
+ *  - racha        → INATIVO por enquanto (Rache o Pix fica só no Litoral).
+ *
+ * Régua de cobrança no estilo Asaas: aviso na criação, lembrete antes, no dia, e depois do vencimento até 30 dias.
+ * Dinheiro sempre em centavos inteiros aqui dentro; o navegador nunca calcula valor — só mostra o que o servidor devolve.
+ */
+import { addDaysIso } from "./dates.ts";
+
+export type Forma = "pix" | "cartao" | "hibrido" | "playparcela" | "recorrente";
+export const FORMAS_ATIVAS: Forma[] = ["pix", "cartao", "hibrido", "playparcela", "recorrente"];
+export const FORMA_ROTULO: Record<Forma, string> = {
+  pix: "Pix à vista", cartao: "Cartão de crédito", hibrido: "Pix + cartão", playparcela: "PlayParcela (parcelado no Pix)", recorrente: "Mensal no Pix",
+};
+
+export interface Parcela { n: number; vencimento: string; centavos: number; tipo: "entrada" | "parcela" | "unica"; forma: "pix" | "cartao" }
+
+/* ═══════════════ utilidades ═══════════════ */
+
+export function diasEntre(a: string, b: string): number { return Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000); }
+
+/** Mesmo dia do mês, k meses depois (31/01 + 1 mês = 28 ou 29/02). */
+export function addMonthsIso(date: string, k: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const alvo = new Date(Date.UTC(y, m - 1 + k, 1));
+  const ultimo = new Date(Date.UTC(alvo.getUTCFullYear(), alvo.getUTCMonth() + 1, 0)).getUTCDate();
+  alvo.setUTCDate(Math.min(d, ultimo));
+  return alvo.toISOString().slice(0, 10);
+}
+
+/** Divide centavos em n partes; valores redondos (reais inteiros) quando dá, o resto vai para a última. */
+export function dividir(cent: number, n: number): number[] {
+  if (n <= 0) return [];
+  const base = n > 1 && cent / n >= 100 ? Math.floor(cent / n / 100) * 100 : Math.floor(cent / n);
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? cent - base * (n - 1) : base));
+}
+
+export const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/* ═══════════════ PlayParcela (ex-Carnê Maré): elástico até a data-limite ═══════════════ */
+
+export interface RegrasPlayParcela { maxPagamentos: number; parcelaMinimaCent: number; intervaloMinDias: number; entrada: { ateDias: number; pct: number }[] }
+/** Quanto mais curto o prazo até a data-limite, maior a entrada mínima. */
+export const PLAYPARCELA_PADRAO: RegrasPlayParcela = {
+  maxPagamentos: 10, parcelaMinimaCent: 10000, intervaloMinDias: 7,
+  entrada: [{ ateDias: 7, pct: 100 }, { ateDias: 30, pct: 50 }, { ateDias: 60, pct: 30 }, { ateDias: 120, pct: 25 }, { ateDias: 100000, pct: 20 }],
+};
+
+export function entradaMinimaPct(diasAteLimite: number, r: RegrasPlayParcela = PLAYPARCELA_PADRAO): number {
+  const t = [...r.entrada].sort((a, b) => a.ateDias - b.ateDias);
+  return (t.find((f) => diasAteLimite <= f.ateDias) ?? t[t.length - 1] ?? { pct: 100 }).pct;
+}
+
+/**
+ * Entrada hoje + pagamentos espaçados por igual entre hoje e a data-limite (a última cai na data-limite),
+ * com no mínimo `intervaloMinDias` entre eles e nenhuma parcela abaixo da mínima. Sem prazo → à vista.
+ */
+export function planoPlayParcela(o: { totalCent: number; hoje: string; dataLimite: string; entradaPct?: number; maxPagamentos?: number; regras?: RegrasPlayParcela }): Parcela[] {
+  const r = o.regras ?? PLAYPARCELA_PADRAO;
+  const total = Math.round(o.totalCent);
+  if (total <= 0) return [];
+  const janela = diasEntre(o.hoje, o.dataLimite);
+  const minPct = entradaMinimaPct(janela, r);
+  const entradaPct = Math.min(100, Math.max(minPct, o.entradaPct ?? minPct));
+  const maxPag = Math.max(1, Math.min(24, Math.floor(o.maxPagamentos ?? r.maxPagamentos)));
+  const unica: Parcela[] = [{ n: 1, vencimento: o.hoje, centavos: total, tipo: "unica", forma: "pix" }];
+  if (entradaPct >= 100 || maxPag === 1 || janela < r.intervaloMinDias) return unica;
+
+  const entrada = Math.round((total * entradaPct) / 100);
+  const saldo = total - entrada;
+  const porMinimo = r.parcelaMinimaCent > 0 ? Math.max(1, Math.floor(saldo / r.parcelaMinimaCent)) : Infinity;
+  const k = Math.max(1, Math.min(maxPag - 1, Math.floor(janela / r.intervaloMinDias), porMinimo));
+  const datas = Array.from({ length: k }, (_, i) => (i === k - 1 ? o.dataLimite : addDaysIso(o.hoje, Math.round(((i + 1) * janela) / k))));
+  const valores = dividir(saldo, k);
+  return [
+    { n: 1, vencimento: o.hoje, centavos: entrada, tipo: "entrada", forma: "pix" },
+    ...datas.map((d, i): Parcela => ({ n: i + 2, vencimento: d, centavos: valores[i], tipo: "parcela", forma: "pix" })),
+  ];
+}
+
+/** As opções que o vendedor mostra na call: à vista, o máximo de pagamentos que cabe (recomendado) e a metade disso. */
+export function opcoesPlayParcela(o: { totalCent: number; hoje: string; dataLimite: string; regras?: RegrasPlayParcela }) {
+  const out: { id: string; rotulo: string; parcelas: Parcela[]; recomendada?: boolean }[] = [];
+  const vista = planoPlayParcela({ ...o, entradaPct: 100 });
+  out.push({ id: "avista", rotulo: "À vista no Pix", parcelas: vista });
+  const max = planoPlayParcela(o);
+  if (max.length > 1) {
+    out.push({ id: `pp-${max.length}`, rotulo: `Entrada + ${max.length - 1}× no Pix até ${br(o.dataLimite)}`, parcelas: max, recomendada: true });
+    const metade = Math.max(2, Math.ceil(max.length / 2));
+    if (metade < max.length) {
+      const p = planoPlayParcela({ ...o, maxPagamentos: metade });
+      out.push({ id: `pp-${p.length}`, rotulo: `Entrada + ${p.length - 1}× no Pix`, parcelas: p });
+    }
+  }
+  return out;
+}
+const br = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/* ═══════════════ Recorrente: mensal no Pix ═══════════════ */
+
+/** N parcelas mensais, a 1ª em `primeiro` (hoje, por padrão), sempre no mesmo dia do mês. */
+export function planoRecorrente(o: { totalCent?: number; mensalCent?: number; meses: number; primeiro: string }): Parcela[] {
+  const n = Math.max(1, Math.min(36, Math.floor(o.meses)));
+  const valores = o.mensalCent != null ? Array(n).fill(Math.round(o.mensalCent)) : dividir(Math.round(o.totalCent ?? 0), n);
+  if (valores.some((v) => v <= 0)) return [];
+  return valores.map((c, i) => ({ n: i + 1, vencimento: addMonthsIso(o.primeiro, i), centavos: c, tipo: n === 1 ? "unica" : i === 0 ? "entrada" : "parcela", forma: "pix" }));
+}
+
+/* ═══════════════ Cartão (Mercado Pago): juros do parcelamento por conta do cliente ═══════════════ */
+
+export interface RegrasCartao { maxParcelas: number; semJurosAte: number; jurosMesPct: number }
+/** 1× sem juros; de 2× a 12× tabela Price a 2,99% a.m. (ajustável na config). */
+export const CARTAO_PADRAO: RegrasCartao = { maxParcelas: 12, semJurosAte: 1, jurosMesPct: 2.99 };
+
+/** Quanto o cliente paga no cartão em n× (centavos). O total cobrado no Mercado Pago é este. */
+export function cartaoEmN(valorCent: number, n: number, r: RegrasCartao = CARTAO_PADRAO): { n: number; parcelaCent: number; totalCent: number; jurosCent: number; semJuros: boolean } {
+  const parcelas = Math.max(1, Math.min(r.maxParcelas, Math.floor(n)));
+  const i = r.jurosMesPct / 100;
+  if (parcelas <= r.semJurosAte || i <= 0) {
+    const parcela = Math.ceil(valorCent / parcelas);
+    return { n: parcelas, parcelaCent: parcela, totalCent: valorCent, jurosCent: 0, semJuros: true };
+  }
+  const parcela = Math.ceil((valorCent * i) / (1 - Math.pow(1 + i, -parcelas)));
+  const total = parcela * parcelas;
+  return { n: parcelas, parcelaCent: parcela, totalCent: total, jurosCent: total - valorCent, semJuros: false };
+}
+export function tabelaCartao(valorCent: number, r: RegrasCartao = CARTAO_PADRAO) {
+  return Array.from({ length: r.maxParcelas }, (_, k) => cartaoEmN(valorCent, k + 1, r));
+}
+
+/* ═══════════════ Híbrido: o vendedor divide entre Pix e cartão ═══════════════ */
+
+export function planoHibrido(o: { totalCent: number; pixCent: number; hoje: string }): Parcela[] | null {
+  const pix = Math.round(o.pixCent), total = Math.round(o.totalCent);
+  if (pix <= 0 || pix >= total) return null;
+  return [
+    { n: 1, vencimento: o.hoje, centavos: pix, tipo: "entrada", forma: "pix" },
+    { n: 2, vencimento: o.hoje, centavos: total - pix, tipo: "parcela", forma: "cartao" },
+  ];
+}
+
+/* ═══════════════ Régua de cobrança (estilo Asaas) ═══════════════ */
+
+export type Toque = "criada" | "lembrete" | "vence_hoje" | "vencida" | "quitada";
+export interface PassoRegua { chave: string; toque: Toque; dia: string; dias: number }
+/** Dias relativos ao vencimento: 3 antes, no dia, e 1, 3, 7, 15 e 30 depois. */
+export const REGUA_PADRAO = { antes: [3], depois: [1, 3, 7, 15, 30] };
+
+/**
+ * Os toques agendados de uma cobrança (o aviso "criada" sai na hora e não entra aqui; os demais às 9h do dia).
+ * Só entra o que ainda vai acontecer depois de hoje: quem cria uma cobrança que vence hoje já recebe o link na criação.
+ */
+export function reguaDaCobranca(o: { vencimento: string; hoje: string; regua?: typeof REGUA_PADRAO }): PassoRegua[] {
+  const r = o.regua ?? REGUA_PADRAO;
+  const passos: [Toque, number][] = [...r.antes.map((d): [Toque, number] => ["lembrete", -d]), ["vence_hoje", 0], ...r.depois.map((d): [Toque, number] => ["vencida", d])];
+  return passos
+    .map(([toque, dias]) => ({ chave: `${toque}:${dias}`, toque, dia: addDaysIso(o.vencimento, dias), dias }))
+    .filter((p) => p.dia > o.hoje);
+}
+
+/* ═══════════════ Cores do canal do cliente ═══════════════ */
+
+export type Canal = "ML" | "AMZ" | "SHO" | "TTK";
+export interface Tema { primaria: string; tinta: string; secundaria: string; fundo: string; gradiente: string; canais: Canal[]; nome: string }
+const CORES: Record<Canal, { primaria: string; tinta: string; secundaria: string; nome: string }> = {
+  ML:  { primaria: "#FFE600", tinta: "#2D3277", secundaria: "#3483FA", nome: "Mercado Livre" },
+  AMZ: { primaria: "#FF9900", tinta: "#131921", secundaria: "#232F3E", nome: "Amazon" },
+  SHO: { primaria: "#EE4D2D", tinta: "#FFFFFF", secundaria: "#F53D2D", nome: "Shopee" },
+  TTK: { primaria: "#25F4EE", tinta: "#000000", secundaria: "#FE2C55", nome: "TikTok Shop" },
+};
+const PLACE2U = { primaria: "#6D5DFC", tinta: "#FFFFFF", secundaria: "#22D3EE", nome: "Place2u" };
+
+/** O tema do checkout: a cor do canal; com dois, mescla as duas (gradiente diagonal). Sem canal conhecido, a cor da Place2u. */
+export function temaDosCanais(canais: string[] | null | undefined): Tema {
+  const lista = [...new Set((canais ?? []).map((c) => c.toUpperCase()).filter((c): c is Canal => c in CORES))].slice(0, 2);
+  if (!lista.length) return { ...PLACE2U, fundo: "#0B0B14", gradiente: `linear-gradient(135deg, ${PLACE2U.primaria}, ${PLACE2U.secundaria})`, canais: [] };
+  const a = CORES[lista[0]];
+  if (lista.length === 1) return { ...a, fundo: a.secundaria, gradiente: `linear-gradient(135deg, ${a.primaria}, ${a.secundaria})`, canais: lista };
+  const b = CORES[lista[1]];
+  return { primaria: a.primaria, tinta: a.tinta, secundaria: b.primaria, fundo: a.secundaria, gradiente: `linear-gradient(135deg, ${a.primaria} 0%, ${a.primaria} 35%, ${b.primaria} 65%, ${b.primaria} 100%)`, canais: lista, nome: `${a.nome} + ${b.nome}` };
+}
+
+/* ═══════════════ Categoria do cliente → banco de imagens ═══════════════ */
+
+/** Normaliza o nicho livre do cadastro numa categoria do banco de imagens. */
+export const CATEGORIAS: { k: string; rotulo: string; re: RegExp }[] = [
+  { k: "automotivo", rotulo: "Automotivo e auto peças", re: /auto|carro|ve[ií]cul|caminh|moto|pe[çc]as/i },
+  { k: "moda", rotulo: "Moda e acessórios", re: /moda|roupa|[ií]ntima|lingerie|cal[çc]ad|bols|bordad|estampa|vestu/i },
+  { k: "casa", rotulo: "Casa e utilidades", re: /casa|dom[ée]stic|cozinha|decora|m[óo]ve|utilidade|cama|banho/i },
+  { k: "beleza", rotulo: "Beleza e cuidados", re: /beleza|cosm[ée]t|perfum|cabelo|maquia|skin/i },
+  { k: "eletronicos", rotulo: "Eletrônicos e acessórios", re: /eletr[ôo]n|celular|inform[áa]tic|gamer|fone|smart/i },
+  { k: "esporte", rotulo: "Esporte e fitness", re: /esport|fitness|academia|suplement|bike|camping/i },
+  { k: "pet", rotulo: "Pet", re: /\bpet|cachorr|gato|ra[çc][ãa]o/i },
+  { k: "infantil", rotulo: "Bebê e infantil", re: /beb[êe]|infantil|brinquedo|crian/i },
+  { k: "ferramentas", rotulo: "Ferramentas e construção", re: /ferrament|constru|el[ée]tric|hidr[áa]ul/i },
+];
+export function categoriaDoNicho(nicho: string | null | undefined): string {
+  const n = (nicho ?? "").trim();
+  return CATEGORIAS.find((c) => c.re.test(n))?.k ?? "geral";
+}
+
+/* ═══════════════ Pix copia-e-cola (BR Code estático, padrão EMV do Banco Central) ═══════════════ */
+
+const campo = (id: string, valor: string) => `${id}${String(valor.length).padStart(2, "0")}${valor}`;
+
+export function crc16(payload: string): string {
+  let crc = 0xffff;
+  for (const byte of new TextEncoder().encode(payload)) {
+    crc ^= byte << 8;
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+function ascii(s: string, max: number): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7E]/g, "").trim().slice(0, max);
+}
+export function normalizarChavePix(chave: string, tipo?: string | null): string {
+  const c = chave.trim(), d = c.replace(/\D/g, "");
+  if (tipo === "telefone") return c.startsWith("+") ? "+" + d : "+55" + d.replace(/^55(?=\d{10,11}$)/, "");
+  if (tipo === "cpf" || tipo === "cnpj") return d;
+  if (tipo === "email" || tipo === "aleatoria") return c.toLowerCase();
+  if (/@/.test(c)) return c.toLowerCase();
+  if (/^\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}$/.test(c)) return d;
+  return c;
+}
+/** txid: até 25 caracteres alfanuméricos — usamos o código da cobrança, para conciliar o extrato. */
+export function pixCopiaECola(o: { chave: string; tipo?: string | null; nome: string; cidade: string; centavos?: number; txid?: string; descricao?: string }): string {
+  const conta = campo("00", "br.gov.bcb.pix") + campo("01", normalizarChavePix(o.chave, o.tipo)) + (o.descricao ? campo("02", ascii(o.descricao, 40)) : "");
+  const txid = (o.txid ?? "***").replace(/[^A-Za-z0-9]/g, "").slice(0, 25) || "***";
+  const payload = campo("00", "01") + campo("26", conta) + campo("52", "0000") + campo("53", "986")
+    + (o.centavos && o.centavos > 0 ? campo("54", (o.centavos / 100).toFixed(2)) : "")
+    + campo("58", "BR") + campo("59", ascii(o.nome, 25).toUpperCase() || "PLACE2U") + campo("60", ascii(o.cidade, 15).toUpperCase() || "SAO PAULO")
+    + campo("62", campo("05", txid)) + "6304";
+  return payload + crc16(payload);
+}
+
+/** Código curto e legível da cobrança (também vira o txid do Pix): PP + 8 caracteres sem ambíguos. */
+export function codigoCobranca(rand: () => number = Math.random): string {
+  const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return "PP" + Array.from({ length: 8 }, () => a[Math.floor(rand() * a.length)]).join("");
+}
