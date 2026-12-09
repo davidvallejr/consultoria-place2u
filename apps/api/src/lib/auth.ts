@@ -60,6 +60,11 @@ export async function createSession(c: Context, userId: string) {
   await sql`INSERT INTO sessoes (id, usuario_id, expira_em, ip, user_agent)
     VALUES (${hashToken(token)}, ${userId}, ${expires}, ${clientIp(c)}, ${c.req.header("user-agent")?.slice(0, 300) ?? null})`;
   setCookie(c, COOKIE, token, { httpOnly: true, secure: isProd || env.PUBLIC_URL.startsWith("https://"), sameSite: "Lax", path: "/", expires });
+  // de onde entrou (país/estado/cidade pela Cloudflare) — painel Ao vivo e acessos
+  const caminho = c.req.path, origem = caminho.includes("/codigo") ? "codigo" : caminho.includes("/google") ? "google" : "login";
+  void sql<{ nome: string; cliente_id: string | null }[]>`SELECT nome, cliente_id FROM usuarios WHERE id = ${userId}`
+    .then(([u]) => import("./geo.ts").then((g) => g.registrarAcesso(c, { usuario_id: userId, cliente_id: u?.cliente_id ?? null, nome: u?.nome ?? "?" }, origem)))
+    .catch(() => undefined);
 }
 
 export async function destroySession(c: Context) {

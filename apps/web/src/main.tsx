@@ -28,6 +28,8 @@ const AtendimentoPage = lazy(() => import("@/pages/AtendimentoPage"));
 const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const AgendaPessoaPage = lazy(() => import("@/pages/AgendaPessoaPage"));
 const TermosPage = lazy(() => import("@/pages/TermosPage"));
+const AoVivoPage = lazy(() => import("@/pages/AoVivoPage"));
+import { Presenca } from "@/components/Presenca";
 const TermoPublicoPage = lazy(() => import("@/pages/TermoPublicoPage"));
 const MesPage = lazy(() => import("@/pages/MesPage"));
 const ClientesPage = lazy(() => import("@/pages/ClientesPage"));
@@ -87,6 +89,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={qc}>
       <BrowserRouter>
         <ProtecaoPorRota>
+        <Presenca />
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
@@ -126,6 +129,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="ia" element={<IaPage />} />
               <Route path="termos-de-uso" element={<TermosPage />} />
+              <Route path="ao-vivo" element={<AoVivoPage />} />
               <Route path="integracoes" element={<IntegracoesPage />} />
               <Route path="placepay" element={<PlacePayPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />

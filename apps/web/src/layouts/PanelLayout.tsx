@@ -15,6 +15,7 @@ import { TemaBotao } from "@/components/TemaBotao";
 import { ProtecaoTela } from "@/components/ProtecaoTela";
 import { TermosGate } from "@/components/TermosGate";
 import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
+import { AvisosSino } from "@/components/AvisosSino";
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
@@ -68,6 +69,7 @@ export default function PanelLayout() {
                 {badge > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{badge > 99 ? "99+" : badge}</span>}
               </Link>
             )}
+            <AvisosSino />
             <Menu>
               <MenuTrigger className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 transition hover:bg-surface">
                 <Avatar name={me.data.nome} className="h-9 w-9 text-xs" /><span className="hidden max-w-[160px] truncate text-[15px] font-semibold xl:block">{me.data.nome}</span>

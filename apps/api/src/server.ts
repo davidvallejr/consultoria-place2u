@@ -58,6 +58,8 @@ import { automacoesRoutes, conversasRoutes } from "./modules/automacoes.routes.t
 import { garantirPadrao } from "./modules/automacao.service.ts";
 import { ligarSinalizacao, salasAtivas } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
+import { presencaPublicRoutes, presencaRoutes } from "./modules/presenca.routes.ts";
+import { avisosInternosRoutes } from "./modules/avisos-internos.routes.ts";
 
 export const app = new Hono();
 
@@ -107,6 +109,8 @@ panel.route("/dinamica", dinamicaRoutes);
 panel.route("/entrega", entregaRoutes);
 panel.route("/plano-vivo", planoVivoRoutes); // plano construído ao vivo na sala + sugestões da IA // central de entrega: prestadores, buracos na agenda e clientes (consumo × estímulo)
 panel.route("/distribuicao", distribuicaoRoutes);
+panel.route("/avisos-internos", avisosInternosRoutes); // sininho de avisos da pessoa
+panel.route("/presenca", presencaRoutes); // diretoria: quem está online, tempo por tela, acessos com região
 panel.route("/termos", termosRoutes); // termos de uso com aceite obrigatório (versões, aceites) // quem atende a consultoria (cadência por nível)
 panel.route("/whatsapp", whatsappRoutes);
 panel.route("/rituais", rituaisRoutes);
@@ -149,6 +153,7 @@ panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google 
 
 app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay
 app.route("/api/auth", authRoutes);
+app.route("/api/public", presencaPublicRoutes); // ping de presença das abas abertas
 app.route("/api/public", errosFrontRoutes); // o navegador avisa quando uma tela quebra
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes);

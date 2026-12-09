@@ -26,3 +26,4 @@ export * as drivePastas from "./drive-pastas.ts";
 export * as atendimento from "./atendimento.ts";
 export * as entregaveis from "./entregaveis.ts";
 export * as relatorio from "./relatorio.ts";
+export * as presenca from "./presenca.ts";

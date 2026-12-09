@@ -73,6 +73,7 @@ export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configuraçõ
   { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), busca: "vender consultorias planos white label vallepay assinaturas" },
   { to: "/prestadores/config", label: "Prestadores PJ", icon: Receipt, ve: admin, busca: "tomador nfs-e gateway focus certificado a1 autocadastro prazo nota" },
   { to: "/termos-de-uso", label: "Termos de uso", icon: ShieldCheck, ve: admin, busca: "termos de uso aceite contrato atualização obrigatório lgpd" },
+  { to: "/ao-vivo", label: "Ao vivo e acessos", icon: Gauge, ve: admin, busca: "online ao vivo usuários páginas tempo acessos login região cidade ip mapa" },
   { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
 ] };
 

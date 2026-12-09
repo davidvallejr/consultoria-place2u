@@ -25,6 +25,8 @@ import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 import { lerPlano } from "./plano-vivo.service.ts";
 import { aceitar as aceitarTermo, pendente as pendenteTermo } from "./termos.service.ts";
 import { linkAssinatura, versaoAtual } from "./contrato.service.ts";
+import { registrarAcesso } from "../lib/geo.ts";
+import { avisarCSAgendaCliente } from "./avisos-internos.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -86,6 +88,7 @@ function registrar(app: Hono, p: string, resolver: Resolver) {
 
 app.get(p || "/", async (c) => {
   const { cliente, contrato: k } = await resolver(c);
+  if (p) void registrarAcesso(c, { cliente_id: cliente.id, nome: cliente.nome }, "link_cliente"); // abriu o painel pelo link
   // pagamentos do PlacePay: aparecem mesmo antes do contrato (quem acabou de comprar já acompanha as parcelas)
   const pagamentos = await pagamentosDoCliente(cliente.id).catch(() => []);
   // sem contrato ativo (acabou de comprar, encerrado, pausado): mesma forma de resposta, listas vazias — a tela nunca quebra
@@ -268,6 +271,7 @@ app.post(`${p}/marcar`, rateLimit("publico-marcar", 10, 10 * 60_000), async (c) 
     if (g) { meet_link = g.meet_link; await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`; }
   } catch (e) { console.error("[google] marcar (cliente):", (e as Error).message); }
   void emitir("reuniao.marcada", ev.id);
+  void avisarCSAgendaCliente(ev.id, "marcou").catch(() => undefined); // o CS acompanha o que o cliente marca sozinho
   return c.json({ id: ev.id, inicio, fim, meet_link, link_sala: linkSala(ev.sala) }, 201);
 });
 
@@ -285,6 +289,7 @@ app.post(`${p}/remarcar/:eventoId`, rateLimit("publico-remarcar", 10, 10 * 60_00
   await sql`UPDATE eventos SET inicio = ${inicio}, fim = ${fim}, confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "remarcar", antes: { inicio: ev.inicio }, depois: { inicio } });
   void emitir("reuniao.remarcada", ev.id);
+  void avisarCSAgendaCliente(ev.id, "remarcou").catch(() => undefined);
   return c.json({ ok: true, inicio, fim });
 });
 
@@ -308,6 +313,7 @@ app.delete(`${p}/reuniao/:eventoId`, async (c) => {
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
   void emitir("reuniao.cancelada", ev.id);
+  void avisarCSAgendaCliente(ev.id, "cancelou").catch(() => undefined);
   return c.json({ ok: true });
 });
 }
