@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Gauge, Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import { plataforma as P } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -42,6 +42,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/whatsapp", label: "Conexão", icon: MessageCircle, ve: admin, dica: "Parear o número pelo QR", busca: "qr code parear conexão número", modulo: "whatsapp" },
   ] },
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
+    { to: "/gestao", label: "Central de entrega", icon: Gauge, ve: (me) => gestao(me) || me.papel === "especialista", dica: "Entrega × cota, buracos na agenda, quem estimular", busca: "retorno prestador entrega cota buracos agenda ociosa horas livres clientes consomem reuniões estimular parados faltas" },
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, dica: "Horas por pessoa e por tipo", busca: "consultor especialista escalação treinamento carteira" },
     { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: gestao, dica: "Cargo, janelas, capacidade e agenda", busca: "janelas horários função canais telefone" },
     { to: "/desenvolvimento", label: "Desenvolvimento", icon: TrendingUp, ve: gestao, dica: "1:1, feedback, competências e DISC", busca: "supervisor 1:1 feedback disc competências matriz avaliação carteira capacidade time evolução" },
