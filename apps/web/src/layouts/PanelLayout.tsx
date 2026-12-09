@@ -3,6 +3,7 @@
  * (Hoje · Agenda · Clientes · Equipe · Mensagens), menu do avatar; segunda linha com as abas do grupo atual;
  * no celular, barra inferior com até 5 grupos. A estrutura vem de `components/panel/menu.ts`.
  */
+import { Suspense } from "react";
 import { NavLink, Outlet, Navigate, useLocation, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, LogOut } from "lucide-react";
@@ -10,6 +11,7 @@ import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, useMe } from "@/lib/session";
 import { TemaBotao } from "@/components/TemaBotao";
+import { ProtecaoTela } from "@/components/ProtecaoTela";
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
@@ -82,7 +84,12 @@ export default function PanelLayout() {
           </nav>
         )}
       </header>
-      <main className="pb-20 md:pb-0"><Outlet /></main>
+      <main className="pb-20 md:pb-0">
+        {/* o menu continua na tela enquanto a página carrega ou se ela der erro */}
+        <ProtecaoTela key={loc.pathname} compacto>
+          <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>}><Outlet /></Suspense>
+        </ProtecaoTela>
+      </main>
       <Merovingio />
 
       {/* barra inferior no celular */}

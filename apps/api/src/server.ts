@@ -1,11 +1,12 @@
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { compress } from "hono/compress";
-import { readFile } from "node:fs/promises";
-import { extname, join, relative } from "node:path";
+import { readFile, readdir, mkdir, copyFile, stat, unlink } from "node:fs/promises";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { errosFrontRoutes, errosFront24h } from "./modules/erros-front.routes.ts";
 import { env, isProd } from "./env.ts";
 import { comTenant, ehCasa, fecharPools, sql, tenantAtual } from "./db.ts";
 import { migrate, migratePlataforma } from "./migrate.ts";
@@ -76,7 +77,7 @@ app.get("/api/consultoria", async (c) => { const t = tenantAtual(); const [e] = 
 app.get("/api/health", async (c) => {
   await sql`SELECT 1`;
   // salas_ao_vivo: não publicar versão nova com reunião acontecendo (o restart derruba a sinalização)
-  return c.json({ ok: true, salas_ao_vivo: salasAtivas().filter((s) => s.pessoas > 0).length });
+  return c.json({ ok: true, salas_ao_vivo: salasAtivas().filter((s) => s.pessoas > 0).length, erros_tela_24h: await errosFront24h() });
 });
 
 // ── API do painel (login obrigatório)
@@ -129,6 +130,7 @@ panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google 
 
 app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay
 app.route("/api/auth", authRoutes);
+app.route("/api/public", errosFrontRoutes); // o navegador avisa quando uma tela quebra
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
@@ -150,10 +152,25 @@ app.use("/files/gravacoes/*", requireAuth, arquivos); // gravações: só quem e
 // ── Front (produção): arquivos estáticos + fallback do SPA
 if (env.WEB_DIST) {
   const root = relative(process.cwd(), env.WEB_DIST) || ".";
-  app.use("/assets/*", serveStatic({ root, onFound: (_p, c) => { c.header("Cache-Control", "public, max-age=31536000, immutable"); } }));
-  app.use("*", serveStatic({ root }));
+  const imutavel = (_p: string, c: Context) => { c.header("Cache-Control", "public, max-age=31536000, immutable"); };
+  // Arquivo das versões anteriores (volume persistente): quem ficou com a aba aberta durante uma
+  // atualização ainda pede os pedaços antigos do site — sem isso a tela abria em branco.
+  const antigos = join(dirname(resolve(env.UPLOAD_DIR)), "assets-antigos");
+  await guardarAssets(join(env.WEB_DIST, "assets"), antigos).catch((e) => console.error("[assets] não arquivou:", (e as Error).message));
+  app.use("/assets/*", serveStatic({ root, onFound: imutavel }));
+  app.use("/assets/*", serveStatic({ root: relative(process.cwd(), antigos) || ".", rewriteRequestPath: (p) => p.replace(/^\/assets/, ""), onFound: imutavel }));
+  // pedaço do site que não existe: 404 de verdade e sem cache (antes voltava a página HTML com 200 e a
+  // Cloudflare guardava por 4 h — o navegador tentava rodar HTML como script e a tela ficava branca)
+  app.get("/assets/*", (c) => { c.header("Cache-Control", "no-store"); return c.text("Arquivo não encontrado.", 404); });
+  const semCache = (c: Context) => { c.header("Cache-Control", "no-cache, no-store, must-revalidate"); c.header("CDN-Cache-Control", "no-store"); };
+  app.use("*", serveStatic({ root, onFound: (p, c) => { if (p.endsWith(".html")) semCache(c); } }));
   const index = await readFile(join(env.WEB_DIST, "index.html"), "utf8");
-  app.get("*", (c) => (c.req.path.startsWith("/api/") ? c.json({ error: "Rota não encontrada." }, 404) : c.html(index)));
+  app.get("*", (c) => {
+    if (c.req.path.startsWith("/api/")) return c.json({ error: "Rota não encontrada." }, 404);
+    if (/\.[a-z0-9]{2,5}$/i.test(c.req.path)) { c.header("Cache-Control", "no-store"); return c.text("Arquivo não encontrado.", 404); } // arquivo (.js, .png…) que não existe ≠ página
+    semCache(c); // a página sempre nova: aponta para os pedaços da versão atual
+    return c.html(index);
+  });
 }
 
 app.notFound((c) => c.json({ error: "Rota não encontrada." }, 404));
@@ -170,4 +187,17 @@ if (process.env.VITEST !== "true") {
   if (env.JOBS_ENABLED === "true") { startScheduler(); religarWhatsApp(); }
   const stop = async () => { await fecharPools(); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
+}
+
+/** Copia os pedaços do site desta versão para o arquivo persistente e apaga os com mais de 60 dias. */
+async function guardarAssets(origem: string, destino: string) {
+  await mkdir(destino, { recursive: true });
+  const atuais = new Set(await readdir(origem));
+  for (const f of atuais) await copyFile(join(origem, f), join(destino, f)).catch(() => {});
+  const limite = Date.now() - 60 * 86_400_000;
+  for (const f of await readdir(destino)) {
+    if (atuais.has(f)) continue;
+    const st = await stat(join(destino, f)).catch(() => null);
+    if (st && st.mtimeMs < limite) await unlink(join(destino, f)).catch(() => {});
+  }
 }
