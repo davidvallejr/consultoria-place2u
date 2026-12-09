@@ -1,7 +1,7 @@
 /** Fila de atendimento (PR-04): o que os clientes mandaram, com dono e prazo; vínculo grupo → cliente; contador do sino. */
 import { Hono } from "hono";
 import { z } from "zod";
-import { atendimento as A, permissoes as PM } from "@place2u/domain";
+import { atendimento as A, permissoes as PM, placepay as PP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -21,7 +21,15 @@ atendimentoRoutes.get("/", async (c) => {
   // PR-05: rascunhos do relatório semanal esperando revisão (da carteira, ou todos para quem vê a área)
   const relatorios = await sql<Row[]>`SELECT r.id, r.semana, k.cliente_id, coalesce(cl.empresa, cl.nome) AS cliente FROM relatorios_semanais r JOIN contratos k ON k.id = r.contrato_id JOIN clientes cl ON cl.id = k.cliente_id
     WHERE r.status = 'rascunho' AND k.status = 'ativo' AND r.semana >= current_date - 13 ${esp ? sql`AND k.especialista_id = ${esp}` : sql``} ORDER BY r.semana, cliente LIMIT 100`;
-  return c.json({ itens: await itensDaFila(esp), metricas: await metricasDaFila(esp), grupos_sem_cliente: grupos, ia: !!(await chaveIA()), relatorios, implantacoes: await implantacoesAbertas(esp) });
+  // PR-08: pergunta de cobrança ganha a resposta pronta com os dados do PlacePay (o consultor confere e envia)
+  const itens = await itensDaFila(esp);
+  const { linkPedido } = await import("./placepay.service.ts");
+  for (const i of itens) if (i.tipo === "financeiro" && i.cliente_id && i.status === "aberto") {
+    const abertas = await sql<Row[]>`SELECT p.produto, cb.centavos, cb.vencimento, p.token, cb.nf_url FROM pp_cobrancas cb JOIN pp_pedidos p ON p.id = cb.pedido_id
+      WHERE p.cliente_id = ${i.cliente_id} AND cb.status IN ('pendente','em_analise') AND p.status <> 'cancelado' ORDER BY cb.vencimento LIMIT 5`;
+    (i as Row).resposta_financeira = PP.textoSituacao(String(i.cliente ?? "").split(" ")[0] || "tudo bem", abertas.map((a) => ({ produto: a.produto, centavos: a.centavos, vencimento: String(a.vencimento).slice(0, 10), link: linkPedido(a.token), nf_url: a.nf_url })));
+  }
+  return c.json({ itens, metricas: await metricasDaFila(esp), grupos_sem_cliente: grupos, ia: !!(await chaveIA()), relatorios, implantacoes: await implantacoesAbertas(esp) });
 });
 atendimentoRoutes.get("/sino", async (c) => c.json({ n: await contadorDoSino(c.get("viewer")) }));
 

@@ -19,6 +19,7 @@ import { finalizarAbandonadas } from "../modules/gravacao-partes.service.ts";
 import { rodadaPrestadoresPJ } from "../modules/prestadores-pj.service.ts";
 import { rodadaRelatorios } from "../modules/relatorio.service.ts";
 import { rodadaImplantacao } from "../modules/implantacao.service.ts";
+import { retomarPausados } from "../modules/contrato.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
@@ -34,6 +35,7 @@ const JOBS: Job[] = [
   { name: "prestadores-pj", everyMs: 5 * 60_000, run: () => rodadaPrestadoresPJ() }, // NFS-e em processamento no gateway → autorizada/rejeitada; certificado A1 vencido desliga a emissão automática
   { name: "relatorio-semanal", everyMs: 30 * 60_000, run: () => rodadaRelatorios() }, // sexta 9h+: rascunho do relatório semanal por contrato ativo (o consultor revisa e envia)
   { name: "implantacao", everyMs: 30 * 60_000, run: () => rodadaImplantacao() }, // D0–D7: fecha as concluídas, cobra pré-requisitos em D2/D4 (9h+), avisa D7 vencido
+  { name: "pausas", everyMs: 60 * 60_000, run: () => retomarPausados() }, // PR-08: pausa programada chegou na data de retorno → ativo + aviso a quem conduz
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; await apagarVencidas(); } }, // + retenção das mensagens dos grupos (LGPD),
 ];

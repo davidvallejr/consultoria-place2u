@@ -254,3 +254,13 @@ export async function assinaturasDoContrato(contratoId: string) {
   }
   return out;
 }
+
+/** PR-08: pausa programada chegou na data de retorno → contrato volta a ativo e quem conduz é avisado. */
+export async function retomarPausados(hoje = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10)) {
+  const ks = await sql<{ id: string; empresa: string; nome: string; telefone: string | null; retorno_em: string }[]>`
+    UPDATE contratos k SET status = 'ativo', retorno_em = NULL FROM clientes cl, especialistas e
+    WHERE k.status = 'pausado' AND k.retorno_em <= ${hoje}::date AND cl.id = k.cliente_id AND e.id = k.especialista_id
+    RETURNING k.id, coalesce(cl.empresa, cl.nome) AS empresa, e.nome, e.telefone, ${hoje}::text AS retorno_em`;
+  for (const k of ks) await emitirRotina("contrato.retomado", `retomado:${k.id}:${hoje}`, { consultor: k.nome.split(" ")[0], empresa: k.empresa, data: hoje.split("-").reverse().join("/") }, { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.nome }] });
+  return ks.length;
+}

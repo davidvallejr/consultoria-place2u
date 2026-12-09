@@ -250,8 +250,8 @@ export function textoDoToque(toque: PP.Toque | "criada", ped: Row, cob: Row | nu
   const parte = cob && de > 1 ? `a parcela ${cob.n}/${de}` : "o pagamento";
   switch (toque) {
     case "criada": return `Olá, ${nome}! Aqui é a Place2u 💜\n\nSeu pagamento de *${ped.produto}* está pronto: *${PP.reais(ped.total_centavos)}* — ${resumoPlano(ped, cobs)}.\n\nÉ só tocar no link e escolher como pagar:\n${link}`;
-    case "lembrete": return `Oi, ${nome}! Passando para lembrar: ${parte} de *${ped.produto}* (${PP.reais(cob!.centavos)}) vence em ${dataBR(cob!.vencimento)}.\n\nPix ou cartão, por aqui:\n${link}`;
-    case "vence_hoje": return `Bom dia, ${nome}! ${cap(parte)} de *${ped.produto}* (${PP.reais(cob!.centavos)}) vence *hoje*.\n\nLeva menos de 1 minuto:\n${link}`;
+    case "lembrete": return `Oi, ${nome}! Passando para lembrar: ${parte} de *${ped.produto}* (${PP.reais(cob!.centavos)}) vence em ${dataBR(cob!.vencimento)}.\n\nPix ou cartão, por aqui:\n${link}${cob!.nf_url ? `\n\nNota fiscal: ${cob!.nf_url}` : ""}`;
+    case "vence_hoje": return `Bom dia, ${nome}! ${cap(parte)} de *${ped.produto}* (${PP.reais(cob!.centavos)}) vence *hoje*.\n\nLeva menos de 1 minuto:\n${link}${cob!.nf_url ? `\n\nNota fiscal: ${cob!.nf_url}` : ""}`;
     case "vencida": return `Oi, ${nome}, tudo bem? ${cap(parte)} de *${ped.produto}* (${PP.reais(cob!.centavos)}) ficou em aberto desde ${dataBR(cob!.vencimento)}. Se já pagou, pode desconsiderar 🙏\n\nPara pagar agora:\n${link}`;
     case "quitada": return `Pagamento confirmado ✓\n\nObrigado, ${nome}! Recebemos ${cob ? PP.reais(cob.pago_centavos ?? cob.centavos) : ""} de *${ped.produto}*.${ped.status === "pago" ? " Está tudo quitado. Bem-vindo(a) à Place2u 🚀" : `\n\nSuas próximas parcelas: ${link}`}${cs ? `\n\nFale com o nosso time de Sucesso do Cliente para começar:\n${cs}` : ""}`;
   }

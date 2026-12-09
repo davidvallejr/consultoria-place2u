@@ -34,9 +34,19 @@ export default function ContratosPage() {
     onSuccess: (r) => { toast.success(r.pre_agenda ? `Contrato criado: ${r.pre_agenda.marcados} encontro(s) já marcados com o cliente convidado${r.pre_agenda.sem_horario.length ? ` (${r.pre_agenda.sem_horario.length} sem horário livre)` : ""}.` : "Contrato criado: entregáveis viraram tarefas e o link do cliente está pronto."); setNovo(null); qc.invalidateQueries({ queryKey: ["contratos"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => { toast.error((e as Error).message); if (/entrega faltando/.test((e as Error).message)) setNovo((n) => n && { ...n, pendencias: n.pendencias ?? "" }); },
   });
+  /** PR-08/C2: pausa pede a data de volta; encerrar/cancelar oferece a pausa antes e avisa que a cobrança futura para hoje. */
+  const mudarStatus = (id: string, status: Contrato["status"]) => {
+    if (status === "pausado") {
+      const d = prompt("Pausa até quando? Data de retorno (AAAA-MM-DD). Ex.: dezembro e férias voltam em janeiro.", "");
+      if (d && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) mudar.mutate({ id, status, retorno_em: d.trim() }); else if (d !== null) toast.error("Use a data no formato AAAA-MM-DD.");
+      return;
+    }
+    if ((status === "encerrado" || status === "cancelado") && !confirm("Antes de encerrar: o cliente aceitou pausa com data de retorno ou um plano menor? Se sim, escolha \"pausado\".\n\nEncerrando, as cobranças futuras do PlacePay deste cliente são canceladas hoje (as vencidas continuam). Confirmar?")) return;
+    mudar.mutate({ id, status });
+  };
   const mudar = useMutation({
-    mutationFn: (x: { id: string; status: Contrato["status"] }) => api.patch(`/api/contratos/${x.id}`, { status: x.status }),
-    onSuccess: () => { toast.success("Atualizado."); qc.invalidateQueries({ queryKey: ["contratos"] }); }, onError: (e) => toast.error((e as Error).message),
+    mutationFn: (x: { id: string; status: Contrato["status"]; retorno_em?: string }) => api.patch<{ cobrancas_canceladas?: number }>(`/api/contratos/${x.id}`, { status: x.status, retorno_em: x.retorno_em }),
+    onSuccess: (r) => { toast.success(r.cobrancas_canceladas ? `Atualizado. ${r.cobrancas_canceladas} cobrança(s) futura(s) do PlacePay canceladas hoje.` : "Atualizado."); qc.invalidateQueries({ queryKey: ["contratos"] }); }, onError: (e) => toast.error((e as Error).message),
   });
   const abrirNovo = () => setNovo({ cliente_id: clientes.data?.items[0]?.id ?? "", especialista_id: especialistas.data?.items[0]?.id ?? "", tipo: "assessoria", inicio: todayISO(), fim: addDays(todayISO(), 180), reunioes_por_mes: 1, duracao_min: 60, entregaveis: ENTREGAVEIS_PADRAO, pre_agendar: false , produtos: [], reunioes_total: "" });
   return (
@@ -55,7 +65,7 @@ export default function ContratosPage() {
               </div>
               <Badge tone={STATUS_TONE[k.status]}>{STATUS_TXT[k.status] ?? k.status}</Badge>
               {me.data?.isAdmin && (
-                <Select value={k.status} onChange={(e) => mudar.mutate({ id: k.id, status: e.target.value as Contrato["status"] })} className="h-9 w-32 py-0 text-sm">
+                <Select value={k.status} onChange={(e) => mudarStatus(k.id, e.target.value as Contrato["status"])} className="h-9 w-32 py-0 text-sm">
                   <option value="pendente">pendente</option><option value="ativo">ativo</option><option value="pausado">pausado</option><option value="encerrado">encerrado</option><option value="cancelado">cancelado</option>
                 </Select>
               )}

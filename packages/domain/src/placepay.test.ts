@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  textoSituacao,
   cartaoEmN, categoriaDoNicho, crc16, opcoesPlayParcela, pixCopiaECola, planoHibrido, planoPlayParcela, planoRecorrente, reguaDaCobranca, temaDosCanais,
 } from "./placepay.ts";
 
@@ -67,13 +68,24 @@ describe("híbrido", () => {
 });
 
 describe("régua de cobrança (estilo Asaas)", () => {
-  it("3 dias antes, no dia, e 1/3/7/15/30 depois", () => {
+  it("10 e 3 dias antes, no dia, e 1/3/7/15/30 depois ", () => {
+    expect(reguaDaCobranca({ vencimento: "2026-12-30", hoje: "2026-12-08" })[0]).toMatchObject({ toque: "lembrete", dia: "2026-12-20" });
     expect(reguaDaCobranca({ vencimento: "2026-12-20", hoje: "2026-12-08" }).map((p) => `${p.toque}@${p.dia}`)).toEqual([
-      "lembrete@2026-12-17", "vence_hoje@2026-12-20", "vencida@2026-12-21", "vencida@2026-12-23", "vencida@2026-12-27", "vencida@2027-01-04", "vencida@2027-01-19",
+      "lembrete@2026-12-10", "lembrete@2026-12-17", "vence_hoje@2026-12-20", "vencida@2026-12-21", "vencida@2026-12-23", "vencida@2026-12-27", "vencida@2027-01-04", "vencida@2027-01-19",
     ]);
   });
   it("cobrança que vence hoje: só os toques de atraso", () => {
     expect(reguaDaCobranca({ vencimento: "2026-12-08", hoje: "2026-12-08" }).every((p) => p.toque === "vencida")).toBe(true);
+  });
+});
+
+describe("situação financeira (PR-08)", () => {
+  it("lista o que está em aberto com link e NF", () => {
+    const t = textoSituacao("Ana", [{ produto: "Assessoria", centavos: 150000, vencimento: "2026-12-20", link: "https://x/pp/abc", nf_url: "https://nf/1" }]);
+    expect(t).toContain("Assessoria: R$");
+    expect(t).toContain("vence em 20/12/2026");
+    expect(t).toContain("Nota fiscal: https://nf/1");
+    expect(textoSituacao("Ana", [])).toContain("Está tudo em dia");
   });
 });
 

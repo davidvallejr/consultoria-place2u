@@ -9,6 +9,19 @@ const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCa
 
 export const ROTEIROS: Roteiro[] = [
   {
+    id: "pausa", titulo: "Sem caixa, pausa ou cancelamento (C2)",
+    gatilho: /sem caixa|sem dinheiro|caixa (apertad|baix|curt)|nao (vou|vamos) conseguir pagar|(vou|vamos|quero|preciso) (dar uma )?pausa|pausar a (assessoria|consultoria)|volto em (janeiro|fevereiro|marco)|cancelar (a |o )?(assessoria|consultoria|contrato)|encerrar (o )?contrato|nao (vou|vamos) renovar/,
+    prazo: "Hoje: conversar antes de qualquer cancelamento.",
+    passos: [
+      "Ligar ou marcar uma conversa curta: entender se é caixa, momento ou resultado.",
+      "Caixa ou momento (dezembro, férias, financiamento): ofertar pausa com data de retorno ou downgrade de plano.",
+      "Combinado: pausar o contrato na ficha com a data de retorno; as cobranças do período são ajustadas no PlacePay.",
+      "Resultado: chamar o head e rever o plano antes de aceitar o cancelamento.",
+      "Cancelamento confirmado: encerrar o contrato (as cobranças futuras param no mesmo dia).",
+    ],
+    texto: "Entendi, obrigado por avisar com transparência. Antes de qualquer decisão, posso te ligar 10 minutos? Dá para pausar com data de volta ou ajustar o plano para este momento, sem perder o que já construímos.",
+  },
+  {
     id: "suspensao", titulo: "Suspensão, bloqueio ou pontos de penalidade",
     gatilho: /suspens|bloquead|conta (bloque|restrit|pausad)|penaliza|pontos? de (penalidade|infrac)|reputacao (caiu|vermelh)|advertencia/,
     prazo: "Hoje. O prazo de recurso vem na notificação do marketplace: anote a data no item.",
@@ -47,7 +60,7 @@ export const ROTEIROS: Roteiro[] = [
   },
   {
     id: "nf_certificado", titulo: "Certificado A1 e nota fiscal",
-    gatilho: /certificado|\ba1\b|nota fiscal|\bnfe?\b|emissao de nota|sefaz|rejeic/,
+    gatilho: /certificado|\ba1\b|sefaz|rejeic|(erro|problema|nao (sai|consigo emitir|esta emitindo)).{0,30}(nota|\bnfe?\b)|(nota|\bnfe?\b).{0,20}(nao sai|com erro|rejeitad|travad)/, // pedir a NF do pagamento é financeiro, não crise
     prazo: "Hoje: sem NF válida, venda e Full ficam parados.",
     passos: [
       "Confirmar se o certificado A1 está dentro da validade e instalado no emissor.",

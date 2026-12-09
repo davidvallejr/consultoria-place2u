@@ -16,7 +16,7 @@ import { Badge, Button, Card, Empty, LoadError, PageHeader, Select, Spinner, Sta
 interface Item {
   id: string; origem: "grupo" | "conversa"; cliente: string | null; empresa: string | null; grupo: string | null; dono: string | null;
   tipo: A.Tipo; tema: string; sentimento: A.Sentimento; sinais: A.Sinal[]; resumo: string; classificado_por: string;
-  status: "aberto" | "respondido"; roteiro: string | null; recebida_em: string; respondida_em: string | null; respondido_por: string | null; nivel: 0 | 1 | 2 | 3; restam: number | null;
+  status: "aberto" | "respondido"; roteiro: string | null; resposta_financeira?: string; recebida_em: string; respondida_em: string | null; respondido_por: string | null; nivel: 0 | 1 | 2 | 3; restam: number | null;
 }
 interface Dados { itens: Item[]; metricas: { recebidas: number; respondidas: number; no_prazo: number; mediana_min: number; abertas: number }; grupos_sem_cliente: { jid: string; nome: string }[]; ia: boolean; relatorios?: { id: string; semana: string; cliente_id: string; cliente: string }[]; implantacoes?: { contrato_id: string; cliente_id: string; cliente: string; dia: number; feitos: number; total: number; atrasados: number }[] }
 
@@ -101,7 +101,7 @@ export default function AtendimentoPage() {
                     {i.sinais.map((s) => <Badge key={s} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{s === "contem_senha" && <KeyRound className="h-3 w-3" />}{A.SINAL_TXT[s]}</Badge>)}
                   </div>
                   <p className="text-[15px]">{i.resumo || "(sem texto)"}</p>
-                  <RoteiroCrise id={i.id} roteiro={i.roteiro} senha={i.sinais.includes("contem_senha")} aberto={i.status === "aberto"} />
+                  <RoteiroCrise id={i.id} roteiro={i.roteiro} senha={i.sinais.includes("contem_senha")} aberto={i.status === "aberto"} financeira={i.resposta_financeira} />
                   <p className="text-xs text-ink-muted">
                     {i.origem === "grupo" ? `Grupo ${i.grupo ?? ""}` : "Conversa direta"} · chegou {quando(i.recebida_em)} · dono {i.dono ?? "sem dono"}
                     {i.respondida_em && ` · respondido ${quando(i.respondida_em)}${i.respondido_por ? ` por ${i.respondido_por}` : ""}`}

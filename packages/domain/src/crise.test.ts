@@ -10,6 +10,11 @@ describe("roteiros de crise", () => {
     expect(escolherRoteiro("vou entrar de férias dia 20")?.id).toBe("ferias");
     expect(escolherRoteiro("vamos trocar de CNPJ mês que vem")?.id).toBe("cnpj");
     expect(escolherRoteiro("perdemos o acesso do colaborador")?.id).toBe("acesso_perdido");
+    expect(escolherRoteiro("estamos sem caixa, volto em março")?.id).toBe("pausa");
+    expect(escolherRoteiro("quero cancelar a assessoria")?.id).toBe("pausa");
+    expect(escolherRoteiro("o prazo ficou apertado pra semana")).toBeNull();
+    expect(escolherRoteiro("me manda a nota fiscal do boleto")).toBeNull();
+    expect(escolherRoteiro("a nota fiscal não sai, dá erro")?.id).toBe("nf_certificado");
     expect(escolherRoteiro("bom dia, tudo certo?")).toBeNull();
   });
   it("nenhum texto ao cliente pede senha", () => {

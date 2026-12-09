@@ -1,7 +1,7 @@
 /** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { entregaveis as E, implantacao as IM, isIsoDate, permissoes as PM, relatorio as RS } from "@place2u/domain";
+import { entregaveis as E, implantacao as IM, isIsoDate, todaySP, permissoes as PM, relatorio as RS } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
@@ -119,13 +119,28 @@ contratosRoutes.post("/", async (c) => {
 
 contratosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"); requirePode(v, "contratos");
-  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
+  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), retorno_em: date.nullable().optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
+  // PR-08/C2: pausa sempre com data de retorno (dezembro, férias, caixa: pausa programada, não churn)
+  if (b.status === "pausado" && !b.retorno_em) throw new AppError(422, "Pausa precisa da data de retorno.", "retorno");
+  if (b.status && b.status !== "pausado") b.retorno_em = null;
   const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id, cliente_id`;
   if (!r) throw notFound("Contrato não encontrado.");
   if (b.produtos || b.status) await sincronizarProdutos(r.cliente_id);
   await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "editar", depois: b });
-  return c.json({ ok: true });
+  // PR-08: encerrou/cancelou → a cobrança futura para no mesmo dia (se o cliente não tem outro contrato ativo). O que já venceu continua.
+  let cobrancas_canceladas = 0;
+  if (b.status === "encerrado" || b.status === "cancelado") {
+    const [outro] = await sql<Row[]>`SELECT 1 FROM contratos WHERE cliente_id = ${r.cliente_id} AND status = 'ativo' AND id <> ${r.id} LIMIT 1`;
+    if (!outro) {
+      const { cancelarCobranca } = await import("./cobrancas.service.ts");
+      const futuras = await sql<Row[]>`SELECT cb.id FROM pp_cobrancas cb JOIN pp_pedidos p ON p.id = cb.pedido_id
+        WHERE p.cliente_id = ${r.cliente_id} AND cb.status IN ('pendente','em_analise') AND cb.vencimento > ${todaySP()}::date`;
+      for (const f of futuras) { await cancelarCobranca(f.id); cobrancas_canceladas++; }
+      if (futuras.length) await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "cobrancas_paradas", depois: { quantidade: futuras.length } });
+    }
+  }
+  return c.json({ ok: true, cobrancas_canceladas });
 });
 
 // ── PR-02: checklist de entregáveis do contrato (feito/combinado)

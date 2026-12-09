@@ -9,19 +9,19 @@ import { crise as C } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { Button, Textarea } from "@/components/ui";
 
-export function RoteiroCrise({ id, roteiro, senha, aberto }: { id: string; roteiro: string | null; senha: boolean; aberto: boolean }) {
+export function RoteiroCrise({ id, roteiro, senha, aberto, financeira }: { id: string; roteiro: string | null; senha: boolean; aberto: boolean; financeira?: string }) {
   const r = C.roteiro(roteiro);
-  const [texto, setTexto] = useState(r?.texto ?? C.TEXTO_SENHA);
+  const [texto, setTexto] = useState(r?.texto ?? (senha ? C.TEXTO_SENHA : financeira ?? ""));
   const qc = useQueryClient();
   const enviar = useMutation({
     mutationFn: () => api.post(`/api/atendimento/${id}/responder`, { texto }),
     onSuccess: () => { toast.success("Resposta enviada no WhatsApp do cliente."); void qc.invalidateQueries({ queryKey: ["atendimento"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
-  if (!r && !senha) return null;
+  if (!r && !senha && !financeira) return null;
   return (
     <details className="rounded-lg bg-canvas p-3 text-sm" open={aberto}>
-      <summary className="cursor-pointer font-semibold">{r ? `Roteiro: ${r.titulo}` : "Roteiro: senha na conversa"}</summary>
+      <summary className="cursor-pointer font-semibold">{r ? `Roteiro: ${r.titulo}` : senha ? "Roteiro: senha na conversa" : "Resposta com os dados do PlacePay"}</summary>
       {r && (
         <>
           <p className="mt-2 text-xs text-ink-muted">Prazo: {r.prazo}</p>
