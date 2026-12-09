@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Bell, CalendarClock, Check, Copy, Lock, Plus, Search, Trash2, Unlock, X } from "lucide-react";
+import { Bell, CalendarClock, Check, Copy, FileText, Lock, Plus, Search, Trash2, Unlock, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/cn";
@@ -13,11 +13,15 @@ import { Badge, Button, Field, Input, Select, Spinner, Switch } from "@/componen
 import { brl } from "./Checkout";
 
 type Situacao = "paga" | "em_analise" | "vence_hoje" | "a_vencer" | "vencida" | "cancelada";
+/** PR-08: a cobrança sai com 10 dias de antecedência; sem NF até lá fica em destaque */
+const addDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
 interface Linha {
   id: string; pedido_id: string; n: number; de: number; codigo: string; tipo: string; meio_fixo: string | null; centavos: number; vencimento: string; status: string; pago_em: string | null; pago_centavos: number | null;
   meio: string | null; parcelas_cartao: number | null; descricao: string | null; pedido_codigo: string; nome: string; produto: string; link: string; situacao: Situacao; cliente_chave: string;
   encargos: { dias: number; multa: number; juros: number; total: number } | null; taxa_centavos: number; liquido_centavos: number | null; consultor_centavos: number | null;
   ultimo_toque: { toque: string; em: string } | null; proximo_toque: { toque: string; dia: string } | null;
+  nf_url?: string | null;
 }
 interface Resumo { recebido: number; taxas: number; liquido: number; consultor: number; a_receber: number; vencido: number; vence_hoje: number; em_analise: number; qtd: Record<Situacao, number> }
 
@@ -94,6 +98,8 @@ export function ExtratoCobrancas({ onNovaCobranca }: { onNovaCobranca: (pedidoId
                 <div className="text-right"><p className="font-bold">{brl(l.status === "pago" ? l.pago_centavos ?? l.centavos : l.centavos)}</p><Badge tone={SIT[l.situacao][1]}>{SIT[l.situacao][0]}{l.situacao === "vencida" && l.encargos ? ` · ${l.encargos.dias}d` : ""}</Badge></div>
                 <div className="flex flex-wrap justify-end gap-1">
                   {aberta && l.meio_fixo !== "cartao" && <Button size="sm" variant={l.situacao === "em_analise" ? "primary" : "outline"} className="h-7" onClick={() => { if (confirm(`Confirmar que ${brl(l.centavos)} de ${l.nome} caiu na conta?`)) acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/recebi` }); }}><Check className="h-3.5 w-3.5" />Recebi</Button>}
+                  {aberta && <Button size="sm" variant="ghost" className={cn("h-7", !l.nf_url && l.vencimento <= addDias(hoje(), 10) && "text-amber-300")} title={l.nf_url ? "Nota fiscal anexada (trocar)" : "Anexar o link da nota fiscal (vai junto no lembrete)"}
+                    onClick={() => { const u = prompt("Link da nota fiscal desta cobrança (vazio para tirar):", l.nf_url ?? ""); if (u !== null) acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/nf`, corpo: { nf_url: u.trim() || null } }); }}><FileText className="h-3.5 w-3.5" />{l.nf_url ? "NF" : !l.nf_url && l.vencimento <= addDias(hoje(), 10) ? "sem NF" : ""}</Button>}
                   {aberta && <Button size="sm" variant="ghost" className="h-7" title="Mandar lembrete agora" onClick={() => acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/lembrar` })}><Bell className="h-3.5 w-3.5" /></Button>}
                   {l.status === "pendente" && <Button size="sm" variant="ghost" className="h-7" title="Mudar vencimento/valor" onClick={() => setEditando({ id: l.id, venc: l.vencimento, valor: (l.centavos / 100).toFixed(2).replace(".", ",") })}><CalendarClock className="h-3.5 w-3.5" /></Button>}
                   <Button size="sm" variant="ghost" className="h-7" title="Copiar link" onClick={() => { void navigator.clipboard.writeText(l.link); toast.success("Link copiado."); }}><Copy className="h-3.5 w-3.5" /></Button>

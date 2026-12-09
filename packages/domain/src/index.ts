@@ -27,3 +27,5 @@ export * as atendimento from "./atendimento.ts";
 export * as entregaveis from "./entregaveis.ts";
 export * as relatorio from "./relatorio.ts";
 export * as presenca from "./presenca.ts";
+export * as implantacao from "./implantacao.ts";
+export * as crise from "./crise.ts";

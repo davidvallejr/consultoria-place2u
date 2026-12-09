@@ -276,6 +276,14 @@ placepayRoutes.patch("/cobrancas/:id", async (c) => {
   await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "editar", depois: b });
   return c.json(r);
 });
+/** PR-08: link da NF da cobrança; vai junto no lembrete e no "vence hoje". */
+placepayRoutes.post("/cobrancas/:id/nf", async (c) => {
+  naoCloser(c.get("viewer")); await cobDoVendedor(c);
+  const b = await body(c, z.object({ nf_url: z.string().trim().url().max(500).nullable() }));
+  await sql`UPDATE pp_cobrancas SET nf_url = ${b.nf_url} WHERE id = ${c.req.param("id")}`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "nf", depois: b });
+  return c.json({ ok: true });
+});
 placepayRoutes.post("/cobrancas/:id/cancelar", async (c) => {
   naoCloser(c.get("viewer")); await cobDoVendedor(c);
   const r = await cancelarCobranca(c.req.param("id"));

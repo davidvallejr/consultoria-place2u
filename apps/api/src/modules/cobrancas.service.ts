@@ -134,7 +134,7 @@ export async function extrato(f: FiltroExtrato) {
   const q = f.q?.trim() ? `%${f.q.trim()}%` : null;
   const qDig = f.q?.replace(/\D/g, "") || null;
   const linhas = await sql<Row[]>`
-    SELECT c.id, c.pedido_id, c.n, c.codigo, c.tipo, c.meio_fixo, c.centavos, c.vencimento::text, c.status, c.pago_em, c.pago_centavos, c.meio, c.parcelas_cartao, c.descricao, c.informado_em,
+    SELECT c.id, c.pedido_id, c.n, c.codigo, c.tipo, c.meio_fixo, c.centavos, c.vencimento::text, c.status, c.pago_em, c.pago_centavos, c.meio, c.parcelas_cartao, c.descricao, c.informado_em, c.nf_url,
       p.codigo AS pedido_codigo, p.nome, p.produto, p.telefone, p.documento, p.cliente_id, p.forma, p.status AS pedido_status, p.consultor_pct, p.token, p.total_centavos,
       (SELECT count(*)::int FROM pp_cobrancas x WHERE x.pedido_id = p.id AND x.status <> 'cancelado') AS de,
       (SELECT json_build_object('toque', r.toque, 'em', r.enviado_em) FROM pp_regua r WHERE r.cobranca_id = c.id AND r.status = 'enviado' ORDER BY r.enviado_em DESC LIMIT 1) AS ultimo_toque,

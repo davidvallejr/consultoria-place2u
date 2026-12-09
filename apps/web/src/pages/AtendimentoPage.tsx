@@ -10,14 +10,15 @@ import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, KeyRound, ListChecks } from "lucide-react";
 import { atendimento as A } from "@place2u/domain";
 import { api } from "@/lib/api";
+import { RoteiroCrise } from "@/components/RoteiroCrise";
 import { Badge, Button, Card, Empty, LoadError, PageHeader, Select, Spinner, Stat, Tabs } from "@/components/ui";
 
 interface Item {
   id: string; origem: "grupo" | "conversa"; cliente: string | null; empresa: string | null; grupo: string | null; dono: string | null;
   tipo: A.Tipo; tema: string; sentimento: A.Sentimento; sinais: A.Sinal[]; resumo: string; classificado_por: string;
-  status: "aberto" | "respondido"; recebida_em: string; respondida_em: string | null; respondido_por: string | null; nivel: 0 | 1 | 2 | 3; restam: number | null;
+  status: "aberto" | "respondido"; roteiro: string | null; resposta_financeira?: string; recebida_em: string; respondida_em: string | null; respondido_por: string | null; nivel: 0 | 1 | 2 | 3; restam: number | null;
 }
-interface Dados { itens: Item[]; metricas: { recebidas: number; respondidas: number; no_prazo: number; mediana_min: number; abertas: number }; grupos_sem_cliente: { jid: string; nome: string }[]; ia: boolean; relatorios?: { id: string; semana: string; cliente_id: string; cliente: string }[] }
+interface Dados { itens: Item[]; metricas: { recebidas: number; respondidas: number; no_prazo: number; mediana_min: number; abertas: number }; grupos_sem_cliente: { jid: string; nome: string }[]; ia: boolean; relatorios?: { id: string; semana: string; cliente_id: string; cliente: string }[]; implantacoes?: { contrato_id: string; cliente_id: string; cliente: string; dia: number; feitos: number; total: number; atrasados: number }[] }
 
 const TOM: Record<A.Tipo, string> = {
   urgente: "bg-coral-950 text-coral-700 ring-coral-900", pedido: "bg-sky-950/50 text-sky-300 ring-sky-900", duvida: "bg-violet-950/50 text-violet-300 ring-violet-900",
@@ -57,6 +58,20 @@ export default function AtendimentoPage() {
         <Stat label="Entraram em 7 dias" value={m.recebidas} />
       </div>
 
+      {(q.data.implantacoes?.length ?? 0) > 0 && (
+        <div className="rounded-xl bg-surface p-4 shadow-card">
+          <p className="text-sm font-semibold">Implantações em andamento ({q.data.implantacoes!.length})</p>
+          <p className="mt-0.5 text-xs text-ink-muted">D0 a D7: grupo, boas-vindas, pré-requisitos, acessos, kickoff, diagnóstico em documento e plano de 30 dias.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {q.data.implantacoes!.map((i) => (
+              <Link key={i.contrato_id} to={`/clientes/${i.cliente_id}?aba=contratos`} className={`rounded-full px-3 py-1 text-sm ring-1 hover:bg-canvas ${i.atrasados ? "ring-coral-900 text-coral-700" : "ring-line"}`}>
+                {i.cliente} · D{Math.max(0, i.dia)} · {i.feitos}/{i.total}{i.atrasados ? ` · ${i.atrasados} atrasado(s)` : ""}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
       {(q.data.relatorios?.length ?? 0) > 0 && (
         <div className="rounded-xl bg-surface p-4 shadow-card">
           <p className="text-sm font-semibold">Relatórios da semana para revisar e enviar ({q.data.relatorios!.length})</p>
@@ -86,7 +101,7 @@ export default function AtendimentoPage() {
                     {i.sinais.map((s) => <Badge key={s} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{s === "contem_senha" && <KeyRound className="h-3 w-3" />}{A.SINAL_TXT[s]}</Badge>)}
                   </div>
                   <p className="text-[15px]">{i.resumo || "(sem texto)"}</p>
-                  {i.sinais.includes("contem_senha") && <p className="text-xs text-amber-300">O cliente mandou uma senha na conversa. Peça para trocar a senha e cadastrar na aba Acesso do cliente; apague a mensagem do grupo.</p>}
+                  <RoteiroCrise id={i.id} roteiro={i.roteiro} senha={i.sinais.includes("contem_senha")} aberto={i.status === "aberto"} financeira={i.resposta_financeira} />
                   <p className="text-xs text-ink-muted">
                     {i.origem === "grupo" ? `Grupo ${i.grupo ?? ""}` : "Conversa direta"} · chegou {quando(i.recebida_em)} · dono {i.dono ?? "sem dono"}
                     {i.respondida_em && ` · respondido ${quando(i.respondida_em)}${i.respondido_por ? ` por ${i.respondido_por}` : ""}`}

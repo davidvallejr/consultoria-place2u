@@ -176,8 +176,16 @@ export function planoHibrido(o: { totalCent: number; pixCent: number; hoje: stri
 
 export type Toque = "criada" | "lembrete" | "vence_hoje" | "vencida" | "quitada";
 export interface PassoRegua { chave: string; toque: Toque; dia: string; dias: number }
-/** Dias relativos ao vencimento: 3 antes, no dia, e 1, 3, 7, 15 e 30 depois. */
-export const REGUA_PADRAO = { antes: [3], depois: [1, 3, 7, 15, 30] };
+/** Dias relativos ao vencimento: 10 e 3 antes (PR-08: o cliente recebe a cobrança com 10 dias), no dia, e 1, 3, 7, 15 e 30 depois. */
+export const REGUA_PADRAO = { antes: [10, 3], depois: [1, 3, 7, 15, 30] };
+
+/** PR-08: resposta para "quando vence / qual valor / manda a NF", só com o que está no sistema. */
+export function textoSituacao(nome: string, abertas: { produto: string; centavos: number; vencimento: string; link: string; nf_url: string | null }[]): string {
+  if (!abertas.length) return `Oi, ${nome}! Conferi aqui: não há nenhuma cobrança em aberto no seu nome. Está tudo em dia ✓`;
+  const dm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  const linhas = abertas.slice(0, 3).map((c) => `• ${c.produto}: ${reais(c.centavos)}, vence em ${dm(c.vencimento)}\n  Pagar: ${c.link}${c.nf_url ? `\n  Nota fiscal: ${c.nf_url}` : ""}`);
+  return `Oi, ${nome}! Conferi aqui o que está em aberto:\n${linhas.join("\n")}${abertas.length > 3 ? `\n(e mais ${abertas.length - 3})` : ""}`;
+}
 
 /**
  * Os toques agendados de uma cobrança (o aviso "criada" sai na hora e não entra aqui; os demais às 9h do dia).

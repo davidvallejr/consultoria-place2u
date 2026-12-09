@@ -1,7 +1,7 @@
 /** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { entregaveis as E, isIsoDate, permissoes as PM, relatorio as RS } from "@place2u/domain";
+import { entregaveis as E, implantacao as IM, isIsoDate, todaySP, permissoes as PM, relatorio as RS } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
@@ -12,6 +12,7 @@ import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
 import { checklistDoContrato, lerEntregaveisDoContrato, pendenciasDoCliente } from "./entregaveis.service.ts";
 import { gerarRelatorio, grupoDoCliente } from "./relatorio.service.ts";
+import { abrirImplantacao, estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
 
 export const clientesRoutes = new Hono();
 export const contratosRoutes = new Hono();
@@ -104,6 +105,7 @@ contratosRoutes.post("/", async (c) => {
   const id = await sql.begin(async (tx) => {
     const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, pendencias_acordadas: pend.length ? b.pendencias_acordadas! : null, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING *`;
     await lerEntregaveisDoContrato(k!, tx); // as linhas viram o checklist com quantidade e período
+    await abrirImplantacao(k.id, String(k.inicio).slice(0, 10), tx); // PR-01: checklist D0–D7 nasce com o contrato
     // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
     for (const t of b.entregaveis_padrao) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${b.fim})`;
     await audit(tx, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: b });
@@ -117,13 +119,28 @@ contratosRoutes.post("/", async (c) => {
 
 contratosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"); requirePode(v, "contratos");
-  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
+  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), retorno_em: date.nullable().optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
+  // PR-08/C2: pausa sempre com data de retorno (dezembro, férias, caixa: pausa programada, não churn)
+  if (b.status === "pausado" && !b.retorno_em) throw new AppError(422, "Pausa precisa da data de retorno.", "retorno");
+  if (b.status && b.status !== "pausado") b.retorno_em = null;
   const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id, cliente_id`;
   if (!r) throw notFound("Contrato não encontrado.");
   if (b.produtos || b.status) await sincronizarProdutos(r.cliente_id);
   await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "editar", depois: b });
-  return c.json({ ok: true });
+  // PR-08: encerrou/cancelou → a cobrança futura para no mesmo dia (se o cliente não tem outro contrato ativo). O que já venceu continua.
+  let cobrancas_canceladas = 0;
+  if (b.status === "encerrado" || b.status === "cancelado") {
+    const [outro] = await sql<Row[]>`SELECT 1 FROM contratos WHERE cliente_id = ${r.cliente_id} AND status = 'ativo' AND id <> ${r.id} LIMIT 1`;
+    if (!outro) {
+      const { cancelarCobranca } = await import("./cobrancas.service.ts");
+      const futuras = await sql<Row[]>`SELECT cb.id FROM pp_cobrancas cb JOIN pp_pedidos p ON p.id = cb.pedido_id
+        WHERE p.cliente_id = ${r.cliente_id} AND cb.status IN ('pendente','em_analise') AND cb.vencimento > ${todaySP()}::date`;
+      for (const f of futuras) { await cancelarCobranca(f.id); cobrancas_canceladas++; }
+      if (futuras.length) await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "cobrancas_paradas", depois: { quantidade: futuras.length } });
+    }
+  }
+  return c.json({ ok: true, cobrancas_canceladas });
 });
 
 // ── PR-02: checklist de entregáveis do contrato (feito/combinado)
@@ -166,6 +183,71 @@ contratosRoutes.delete("/:id/entregas/:enid", async (c) => {
   await contratoVisivel(c, c.req.param("id"), true);
   await sql`DELETE FROM entregas WHERE id = ${c.req.param("enid")} AND entregavel_id IN (SELECT id FROM contrato_entregaveis WHERE contrato_id = ${c.req.param("id")})`;
   return c.json({ ok: true });
+});
+
+// ── PR-10: cofre de acessos do cliente. Segredo cifrado (AES-256-GCM), nunca na listagem; ver a senha fica no histórico.
+async function clienteVisivel(c: Context, id: string) {
+  const v = c.get("viewer");
+  if (v.isAdmin || PM.veTudo(v.papel, "contratos")) return;
+  const [k] = await sql<Row[]>`SELECT 1 FROM contratos WHERE cliente_id = ${id} AND especialista_id = ${v.especialistaId ?? null} LIMIT 1`;
+  if (!k) throw new AppError(403, "Este cliente não é da sua carteira.");
+}
+clientesRoutes.get("/:id/acessos", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  return c.json({ itens: await sql<Row[]>`SELECT id, canal, usuario, obs, segredo IS NOT NULL AS tem_segredo, criado_por, atualizado_em FROM cliente_acessos WHERE cliente_id = ${c.req.param("id")} ORDER BY canal` });
+});
+clientesRoutes.post("/:id/acessos", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  const b = await body(c, z.object({ canal: z.string().trim().min(2).max(60), usuario: z.string().trim().max(200).optional(), segredo: z.string().max(500).optional(), obs: z.string().trim().max(500).optional() }));
+  const { cifrar } = await import("./integracoes.service.ts");
+  const [r] = await sql<Row[]>`INSERT INTO cliente_acessos (cliente_id, canal, usuario, segredo, obs, criado_por)
+    VALUES (${c.req.param("id")}, ${b.canal}, ${b.usuario || null}, ${b.segredo ? await cifrar(b.segredo) : null}, ${b.obs || null}, ${c.get("viewer").nome}) RETURNING id`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "cliente", entidadeId: c.req.param("id"), acao: "acesso_cofre_criar", depois: { canal: b.canal } });
+  return c.json({ id: r!.id }, 201);
+});
+clientesRoutes.post("/:id/acessos/:aid/revelar", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  const [r] = await sql<Row[]>`SELECT canal, segredo FROM cliente_acessos WHERE id = ${c.req.param("aid")} AND cliente_id = ${c.req.param("id")}`;
+  if (!r?.segredo) throw notFound("Sem senha guardada.");
+  const { decifrar } = await import("./integracoes.service.ts");
+  const segredo = await decifrar(r.segredo);
+  if (segredo === null) throw new AppError(500, "Não foi possível abrir este segredo (chave do cofre trocada?).");
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "cliente", entidadeId: c.req.param("id"), acao: "acesso_cofre_ver", depois: { canal: r.canal } });
+  return c.json({ segredo });
+});
+clientesRoutes.delete("/:id/acessos/:aid", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  await sql`DELETE FROM cliente_acessos WHERE id = ${c.req.param("aid")} AND cliente_id = ${c.req.param("id")}`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "cliente", entidadeId: c.req.param("id"), acao: "acesso_cofre_apagar" });
+  return c.json({ ok: true });
+});
+
+// ── PR-01: implantação D0–D7
+contratosRoutes.get("/:id/implantacao", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), false);
+  return c.json(await estadoImplantacao(k.id));
+});
+/** contratos antigos: abrir a implantação na mão (D0 = hoje) */
+contratosRoutes.post("/:id/implantacao", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  await abrirImplantacao(k.id, "0000-01-01");
+  return c.json(await estadoImplantacao(k.id), 201);
+});
+contratosRoutes.patch("/:id/implantacao/passos/:chave", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const chave = c.req.param("chave") as IM.Chave;
+  if (!IM.PASSOS.some((p) => p.chave === chave)) throw notFound("Passo não encontrado.");
+  const b = await body(c, z.object({ feito: z.boolean(), link: z.string().trim().url().max(500).optional().or(z.literal("")) }));
+  if (b.feito && chave === "diagnostico" && !b.link) throw new AppError(422, "O diagnóstico conta quando está em documento: cole o link.");
+  const marca = { em: new Date().toISOString(), por: c.get("viewer").nome, link: b.link || null };
+  await (b.feito ? sql`UPDATE implantacoes SET passos = jsonb_set(passos, ${[chave]}, ${sql.json(marca as never)}) WHERE contrato_id = ${k.id}`
+    : sql`UPDATE implantacoes SET passos = passos - ${chave}, concluida_em = NULL WHERE contrato_id = ${k.id}`);
+  return c.json(await estadoImplantacao(k.id));
+});
+contratosRoutes.put("/:id/implantacao/prerequisitos", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  await salvarPreRequisitos(k.id, await body(c, preSchema));
+  return c.json(await estadoImplantacao(k.id));
 });
 
 // ── PR-05: relatório semanal (rascunho na sexta → o consultor revisa → grupo do cliente ou só portal)

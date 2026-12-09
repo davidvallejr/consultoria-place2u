@@ -9,6 +9,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { FASE_TXT, type Fase } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
 import { Video } from "lucide-react";
 import { api } from "@/lib/api";
@@ -37,6 +38,8 @@ interface Dados {
   pagamentos?: PagamentoCliente[];
   /** PR-02: o que foi vendido, feito/combinado, com o link de cada entrega */
   /** PR-05: relatórios da semana enviados/publicados pelo consultor */
+  /** PR-01: implantação aberta (o que falta para começar) */
+  implantacao?: { dia: number; faltam: string[]; prerequisitos: Pre } | null;
   relatorios?: { semana: string; texto: string; enviado_em: string }[];
   entregaveis?: { titulo: string; quantidade: number; periodo: "mes" | "contrato"; feito_mes: number; feito_total: number; devido: number; ultimas: { feito_em: string; nota: string | null; link: string | null }[] }[];
 }
@@ -56,6 +59,11 @@ export default function ClientePublicoPage() {
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ inicio: string; meet_link: string | null; link_sala?: string | null } | null>(null);
+  const salvarPre = useMutation({
+    mutationFn: (p: Pre) => api.put<{ faltam: string[] }>(`${base}/prerequisitos`, p),
+    onSuccess: (r) => { toast.success(r.faltam.length ? `Salvo. Ainda falta: ${r.faltam.join(", ")}.` : "Tudo certo, obrigado! Já podemos começar."); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const marcar = useMutation({
     mutationFn: () => (remarcando ? api.post<{ inicio: string; meet_link: string | null; link_sala?: string | null }>(`${base}/remarcar/${remarcando}`, { inicio: escolhido }) : api.post<{ inicio: string; meet_link: string | null; link_sala?: string | null }>(`${base}/marcar`, { inicio: escolhido })),
     onSuccess: (r) => { setFeito({ inicio: r.inicio, meet_link: r.meet_link ?? null, link_sala: r.link_sala ?? null }); setEscolhido(null); setRemarcando(null); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); qc.invalidateQueries({ queryKey: ["escolher-horario"] }); },
@@ -142,6 +150,14 @@ export default function ClientePublicoPage() {
             </div>
           )}
         </section>
+
+        {d.implantacao && d.implantacao.faltam.length > 0 && (
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Antes de começar</h2>
+            <p className="mb-6 mt-2 max-w-2xl text-ink-muted">Para operar a sua conta precisamos de: {d.implantacao.faltam.join(", ")}. Leva 2 minutos.</p>
+            <PreRequisitosForm inicial={d.implantacao.prerequisitos} salvando={salvarPre.isPending} onSalvar={(p) => salvarPre.mutate(p)} />
+          </section>
+        )}
 
         {(d.relatorios?.length ?? 0) > 0 && (
           <section className="secao">
