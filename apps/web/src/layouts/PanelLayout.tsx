@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { logout, useMe } from "@/lib/session";
 import { TemaBotao } from "@/components/TemaBotao";
 import { ProtecaoTela } from "@/components/ProtecaoTela";
+import { TermosGate } from "@/components/TermosGate";
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
@@ -84,6 +85,7 @@ export default function PanelLayout() {
       </header>
       <main className="pb-20 md:pb-0">
         {/* o menu continua na tela enquanto a página carrega ou se ela der erro */}
+        <TermosGate base="/api/termos" equipe />
         <ProtecaoTela key={loc.pathname} compacto>
           <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>}><Outlet /></Suspense>
         </ProtecaoTela>

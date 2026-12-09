@@ -1,7 +1,7 @@
 /** Login por e-mail+senha com sessão em cookie (copiado do Litoral v2, sem empresas/pessoas/permissões por módulo). */
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { ehCargoLideranca } from "@place2u/domain";
+import { ehCargoLideranca, CARGOS_AGENDA_DE_TODOS } from "@place2u/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
@@ -75,7 +75,7 @@ export function clientIp(c: Context): string | null {
 }
 
 type LinhaViewer = { usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null };
-const montar = (s: LinhaViewer, sessionId: string): Viewer => ({ userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head", setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
+const montar = (s: LinhaViewer, sessionId: string): Viewer => ({ userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head" || (CARGOS_AGENDA_DE_TODOS as readonly string[]).includes(s.cargo ?? ""), setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
   lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0 });
 
 export async function loadViewer(token: string, verComo?: string | null): Promise<Viewer | null> {

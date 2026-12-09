@@ -43,7 +43,7 @@ const PROGRESSO = sql`(SELECT count(*)::int FROM eventos ev WHERE ev.contrato_id
 
 function soDele(v: Viewer, especialistaId: string) {
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
-  if (v.papel === "especialista" && v.especialistaId !== especialistaId) throw new AppError(403, "Cliente de outro consultor.");
+  if ((v.papel === "especialista" && !v.agendaDeTodos) && v.especialistaId !== especialistaId) throw new AppError(403, "Cliente de outro consultor.");
 }
 
 // ── ficha do cliente
@@ -53,8 +53,8 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   const [cl] = await sql<Row[]>`SELECT * FROM clientes WHERE id = ${c.req.param("id")}`;
   if (!cl) throw notFound("Cliente não encontrado.");
   const contratos = await sql<Row[]>`SELECT k.*, e.nome AS especialista_nome, e.cor AS especialista_cor, e.foto_url AS especialista_foto, ${PROGRESSO} FROM contratos k JOIN especialistas e ON e.id = k.especialista_id
-    WHERE k.cliente_id = ${cl.id} ${v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``} ORDER BY k.status = 'ativo' DESC, k.inicio DESC`;
-  if (v.papel === "especialista" && !contratos.length) throw new AppError(403, "Cliente de outro consultor.");
+    WHERE k.cliente_id = ${cl.id} ${(v.papel === "especialista" && !v.agendaDeTodos) ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``} ORDER BY k.status = 'ativo' DESC, k.inicio DESC`;
+  if ((v.papel === "especialista" && !v.agendaDeTodos) && !contratos.length) throw new AppError(403, "Cliente de outro consultor.");
   const ids = contratos.map((k) => k.id);
   const reunioes = await sql<Row[]>`SELECT ev.id, ev.contrato_id, ev.titulo, ev.inicio, ev.fim, ev.status, ev.confirmacao, ev.meet_link, ev.sala, ev.tipo, g.status AS gravacao_status, g.arquivo_url, g.drive_link, g.drive_file_id, p.id AS plano_id, p.aprovado_em AS plano_aprovado_em, p.termometro
     FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id WHERE ev.contrato_id = ANY(${ids}) AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 100`;
@@ -77,7 +77,7 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
 fichaClientesRoutes.patch("/:id/mfit", async (c) => {
   const v = c.get("viewer");
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
-  if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${c.req.param("id")} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
+  if ((v.papel === "especialista" && !v.agendaDeTodos)) { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${c.req.param("id")} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
   const b = await body(c, z.object({ nivel: z.enum(["iniciante", "intermediario", "avancado"]).nullable().optional(), onde_paramos: z.string().trim().max(600).nullable().optional(),
     // perfil que segmenta os treinos (como no Notion/CRM)
     cnpj: z.string().trim().max(20).nullable().optional(), nicho: z.string().trim().max(80).nullable().optional(), uf: z.string().trim().toUpperCase().length(2).nullable().optional(), faturamento_medio: z.number().min(0).max(1e9).nullable().optional() }));
@@ -91,7 +91,7 @@ fichaClientesRoutes.patch("/:id/mfit", async (c) => {
 /** Acesso do cliente ao painel dele (/meu): usuário com papel cliente preso a este cliente. Senha temporária volta uma vez só. */
 async function podeMexerNoCliente(v: Viewer, clienteId: string) {
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
-  if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${clienteId} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
+  if ((v.papel === "especialista" && !v.agendaDeTodos)) { const [k] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${clienteId} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Cliente de outro consultor."); }
 }
 fichaClientesRoutes.post("/:id/acesso", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");

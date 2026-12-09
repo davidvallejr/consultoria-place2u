@@ -80,7 +80,7 @@ const FROM = sql`contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN espec
 
 contratosRoutes.get("/", async (c) => {
   const v = c.get("viewer");
-  const so = v.papel === "especialista" ? sql`WHERE k.especialista_id = ${v.especialistaId}` : sql``;
+  const so = (v.papel === "especialista" && !v.agendaDeTodos) ? sql`WHERE k.especialista_id = ${v.especialistaId}` : sql``;
   const rows = await sql<Row[]>`SELECT ${CONTRATO} FROM ${FROM} ${so} ORDER BY k.status = 'ativo' DESC, cl.nome`;
   return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });
 });

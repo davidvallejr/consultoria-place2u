@@ -10,8 +10,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, Layers, LayoutGrid, Plus, Search, SlidersHorizontal, Video } from "lucide-react";
-import { useMe } from "@/lib/session";
+import { ChevronDown, ChevronLeft, ChevronRight, Layers, LayoutGrid, Plus, Search, SlidersHorizontal, Video, Lock } from "lucide-react";
+import { agendaDeTodos, useMe } from "@/lib/session";
 import { AZUL, CANAIS, CATEGORIAS, LARANJA, agendaQuery, categoriaDe, corDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Canal, type Categoria, type ContratoBarra, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
@@ -19,6 +19,8 @@ import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from
 import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
+import { BloquearDialog } from "@/components/agenda/BloquearDialog";
+import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 
 const WD = ["D", "S", "T", "Q", "Q", "S", "S"];
 const SEM_LONGO = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -130,6 +132,7 @@ export default function AgendaPage() {
   const [aberto, setAberto] = useState<Evento | null>(null);
   const [lista, setLista] = useState<{ eid: string; d: string } | null>(null);
   const [marcar, setMarcar] = useState<MarcarInicial | null>(null);
+  const [bloquear, setBloquear] = useState(false), [consultoria, setConsultoria] = useState(false);
   const podeMarcar = !!me.data;
   const [novaReuniao, setNovaReuniao] = useState(false);
 
@@ -196,6 +199,8 @@ export default function AgendaPage() {
       {livres != null && <span className="hidden rounded-full bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">{livres} livre(s) às {livreAs}</span>}
       <div className="ml-auto flex items-center gap-2">
         {me.data?.lider && <Button size="sm" variant="outline" className="h-9" onClick={() => setNovaReuniao(true)}><Video className="h-4 w-4" />Nova reunião</Button>}
+        {me.data?.especialistaId && <Button size="sm" variant="outline" className="h-9" onClick={() => setBloquear(true)}><Lock className="h-4 w-4" />Bloquear horário</Button>}
+        {agendaDeTodos(me.data) && <Button size="sm" variant="outline" className="h-9" onClick={() => setConsultoria(true)}><Plus className="h-4 w-4" />Marcar consultoria</Button>}
         {podeMarcar && <Button size="sm" className="h-9" onClick={() => setMarcar({ dia })}><Plus className="h-4 w-4" />Marcar</Button>}
         <Popover>
           <PopoverTrigger asChild><Button variant="outline" size="sm" className="h-9"><Layers className="h-4 w-4" />Camadas<ChevronDown className="h-3.5 w-3.5 text-ink-muted" /></Button></PopoverTrigger>
@@ -259,7 +264,7 @@ export default function AgendaPage() {
   const colunaPessoa = (p: Agenda["especialistas"][number]) => {
     const oc = ocupadoAs(p.id);
     return (
-      <Link to={me.data?.isAdmin || me.data?.especialistaId === p.id ? `/especialistas/${p.id}` : "#"} className="sticky left-0 z-10 flex shrink-0 items-center gap-2.5 border-r border-line bg-surface px-3 hover:bg-canvas" style={{ width: colW, boxShadow: `inset 4px 0 0 ${p.cor}` }}>
+      <Link to={agendaDeTodos(me.data) || me.data?.especialistaId === p.id ? `/agenda/pessoa/${p.id}` : "#"} title="Abrir a agenda da semana" className="sticky left-0 z-10 flex shrink-0 items-center gap-2.5 border-r border-line bg-surface px-3 hover:bg-canvas" style={{ width: colW, boxShadow: `inset 4px 0 0 ${p.cor}` }}>
         {!celular && <Avatar name={p.nome} src={p.foto_url} className={cn("shrink-0", M.foto)} />}
         <div className="min-w-0">
           <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
@@ -392,6 +397,8 @@ export default function AgendaPage() {
         <div className="space-y-1.5">{lista && (porCelula.get(`${lista.eid}|${lista.d}`) ?? []).map((e) => <div key={e.id} className="[&>button]:h-9 [&>button]:text-sm"><Chip e={e} onClick={() => { setLista(null); setAberto(e); }} /></div>)}</div>
       </Dialog>
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
+      {me.data?.especialistaId && <BloquearDialog aberto={bloquear} especialistaId={me.data.especialistaId} diaInicial={dia} onClose={() => setBloquear(false)} />}
+      <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} onClose={() => setConsultoria(false)} />
       <MarcarDialog aberto={!!marcar} inicial={marcar ?? {}} especialistas={dados.especialistas} onClose={() => setMarcar(null)} />
       <Dialog open={!!contrato} onOpenChange={(v) => !v && setContrato(null)} size="sm" title={contrato ? (contrato.cliente_empresa ?? contrato.cliente_nome) : ""} description={contrato ? `${contrato.tipo === "consultoria" ? "Consultoria" : "Assessoria"} · ${contrato.inicio.slice(8, 10)}/${contrato.inicio.slice(5, 7)}/${contrato.inicio.slice(0, 4)} → ${contrato.fim.slice(8, 10)}/${contrato.fim.slice(5, 7)}/${contrato.fim.slice(0, 4)} · ${contrato.reunioes_por_mes} reunião(ões)/mês · ${contrato.status}` : undefined}>
         {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-white">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}

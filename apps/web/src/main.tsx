@@ -25,6 +25,9 @@ const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
 const DuvidasPage = lazy(() => import("@/pages/DuvidasPage"));
 const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
+const AgendaPessoaPage = lazy(() => import("@/pages/AgendaPessoaPage"));
+const TermosPage = lazy(() => import("@/pages/TermosPage"));
+const TermoPublicoPage = lazy(() => import("@/pages/TermoPublicoPage"));
 const MesPage = lazy(() => import("@/pages/MesPage"));
 const ClientesPage = lazy(() => import("@/pages/ClientesPage"));
 const ClientePage = lazy(() => import("@/pages/ClientePage"));
@@ -100,6 +103,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="pj/cadastro/:codigo" element={<AutocadastroPrestadorPage />} />
             <Route path="pj/:token" element={<PortalPrestadorPage />} />
             <Route path="assinar/:token" element={<AssinarContratoPage />} />
+            <Route path="termos/:id" element={<TermoPublicoPage />} />
             <Route path="verificar/:codigo" element={<VerificarDocumentoPage />} />
             <Route path="certificado/:codigo" element={<CertificadoPage />} />
             <Route path="assinatura" element={<AssinaturaPendentePage />} />
@@ -109,6 +113,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route index element={<Navigate to="/hoje" replace />} />
               <Route path="hoje" element={<HojePage />} />
               <Route path="agenda" element={<AgendaPage />} />
+              <Route path="agenda/pessoa/:id" element={<AgendaPessoaPage />} />
               <Route path="agenda/mes" element={<MesPage />} />
               <Route path="gravar" element={<GravarPage />} />
               <Route path="escalar" element={<EscalarPage />} />
@@ -119,6 +124,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="gestao" element={<EntregaPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="ia" element={<IaPage />} />
+              <Route path="termos-de-uso" element={<TermosPage />} />
               <Route path="integracoes" element={<IntegracoesPage />} />
               <Route path="placepay" element={<PlacePayPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />

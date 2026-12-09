@@ -8,30 +8,40 @@
 import { createReadStream } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { diaSP } from "@place2u/domain";
+import { drivePastas as DP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { AppError } from "../lib/http.ts";
 import { transcrever, transcricaoDisponivel } from "../lib/transcricao.ts";
-import { copiarParaDrive, driveAtivo, googleAtivo, gravacaoDoMeet, pastaDoCliente, subirParaDrive } from "./google.service.ts";
+import { copiarParaDrive, criarAtalho, driveAtivo, googleAtivo, gravacaoDoMeet, pastaPorCaminho, subirParaDrive } from "./google.service.ts";
 import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { gerarPlano } from "./plano.service.ts";
 
 type Row = Record<string, any>;
 
-/** Leva a gravação para a pasta do cliente no Drive (sobe o arquivo local ou copia o da Meet API) e guarda drive_file_id + drive_link.
+/** Leva a gravação para o Drive da empresa, organizada por tipo / ano / mês / empresa (drivePastas.caminhosDrive), e cria atalhos
+ *  na pasta de cada prestador (Prestadores/<Nome>/<ano>/<mês>) e na do cliente (Clientes/<Empresa>/Reuniões). Um arquivo, vários caminhos.
+ *  Guarda drive_file_id + drive_link (o painel do cliente embute por aqui). Reunião sem cliente (interna, capacitação) vai para "Equipe".
  *  Falha no Drive = log + segue: nunca derruba transcrição nem plano. Sem GOOGLE_SA_JSON/GOOGLE_DRIVE_RAIZ não faz nada. */
 export async function enviarParaDrive(eventoId: string, origem: { caminho: string; mime: string } | { copiarDe: string }) {
   if (!driveAtivo()) return;
   try {
-    const [cl] = await sql<{ id: string; nome: string; empresa: string | null; drive_folder_id: string | null; inicio: Date; titulo: string }[]>`SELECT cl.id, cl.nome, cl.empresa, cl.drive_folder_id, ev.inicio, ev.titulo FROM eventos ev
-      JOIN clientes cl ON cl.id = coalesce(ev.cliente_id, (SELECT cliente_id FROM contratos WHERE id = ev.contrato_id)) WHERE ev.id = ${eventoId}`;
-    if (!cl) { console.warn("[drive] evento sem cliente, gravação fica só local:", eventoId); return; }
-    let pasta: string | null = cl.drive_folder_id;
-    if (!pasta) { pasta = await pastaDoCliente(cl); if (!pasta) return; await sql`UPDATE clientes SET drive_folder_id = ${pasta} WHERE id = ${cl.id}`; }
-    const nome = `${diaSP(new Date(cl.inicio).toISOString())} ${String(cl.titulo).replace(/^\[Place2u\]\s*/, "")}`.slice(0, 120);
-    const r = "copiarDe" in origem ? await copiarParaDrive(origem.copiarDe, pasta, nome) : await subirParaDrive(pasta, nome + extname(origem.caminho), origem.mime, createReadStream(origem.caminho));
-    if (r) await sql`UPDATE gravacoes SET drive_file_id = ${r.drive_file_id}, drive_link = ${r.drive_link} WHERE evento_id = ${eventoId}`;
+    const [ev] = await sql<Row[]>`SELECT ev.id, ev.tipo, ev.inicio, ev.titulo, ev.participantes, e.nome AS pessoa, cl.id AS cliente_id, cl.nome AS cliente_nome, cl.empresa
+      FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id
+      LEFT JOIN clientes cl ON cl.id = coalesce(ev.cliente_id, (SELECT cliente_id FROM contratos WHERE id = ev.contrato_id)) WHERE ev.id = ${eventoId}`;
+    if (!ev) return;
+    const parts = (ev.participantes ?? []).length ? await sql<{ nome: string }[]>`SELECT nome FROM especialistas WHERE id = ANY(${ev.participantes})` : [];
+    const plano = DP.caminhosDrive({ id: ev.id, tipo: ev.tipo, inicio: new Date(ev.inicio).toISOString(), titulo: ev.titulo ?? "Reunião", pessoa: ev.pessoa,
+      participantes: parts.map((p) => p.nome), cliente: ev.cliente_id ? { id: ev.cliente_id, nome: ev.cliente_nome, empresa: ev.empresa } : null });
+    const pasta = await pastaPorCaminho(plano.principal); if (!pasta) return;
+    const r = "copiarDe" in origem ? await copiarParaDrive(origem.copiarDe, pasta, plano.arquivo) : await subirParaDrive(pasta, plano.arquivo + extname(origem.caminho), origem.mime, createReadStream(origem.caminho));
+    if (!r) return;
+    const atalhos: string[] = [];
+    for (const caminho of plano.atalhos) {
+      try { const p = await pastaPorCaminho(caminho); const a = p && await criarAtalho(r.drive_file_id, p, plano.arquivo); if (a) atalhos.push(a); }
+      catch (e) { console.error("[drive] atalho", caminho.join("/"), (e as Error).message); }
+    }
+    await sql`UPDATE gravacoes SET drive_file_id = ${r.drive_file_id}, drive_link = ${r.drive_link}, drive_atalhos = ${sql.json(atalhos)} WHERE evento_id = ${eventoId}`;
   } catch (e) { console.error("[drive]", eventoId, (e as Error).message); }
 }
 

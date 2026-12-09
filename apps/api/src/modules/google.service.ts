@@ -236,6 +236,26 @@ export async function pastaDoCliente(cl: { id: string; nome: string; empresa?: s
   return d ? acharOuCriarPasta(d, env.GOOGLE_DRIVE_RAIZ!, nomePastaCliente(cl)) : null;
 }
 
+/** Acha ou cria uma árvore de pastas a partir da raiz (["Reuniões","Consultorias","2026",…]). Cacheado em memória por caminho. */
+const cachePastas = new Map<string, string>();
+export async function pastaPorCaminho(partes: string[]): Promise<string | null> {
+  const d = drive(); if (!d || !env.GOOGLE_DRIVE_RAIZ) return null;
+  let atual = env.GOOGLE_DRIVE_RAIZ, chave = "";
+  for (const nome of partes) {
+    chave += "/" + nome;
+    const salvo = cachePastas.get(chave);
+    atual = salvo ?? await acharOuCriarPasta(d, atual, nome);
+    if (!salvo) cachePastas.set(chave, atual);
+  }
+  return atual;
+}
+/** Atalho do Drive (não duplica o arquivo): o mesmo vídeo aparece na pasta do prestador e na do cliente. */
+export async function criarAtalho(alvoId: string, pastaId: string, nome: string): Promise<string | null> {
+  const d = drive(); if (!d) return null;
+  const r = await d.files.create({ requestBody: { name: nome, mimeType: "application/vnd.google-apps.shortcut", parents: [pastaId], shortcutDetails: { targetId: alvoId } }, fields: "id", supportsAllDrives: true });
+  return r.data.id ?? null;
+}
+
 export type ArquivoDrive = { drive_file_id: string; drive_link: string | null };
 /** Sobe o arquivo (resumable) para a pasta. */
 export async function subirParaDrive(folderId: string, nome: string, mime: string, stream: Readable): Promise<ArquivoDrive | null> {

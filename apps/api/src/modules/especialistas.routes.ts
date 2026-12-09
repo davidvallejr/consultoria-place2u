@@ -6,6 +6,8 @@ import { body, notFound, AppError } from "../lib/http.ts";
 import { hashPassword, requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { conferirLimite } from "../plataforma/consultorias.service.ts";
+import { distribuicao as Distrib } from "@place2u/domain";
+const NIVEIS_FILA = Distrib.NIVEIS as unknown as [Distrib.Nivel, ...Distrib.Nivel[]];
 
 export const especialistasRoutes = new Hono();
 
@@ -14,7 +16,7 @@ const faixa = z.object({ ini: hhmm, fim: hhmm, tipos: z.array(z.enum(TIPOS_EVENT
   .refine((f) => f.ini < f.fim, "a faixa precisa terminar depois de começar");
 export const janelasSchema = z.object(Object.fromEntries(DIAS_SEMANA.map((d) => [d, z.array(faixa).max(6).optional()])) as Record<(typeof DIAS_SEMANA)[number], z.ZodOptional<z.ZodArray<typeof faixa>>>);
 
-const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, u.papel, u.setores, u.coordena, e.cargo, e.area, e.capacidade, e.responde_a, (e.google_oauth IS NOT NULL) AS google_conectado,
+const COLS = sql`e.id, e.nome, e.email_google, e.telefone, e.funcao, e.canais, e.cor, e.foto_url, e.ativo, e.ordem, e.janelas, e.usuario_id, u.email AS login_email, u.papel, u.setores, u.coordena, e.cargo, e.area, e.capacidade, e.responde_a, e.nivel_fila, e.capacidade_consultoria, (e.google_oauth IS NOT NULL) AS google_conectado,
   (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS clientes_ativos`;
 /** cargo é o campo do painel (CARGOS); os do CRM (importar-crm) seguem aceitos para não quebrar quem já os tem */
 const CARGO_ACEITO = [...CARGOS, ...CARGOS_CRM] as unknown as [string, ...string[]];
@@ -48,6 +50,9 @@ const criar = z.object({
   area: z.string().trim().max(120).nullable().optional(),
   capacidade: z.number().int().min(0).max(500).nullable().optional(),
   responde_a: z.string().uuid().nullable().optional(),
+  /** nível na fila das consultorias (consultoria → especialista → assessoria → head → analista → externo); null = não recebe */
+  nivel_fila: z.enum(NIVEIS_FILA).nullable().optional(),
+  capacidade_consultoria: z.number().int().min(0).max(500).nullable().optional(),
   /** papel no painel (quem tem login): admin = diretor executivo, head = head operacional, especialista = consultor/analista, marketing */
   papel: z.enum(["admin", "head", "especialista", "financeiro", "administrativo", "marketing"]).optional(),
   /** conteúdo por setor: setores que a pessoa vê e os que coordena (constrói o playbook) — só quem tem login */

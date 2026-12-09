@@ -37,6 +37,8 @@ import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fi
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { entregaRoutes } from "./modules/entrega.routes.ts";
 import { planoVivoRoutes } from "./modules/plano-vivo.routes.ts";
+import { distribuicaoRoutes } from "./modules/distribuicao.routes.ts";
+import { termosPublicoRoutes, termosRoutes } from "./modules/termos.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { placepayRoutes, placepayPublicRoutes } from "./modules/placepay.routes.ts";
 import { integracaoRoutes } from "./modules/integracao.routes.ts";
@@ -103,6 +105,8 @@ panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
 panel.route("/entrega", entregaRoutes);
 panel.route("/plano-vivo", planoVivoRoutes); // plano construído ao vivo na sala + sugestões da IA // central de entrega: prestadores, buracos na agenda e clientes (consumo × estímulo)
+panel.route("/distribuicao", distribuicaoRoutes);
+panel.route("/termos", termosRoutes); // termos de uso com aceite obrigatório (versões, aceites) // quem atende a consultoria (cadência por nível)
 panel.route("/whatsapp", whatsappRoutes);
 panel.route("/rituais", rituaisRoutes);
 panel.route("/automacoes", automacoesRoutes);
@@ -145,7 +149,8 @@ app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, ca
 app.route("/api/auth", authRoutes);
 app.route("/api/public", errosFrontRoutes); // o navegador avisa quando uma tela quebra
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
-app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo link
+app.route("/api/public", salaPublicRoutes);
+app.route("/api/public/termos", termosPublicoRoutes); // texto completo de uma versão publicada dos termos // PlaceMeet: entrar na sala pelo link
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
@@ -153,7 +158,7 @@ app.route("/api/public", prestadoresPjPublicRoutes); // Prestadores PJ: portal d
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria
 app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
-app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
+app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, agendaDeTodos: v.agendaDeTodos, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
 app.route("/api", panel);
 
 // arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>

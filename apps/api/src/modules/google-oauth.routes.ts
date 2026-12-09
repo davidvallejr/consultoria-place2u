@@ -72,10 +72,10 @@ async function callbackLogin(c: Context, q: { code?: string; state?: string; err
   } catch (e) { console.error("[google] login callback:", (e as Error).message); return para("google-erro"); }
 }
 
-/** a própria pessoa ou o gestor desconecta */
+/** só a gestão desconecta: depois de atrelada, a agenda do prestador fica indexada no painel (ele mesmo não remove) */
 googleOAuthRoutes.delete("/conectar/:id", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");
-  if (!v.isAdmin && v.especialistaId !== id) throw new AppError(403, "Só a própria pessoa ou o gestor desconecta.");
+  if (!v.isAdmin) throw new AppError(403, "Agenda atrelada: só a diretoria desconecta. Fale com a gestão se precisar trocar a conta.");
   await sql`UPDATE especialistas SET google_oauth = NULL, google_oauth_em = NULL WHERE id = ${id}`;
   limparCacheOAuth();
   await audit(sql, { userId: v.userId, entidade: "especialista", entidadeId: id, acao: "desconectar_agenda" });

@@ -8,6 +8,7 @@ import { useConsultoria } from "@/lib/consultoria";
 import { Logo } from "@/components/Logo";
 import { TemaBotao } from "@/components/TemaBotao";
 import { cn } from "@/lib/cn";
+import { TermosGate } from "@/components/TermosGate";
 
 export function ClienteShell({ children, acoes, base, estreito }: { children: React.ReactNode; acoes?: React.ReactNode; base?: string; estreito?: boolean }) {
   const c = useConsultoria().data;
@@ -18,6 +19,7 @@ export function ClienteShell({ children, acoes, base, estreito }: { children: Re
       <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/80 backdrop-blur-xl">
         <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1080px]")}><Logo /><div className="ml-auto flex items-center gap-3">{acoes}<TemaBotao /></div></div>
       </header>
+      {base && <TermosGate base={base} />}
       <main className={cn("mx-auto px-5 pb-20 pt-8 sm:px-8 sm:pt-12", estreito ? "max-w-3xl" : "max-w-[1080px]")}>{children}</main>
       <footer className="pb-10 text-center text-xs text-ink-soft">{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</footer>
     </div>

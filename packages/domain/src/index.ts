@@ -21,3 +21,5 @@ export * as prestadores from "./prestadores.ts";
 export * as entrega from "./entrega.ts";
 export * as permissoes from "./permissoes.ts";
 export * as planoVivo from "./plano-vivo.ts";
+export * as distribuicao from "./distribuicao.ts";
+export * as drivePastas from "./drive-pastas.ts";

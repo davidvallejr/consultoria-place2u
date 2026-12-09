@@ -16,6 +16,7 @@ import { SETORES } from "@place2u/domain";
 import { Carteira } from "@/components/Carteira";
 import { liberado } from "@/components/panel/menu";
 import { useMarketplace } from "@/lib/consultoria";
+import { distribuicao } from "@place2u/domain";
 
 const NOVA: Faixa = { ini: "09:00", fim: "12:00", tipos: ["reuniao_cliente"] };
 const TIPOS_JANELA = (funcao: Funcao) => TIPOS.filter((t) => t.value !== "pessoal" && (funcao === "especialista" ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value)));
@@ -28,10 +29,10 @@ export default function EspecialistaPage() {
   const admin = !!me.data?.isAdmin;
   const todos = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas") });
   const mkt = useMarketplace();
-  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; funcao: Funcao; canais: Canal[]; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas; cargo: string; area: string; capacidade: string; responde_a: string; papel: string; setores: string[]; coordena: string[] } | null>(null);
-  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", funcao: q.data.funcao ?? "consultor", canais: q.data.canais ?? [], cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {}, cargo: q.data.cargo || (q.data.funcao === "especialista" ? "Especialista" : "Consultor"), area: q.data.area ?? "", capacidade: q.data.capacidade == null ? "" : String(q.data.capacidade), responde_a: q.data.responde_a ?? "", papel: q.data.papel ?? "especialista", setores: q.data.setores ?? [], coordena: q.data.coordena ?? [] }); }, [q.data, f]);
+  const [f, setF] = useState<{ nome: string; email_google: string; telefone: string; funcao: Funcao; canais: Canal[]; cor: string; ordem: number; ativo: boolean; senha: string; janelas: Janelas; cargo: string; area: string; capacidade: string; responde_a: string; papel: string; setores: string[]; coordena: string[]; nivel_fila: string; capacidade_consultoria: string } | null>(null);
+  useEffect(() => { if (q.data && !f) setF({ nome: q.data.nome, email_google: q.data.email_google ?? "", telefone: q.data.telefone ?? "", funcao: q.data.funcao ?? "consultor", canais: q.data.canais ?? [], cor: q.data.cor, ordem: q.data.ordem, ativo: q.data.ativo, senha: "", janelas: q.data.janelas ?? {}, cargo: q.data.cargo || (q.data.funcao === "especialista" ? "Especialista" : "Consultor"), area: q.data.area ?? "", capacidade: q.data.capacidade == null ? "" : String(q.data.capacidade), responde_a: q.data.responde_a ?? "", papel: q.data.papel ?? "especialista", setores: q.data.setores ?? [], coordena: q.data.coordena ?? [], nivel_fila: q.data.nivel_fila ?? "", capacidade_consultoria: q.data.capacidade_consultoria == null ? "" : String(q.data.capacidade_consultoria) }); }, [q.data, f]);
   const salvar = useMutation({
-    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, email_google: f?.email_google || null, telefone: f?.telefone || null, senha: f?.senha || undefined, cargo: f?.cargo || null, area: f?.area || null, capacidade: f?.capacidade === "" ? null : Number(f?.capacidade), responde_a: f?.responde_a || null, papel: f?.papel || undefined, ...(q.data?.login_email ? { setores: f?.setores, coordena: f?.coordena } : {}) } : { janelas: f?.janelas }),
+    mutationFn: () => api.patch(`/api/especialistas/${id}`, admin ? { ...f, email_google: f?.email_google || null, telefone: f?.telefone || null, senha: f?.senha || undefined, cargo: f?.cargo || null, area: f?.area || null, capacidade: f?.capacidade === "" ? null : Number(f?.capacidade), responde_a: f?.responde_a || null, papel: f?.papel || undefined, nivel_fila: f?.nivel_fila || null, capacidade_consultoria: f?.capacidade_consultoria === "" ? null : Number(f?.capacidade_consultoria), ...(q.data?.login_email ? { setores: f?.setores, coordena: f?.coordena } : {}) } : { janelas: f?.janelas }),
     onSuccess: () => { toast.success("Salvo."); qc.invalidateQueries({ queryKey: ["especialista", id] }); qc.invalidateQueries({ queryKey: ["especialistas"] }); qc.invalidateQueries({ queryKey: ["agenda"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -49,6 +50,9 @@ export default function EspecialistaPage() {
           {mkt && <Field label="Squad (canais que atende)"><div className="flex flex-wrap gap-1.5 pt-1">{CANAIS.map((c) => { const on = f.canais.includes(c.value); return <button key={c.value} type="button" onClick={() => setF({ ...f, canais: on ? f.canais.filter((x) => x !== c.value) : [...f.canais, c.value] })} className={cn("chip h-9 px-3 text-sm", on && "chip-on")}>{c.label}</button>; })}</div></Field>}
           <Field label="Função contratada" hint={funcaoDoCargo(f.cargo) === "consultor" ? "Atende os clientes: reuniões, cota do contrato, carteira e link do cliente." : "Não atende cliente direto: recebe escalações, treina e cuida da própria área. Só o cargo Consultor atende clientes."}><Select value={f.cargo} onChange={(e) => setF({ ...f, cargo: e.target.value, funcao: funcaoDoCargo(e.target.value) })}>{f.cargo && !(CARGOS as readonly string[]).includes(f.cargo) && <option value={f.cargo}>{f.cargo} (do CRM)</option>}{CARGOS.map((c) => <option key={c} value={c}>{c}</option>)}</Select></Field>
           <Field label="Área que cuida" hint="Ex.: Assessoria · ML, SHO · Cadastro e anúncios · Atendimento."><Input value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} placeholder="Assessoria · Mercado Livre e Shopee" /></Field>
+          <Field label="Nível na fila das consultorias" hint="Ordem: consultor de consultoria → especialista → consultor de assessoria → head → analista → externo. Especialista e assessoria só antes das 09:00 ou a partir das 16:00.">
+            <Select value={f.nivel_fila} onChange={(e) => setF({ ...f, nivel_fila: e.target.value })}><option value="">Não recebe consultoria</option>{distribuicao.NIVEIS.map((n, i) => <option key={n} value={n}>{i + 1}. {distribuicao.NIVEL_TXT[n]}</option>)}</Select></Field>
+          <Field label="Consultorias por mês (teto)" hint="Vazio = sem teto. Batendo o teto, a fila passa para o próximo."><Input type="number" min={0} value={f.capacidade_consultoria} onChange={(e) => setF({ ...f, capacidade_consultoria: e.target.value })} /></Field>
           <Field label="Capacidade de carteira" hint={q.data.clientes_ativos != null ? `Hoje: ${q.data.clientes_ativos} contrato(s) ativo(s).` : undefined}><Input type="number" min={0} value={f.capacidade} onChange={(e) => setF({ ...f, capacidade: e.target.value })} placeholder="35" /></Field>
           <Field label="Consultor de referência da carteira" hint="Analista que apoia a carteira de um consultor (como em Equipes no CRM). É ponto de contato técnico, não chefia."><Select value={f.responde_a} onChange={(e) => setF({ ...f, responde_a: e.target.value })}><option value="">Ninguém</option>{(todos.data?.items ?? []).filter((e) => e.id !== id && e.funcao === "consultor").map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
           <Field label="E-mail do Google"><Input type="email" value={f.email_google} onChange={(e) => setF({ ...f, email_google: e.target.value })} /></Field>
@@ -108,6 +112,7 @@ export default function EspecialistaPage() {
 
 /** Cada pessoa pluga a própria agenda Google (OAuth): os compromissos dela entram como ocupado no painel e o sync lê a agenda. */
 function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especialistaId: string; souEu: boolean; conectado: boolean; email: string | null }) {
+  const euAdmin = !!useMe().data?.isAdmin; // depois de atrelada, só a diretoria desconecta
   const qc = useQueryClient();
   // volta do Google: ?google=ok | cancelado | expirado | sem-refresh | erro
   useEffect(() => {
@@ -130,7 +135,7 @@ function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especia
         </div>
         {conectado ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">conectada</Badge> : workspace ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">pelo Workspace</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">não conectada</Badge>}
         {souEu && !conectado && <Button size="sm" loading={conectar.isPending} disabled={st.data ? !st.data.disponivel : true} onClick={() => conectar.mutate()}>Conectar minha agenda Google</Button>}
-        {conectado && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar esta agenda Google?")) desconectar.mutate(); }}>Desconectar</Button>}
+        {conectado && euAdmin && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar esta agenda Google?")) desconectar.mutate(); }}>Desconectar</Button>}
       </div>
       {st.data && !st.data.disponivel && <p className="mt-2 text-xs text-ink-soft">Conexão por pessoa desligada no servidor: faltam GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET no .env.</p>}
     </section>

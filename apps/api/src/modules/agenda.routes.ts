@@ -14,6 +14,7 @@ import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { env } from "../env.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
+import { distribuicao as Distrib } from "@place2u/domain";
 
 export const agendaRoutes = new Hono();
 export const eventosRoutes = new Hono();
@@ -117,6 +118,15 @@ function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participant
   throw new AppError(403, v.papel === "marketing" ? "Marketing marca gravações de conteúdo." : "Você só mexe na sua própria agenda.");
 }
 
+/** Consultoria: quem marca é o Sucesso do Cliente (ou a gestão); especialista e consultor de assessoria só antes das 09:00 ou a partir
+ *  das 16:00 — o dia deles é da assessoria. A diretoria pode passar por cima marcando "forçar". */
+async function regraConsultoria(v: Viewer, especialistaId: string, inicio: string, fim: string, forcar?: boolean) {
+  if (!v.agendaDeTodos) throw new AppError(403, "Consultorias são marcadas pelo Sucesso do Cliente. Peça para o CS agendar.");
+  const [e] = await sql<{ nome: string; nivel_fila: Distrib.Nivel | null }[]>`SELECT nome, nivel_fila FROM especialistas WHERE id = ${especialistaId}`;
+  if (e?.nivel_fila && !Distrib.horarioPermitido(e.nivel_fila, inicio, fim) && !(v.isAdmin && forcar))
+    throw new AppError(422, `${e.nome.split(" ")[0]} é ${Distrib.NIVEL_TXT[e.nivel_fila].toLowerCase()}: consultoria só antes das ${Distrib.RESTRITO_ATE} ou a partir das ${Distrib.RESTRITO_DESDE}.`);
+}
+
 async function semConflito(esp: { id: string; email_google: string | null }, inicio: string, fim: string, ignorar?: string) {
   const oc = await ocupadosDe(esp, inicio, fim, ignorar);
   if (oc.some((o) => inicio < o.fim && fim > o.inicio)) throw conflict("Este horário já está ocupado na agenda do especialista.");
@@ -126,7 +136,7 @@ eventosRoutes.get("/:id", async (c) => {
   const v = c.get("viewer");
   const [ev] = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id && !(ev.participantes ?? []).includes(v.especialistaId)) throw new AppError(403, "Compromisso de outra pessoa.");
+  if (!v.agendaDeTodos && v.papel === "especialista" && v.especialistaId !== ev.especialista_id && !(ev.participantes ?? []).includes(v.especialistaId)) throw new AppError(403, "Compromisso de outra pessoa.");
   return c.json({ ...mascarar(v, ev), link_sala: linkSala(ev.sala) });
 });
 
@@ -140,6 +150,8 @@ eventosRoutes.post("/", async (c) => {
   const convoca = b.participantes.some((id) => id !== b.especialista_id && id !== v.especialistaId) || b.convidados.length > 0;
   if (convoca && !["escalacao", "treinamento"].includes(b.tipo) && !v.lider) throw new AppError(403, "Só a liderança (diretor, gerente, head ou supervisor) convoca reunião com outras pessoas.");
   podeMexer(v, b.especialista_id, b.tipo, b.participantes);
+  if (b.tipo === "pessoal" && !b.titulo?.trim()) throw new AppError(422, "Descreva o bloqueio (ex.: médico, aula, viagem) — fica no seu calendário.");
+  if (b.tipo === "encontro_consultoria") { const ini = new Date(b.inicio).toISOString(); await regraConsultoria(v, b.especialista_id, ini, new Date(new Date(ini).getTime() + b.duracao_min * 60_000).toISOString(), b.forcar); }
   const [esp] = await sql<{ id: string; nome: string; email_google: string | null; funcao: string }[]>`SELECT id, nome, email_google, funcao FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
   if (!esp) throw notFound("Pessoa não encontrada.");
   if ((b.tipo === "escalacao" || b.tipo === "treinamento") && esp.funcao !== "especialista") throw new AppError(422, "Escalação e treinamento ficam na agenda de um especialista.");
@@ -194,6 +206,7 @@ eventosRoutes.patch("/:id", async (c) => {
     const inicio = new Date(b.inicio ?? ev.inicio).toISOString();
     const dur = b.duracao_min ?? Math.round((new Date(ev.fim).getTime() - new Date(ev.inicio).getTime()) / 60_000);
     const fim = new Date(new Date(inicio).getTime() + dur * 60_000).toISOString();
+    if (ev.tipo === "encontro_consultoria") await regraConsultoria(v, ev.especialista_id, inicio, fim);
     await semConflito({ id: ev.especialista_id, email_google: ev.email_google }, inicio, fim, ev.id);
     campos.inicio = inicio; campos.fim = fim;
     if (ev.google_event_id) await moverEventoHub(ev.google_event_id, inicio, fim);

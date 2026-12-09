@@ -22,6 +22,8 @@ import { escola, jornadaDoContrato } from "./jornada.service.ts";
 import { pagamentosDoCliente } from "./cobrancas.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 import { lerPlano } from "./plano-vivo.service.ts";
+import { aceitar as aceitarTermo, pendente as pendenteTermo } from "./termos.service.ts";
+import { linkAssinatura, versaoAtual } from "./contrato.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -98,7 +100,11 @@ app.get(p || "/", async (c) => {
   for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   // evolução da conta por canal (diagnóstico registrado a cada reunião) — o cliente vê a própria "avaliação física"
   const diagnosticos = await sql<Row[]>`SELECT canal, vendas, reputacao, anuncios, acos, nota, observacao, registrado_em FROM diagnosticos WHERE contrato_id IN (SELECT id FROM contratos WHERE cliente_id = ${cliente.id}) ORDER BY registrado_em, criado_em`; // todos os contratos do cliente (assessoria + consultoria)
+  // contrato ainda não assinado (não deu para assinar na call): vira o próximo passo do cliente
+  const doc = await versaoAtual(k.id).catch(() => null);
+  const assinatura = !doc ? null : doc.dados?.status === "assinado" || doc.assinado_em ? { status: "assinado" } : doc.dados?.status === "aguardando_assinatura" && doc.token ? { status: "assinar", link: linkAssinatura(doc.token) } : null;
   return c.json({
+    assinatura,
     diagnosticos, progresso: tarefas.length ? Math.round((100 * tarefas.filter((t) => t.status === "feita").length) / tarefas.length) : null,
     cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email },
     contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor },
@@ -146,6 +152,13 @@ app.get(`${p}/tarefa/:id`, async (c) => {
   const [t] = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status, andamento, passos, blocos, frente, prioridade, concluida_em FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND status <> 'cancelada'`;
   if (!t) throw notFound("Tarefa não encontrada.");
   return c.json({ ...t, midias: await midiasDe([t.id]) });
+});
+/** Termos de uso: a versão em vigor que este cliente ainda não aceitou (bloqueia o painel a partir da data obrigatória). */
+app.get(`${p}/termo`, async (c) => { const { cliente } = await resolver(c); return c.json({ termo: await pendenteTermo("clientes", { cliente_id: cliente.id }) }); });
+app.post(`${p}/termo/:id/aceitar`, async (c) => {
+  const { cliente } = await resolver(c);
+  const v = (c as any).get?.("viewer");
+  return c.json(await aceitarTermo(c.req.param("id"), { cliente_id: cliente.id, usuario_id: v?.userId ?? null, nome: v?.nome ?? cliente.nome, ip: clientIp(c), ua: c.req.header("user-agent") ?? null }));
 });
 /** Uma reunião por página: assistir (gravação), o plano construído ao vivo (decifrado só aqui), o resumo aprovado e os deveres. */
 app.get(`${p}/reuniao/:id`, async (c) => {

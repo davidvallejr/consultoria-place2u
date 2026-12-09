@@ -29,6 +29,7 @@ interface Dados {
   contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string }; produtos?: string[]; reunioes?: { por_mes: number; meses: number; total: number; feitas: number } } | null;
   mes: string; usadas_no_mes: number; hoje: string;
   reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; tem_plano?: boolean; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
+  assinatura?: { status: "assinar"; link: string } | { status: "assinado" } | null;
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: Tarefa[];
   diagnosticos: Diag[]; progresso: number | null;
@@ -86,6 +87,12 @@ export default function ClientePublicoPage() {
               <h1 className="text-[42px] font-semibold leading-[1.02] sm:text-[60px]">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
               {!k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : (
                 <p className="mt-4 max-w-xl text-lg leading-relaxed text-ink-muted">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>, até {dayMonth(k.fim)}.{d.processo ? <> Hoje é o dia {d.processo.dia}, na etapa <span className="text-ink">{FASE_TXT[d.processo.fase].replace(/ \(.*\)$/, "")}</span>.</> : null}</p>
+              )}
+              {d.assinatura?.status === "assinar" && (
+                <a href={d.assinatura.link} className="mt-9 flex w-full max-w-xl items-center gap-5 rounded-[22px] bg-amber-500/15 px-5 py-4 text-left ring-1 ring-amber-500/40 transition hover:bg-amber-500/25" data-assinar>
+                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
+                  <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo</span><span className="mt-0.5 block text-lg font-semibold">Assinar o contrato</span><span className="block text-sm text-ink-muted">Leva 1 minuto, com código no seu WhatsApp. É o que libera o seu acompanhamento completo.</span></span>
+                </a>
               )}
               {ve("proximo") && k && (prox ? (
                 <button type="button" onClick={() => nav(token ? `/c/${token}/t/${prox.id}` : `/meu/t/${prox.id}`)} className="group mt-9 flex w-full max-w-xl items-center gap-5 rounded-[22px] bg-canvas px-5 py-4 text-left transition hover:bg-line/60">
