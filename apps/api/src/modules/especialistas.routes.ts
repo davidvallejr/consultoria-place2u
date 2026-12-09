@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { CARGOS, CARGOS_CRM, DIAS_SEMANA, funcaoDoCargo, SETORES, TIPOS_EVENTO } from "@place2u/domain";
+import { CARGOS, CARGOS_CRM, DIAS_SEMANA, funcaoDoCargo, SETORES, TIPOS_EVENTO, permissoes as P } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { hashPassword, requireAdmin } from "../lib/auth.ts";
+import { hashPassword, requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { conferirLimite } from "../plataforma/consultorias.service.ts";
 
@@ -49,7 +49,7 @@ const criar = z.object({
   capacidade: z.number().int().min(0).max(500).nullable().optional(),
   responde_a: z.string().uuid().nullable().optional(),
   /** papel no painel (quem tem login): admin = diretor executivo, head = head operacional, especialista = consultor/analista, marketing */
-  papel: z.enum(["admin", "head", "especialista", "marketing"]).optional(),
+  papel: z.enum(["admin", "head", "especialista", "financeiro", "administrativo", "marketing"]).optional(),
   /** conteúdo por setor: setores que a pessoa vê e os que coordena (constrói o playbook) — só quem tem login */
   setores: z.array(z.enum(SETORES.map((s) => s.id) as [string, ...string[]])).max(10).optional(),
   coordena: z.array(z.enum(SETORES.map((s) => s.id) as [string, ...string[]])).max(10).optional(),
@@ -57,9 +57,17 @@ const criar = z.object({
   senha: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200).optional(),
 });
 
+/** novas contratações (administrativo): cadastra e cria login, mas perfil de acesso e senha de quem já tem login são da diretoria */
+async function travaDoCadastro(v: Viewer, b: { papel?: string; senha?: string }, email: string | null | undefined) {
+  if (v.isAdmin) return;
+  if (b.papel && b.papel !== "especialista") throw new AppError(403, "Só a diretoria define o perfil de acesso.");
+  if (b.senha && email && (await sql`SELECT 1 FROM usuarios WHERE email = ${email}`).length) throw new AppError(403, "Este e-mail já tem login. Só a diretoria troca a senha.");
+}
+
 especialistasRoutes.post("/", async (c) => {
-  const v = c.get("viewer"); requireAdmin(v);
+  const v = c.get("viewer"); requirePode(v, "equipe");
   const b = await body(c, criar);
+  await travaDoCadastro(v, b, b.email_google);
   if (b.cargo) b.funcao = funcaoDoCargo(b.cargo);
   if (b.senha) await conferirLimite("equipe"); // limite do plano da consultoria
   const id = await sql.begin(async (tx) => {
@@ -81,10 +89,13 @@ especialistasRoutes.patch("/:id", async (c) => {
   const id = c.req.param("id");
   // o especialista só mexe nas próprias janelas; o resto é do gestor
   const souEu = v.especialistaId === id;
-  if (!v.isAdmin && !souEu) throw new AppError(403, "Você só pode editar a sua própria agenda.");
-  const b = await body(c, v.isAdmin ? criar.partial().extend({ ativo: z.boolean().optional() }) : z.object({ janelas: janelasSchema }));
+  const gere = v.isAdmin || P.gere(v.papel, "equipe");
+  if (!gere && !souEu) throw new AppError(403, "Você só pode editar a sua própria agenda.");
+  const b = await body(c, gere ? criar.partial().extend({ ativo: z.boolean().optional() }) : z.object({ janelas: janelasSchema }));
   const [antes] = await sql`SELECT * FROM especialistas WHERE id = ${id}`;
   if (!antes) throw notFound("Especialista não encontrado.");
+  if (!v.isAdmin && antes.usuario_id && ("senha" in b || "papel" in b || "setores" in b || "coordena" in b)) throw new AppError(403, "Perfil, senha e setores de quem já tem acesso são da diretoria.");
+  await travaDoCadastro(v, b as { papel?: string; senha?: string }, (b as { email_google?: string }).email_google ?? antes.email_google);
   await sql.begin(async (tx) => {
     const { senha, janelas, papel, setores, coordena, ...resto } = b as z.infer<typeof criar> & { ativo?: boolean };
     if ((setores || coordena) && antes.usuario_id) await tx`UPDATE usuarios SET ${tx({ ...(setores ? { setores } : {}), ...(coordena ? { coordena } : {}) })} WHERE id = ${antes.usuario_id} AND papel <> 'cliente'`;

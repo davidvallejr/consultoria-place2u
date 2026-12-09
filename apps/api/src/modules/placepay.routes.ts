@@ -9,7 +9,7 @@ import { z } from "zod";
 import { cobranca as C, placepay as PP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
-import { hashPassword, requireAdmin, type Viewer } from "../lib/auth.ts";
+import { hashPassword, requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
@@ -36,7 +36,7 @@ placepayRoutes.get("/config", async (c) => {
     admin: v.isAdmin ? visaoConfig(cfg) : null,
   });
 });
-const admin = async (c: any, next: () => Promise<void>) => { requireAdmin(c.get("viewer")); await next(); };
+const admin = async (c: any, next: () => Promise<void>) => { requirePode(c.get("viewer"), "cobrancas"); await next(); }; // diretoria e financeiro
 
 placepayRoutes.put("/config/pix", admin, async (c) => {
   const b = await body(c, z.object({ chave: z.string().trim().min(5).max(120), tipo: z.enum(["cnpj", "cpf", "email", "telefone", "aleatoria"]), nome: z.string().trim().min(2).max(60), cidade: z.string().trim().min(2).max(40) }));

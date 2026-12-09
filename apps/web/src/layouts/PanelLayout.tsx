@@ -5,7 +5,7 @@
  * A estrutura vem de `components/panel/menu.ts`.
  */
 import { NavLink, Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CalendarDays, ChevronDown, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
@@ -16,6 +16,7 @@ import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
 import { CONFIGURACOES, CONTA, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
 import { Busca } from "@/components/panel/Busca";
+import { permissoes as PM } from "@place2u/domain";
 import { PAPEL_TXT } from "@/lib/session";
 import { Merovingio } from "@/components/Merovingio";
 
@@ -24,13 +25,14 @@ export default function PanelLayout() {
   const me = useMe();
   const loc = useLocation();
   const naoLidas = useQuery({
-    queryKey: ["conversas", "badge"], enabled: !!me.data && me.data.papel !== "marketing", refetchInterval: 60_000,
+    queryKey: ["conversas", "badge"], enabled: !!me.data && PM.ve(me.data.papel, "whatsapp"), refetchInterval: 60_000,
     queryFn: () => api.get<{ items: { nao_lidas: number }[] }>("/api/conversas").then((r) => r.items.reduce((s, c) => s + (c.nao_lidas ?? 0), 0)),
   });
   if (me.isLoading) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.data.papel === "cliente") return <Navigate to="/meu" replace />;
   if (me.data.papel === "closer") return <Navigate to="/cobrar" replace />;
+  if (me.data.papel === "prestador" && loc.pathname !== "/minhas-notas-pj") return <Navigate to="/minhas-notas-pj" replace />;
   const grupos = gruposDo(me.data);
   const aqui = ondeEstou(loc.pathname);
   const grupoAtivo = aqui?.grupo.id ?? (loc.pathname.startsWith("/copiloto") ? "agenda" : undefined);
@@ -54,7 +56,7 @@ export default function PanelLayout() {
           </nav>
           <div className="ml-auto flex min-w-0 flex-1 justify-end lg:justify-center"><Busca me={me.data} /></div>
           <div className="flex shrink-0 items-center gap-2">
-            {me.data.papel !== "marketing" && (
+            {PM.ve(me.data.papel, "whatsapp") && (
               <Link to="/mensagens" className="relative grid h-10 w-10 place-items-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink" aria-label={badge ? `${badge} conversas sem resposta` : "Conversas"}>
                 <Bell className="h-5 w-5" />
                 {badge > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{badge > 99 ? "99+" : badge}</span>}
@@ -76,6 +78,7 @@ export default function PanelLayout() {
             </Menu>
           </div>
         </div>
+        {me.data.verComo && <VerComoFaixa nome={me.data.nome} papel={PAPEL_TXT[me.data.papel]} />}
       </header>
       <main className="pb-20 md:pb-0"><Outlet /></main>
       <Merovingio />
@@ -117,5 +120,18 @@ function SubMenu({ g, ativo, classe }: { g: ReturnType<typeof gruposDo>[number];
         })}
       </MenuContent>
     </Menu>
+  );
+}
+
+/** diretoria vendo o painel como outra pessoa: faixa fixa com o nome, o perfil e o botão para voltar */
+function VerComoFaixa({ nome, papel }: { nome: string; papel: string }) {
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const sair = () => api.post("/api/ver-como", { usuarioId: null }).then(() => { qc.clear(); nav("/permissoes"); });
+  return (
+    <div className="flex items-center justify-center gap-3 bg-amber-500 px-4 py-1.5 text-sm font-semibold text-black">
+      Você está vendo o painel como {nome} ({papel}). Só leitura.
+      <button type="button" onClick={sair} className="rounded-full bg-black/80 px-3 py-0.5 text-xs text-white hover:bg-black">Voltar ao meu painel</button>
+    </div>
   );
 }

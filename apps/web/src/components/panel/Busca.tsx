@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import type { Me } from "@/lib/session";
 import { Avatar, Dialog, Input } from "@/components/ui";
 import { buscarNoMenu } from "./menu";
+import { permissoes as PM } from "@place2u/domain";
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 interface Item { to: string; titulo: string; sub: string; tipo: "cliente" | "pessoa" | "tela"; foto?: string | null }
@@ -23,7 +24,7 @@ export function Busca({ me }: { me: Me }) {
     document.addEventListener("keydown", tecla);
     return () => document.removeEventListener("keydown", tecla);
   }, []);
-  const gestao = me.isAdmin || me.papel === "head";
+  const gestao = PM.veTudo(me.papel, "clientes");
   const clientes = useQuery({ queryKey: ["clientes"], enabled: aberta && gestao, queryFn: () => api.get<{ items: { id: string; nome: string; empresa: string | null; cnpj?: string | null }[] }>("/api/clientes") });
   const pessoas = useQuery({ queryKey: ["especialistas"], enabled: aberta && gestao, queryFn: () => api.get<{ items: { id: string; nome: string; cargo: string | null; foto_url: string | null; ativo: boolean }[] }>("/api/especialistas") });
 
