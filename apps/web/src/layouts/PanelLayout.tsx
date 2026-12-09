@@ -4,16 +4,17 @@
  * Sem segunda linha de abas. No celular: botão Menu (lateral com busca) e barra inferior com até 5 entradas.
  * A estrutura vem de `components/panel/menu.ts`.
  */
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { NavLink, Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronDown, LogOut } from "lucide-react";
+import { Bell, CalendarDays, ChevronDown, KeyRound, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, useMe } from "@/lib/session";
 import { TemaBotao } from "@/components/TemaBotao";
 import { ProtecaoTela } from "@/components/ProtecaoTela";
 import { TermosGate } from "@/components/TermosGate";
+import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
@@ -25,6 +26,7 @@ import { Merovingio } from "@/components/Merovingio";
 
 
 export default function PanelLayout() {
+  const [trocarSenha, setTrocarSenha] = useState(false);
   const me = useMe();
   const loc = useLocation();
   const naoLidas = useQuery({
@@ -77,6 +79,7 @@ export default function PanelLayout() {
                 {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
                 <MenuSeparator />
                 <div className="px-1"><TemaBotao comTexto className="w-full justify-start rounded-xl px-2" /></div>
+                <MenuItem icon={KeyRound} onSelect={() => setTrocarSenha(true)}>Trocar senha</MenuItem>
                 <MenuItem icon={LogOut} danger onSelect={logout}>Sair</MenuItem>
               </MenuContent>
             </Menu>
@@ -87,6 +90,7 @@ export default function PanelLayout() {
       <main className="pb-20 md:pb-0">
         {/* o menu continua na tela enquanto a página carrega ou se ela der erro */}
         <TermosGate base="/api/termos" equipe />
+        <TrocarSenhaDialog aberto={trocarSenha} onClose={() => setTrocarSenha(false)} />
         <ProtecaoTela key={loc.pathname} compacto>
           <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>}><Outlet /></Suspense>
         </ProtecaoTela>
