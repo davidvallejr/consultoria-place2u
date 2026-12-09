@@ -17,3 +17,4 @@ export * as placepay from "./placepay.ts";
 export * as desenvolvimento from "./desenvolvimento.ts";
 export * as fechamento from "./fechamento.ts";
 export * as cobranca from "./cobranca.ts";
+export * as prestadores from "./prestadores.ts";

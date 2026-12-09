@@ -37,6 +37,8 @@ import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { placepayRoutes, placepayPublicRoutes } from "./modules/placepay.routes.ts";
 import { integracaoRoutes } from "./modules/integracao.routes.ts";
+import { minhaPjRoutes, prestadoresPjRoutes, prestadoresPjPublicRoutes } from "./modules/prestadores-pj.routes.ts";
+import { acessoPJ, podeGerir } from "./modules/prestadores-pj.service.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
 import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
@@ -127,6 +129,8 @@ panel.route("/contratos", processoRoutes); // processo de treinamento por fase e
 panel.route("/ia", iaRoutes);
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
+panel.route("/prestadores-pj", prestadoresPjRoutes); // Prestadores PJ: cadastro, sugestão de nota, NFS-e (XML ou gateway), aprovação e pagamento
+panel.route("/minha-pj", minhaPjRoutes); // a área do próprio prestador logado (mesmo portal do link)
 panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 
 app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay
@@ -136,10 +140,11 @@ app.route("/api/public", salaPublicRoutes); // PlaceMeet: entrar na sala pelo li
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
+app.route("/api/public", prestadoresPjPublicRoutes); // Prestadores PJ: portal do prestador pelo link e autocadastro
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria
 app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
-app.get("/api/me", requireAuth, (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, modulos: tenantAtual().modulos, usos: tenantAtual().usos }); });
+app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, prestador: false })) }); });
 app.route("/api", panel);
 
 // arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>
@@ -148,6 +153,7 @@ const arquivos = serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || 
 const MIME_EXTRA: Record<string, string> = { ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".wav": "audio/wav", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
 for (const pasta of ["treinos", "escola", "cursos", "tarefas"]) app.use(`/files/${pasta}/*`, async (c, next) => { await next(); const t = MIME_EXTRA[extname(c.req.path).toLowerCase()]; if (t && c.res.status < 300) c.res.headers.set("Content-Type", t); }, arquivos); // abrem sem login (nome aleatório)
 app.use("/files/gravacoes/*", requireAuth, arquivos); // gravações: só quem está logado
+app.use("/files/pj-notas/*", requireAuth, async (c, next) => { if (!(await podeGerir(c.get("viewer")))) return c.json({ error: "Sem permissão." }, 403); await next(); }, arquivos); // XML/PDF das notas dos prestadores: só a gestão
 
 // ── Front (produção): arquivos estáticos + fallback do SPA
 if (env.WEB_DIST) {

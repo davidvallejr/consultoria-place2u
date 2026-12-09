@@ -16,6 +16,7 @@ import { rodadaPlacePay } from "../modules/placepay.service.ts";
 import { rodadaIntegracoes } from "../modules/fechamento.service.ts";
 import { rodadaAprovacoes } from "../modules/cobrancas.service.ts";
 import { finalizarAbandonadas } from "../modules/gravacao-partes.service.ts";
+import { rodadaPrestadoresPJ } from "../modules/prestadores-pj.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
@@ -28,6 +29,7 @@ const JOBS: Job[] = [
   { name: "aprovacoes", everyMs: 30_000, run: () => rodadaAprovacoes() }, // PlacePay: entrada abaixo do mínimo → 1º aprovador; sem resposta em N min, o próximo
   { name: "integracoes", everyMs: 60_000, run: () => rodadaIntegracoes() }, // fechamento: fila do CRM (contrato → Autentique) e do Conta Azul, com novas tentativas
   { name: "gravacoes-sala", everyMs: 5 * 60_000, run: () => finalizarAbandonadas() }, // gravação da sala que ficou sem "Parar e salvar" (navegador caiu) → finaliza sozinha
+  { name: "prestadores-pj", everyMs: 5 * 60_000, run: () => rodadaPrestadoresPJ() }, // NFS-e em processamento no gateway → autorizada/rejeitada; certificado A1 vencido desliga a emissão automática
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; await apagarVencidas(); } }, // + retenção das mensagens dos grupos (LGPD),
 ];

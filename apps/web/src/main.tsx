@@ -56,6 +56,12 @@ const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
 const DesenvolvimentoPage = lazy(() => import("@/pages/DesenvolvimentoPage"));
 const DesenvolvimentoPessoaPage = lazy(() => import("@/pages/DesenvolvimentoPessoaPage"));
+const PrestadoresPage = lazy(() => import("@/pages/PrestadoresPage"));
+const PrestadoresNotasPage = lazy(() => import("@/pages/PrestadoresNotasPage"));
+const PrestadoresConfigPage = lazy(() => import("@/pages/PrestadoresConfigPage"));
+const PortalPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage"));
+const MinhasNotasPJPage = lazy(() => import("@/pages/PortalPrestadorPage").then((m) => ({ default: m.MinhasNotasPJPage })));
+const AutocadastroPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage").then((m) => ({ default: m.AutocadastroPrestadorPage })));
 
 const Loading = () => <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
 
@@ -75,6 +81,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="sala/:codigo" element={<SalaPage />} />
             <Route path="pp/:token" element={<PlacePayCheckoutPage />} />
             <Route path="cobrar" element={<CobrarPage />} />
+            <Route path="pj/cadastro/:codigo" element={<AutocadastroPrestadorPage />} />
+            <Route path="pj/:token" element={<PortalPrestadorPage />} />
             <Route path="assinar/:token" element={<AssinarContratoPage />} />
             <Route path="verificar/:codigo" element={<VerificarDocumentoPage />} />
             <Route path="certificado/:codigo" element={<CertificadoPage />} />
@@ -114,6 +122,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="especialistas/:id" element={<EspecialistaPage />} />
               <Route path="desenvolvimento" element={<DesenvolvimentoPage />} />
               <Route path="desenvolvimento/:id" element={<DesenvolvimentoPessoaPage />} />
+              <Route path="prestadores" element={<PrestadoresPage />} />
+              <Route path="minhas-notas-pj" element={<MinhasNotasPJPage />} />
+              <Route path="prestadores/notas" element={<PrestadoresNotasPage />} />
+              <Route path="prestadores/config" element={<PrestadoresConfigPage />} />
             </Route>
             <Route path="*" element={<NaoEncontrado />} />
           </Routes>

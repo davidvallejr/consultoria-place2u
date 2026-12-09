@@ -4,7 +4,7 @@
  * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
-import { Plug, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Briefcase, Receipt, Plug, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import { plataforma as P } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -21,6 +21,7 @@ const gestao = (me: Me) => me.isAdmin || me.papel === "head";
 export const GRUPOS: Grupo[] = [
   { id: "hoje", label: "Início", icon: Home, abas: [
     { to: "/hoje", label: "Início", icon: Home, ve: todos, end: true, busca: "início resumo do dia reuniões de hoje" },
+    { to: "/minhas-notas-pj", label: "Minhas notas PJ", icon: Receipt, ve: (me) => !!me.pj?.prestador && !me.pj?.gerir, busca: "nota fiscal nfs-e xml pagamento pix meu cnpj mei prestador" },
   ] },
   { id: "agenda", label: "Agenda", icon: CalendarDays, abas: [
     { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: todos, end: true, busca: "equipe horas livre ocupado squad canal" },
@@ -42,6 +43,8 @@ export const GRUPOS: Grupo[] = [
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, busca: "consultor especialista escalação treinamento carteira" },
     { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: gestao, busca: "janelas horários função canais telefone" },
     { to: "/desenvolvimento", label: "Desenvolvimento", icon: TrendingUp, ve: gestao, busca: "supervisor 1:1 feedback disc competências matriz avaliação carteira capacidade time evolução" },
+    { to: "/prestadores", label: "Prestadores PJ", icon: Briefcase, ve: (me) => !!me.pj?.gerir, end: true, busca: "pj cnpj mei contrata pj cadastro avulsos freelancer consultor analista" },
+    { to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!me.pj?.gerir, busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
   ] },
   { id: "mensagens", label: "Mensagens", icon: Inbox, abas: [
     { to: "/mensagens", label: "Caixa de entrada", icon: Inbox, ve: naoMkt, end: true, busca: "whatsapp conversas respostas", modulo: "whatsapp" },
@@ -55,6 +58,7 @@ export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configuraçõ
   { to: "/whatsapp", label: "WhatsApp", icon: MessageCircle, ve: admin, busca: "qr code parear conexão número", modulo: "whatsapp" },
   { to: "/plano", label: "Seu plano", icon: Store, ve: (me) => me.isAdmin && !!me.modulos && !me.modulos.includes("*"), busca: "plano assinatura upgrade módulos limites mudar de plano" },
   { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), busca: "vender consultorias planos white label vallepay assinaturas" },
+  { to: "/prestadores/config", label: "Prestadores PJ", icon: Receipt, ve: admin, busca: "tomador nfs-e gateway focus certificado a1 autocadastro prazo da nota" },
   { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
 ] };
 
