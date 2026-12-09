@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertaDoMes, devido, ehReuniao, lerEntregavel, mesesDecorridos, pendencias, promessaProibida } from "./entregaveis.ts";
+import { alertaDoMes, devido, ehPublicacao, ehReuniao, lerEntregavel, mesesDecorridos, pendencias, promessaProibida } from "./entregaveis.ts";
 
 describe("entregáveis do contrato", () => {
   it("lê a linha do contrato", () => {
@@ -30,3 +30,12 @@ describe("entregáveis do contrato", () => {
     expect(promessaProibida("Garantia de 7 dias para cancelar")).toBe(false);
   });
 });
+
+describe("publicação com dupla checagem (PR-03)", () => {
+  it("cadastro, preço e imagem pedem checklist; reunião e plano não", () => {
+    expect(ehPublicacao("Cadastro de anúncios")).toBe(true);
+    expect(ehPublicacao("Revisão de preços")).toBe(true);
+    expect(ehPublicacao("Plano de ação")).toBe(false);
+  });
+});
+

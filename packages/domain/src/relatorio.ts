@@ -14,7 +14,8 @@ export interface DadosSemana {
   numeros: { canal: string; vendas: [number | null, number | null]; reputacao: [number | null, number | null]; acos: [number | null, number | null] }[];
   progresso: { titulo: string; feito: number; alvo: number; periodo: "mes" | "contrato" }[];
   proximas: string[];
-  doCliente: { titulo: string; prazo: string | null }[];
+  /** PR-09: "desde" = quando a pendência nasceu; aparece como "aguardando você desde…" (protege a equipe quando o atraso é do cliente) */
+  doCliente: { titulo: string; prazo: string | null; desde?: string | null }[];
 }
 
 const CANAL: Record<string, string> = { ML: "Mercado Livre", SHO: "Shopee", AMZ: "Amazon", TTK: "TikTok Shop" };
@@ -55,7 +56,7 @@ export function montarRelatorio(d: DadosSemana): string {
   l.push("*3. O que vem na próxima semana*", ...(d.proximas.length ? d.proximas.slice(0, 6).map((t) => `• ${t}`) : ["• (defina os próximos passos antes de enviar)"]), "");
 
   l.push("*4. O que precisamos de você*");
-  l.push(...(d.doCliente.length ? d.doCliente.slice(0, 6).map((t) => `• ${t.titulo}${t.prazo ? ` (até ${dm(t.prazo)})` : ""}`) : ["• Nada pendente do seu lado. 👍"]));
+  l.push(...(d.doCliente.length ? d.doCliente.slice(0, 6).map((t) => `• ${t.titulo}${t.desde ? ` (aguardando você desde ${dm(t.desde)})` : t.prazo ? ` (até ${dm(t.prazo)})` : ""}`) : ["• Nada pendente do seu lado. 👍"]));
   l.push("", `Qualquer dúvida, é só chamar. ${d.consultor.split(" ")[0]}`);
   return l.join("\n");
 }
@@ -68,4 +69,36 @@ export function segundaDaSemana(dia: string): string {
   const d = new Date(`${dia}T12:00:00Z`), dow = d.getUTCDay();
   d.setUTCDate(d.getUTCDate() - ((dow + 6) % 7));
   return d.toISOString().slice(0, 10);
+}
+
+/** PR-11: relatório do ciclo para a renovação (D-30): o acumulado do contrato, só com o que está registrado. */
+export interface DadosCiclo {
+  cliente: string; consultor: string; inicio: string; fim: string;
+  meta: { texto: string | null; valor: number | null } | null;
+  itens: { titulo: string; feito: number; alvo: number }[];
+  reunioes: number; relatorios: number;
+  numeros: DadosSemana["numeros"]; // primeiro registro do ciclo → último
+  aguardando: { titulo: string; desde: string }[];
+}
+export function montarCiclo(d: DadosCiclo): string {
+  const l = [`*Relatório do ciclo · ${d.cliente}*`, `${dm(d.inicio)}/${d.inicio.slice(0, 4)} a ${dm(d.fim)}/${d.fim.slice(0, 4)} · ${d.consultor}`, ""];
+  if (d.meta?.texto || d.meta?.valor) l.push("*Meta combinada*", `• ${[d.meta.texto, d.meta.valor ? `${reais(d.meta.valor)} por mês` : null].filter(Boolean).join(" · ")}`, "");
+  l.push("*O que foi entregue*", `• ${d.reunioes} reunião(ões) realizadas · ${d.relatorios} relatório(s) semanais enviados`);
+  l.push(...d.itens.filter((i) => i.alvo > 0).map((i) => `• ${i.titulo}: ${i.feito} de ${i.alvo}${i.feito >= i.alvo ? " ✓" : ""}`), "");
+  const nums = d.numeros.map((n) => {
+    const v = variacao(n.vendas, reais), r = variacao(n.reputacao, (x) => `${x}`, false);
+    const partes = [v && `vendas ${v}`, r && `reputação ${r}`].filter(Boolean);
+    return partes.length ? `• ${CANAL[n.canal] ?? n.canal}: ${partes.join(", ")}` : null;
+  }).filter(Boolean) as string[];
+  l.push("*O que mudou nos números (início → agora)*", ...(nums.length ? nums : ["• (sem diagnóstico registrado no ciclo: atualize antes da reunião)"]), "");
+  if (d.aguardando.length) l.push("*Pendências do cliente*", ...d.aguardando.slice(0, 8).map((a) => `• ${a.titulo} (aguardando desde ${dm(a.desde)})`), "");
+  l.push("*Próximo ciclo*", "• (proposta: o que vamos fazer, a meta e o investimento)");
+  return l.join("\n");
+}
+
+/** PR-09: dias úteis (seg a sex) depois de `de` até `ate`. Feriado não entra. ponytail: sem calendário de feriados. */
+export function diasUteis(de: string, ate: string): number {
+  let n = 0;
+  for (let t = Date.parse(`${de}T12:00:00Z`) + 86400_000, fim = Date.parse(`${ate}T12:00:00Z`); t <= fim; t += 86400_000) { const d = new Date(t).getUTCDay(); if (d && d < 6) n++; }
+  return n;
 }

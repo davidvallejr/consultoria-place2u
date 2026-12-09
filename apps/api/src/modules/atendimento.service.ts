@@ -25,6 +25,7 @@ export async function aoMensagemCliente(m: { origem: "grupo" | "conversa"; chat:
     const rot = aberto.roteiro ?? C.escolherRoteiro(junto)?.id ?? null; // PR-06: crise de plataforma vira urgente com roteiro
     const vira = (c.tipo === "urgente" || !!rot) && aberto.tipo !== "urgente";
     if (c.sinais.includes("contem_senha") && !aberto.sinais.includes("contem_senha")) void avisarSenha(aberto.id, m.cliente_id);
+    if (rot && !aberto.roteiro) void avisarSinal(aberto.id, m.cliente_id, rot, texto);
     await sql`UPDATE atendimentos SET texto = ${junto}, roteiro = ${rot}, sinais = ${sql.array([...new Set([...aberto.sinais, ...c.sinais])])},
       ${vira ? sql`tipo = 'urgente', prazo_em = ${prazoDe("urgente", new Date(aberto.recebida_em))},` : sql``} sentimento = ${c.sentimento === "neutro" ? aberto.sentimento : c.sentimento}
       WHERE id = ${aberto.id}`;
@@ -42,8 +43,24 @@ export async function aoMensagemCliente(m: { origem: "grupo" | "conversa"; chat:
     VALUES (${m.chat}, ${m.origem}, ${m.cliente_id}, ${cli?.especialista_id ?? null}, ${c.tipo}, ${c.tema}, ${c.sentimento}, ${sql.array(c.sinais)}, ${A.mascararSenha(mascararDados(c.resumo))}, ${texto}, ${agora}, ${prazoDe(c.tipo, agora)}, ${rot})
     RETURNING id`;
   if (c.sinais.includes("contem_senha")) void avisarSenha(novo!.id, m.cliente_id);
+  if (rot) void avisarSinal(novo!.id, m.cliente_id, rot, texto);
   void refinarComIA(novo!.id).catch((e) => console.error("[atendimento ia]", (e as Error).message));
   return novo!.id as string;
+}
+
+/** PR-07/PR-11/C2: risco, saída ou pausa na conversa → quem conduz e os gestores sabem na hora (uma vez por item). */
+async function avisarSinal(atendimentoId: string, clienteId: string, rot: string, texto: string) {
+  if (!(C.AVISA_NA_HORA as readonly string[]).includes(rot)) return;
+  try {
+    const [k] = await sql<Row[]>`SELECT e.nome, e.telefone, coalesce(cl.empresa, cl.nome) AS empresa FROM contratos k JOIN especialistas e ON e.id = k.especialista_id JOIN clientes cl ON cl.id = k.cliente_id
+      WHERE k.cliente_id = ${clienteId} ORDER BY (k.status = 'ativo') DESC, k.inicio DESC LIMIT 1`;
+    if (!k) return;
+    const gs = await sql<Row[]>`SELECT e.nome, e.telefone FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.papel = 'admin' AND e.ativo`;
+    const { emitirRotina } = await import("./automacao.service.ts");
+    const { telefoneWhats } = await import("./avisos.service.ts");
+    await emitirRotina("cliente.sinal", `sinal:${atendimentoId}`, { consultor: k.nome.split(" ")[0], empresa: k.empresa, sinal: C.roteiro(rot)!.titulo, trecho: texto.slice(0, 160) },
+      { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.nome }], gestor: gs.map((g) => ({ fone: telefoneWhats(g.telefone), nome: g.nome })) });
+  } catch (e) { console.error("[atendimento sinal]", (e as Error).message); }
 }
 
 /** PR-10: senha na conversa → aviso em privado para quem conduz (uma vez por item; a senha nunca vai no aviso). */

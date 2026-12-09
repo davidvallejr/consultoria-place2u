@@ -57,3 +57,14 @@ export function alertaDoMes(itens: (Entregavel & { feito_mes: number })[], hoje:
 
 /** Promessa que não se pode vender (vira dívida do CS): garantia de vendas, resultado ou faturamento. */
 export const promessaProibida = (texto: string) => /garant\w*\s+(de\s+|das?\s+|dos?\s+)?(vendas?|resultados?|faturamento|lucro|retorno|roi)\b|\b(vendas?|resultados?|faturamento)\s+garantid/.test(norm(texto));
+
+/** PR-03: cadastro, preço, promoção e imagem passam pelo checklist e por uma 2ª pessoa antes de valer como entregue. */
+export const ehPublicacao = (titulo: string) => /cadastr|anuncio|preco|precific|promoc|imagem|imagens|foto|kit/.test(norm(titulo));
+export const CHECK_PUBLICACAO = [
+  "SKU e variação iguais à planilha do cliente",
+  "Dado fiscal (NCM, origem, EAN) conferido",
+  "Categoria certa",
+  "Preço e promoção conferidos com a margem do cliente",
+  "Imagem feita por IA aprovada pelo cliente",
+  "Nitidez testada no app",
+] as const;

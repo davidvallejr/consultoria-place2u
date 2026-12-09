@@ -1,5 +1,5 @@
 /**
- * Crise de plataforma (PR-06) e senha no grupo (PR-10) de docs/processos-had.md.
+ * Crise de plataforma (PR-06), caixa/pausa (PR-08), risco (PR-07), saída (PR-11) e senha no grupo (PR-10) de docs/processos-had.md.
  * Roteiros prontos: a mensagem do cliente escolhe o roteiro, que diz os passos, o prazo e o primeiro texto ao cliente.
  * ponytail: roteiros no código; viram tabela editável quando o time quiser mexer sem deploy.
  */
@@ -8,19 +8,6 @@ export interface Roteiro { id: string; titulo: string; gatilho: RegExp; prazo: s
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export const ROTEIROS: Roteiro[] = [
-  {
-    id: "pausa", titulo: "Sem caixa, pausa ou cancelamento (C2)",
-    gatilho: /sem caixa|sem dinheiro|caixa (apertad|baix|curt)|nao (vou|vamos) conseguir pagar|(vou|vamos|quero|preciso) (dar uma )?pausa|pausar a (assessoria|consultoria)|volto em (janeiro|fevereiro|marco)|cancelar (a |o )?(assessoria|consultoria|contrato)|encerrar (o )?contrato|nao (vou|vamos) renovar/,
-    prazo: "Hoje: conversar antes de qualquer cancelamento.",
-    passos: [
-      "Ligar ou marcar uma conversa curta: entender se é caixa, momento ou resultado.",
-      "Caixa ou momento (dezembro, férias, financiamento): ofertar pausa com data de retorno ou downgrade de plano.",
-      "Combinado: pausar o contrato na ficha com a data de retorno; as cobranças do período são ajustadas no PlacePay.",
-      "Resultado: chamar o head e rever o plano antes de aceitar o cancelamento.",
-      "Cancelamento confirmado: encerrar o contrato (as cobranças futuras param no mesmo dia).",
-    ],
-    texto: "Entendi, obrigado por avisar com transparência. Antes de qualquer decisão, posso te ligar 10 minutos? Dá para pausar com data de volta ou ajustar o plano para este momento, sem perder o que já construímos.",
-  },
   {
     id: "suspensao", titulo: "Suspensão, bloqueio ou pontos de penalidade",
     gatilho: /suspens|bloquead|conta (bloque|restrit|pausad)|penaliza|pontos? de (penalidade|infrac)|reputacao (caiu|vermelh)|advertencia/,
@@ -72,7 +59,7 @@ export const ROTEIROS: Roteiro[] = [
   },
   {
     id: "ferias", titulo: "Modo férias ou pausa da loja",
-    gatilho: /modo ferias|ferias|pausar (a )?loja|fechar (a )?loja|recesso/,
+    gatilho: /modo ferias|pausar (a )?loja|fechar (a )?loja|ferias.{0,25}(loja|anuncio)|(loja|anuncio).{0,25}ferias|recesso/,
     prazo: "Antes da data da pausa: anúncios ativos sem estoque viram atraso e reclamação.",
     passos: [
       "Combinar as datas de início e de volta.",
@@ -105,9 +92,50 @@ export const ROTEIROS: Roteiro[] = [
     ],
     texto: "Recebemos. O passo agora é reenviar o acesso de colaborador: no painel do canal, em usuários, confira se o nosso acesso está ativo ou mande um novo convite. Por segurança, não mande senha aqui no grupo.",
   },
+  {
+    id: "pausa", titulo: "Sem caixa, pausa ou cancelamento (C2)",
+    gatilho: /sem caixa|sem dinheiro|caixa (apertad|baix|curt)|nao (vou|vamos) conseguir pagar|(vou|vamos|quero|preciso) (dar uma )?pausa|pausar a (assessoria|consultoria)|volto em (janeiro|fevereiro|marco)|cancelar (a |o )?(assessoria|consultoria|contrato)|encerrar (o )?contrato/,
+    prazo: "Hoje: conversar antes de qualquer cancelamento.",
+    passos: [
+      "Ligar ou marcar uma conversa curta: entender se é caixa, momento ou resultado.",
+      "Caixa ou momento (dezembro, férias, financiamento): ofertar pausa com data de retorno ou downgrade de plano.",
+      "Combinado: pausar o contrato na ficha com a data de retorno; as cobranças do período são ajustadas no PlacePay.",
+      "Resultado: chamar o head e rever o plano antes de aceitar o cancelamento.",
+      "Cancelamento confirmado: encerrar o contrato (as cobranças futuras param no mesmo dia).",
+    ],
+    texto: "Entendi, obrigado por avisar com transparência. Antes de qualquer decisão, posso te ligar 10 minutos? Dá para pausar com data de volta ou ajustar o plano para este momento, sem perder o que já construímos.",
+  },
+
+  // PR-11: sinal de saída (internalizar, concorrência, não renovar): consultor e head na hora
+  {
+    id: "saida", titulo: "Sinal de saída: internalizar, concorrência ou não renovar (C7)",
+    gatilho: /assessoria gratuita|(minha|nossa) (equipe|filha|filho|funcionari\w*|socio).{0,40}(assum|continu|cuidar|tocar)|vamos internalizar|outra (assessoria|agencia|consultoria)|nao (vou|vamos) renovar|nao (quero|queremos) renovar/,
+    prazo: "Hoje: consultor e head conversam com o cliente antes da decisão virar definitiva.",
+    passos: [
+      "Avisar o head (conta grande: a diretoria) e marcar uma conversa com o decisor.",
+      "Levar o relatório do ciclo: o que foi entregue, o que mudou nos números e o que falta.",
+      "Ouvir o motivo real (resultado, preço, momento, internalização) e fazer uma proposta para ele.",
+      "Se a saída for confirmada: offboarding educado, entregar o que é do cliente e agendar a reativação.",
+    ],
+    texto: "Obrigado por avisar. Antes de fechar essa decisão, queria marcar 20 minutos para mostrar tudo o que foi feito no ciclo e o que daria para fazer daqui para frente. Que dia fica bom?",
+  },
+  // PR-07: cliente sem ver resultado, decepcionado ou pedindo o dono: playbook de risco no mesmo dia
+  {
+    id: "risco", titulo: "Risco: cliente sem ver resultado ou insatisfeito",
+    gatilho: /nao (vejo|estou vendo|tive|tivemos|to vendo) (nenhum )?(resultado|retorno|venda)|decepcion|gastei|joguei dinheiro|insatisfeit|contato do dono|falar com o dono|esperava (mais|outro resultado)/,
+    prazo: "Hoje: ligar no mesmo dia, sem esperar a renovação.",
+    passos: [
+      "Ligar hoje para o cliente: ouvir sem se defender.",
+      "Abrir a meta combinada e o realizado do mês (ficha do cliente).",
+      "Mostrar o que foi entregue (feito/combinado) e o que depende do cliente.",
+      "Head revisa a conta e decide o ajuste do plano junto com o consultor.",
+      "Registrar por escrito o novo combinado e a data de revisão.",
+    ],
+    texto: "Obrigado por falar com franqueza, isso é importante para nós. Posso te ligar hoje para olharmos juntos a meta, o que foi feito e o que vamos ajustar? Que horário fica bom?",
+  },
 ];
 
-/** Roteiro da mensagem (o primeiro que bater, na ordem de gravidade). */
+/** Roteiro da mensagem (o primeiro que bater: crise de plataforma antes de caixa, saída e risco). */
 export function escolherRoteiro(texto: string): Roteiro | null {
   const t = norm(texto);
   return ROTEIROS.find((r) => r.gatilho.test(t)) ?? null;
@@ -116,3 +144,6 @@ export const roteiro = (id: string | null | undefined) => ROTEIROS.find((r) => r
 
 /** PR-10: resposta quando o cliente manda senha no grupo (nunca repete a senha). */
 export const TEXTO_SENHA = "Por segurança, apague a mensagem com a senha aqui do grupo e troque essa senha agora. Para a equipe acessar, use a subconta ou o convite de colaborador. Se precisar mesmo de um login, a gente guarda no cofre do sistema, nunca na conversa.";
+
+/** Roteiros que avisam consultor e gestores na hora (PR-07, PR-08/C2, PR-11). */
+export const AVISA_NA_HORA = ["pausa", "saida", "risco"] as const;

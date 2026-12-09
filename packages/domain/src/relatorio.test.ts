@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { montarRelatorio, pendenteDeRevisao, segundaDaSemana, type DadosSemana } from "./relatorio.ts";
+import { diasUteis, montarCiclo, montarRelatorio, pendenteDeRevisao, segundaDaSemana, type DadosSemana } from "./relatorio.ts";
 
 const base: DadosSemana = {
   cliente: "Ana Souza", consultor: "Matheus Gomes", de: "2026-12-07", ate: "2026-12-11",
@@ -39,5 +39,20 @@ describe("relatório semanal", () => {
     expect(segundaDaSemana("2026-12-11")).toBe("2026-12-07");
     expect(segundaDaSemana("2026-12-07")).toBe("2026-12-07");
     expect(segundaDaSemana("2026-12-13")).toBe("2026-12-07");
+  });
+  it("pendência do cliente mostra desde quando aguarda", () => {
+    expect(montarRelatorio({ ...base, doCliente: [{ titulo: "Enviar NF de compra", prazo: "2026-12-05", desde: "2026-12-01" }] })).toContain("• Enviar NF de compra (aguardando você desde 01/12)");
+  });
+  it("relatório do ciclo", () => {
+    const t = montarCiclo({ cliente: "Ana", consultor: "Matheus", inicio: "2026-09-01", fim: "2026-12-31", meta: { texto: "Dobrar Shopee", valor: 20000 }, itens: [{ titulo: "Cadastros", feito: 10, alvo: 10 }, { titulo: "Plano de ação", feito: 3, alvo: 4 }],
+      reunioes: 7, relatorios: 15, numeros: [{ canal: "SHO", vendas: [10000, 18000], reputacao: [null, 90], acos: [null, null] }], aguardando: [{ titulo: "Fotos do kit", desde: "2026-12-01" }] });
+    expect(t).toContain("Dobrar Shopee · R$ 20.000 por mês");
+    expect(t).toContain("• Cadastros: 10 de 10 ✓");
+    expect(t).toContain("• Shopee: vendas R$ 10.000 → R$ 18.000 (+80%), reputação 90");
+    expect(t).toContain("Fotos do kit (aguardando desde 01/12)");
+  });
+  it("dias úteis pulam o fim de semana", () => {
+    expect(diasUteis("2026-12-04", "2026-12-09")).toBe(3); // sex → qua: seg, ter, qua
+    expect(diasUteis("2026-12-09", "2026-12-09")).toBe(0);
   });
 });
