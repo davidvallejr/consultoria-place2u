@@ -22,3 +22,4 @@ export * as permissoes from "./permissoes.ts";
 export * as atendimento from "./atendimento.ts";
 export * as entregaveis from "./entregaveis.ts";
 export * as relatorio from "./relatorio.ts";
+export * as implantacao from "./implantacao.ts";

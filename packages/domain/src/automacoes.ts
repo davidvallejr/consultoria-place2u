@@ -14,6 +14,7 @@ export type Evento =
   | "gravacao.pendente" | "tarefa.atrasada" | "cota.parada"
   | "contrato.pendente" | "contrato.assinado" // assinatura eletrônica do contrato (portada do fork)
   | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao" // deveres de casa do plano no WhatsApp do cliente
+  | "implantacao.cobrar_cliente" | "implantacao.atrasada" // PR-01: pré-requisitos em D2/D4 e D7 sem a primeira entrega
   | "video.incompleto"; // vídeo aberto e não assistido até o fim (ou "concluí" sem ter visto 85%)
 
 export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }> = {
@@ -34,6 +35,8 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "licao.enviada": { nome: "Plano aprovado: deveres de casa enviados", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
   "licao.lembrete": { nome: "Dever de casa vencendo ou atrasado (9h)", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
   "video.incompleto": { nome: "Vídeo não assistido até o fim", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "pessoa", "video", "percentual", "assistido", "duracao", "parou_em", "motivo", "link_cliente"] },
+  "implantacao.cobrar_cliente": { nome: "Implantação: pré-requisitos faltando (D2 e D4)", grupo: "Implantação", variaveis: ["cliente", "empresa", "consultor", "dia", "lista", "link_cliente"] },
+  "implantacao.atrasada": { nome: "Implantação: D7 vencido sem a primeira entrega", grupo: "Implantação", variaveis: ["consultor", "empresa", "dia", "lista"] },
   "licao.antes_reuniao": { nome: "Antes da próxima reunião: concluir os deveres", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "quantidade", "lista", "link_cliente"] },
 };
 export const DESTINOS: Record<Destino, string> = { cliente: "Cliente (WhatsApp)", cliente_email: "Cliente (e-mail)", consultor: "Quem conduz (WhatsApp)", participantes: "Participantes (WhatsApp)", gestor: "Gestores (WhatsApp)", discord: "Canal do Discord" };
@@ -115,6 +118,11 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "licao_antes_reuniao_cliente", nome: "Antes da reunião: concluir os deveres (cliente, 24 h antes)", ativo: true, evento: "licao.antes_reuniao", para: "cliente", respeita_janela: true,
     mensagem: "{{cliente}}, nossa reunião é {{data}} às {{hora}}. Antes dela, conclua o que ficou combinado ({{quantidade}}):\n{{lista}}\n\nAssim usamos o encontro para avançar, e não para repetir. Painel: {{link_cliente}}" },
   { id: "cota_parada_discord", nome: "Contrato sem reunião no mês (Discord)", ativo: true, evento: "cota.parada", para: "discord", mensagem: "📉 {{empresa}} sem reunião em {{mes}} ({{cota}}/mês, {{consultor}})." },
+  // implantação D0–D7: a cobrança do cliente nasce DESLIGADA (o gestor liga em Automações); o aviso interno nasce ligado
+  { id: "implantacao_cobrar_cliente", nome: "Implantação: pré-requisitos faltando (cliente, D2 e D4)", ativo: false, evento: "implantacao.cobrar_cliente", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, para começarmos a operar a sua conta ainda falta:\n{{lista}}\n\nPreencha aqui em 2 minutos: {{link_cliente}}\nQualquer dúvida, fale com {{consultor}}." },
+  { id: "implantacao_atrasada_consultor", nome: "Implantação: D7 vencido (quem conduz)", ativo: true, evento: "implantacao.atrasada", para: "consultor", mensagem: "⏰ Implantação de {{empresa}} no {{dia}} sem a primeira entrega: {{lista}}." },
+  { id: "implantacao_atrasada_gestor", nome: "Implantação: D7 vencido (gestores)", ativo: true, evento: "implantacao.atrasada", para: "gestor", mensagem: "⏰ {{empresa}} ({{consultor}}): implantação no {{dia}} sem a primeira entrega. Falta: {{lista}}." },
   // vídeo medido: nascem DESLIGADOS — o gestor liga canal por canal em Automações
   { id: "video_incompleto_cliente", nome: "Vídeo não assistido até o fim (WhatsApp do cliente)", ativo: false, evento: "video.incompleto", para: "cliente", respeita_janela: true, mensagem: "{{cliente}}, registramos que {{pessoa}} abriu o vídeo “{{video}}” e assistiu {{percentual}}% ({{assistido}} de {{duracao}}), parando em {{parou_em}}. {{motivo}}\nSem assistir até o fim não dá para absorver o conteúdo — e o acompanhamento fica registrado no seu painel. Para concluir é preciso assistir pelo menos 85%: {{link_cliente}}" },
   { id: "video_incompleto_email", nome: "Vídeo não assistido até o fim (e-mail do cliente)", ativo: false, evento: "video.incompleto", para: "cliente_email", respeita_janela: true, mensagem: "Olá, {{cliente}}.\n\nRegistramos que {{pessoa}} abriu o vídeo “{{video}}” e assistiu {{percentual}}% ({{assistido}} de {{duracao}}), parando em {{parou_em}}. {{motivo}}\n\nSem assistir até o fim não dá para absorver o conteúdo. Estamos registrando o acompanhamento no seu painel, e o vídeo só conta como concluído com pelo menos 85% assistido.\n\nContinue de onde parou: {{link_cliente}}\n\nEquipe Place2u" },

@@ -7,6 +7,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { addDaysIso, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
 import { checklistDoContrato } from "./entregaveis.service.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
@@ -108,6 +109,8 @@ app.get(p || "/", async (c) => {
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
     planos, tarefas, hoje: todaySP(), pagamentos,
     // PR-02: o que foi vendido, feito/combinado, com o link de cada entrega (reuniões ficam na coluna de reuniões)
+    // PR-01: implantação aberta → o cliente vê o que falta e preenche os pré-requisitos aqui
+    implantacao: await estadoImplantacao(k.id).then((s) => (s && !s.concluida_em ? { dia: s.dia, faltam: s.faltam, prerequisitos: s.prerequisitos } : null)),
     relatorios: await sql<Row[]>`SELECT semana, texto, enviado_em FROM relatorios_semanais WHERE contrato_id = ${k.id} AND status IN ('publicado','enviado') ORDER BY semana DESC LIMIT 4`,
     entregaveis: ((await checklistDoContrato(k.id))?.itens ?? []).filter((i) => !i.auto).map(({ titulo, quantidade, periodo, feito_mes, feito_total, devido, ultimas }) => ({ titulo, quantidade, periodo, feito_mes, feito_total, devido, ultimas })),
     // onde o cliente está no processo e qual é o próximo dever de casa dele
@@ -117,6 +120,15 @@ app.get(p || "/", async (c) => {
 });
 
 /** O cliente marca um passo do checklist ou conclui a tarefa dele (só tarefas com responsável cliente). */
+/** PR-01: o cliente preenche os pré-requisitos da implantação (nunca senha) */
+app.put(`${p}/prerequisitos`, async (c) => {
+  const { contrato: k } = await resolver(c);
+  if (!k) throw notFound("Nenhum contrato ativo.");
+  await salvarPreRequisitos(k.id, await body(c, preSchema));
+  const s = await estadoImplantacao(k.id);
+  return c.json({ faltam: s?.faltam ?? [] });
+});
+
 app.post(`${p}/tarefa/:id/passo`, async (c) => {
   const { contrato: k } = await resolver(c);
   if (!k) throw notFound("Nenhum contrato ativo.");

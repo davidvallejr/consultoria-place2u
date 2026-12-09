@@ -1,7 +1,7 @@
 /** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { entregaveis as E, isIsoDate, permissoes as PM, relatorio as RS } from "@place2u/domain";
+import { entregaveis as E, implantacao as IM, isIsoDate, permissoes as PM, relatorio as RS } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
@@ -12,6 +12,7 @@ import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
 import { checklistDoContrato, lerEntregaveisDoContrato, pendenciasDoCliente } from "./entregaveis.service.ts";
 import { gerarRelatorio, grupoDoCliente } from "./relatorio.service.ts";
+import { abrirImplantacao, estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
 
 export const clientesRoutes = new Hono();
 export const contratosRoutes = new Hono();
@@ -104,6 +105,7 @@ contratosRoutes.post("/", async (c) => {
   const id = await sql.begin(async (tx) => {
     const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, pendencias_acordadas: pend.length ? b.pendencias_acordadas! : null, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING *`;
     await lerEntregaveisDoContrato(k!, tx); // as linhas viram o checklist com quantidade e período
+    await abrirImplantacao(k.id, String(k.inicio).slice(0, 10), tx); // PR-01: checklist D0–D7 nasce com o contrato
     // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
     for (const t of b.entregaveis_padrao) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${b.fim})`;
     await audit(tx, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: b });
@@ -166,6 +168,34 @@ contratosRoutes.delete("/:id/entregas/:enid", async (c) => {
   await contratoVisivel(c, c.req.param("id"), true);
   await sql`DELETE FROM entregas WHERE id = ${c.req.param("enid")} AND entregavel_id IN (SELECT id FROM contrato_entregaveis WHERE contrato_id = ${c.req.param("id")})`;
   return c.json({ ok: true });
+});
+
+// ── PR-01: implantação D0–D7
+contratosRoutes.get("/:id/implantacao", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), false);
+  return c.json(await estadoImplantacao(k.id));
+});
+/** contratos antigos: abrir a implantação na mão (D0 = hoje) */
+contratosRoutes.post("/:id/implantacao", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  await abrirImplantacao(k.id, "0000-01-01");
+  return c.json(await estadoImplantacao(k.id), 201);
+});
+contratosRoutes.patch("/:id/implantacao/passos/:chave", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const chave = c.req.param("chave") as IM.Chave;
+  if (!IM.PASSOS.some((p) => p.chave === chave)) throw notFound("Passo não encontrado.");
+  const b = await body(c, z.object({ feito: z.boolean(), link: z.string().trim().url().max(500).optional().or(z.literal("")) }));
+  if (b.feito && chave === "diagnostico" && !b.link) throw new AppError(422, "O diagnóstico conta quando está em documento: cole o link.");
+  const marca = { em: new Date().toISOString(), por: c.get("viewer").nome, link: b.link || null };
+  await (b.feito ? sql`UPDATE implantacoes SET passos = jsonb_set(passos, ${[chave]}, ${sql.json(marca as never)}) WHERE contrato_id = ${k.id}`
+    : sql`UPDATE implantacoes SET passos = passos - ${chave}, concluida_em = NULL WHERE contrato_id = ${k.id}`);
+  return c.json(await estadoImplantacao(k.id));
+});
+contratosRoutes.put("/:id/implantacao/prerequisitos", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  await salvarPreRequisitos(k.id, await body(c, preSchema));
+  return c.json(await estadoImplantacao(k.id));
 });
 
 // ── PR-05: relatório semanal (rascunho na sexta → o consultor revisa → grupo do cliente ou só portal)

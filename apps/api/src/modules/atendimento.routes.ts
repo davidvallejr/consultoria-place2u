@@ -7,6 +7,7 @@ import { body, AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
 import { chaveIA } from "./plano.service.ts";
 import { contadorDoSino, itensDaFila, metricasDaFila } from "./atendimento.service.ts";
+import { implantacoesAbertas } from "./implantacao.service.ts";
 
 type Row = Record<string, any>;
 export const atendimentoRoutes = new Hono();
@@ -20,7 +21,7 @@ atendimentoRoutes.get("/", async (c) => {
   // PR-05: rascunhos do relatório semanal esperando revisão (da carteira, ou todos para quem vê a área)
   const relatorios = await sql<Row[]>`SELECT r.id, r.semana, k.cliente_id, coalesce(cl.empresa, cl.nome) AS cliente FROM relatorios_semanais r JOIN contratos k ON k.id = r.contrato_id JOIN clientes cl ON cl.id = k.cliente_id
     WHERE r.status = 'rascunho' AND k.status = 'ativo' AND r.semana >= current_date - 13 ${esp ? sql`AND k.especialista_id = ${esp}` : sql``} ORDER BY r.semana, cliente LIMIT 100`;
-  return c.json({ itens: await itensDaFila(esp), metricas: await metricasDaFila(esp), grupos_sem_cliente: grupos, ia: !!(await chaveIA()), relatorios });
+  return c.json({ itens: await itensDaFila(esp), metricas: await metricasDaFila(esp), grupos_sem_cliente: grupos, ia: !!(await chaveIA()), relatorios, implantacoes: await implantacoesAbertas(esp) });
 });
 atendimentoRoutes.get("/sino", async (c) => c.json({ n: await contadorDoSino(c.get("viewer")) }));
 
