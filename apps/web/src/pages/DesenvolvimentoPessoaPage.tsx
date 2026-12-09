@@ -40,7 +40,7 @@ export default function DesenvolvimentoPessoaPage() {
   const st = p.status_dev ? D.STATUS_DEV[p.status_dev] : null;
   return (
     <div className="page py-6">
-      {gestao && <Link to="/desenvolvimento" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink"><ChevronLeft className="h-4 w-4" />Desenvolvimento do time</Link>}
+      {gestao && <Link to="/desenvolvimento" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink"><ChevronLeft className="h-4 w-4" />Acompanhamento de contratos</Link>}
       <PageHeader title={p.nome} subtitle={[p.cargo, p.area, p.meses != null && `${p.meses} meses de casa`, p.mentor_nome && `mentor: ${p.mentor_nome}`].filter(Boolean).join(" · ")}
         actions={st ? <Badge tone={TOM_STATUS[st.tom]}>{st.rotulo}</Badge> : undefined} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -80,18 +80,18 @@ function Perfil({ ficha }: { ficha: Ficha }) {
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold tracking-tight">Perfil</h2><Button size="sm" loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Button></div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Field label="Status"><Select value={f.status_dev} onChange={(e) => setF({ ...f, status_dev: e.target.value })}><option value="">Sem status</option>{Object.entries(D.STATUS_DEV).map(([k, s]) => <option key={k} value={k}>{s.rotulo}</option>)}</Select></Field>
-        <Field label="Matriz de competências" hint={!f.matriz && p.matriz_efetiva ? `Pelo cargo: ${p.matriz_efetiva}` : undefined}><Select value={f.matriz} onChange={(e) => setF({ ...f, matriz: e.target.value })}><option value="">A do cargo</option>{ficha.matrizes.map((m) => <option key={m} value={m}>{m}</option>)}</Select></Field>
-        <Field label="Entrada no time"><Input type="date" value={f.data_entrada} onChange={(e) => setF({ ...f, data_entrada: e.target.value })} /></Field>
-        <Field label="Aniversário (DD/MM)"><Input value={f.aniversario} onChange={(e) => setF({ ...f, aniversario: e.target.value })} placeholder="25/03" maxLength={5} /></Field>
+        <Field label="Requisitos técnicos" hint={!f.matriz && p.matriz_efetiva ? `Pela função contratada: ${p.matriz_efetiva}` : undefined}><Select value={f.matriz} onChange={(e) => setF({ ...f, matriz: e.target.value })}><option value="">Os do escopo contratado</option>{ficha.matrizes.map((m) => <option key={m} value={m}>{m}</option>)}</Select></Field>
+        <Field label="Início do contrato"><Input type="date" value={f.data_entrada} onChange={(e) => setF({ ...f, data_entrada: e.target.value })} /></Field>
+        <Field label="Aniversário (DD/MM, opcional)"><Input value={f.aniversario} onChange={(e) => setF({ ...f, aniversario: e.target.value })} placeholder="25/03" maxLength={5} /></Field>
         <Field label="Capacidade · consultoria" hint={p.capacidade != null ? `Capacidade única hoje: ${p.capacidade}` : undefined}><Input type="number" min={0} value={f.capacidade_consultoria} onChange={(e) => setF({ ...f, capacidade_consultoria: e.target.value })} /></Field>
         <Field label="Capacidade · assessoria"><Input type="number" min={0} value={f.capacidade_assessoria} onChange={(e) => setF({ ...f, capacidade_assessoria: e.target.value })} /></Field>
-        <Field label="Mentor" className="sm:col-span-2"><Select value={f.mentor_id} onChange={(e) => setF({ ...f, mentor_id: e.target.value })}><option value="">Sem mentor</option>{(equipe.data?.items ?? []).filter((e) => e.id !== p.id && e.ativo).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
-        <Field label="DISC (%)" className="sm:col-span-2" hint="Do teste: Dominância, Influência, Estabilidade e Conformidade.">
+        <Field label="Ponto focal técnico" className="sm:col-span-2"><Select value={f.mentor_id} onChange={(e) => setF({ ...f, mentor_id: e.target.value })}><option value="">Sem ponto focal</option>{(equipe.data?.items ?? []).filter((e) => e.id !== p.id && e.ativo).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</Select></Field>
+        <Field label="Estilo de comunicação · DISC (%)" className="sm:col-span-2" hint="Opcional e informado pelo próprio parceiro: Dominância, Influência, Estabilidade e Conformidade. Serve só para combinar parceiro e cliente.">
           <div className="grid grid-cols-4 gap-2">{(["D", "I", "S", "C"] as const).map((t) => <label key={t} className="text-xs text-ink-muted">{t}<Input type="number" min={0} max={100} value={f[t]} onChange={(e) => setF({ ...f, [t]: e.target.value })} aria-label={D.DISC[t].nome} /></label>)}</div>
         </Field>
-        <div className="sm:col-span-2"><Switch checked={f.interesse_consultor} onChange={(v) => setF({ ...f, interesse_consultor: v })} label="Interesse em ser consultor" description="Abre a prontidão: o que já domina e o que falta." /></div>
+        <div className="sm:col-span-2"><Switch checked={f.interesse_consultor} onChange={(v) => setF({ ...f, interesse_consultor: v })} label="Interesse em ampliar o escopo (atender consultoria)" description="Abre a aptidão técnica: requisitos que já atende e o que falta para o novo escopo." /></div>
         {f.interesse_consultor && D.PRONTIDAO.map((k) => (
-          <Field key={k} label={k}><Select value={f.prontidao[k] ?? ""} onChange={(e) => { const pr = { ...f.prontidao }; if (e.target.value) pr[k] = e.target.value; else delete pr[k]; setF({ ...f, prontidao: pr }); }}><option value="">Não avaliado</option>{Object.entries(D.NIVEIS_PRONTIDAO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
+          <Field key={k} label={k}><Select value={f.prontidao[k] ?? ""} onChange={(e) => { const pr = { ...f.prontidao }; if (e.target.value) pr[k] = e.target.value; else delete pr[k]; setF({ ...f, prontidao: pr }); }}><option value="">Não conferido</option>{Object.entries(D.NIVEIS_PRONTIDAO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         ))}
       </div>
       <GuiaDisc disc={p.disc} />
@@ -104,7 +104,7 @@ function PerfilLeitura({ ficha }: { ficha: Ficha }) {
   return (
     <section className="card p-5">
       <h2 className="text-lg font-semibold tracking-tight">Seu perfil</h2>
-      <p className="mt-1 text-sm text-ink-muted">{d ? `DISC: ${D.DISC[d.primario].nome}${d.forte ? "" : ` + ${D.DISC[d.secundario].nome}`} (${D.DISC[d.primario].traco}).` : "DISC ainda não registrado."}</p>
+      <p className="mt-1 text-sm text-ink-muted">{d ? `DISC: ${D.DISC[d.primario].nome}${d.forte ? "" : ` + ${D.DISC[d.secundario].nome}`} (${D.DISC[d.primario].traco}).` : "Estilo de comunicação não informado (opcional)."}</p>
       <GuiaDisc disc={p.disc} />
     </section>
   );
@@ -151,17 +151,17 @@ function Competencias({ ficha, gestao }: { ficha: Ficha; gestao: boolean }) {
   const historico = (cid: string) => ficha.avaliacoes.filter((a) => a.competencia_id === cid);
   const avaliar = useMutation({
     mutationFn: () => api.post(`/api/desenvolvimento/pessoas/${ficha.pessoa.id}/avaliacoes`, { notas: Object.entries(notas).filter(([, v]) => v).map(([competencia_id, v]) => ({ competencia_id, nota: Number(v) })) }),
-    onSuccess: () => { toast.success("Avaliação registrada."); setNotas({}); qc.invalidateQueries({ queryKey: ["dev-pessoa", ficha.pessoa.id] }); qc.invalidateQueries({ queryKey: ["desenvolvimento"] }); },
+    onSuccess: () => { toast.success("Conferência registrada."); setNotas({}); qc.invalidateQueries({ queryKey: ["dev-pessoa", ficha.pessoa.id] }); qc.invalidateQueries({ queryKey: ["desenvolvimento"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
-  if (!ficha.competencias.length) return <section className="card p-5"><h2 className="text-lg font-semibold tracking-tight">Competências</h2><p className="mt-1 text-sm text-ink-muted">Sem matriz para este cargo. Escolha uma matriz no perfil.</p></section>;
+  if (!ficha.competencias.length) return <section className="card p-5"><h2 className="text-lg font-semibold tracking-tight">Requisitos técnicos</h2><p className="mt-1 text-sm text-ink-muted">Sem requisitos para este escopo. Escolha no perfil.</p></section>;
   return (
     <section className="card p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold tracking-tight">Competências · {ficha.pessoa.matriz_efetiva}</h2>
-        {gestao && <Button size="sm" loading={avaliar.isPending} disabled={!Object.values(notas).some(Boolean)} onClick={() => avaliar.mutate()}>Registrar avaliação</Button>}
+        {gestao && <Button size="sm" loading={avaliar.isPending} disabled={!Object.values(notas).some(Boolean)} onClick={() => avaliar.mutate()}>Registrar conferência</Button>}
       </div>
-      <p className="mt-0.5 text-sm text-ink-muted">Nota de 1 a 5. Cada avaliação fica no histórico: a evolução é a sequência.</p>
+      <p className="mt-0.5 text-sm text-ink-muted">Nível de 1 a 5 em cada requisito do escopo. Cada conferência fica no histórico.</p>
       <ul className="mt-3 space-y-2">
         {ficha.competencias.map((k) => {
           const h = historico(k.id), atual = h.at(-1)?.nota;
@@ -193,20 +193,20 @@ function Registros({ ficha, gestao }: { ficha: Ficha; gestao: boolean }) {
   });
   const fechar = useMutation({
     mutationFn: (r: Registro) => api.patch(`/api/desenvolvimento/registros/${r.id}`, { evolucao: conferir[r.id] || null, reavaliado_em: hoje }),
-    onSuccess: () => { toast.success("Combinado conferido."); ok(); }, onError: (e) => toast.error((e as Error).message),
+    onSuccess: () => { toast.success("Ajuste conferido."); ok(); }, onError: (e) => toast.error((e as Error).message),
   });
   return (
     <section className="card p-5">
-      <h2 className="text-lg font-semibold tracking-tight">1:1 e feedback</h2>
-      <p className="mt-0.5 text-sm text-ink-muted">O que aconteceu, o que foi combinado e quando conferir. Conferir e anotar a evolução fecha o ciclo.</p>
+      <h2 className="text-lg font-semibold tracking-tight">Ocorrências e alinhamentos</h2>
+      <p className="mt-0.5 text-sm text-ink-muted">O fato na entrega, o ajuste acordado entre as empresas e quando conferir. Conferir e anotar o resultado fecha a ocorrência.</p>
       {gestao && (
         <div className="mt-3 grid gap-2 rounded-2xl bg-canvas p-3 sm:grid-cols-3">
           <Field label="Tipo"><Select value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>{Object.entries(D.TIPOS_REGISTRO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Data"><Input type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></Field>
-          <Field label="Traço DISC envolvido"><Select value={f.traco_disc} onChange={(e) => setF({ ...f, traco_disc: e.target.value })}><option value="">Nenhum</option>{(["D", "I", "S", "C"] as const).map((t) => <option key={t} value={t}>{t} · {D.DISC[t].nome}</option>)}</Select></Field>
-          <Field label="Situação" className="sm:col-span-3"><Textarea rows={2} value={f.situacao} onChange={(e) => setF({ ...f, situacao: e.target.value })} placeholder="O que aconteceu, com fato e exemplo." /></Field>
-          <Field label="Feedback dado" className="sm:col-span-3"><Textarea rows={2} value={f.feedback} onChange={(e) => setF({ ...f, feedback: e.target.value })} /></Field>
-          <Field label="Combinado" className="sm:col-span-2"><Input value={f.combinado} onChange={(e) => setF({ ...f, combinado: e.target.value })} placeholder="O que a pessoa vai fazer diferente" /></Field>
+          <Field label="Estilo envolvido (opcional)"><Select value={f.traco_disc} onChange={(e) => setF({ ...f, traco_disc: e.target.value })}><option value="">Nenhum</option>{(["D", "I", "S", "C"] as const).map((t) => <option key={t} value={t}>{t} · {D.DISC[t].nome}</option>)}</Select></Field>
+          <Field label="Situação" className="sm:col-span-3"><Textarea rows={2} value={f.situacao} onChange={(e) => setF({ ...f, situacao: e.target.value })} placeholder="Fato observado na entrega: data, cliente e o que aconteceu." /></Field>
+          <Field label="Retorno enviado ao parceiro" className="sm:col-span-3"><Textarea rows={2} value={f.feedback} onChange={(e) => setF({ ...f, feedback: e.target.value })} /></Field>
+          <Field label="Ajuste acordado" className="sm:col-span-2"><Input value={f.combinado} onChange={(e) => setF({ ...f, combinado: e.target.value })} placeholder="O que muda na entrega: prazo, padrão ou escopo" /></Field>
           <Field label="Conferir em"><Input type="date" value={f.reavaliar_em} onChange={(e) => setF({ ...f, reavaliar_em: e.target.value })} /></Field>
           <div className="sm:col-span-3 flex justify-end"><Button size="sm" loading={criar.isPending} disabled={f.situacao.trim().length < 2} onClick={() => criar.mutate()}>Registrar</Button></div>
         </div>
@@ -222,19 +222,19 @@ function Registros({ ficha, gestao }: { ficha: Ficha; gestao: boolean }) {
                 {r.reavaliar_em && <span className={cn("ml-auto", vencido ? "text-coral-600" : r.reavaliado_em ? "text-emerald-300" : "")}>{r.reavaliado_em ? `conferido em ${r.reavaliado_em.split("-").reverse().join("/")}` : `conferir em ${r.reavaliar_em.split("-").reverse().join("/")}`}</span>}
               </div>
               <p className="mt-1.5 whitespace-pre-wrap">{r.situacao}</p>
-              {r.feedback && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Feedback:</span> {r.feedback}</p>}
-              {r.combinado && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Combinado:</span> {r.combinado}</p>}
-              {r.evolucao && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Evolução:</span> {r.evolucao}</p>}
+              {r.feedback && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Retorno:</span> {r.feedback}</p>}
+              {r.combinado && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Ajuste:</span> {r.combinado}</p>}
+              {r.evolucao && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Resultado:</span> {r.evolucao}</p>}
               {gestao && r.reavaliar_em && !r.reavaliado_em && (
                 <div className="mt-2 flex gap-2">
-                  <Input value={conferir[r.id] ?? ""} onChange={(e) => setConferir({ ...conferir, [r.id]: e.target.value })} placeholder="Evolução observada" className="h-9 text-sm" aria-label="Evolução observada" />
+                  <Input value={conferir[r.id] ?? ""} onChange={(e) => setConferir({ ...conferir, [r.id]: e.target.value })} placeholder="Resultado observado" className="h-9 text-sm" aria-label="Resultado observado" />
                   <Button size="sm" variant="secondary" loading={fechar.isPending} onClick={() => fechar.mutate(r)}>Conferido</Button>
                 </div>
               )}
             </li>
           );
         })}
-        {!ficha.registros.length && <li className="text-sm text-ink-muted">Nenhum 1:1 ou feedback registrado ainda.</li>}
+        {!ficha.registros.length && <li className="text-sm text-ink-muted">Nenhuma ocorrência ou alinhamento registrado ainda.</li>}
       </ol>
     </section>
   );

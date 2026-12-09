@@ -44,16 +44,16 @@ export const GRUPOS: Grupo[] = [
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
     { to: "/gestao", label: "Central de entrega", icon: Gauge, ve: (me) => gestao(me) || me.papel === "especialista", dica: "Entrega × cota, buracos na agenda, quem estimular", busca: "retorno prestador entrega cota buracos agenda ociosa horas livres clientes consomem reuniões estimular parados faltas" },
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, dica: "Horas por pessoa e por tipo", busca: "consultor especialista escalação treinamento carteira" },
-    { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: gestao, dica: "Cargo, janelas, capacidade e agenda", busca: "janelas horários função canais telefone" },
-    { to: "/desenvolvimento", label: "Desenvolvimento", icon: TrendingUp, ve: gestao, dica: "1:1, feedback, competências e DISC", busca: "supervisor 1:1 feedback disc competências matriz avaliação carteira capacidade time evolução" },
-    { to: "/rituais", label: "Rituais", icon: Repeat, ve: gestao, dica: "Encontros recorrentes do time", busca: "recorrentes 1:1 reunião de time treinamento" },
+    { to: "/especialistas", label: "Parceiros", icon: UserRound, ve: gestao, dica: "Função contratada, janelas de atendimento e capacidade", busca: "pessoas equipe janelas horários função cargo canais telefone" },
+    { to: "/desenvolvimento", label: "Acompanhamento", icon: TrendingUp, ve: gestao, dica: "Ocorrências, alinhamentos e requisitos de cada contrato", busca: "desenvolvimento ocorrência alinhamento escopo requisitos técnicos ajuste acordado qualidade da entrega carteira capacidade 1:1 feedback disc" },
+    { to: "/rituais", label: "Rituais", icon: Repeat, ve: (me) => gestao(me) || !!me.lider, dica: "Alinhamentos e capacitações recorrentes", busca: "recorrentes alinhamento reunião de liderança capacitação treinamento 1:1" },
     { to: "/prestadores", label: "Prestadores PJ", icon: Briefcase, ve: (me) => !!me.pj?.gerir, end: true, dica: "Cadastro, valor e portal de cada PJ", busca: "pj cnpj mei contrata pj cadastro avulsos freelancer consultor analista" },
     { to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!me.pj?.gerir, dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
   ] },
-  { id: "treinamentos", label: "Treinamentos", icon: GraduationCap, soDesktop: true, abas: [
+  { id: "treinamentos", label: "Capacitação", icon: GraduationCap, soDesktop: true, abas: [
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, dica: "Modelos de tarefa com passo a passo", busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
-    { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, dica: "Conteúdo gravado para clientes e equipe", busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
-    { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novatos treinamento assistir aula onboarding da equipe aprender trilhas" },
+    { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, dica: "Conteúdo gravado para clientes e parceiros", busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
+    { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novos parceiros integração capacitação treinamento assistir aula onboarding aprender trilhas" },
     { to: "/duvidas", label: "Dúvidas dos clientes", icon: MessageCircleQuestion, ve: naoMkt, dica: "O que mais perguntam nos grupos", busca: "grupos whatsapp atendimento perguntas frequentes ranking o que criar de aula", modulo: "duvidas" },
   ] },
 ];

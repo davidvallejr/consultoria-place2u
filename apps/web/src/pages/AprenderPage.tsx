@@ -52,9 +52,9 @@ export default function AprenderPage() {
         <div className="mt-8 space-y-4">
           <Card className="p-5">
             <h2 className="mb-1 font-semibold">Andamento da equipe</h2>
-            <p className="mb-3 text-xs text-ink-muted">Para treinar novatos: quem está assistindo e quantas aulas concluiu de verdade.</p>
+            <p className="mb-3 text-xs text-ink-muted">Integração de novos parceiros: quem está assistindo e quantas aulas concluiu de verdade.</p>
             <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm">
-              <thead><tr className="text-left text-xs text-ink-muted"><th className="py-1 font-medium">Pessoa</th><th className="font-medium">Trilhas obrigatórias</th><th className="font-medium">Aulas concluídas</th><th className="font-medium">Último vídeo</th></tr></thead>
+              <thead><tr className="text-left text-xs text-ink-muted"><th className="py-1 font-medium">Pessoa</th><th className="font-medium">Trilhas do escopo</th><th className="font-medium">Aulas concluídas</th><th className="font-medium">Último vídeo</th></tr></thead>
               <tbody>{eq.data.pessoas.map((p) => <tr key={p.id} className="border-t border-line"><td className="py-2"><b>{p.nome}</b><span className="block text-[11px] text-ink-muted">{p.cargo ?? p.papel}</span></td><td>{p.trilhas.status ? <><Badge tone={TOM[p.trilhas.status]}>{T.STATUS_TRILHA[p.trilhas.status]}</Badge><span className="ml-2 text-xs tabular-nums text-ink-muted">{p.trilhas.concluidas}/{p.trilhas.total}{p.trilhas.atrasadas ? ` · ${p.trilhas.atrasadas} atrasada${p.trilhas.atrasadas > 1 ? "s" : ""}` : ""}</span></> : <span className="text-xs text-ink-soft">—</span>}</td><td className="tabular-nums">{p.aulas_feitas}</td><td className="text-xs text-ink-muted">{p.ultimo_acesso ? new Date(p.ultimo_acesso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "nunca"}</td></tr>)}</tbody>
             </table></div>
           </Card>

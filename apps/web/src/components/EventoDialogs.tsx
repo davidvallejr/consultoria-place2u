@@ -27,7 +27,7 @@ export function Chip({ e, onClick, compacto }: { e: Evento; onClick?: () => void
   const cor = corDe(e);
   const pendente = !ocupado && e.confirmacao === "pendente" && e.status === "marcado" && !!e.cliente_id;
   const recusou = e.confirmacao === "recusado";
-  const texto = ocupado ? "Ocupado" : e.cliente_nome && e.tipo === "reuniao_cliente" ? (e.cliente_empresa ?? e.cliente_nome) : e.titulo.replace(/^\[Place2u\]\s*/, "").replace(/^(Reunião|Gravação|Encontro|Assessoria|Interno|Fechamento) [—·] /, "");
+  const texto = ocupado ? "Ocupado" : e.cliente_nome && e.tipo === "reuniao_cliente" ? (e.cliente_empresa ?? e.cliente_nome) : e.titulo.replace(/^\[Place2u\]\s*/, "").replace(/^(Reunião interna|Reunião|Gravação|Encontro|Assessoria|Interno|Fechamento|Capacitação|Treinamento) [—·] /, "");
   return (
     <button type="button" onClick={(ev) => { ev.stopPropagation(); onClick?.(); }} disabled={!onClick}
       title={`${hora(e.inicio)}–${hora(e.fim)} · ${e.titulo}${pendente ? " · aguardando confirmação do cliente" : recusou ? " · cliente recusou" : ""}`}

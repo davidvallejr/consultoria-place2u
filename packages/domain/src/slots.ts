@@ -7,14 +7,17 @@ import { addDaysIso } from "./dates.ts";
 
 export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento";
 export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento", "fechamento"];
-export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro de consultoria", assessoria: "Assessoria", interno: "Interno", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Treinamento", fechamento: "Fechamento" };
+export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro de consultoria", assessoria: "Assessoria", interno: "Reunião interna", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Capacitação", fechamento: "Fechamento" };
 /** Equipe: consultor atende o cliente (reunião, cota, link); especialista resolve problemas (escalação) e treina consultores. */
 export type Funcao = "consultor" | "especialista";
 export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
 /** Cargo da pessoa na equipe (todos são prestadores de serviço). É o único campo no painel; a função sai dele (funcaoDoCargo). */
-export const CARGOS = ["Diretor", "Head", "Supervisor técnico", "Consultor", "Especialista", "Marketing", "Financeiro", "Administrativo", "RH"] as const;
+export const CARGOS = ["Diretor", "Gerente", "Head", "Supervisor técnico", "Consultor", "Especialista", "Marketing", "Financeiro", "Administrativo", "RH"] as const;
 export type Cargo = (typeof CARGOS)[number];
 /** cargos que o importador do CRM ainda grava: continuam aceitos e aparecem na ficha de quem os tem */
+/** Liderança: quem convoca reunião com outras pessoas (link + agenda de todos). Consultor, especialista e afins não convocam. */
+export const CARGOS_LIDERANCA = ["Diretor", "Gerente", "Head", "Supervisor técnico", "Supervisor", "Administrador"] as const;
+export const ehCargoLideranca = (cargo: string | null | undefined) => !!cargo && (CARGOS_LIDERANCA as readonly string[]).includes(cargo);
 export const CARGOS_CRM = ["Administrador", "Supervisor", "Atendimento", "Consultor Especialista", "Analista", "Closer"] as const;
 /** Só consultor atende cliente direto (reunião, cota do contrato, carteira, link do cliente); qualquer outro cargo fica como especialista. */
 export const funcaoDoCargo = (cargo: string): Funcao => (cargo === "Consultor" || cargo === "Consultor Especialista" ? "consultor" : "especialista");

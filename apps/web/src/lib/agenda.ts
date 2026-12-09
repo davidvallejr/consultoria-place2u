@@ -3,7 +3,7 @@ export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria"
 export type Funcao = "consultor" | "especialista";
 /** cargos como no CRM da Place2u (Gestão → Usuários) */
 /** cargo da equipe (único campo no painel) e a regra "só Consultor atende cliente" vêm do domínio, iguais à API */
-export { CARGOS, funcaoDoCargo } from "@place2u/domain";
+export { CARGOS, CARGOS_LIDERANCA, funcaoDoCargo } from "@place2u/domain";
 export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
 /** Cores da Place2u: consultoria = azul-petróleo, assessoria = laranja. */
 export const AZUL = "#0d607d", LARANJA = "#ea580c";
@@ -15,7 +15,7 @@ export const TIPOS: { value: TipoEvento; label: string; cor: string }[] = [
   { value: "escalacao", label: "Escalação (ajuda do especialista)", cor: "#dc2626" },
   { value: "treinamento", label: "Treinamento de consultores", cor: "#0891b2" },
   { value: "fechamento", label: "Fechamento (closer × lead)", cor: "#16a34a" },
-  { value: "interno", label: "Interno", cor: "#475569" },
+  { value: "interno", label: "Reunião interna", cor: "#475569" },
   { value: "pessoal", label: "Pessoal / ocupado", cor: "#9ca3af" },
 ];
 export const TIPO = Object.fromEntries(TIPOS.map((t) => [t.value, t])) as Record<TipoEvento, (typeof TIPOS)[number]>;
@@ -23,8 +23,8 @@ export const TIPO = Object.fromEntries(TIPOS.map((t) => [t.value, t])) as Record
 export type Categoria = "consultoria" | "assessoria" | "gravacao" | "escalacao" | "treinamento" | "fechamento" | "interno" | "pessoal";
 export const CATEGORIAS: { value: Categoria; label: string; cor: string }[] = [
   { value: "consultoria", label: "Consultoria", cor: AZUL }, { value: "assessoria", label: "Assessoria", cor: LARANJA },
-  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "escalacao", label: "Escalação", cor: "#dc2626" }, { value: "treinamento", label: "Treinamento", cor: "#0891b2" }, { value: "fechamento", label: "Fechamento", cor: "#16a34a" },
-  { value: "interno", label: "Interno", cor: "#475569" }, { value: "pessoal", label: "Pessoal", cor: "#9ca3af" },
+  { value: "gravacao", label: "Gravação", cor: "#6d28d9" }, { value: "escalacao", label: "Escalação", cor: "#dc2626" }, { value: "treinamento", label: "Capacitação", cor: "#0891b2" }, { value: "fechamento", label: "Fechamento", cor: "#16a34a" },
+  { value: "interno", label: "Reunião interna", cor: "#475569" }, { value: "pessoal", label: "Pessoal", cor: "#9ca3af" },
 ];
 export function categoriaDe(e: { tipo: TipoEvento; contrato_tipo?: string | null; origem?: string }): Categoria {
   if (e.tipo === "pessoal" || e.origem === "google_busy") return "pessoal";

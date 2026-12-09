@@ -35,7 +35,7 @@ export default function RituaisPage() {
   const abrirExemplo = (ex: (typeof EXEMPLOS)[number]) => setEdit({ ...VAZIO, ...ex, dono_id: pessoas.find((p) => p.funcao === "especialista")?.id ?? pessoas[0]?.id ?? "", participantes: ex.tipo === "treinamento" ? pessoas.filter((p) => p.funcao !== "especialista").map((p) => p.id) : [] });
   return (
     <div className="page py-6">
-      <PageHeader title="Rituais recorrentes" subtitle="Treinamentos, formação de consultores, reuniões entre times, 1:1: você define uma vez e a agenda das próximas semanas já nasce preenchida — na linha de quem conduz e de cada participante."
+      <PageHeader title="Rituais recorrentes" subtitle="Capacitações, alinhamentos de escopo e reuniões de liderança: você define uma vez e a agenda das próximas semanas já nasce preenchida — na linha de quem conduz e de cada participante."
         actions={<Button onClick={() => setEdit({ ...VAZIO, dono_id: pessoas[0]?.id ?? "" })}><Plus className="h-4 w-4" />Novo ritual</Button>} />
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
         <>
@@ -65,7 +65,7 @@ export default function RituaisPage() {
         {edit && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Nome" className="sm:col-span-2"><Input value={edit.nome} onChange={(e) => setEdit({ ...edit, nome: e.target.value })} autoFocus /></Field>
-            <Field label="Tipo"><Select value={edit.tipo} onChange={(e) => setEdit({ ...edit, tipo: e.target.value as TipoEvento })}><option value="treinamento">Treinamento / formação</option><option value="interno">Reunião interna (entre times, 1:1)</option><option value="encontro_consultoria">Encontro da consultoria</option><option value="gravacao">Gravação de conteúdo</option></Select></Field>
+            <Field label="Tipo"><Select value={edit.tipo} onChange={(e) => setEdit({ ...edit, tipo: e.target.value as TipoEvento })}><option value="treinamento">Capacitação</option><option value="interno">Reunião de alinhamento / liderança</option><option value="encontro_consultoria">Encontro da consultoria</option><option value="gravacao">Gravação de conteúdo</option></Select></Field>
             <Field label="Quem conduz" hint="Fica na agenda dele(a)."><Select value={edit.dono_id} onChange={(e) => setEdit({ ...edit, dono_id: e.target.value })}>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} · {p.funcao === "especialista" ? "especialista" : "consultor"}</option>)}</Select></Field>
             <Field label="Participantes" hint="Aparece na agenda de cada um." className="sm:col-span-2">
               <div className="flex flex-wrap gap-1.5">

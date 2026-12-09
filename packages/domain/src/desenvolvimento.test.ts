@@ -59,6 +59,6 @@ describe("desenvolvimento", () => {
   });
   it("listas longas de nomes são resumidas", () => {
     const xs = insights(Array.from({ length: 9 }, (_, i) => p({ id: `p${i}`, disc: null })), HOJE);
-    expect(xs.find((i) => i.tipo === "disc")!.texto).toBe("DISC pendente para p0, p1, p2, p3, p4 e mais 4.");
+    expect(xs.find((i) => i.tipo === "disc")!.texto).toBe("Estilo de comunicação (DISC, opcional) não informado por p0, p1, p2, p3, p4 e mais 4.");
   });
 });

@@ -3,7 +3,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { sql } from "../db.ts";
 import { body, notFound } from "../lib/http.ts";
-import { requireAdmin } from "../lib/auth.ts";
+import { AppError } from "../lib/http.ts";
+import type { Viewer } from "../lib/auth.ts";
+/** rituais (recorrentes com outras pessoas) são da liderança: diretor, gerente, head, supervisor */
+const requireAdmin = (v: Viewer) => { if (!v.lider) throw new AppError(403, "Só a liderança cria rituais recorrentes."); };
 import { gerarRituais } from "./rituais.service.ts";
 
 export const rituaisRoutes = new Hono();

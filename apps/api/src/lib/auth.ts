@@ -1,6 +1,7 @@
 /** Login por e-mail+senha com sessão em cookie (copiado do Litoral v2, sem empresas/pessoas/permissões por módulo). */
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
+import { ehCargoLideranca } from "@place2u/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
@@ -39,6 +40,10 @@ export interface Viewer {
   /** setores da pessoa (o conteúdo que vê) e os que coordena (o conteúdo que constrói) */
   setores: string[];
   coordena: string[];
+  /** função contratada da linha de especialistas ligada ao login (Diretor, Gerente, Consultor…) */
+  cargo: string | null;
+  /** liderança (diretor, gerente, head, supervisor, ou quem coordena setor): convoca reuniões com outras pessoas */
+  lider: boolean;
 }
 /** a pessoa para as regras de conteúdo por setor: admin e head = gestão (veem e editam tudo) */
 export const pessoaDe = (v: Viewer) => ({ gestao: v.isAdmin || v.papel === "head", setores: v.setores ?? [], coordena: v.coordena ?? [] });
@@ -64,13 +69,14 @@ export function clientIp(c: Context): string | null {
 }
 
 export async function loadViewer(token: string): Promise<Viewer | null> {
-  const [s] = await sql<{ id: string; usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; visto_em: Date; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[] }[]>`
-    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, e.id AS especialista_id
+  const [s] = await sql<{ id: string; usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; visto_em: Date; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null }[]>`
+    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, e.id AS especialista_id, e.cargo
     FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id
     WHERE s.id = ${hashToken(token)} AND s.expira_em > now()`;
   if (!s || !s.ativo) return null;
   if (Date.now() - new Date(s.visto_em).getTime() > 300_000) void sql`UPDATE sessoes SET visto_em = now() WHERE id = ${s.id}`.catch(() => {});
-  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId: s.id, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head", setores: s.setores ?? [], coordena: s.coordena ?? [] };
+  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId: s.id, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head", setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
+    lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0 };
 }
 
 declare module "hono" {

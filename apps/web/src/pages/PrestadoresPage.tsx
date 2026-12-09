@@ -63,7 +63,7 @@ export default function PrestadoresPage() {
                   <li key={p.id} className="flex items-center gap-3 px-5 py-3">
                     <button className="min-w-0 flex-1 text-left" onClick={() => setAberto(p.id)}>
                       <span className="block truncate font-semibold">{p.nome}</span>
-                      <span className="block truncate text-xs text-ink-muted">{p.cargo ?? "sem cargo"}{p.cnpj ? ` · ${PJ.formatarCNPJ(p.cnpj)}` : " · sem CNPJ"}{p.ultima_nota ? ` · última nota ${PJ.rotuloCompetencia(p.ultima_nota)}` : ""}</span>
+                      <span className="block truncate text-xs text-ink-muted">{p.cargo ?? "sem função"}{p.cnpj ? ` · ${PJ.formatarCNPJ(p.cnpj)}` : " · sem CNPJ"}{p.ultima_nota ? ` · última nota ${PJ.rotuloCompetencia(p.ultima_nota)}` : ""}</span>
                     </button>
                     {p.especialista_id ? <span title={`No painel: ${p.pessoa_nome ?? ""}`}><Badge tone={TOM.neutro}><Users className="mr-1 inline h-3 w-3" />{p.clientes_ativos ?? 0} cliente{p.clientes_ativos === 1 ? "" : "s"}</Badge></span> : <Badge tone={TOM.neutro}>fora do painel</Badge>}
                     {p.pendencias.length ? <Badge tone={TOM.alerta}>falta {p.pendencias.length === 1 ? p.pendencias[0] : `${p.pendencias.length} campos`}</Badge> : <Badge tone={TOM.ok}>cadastro ok</Badge>}
@@ -88,7 +88,7 @@ export default function PrestadoresPage() {
 const CAMPOS: { k: keyof Prestador; rotulo: string; tipo?: "data" | "uf" | "regime" | "pix" | "grupo" | "vinculo" | "status" | "dinheiro" | "texto"; dica?: string }[][] = [
   [{ k: "nome", rotulo: "Nome completo" }, { k: "data_nascimento", rotulo: "Nascimento", tipo: "data" }, { k: "cpf", rotulo: "CPF", dica: "Fica mascarado para quem não é diretor." }],
   [{ k: "email", rotulo: "E-mail" }, { k: "telefone", rotulo: "Telefone com DDD" }],
-  [{ k: "cargo", rotulo: "Cargo" }, { k: "atividade", rotulo: "Atividade (vai na nota)" }, { k: "area", rotulo: "Área" }],
+  [{ k: "cargo", rotulo: "Função contratada" }, { k: "atividade", rotulo: "Atividade (vai na nota)" }, { k: "area", rotulo: "Área" }],
   [{ k: "vinculo", rotulo: "Vínculo", tipo: "vinculo" }, { k: "grupo", rotulo: "Grupo", tipo: "grupo" }, { k: "status", rotulo: "Situação", tipo: "status" }],
   [{ k: "cnpj", rotulo: "CNPJ" }, { k: "razao_social", rotulo: "Razão social" }, { k: "regime", rotulo: "Regime", tipo: "regime" }],
   [{ k: "cep", rotulo: "CEP" }, { k: "logradouro", rotulo: "Logradouro" }, { k: "numero", rotulo: "Número" }],
@@ -201,10 +201,10 @@ function NovoPrestador({ open, onOpenChange, onCriado }: { open: boolean; onOpen
         <Field label="Nome completo"><Input autoFocus value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
         <Field label="E-mail"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <Field label="CNPJ"><Input value={f.cnpj} onChange={(e) => setF({ ...f, cnpj: e.target.value })} /></Field>
-        <Field label="Cargo / atividade"><Input value={f.cargo} onChange={(e) => setF({ ...f, cargo: e.target.value })} /></Field>
+        <Field label="Função contratada / atividade"><Input value={f.cargo} onChange={(e) => setF({ ...f, cargo: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Vínculo"><Select value={f.vinculo} onChange={(e) => setF({ ...f, vinculo: e.target.value, grupo: "" })}><option value="rotina">Estrutura (rotina)</option><option value="avulso">Avulso</option></Select></Field>
-          <Field label="Grupo" hint={f.vinculo === "rotina" ? "Vazio = pelo cargo." : undefined}><Select value={f.grupo} onChange={(e) => setF({ ...f, grupo: e.target.value })}><option value="">{f.vinculo === "rotina" ? "Pelo cargo" : "Escolha"}</option>{(f.vinculo === "avulso" ? PJ.GRUPOS_AVULSO : PJ.GRUPOS_ROTINA).map((g) => <option key={g.k} value={g.k}>{g.rotulo}</option>)}</Select></Field>
+          <Field label="Grupo" hint={f.vinculo === "rotina" ? "Vazio = pela função contratada." : undefined}><Select value={f.grupo} onChange={(e) => setF({ ...f, grupo: e.target.value })}><option value="">{f.vinculo === "rotina" ? "Pelo cargo" : "Escolha"}</option>{(f.vinculo === "avulso" ? PJ.GRUPOS_AVULSO : PJ.GRUPOS_ROTINA).map((g) => <option key={g.k} value={g.k}>{g.rotulo}</option>)}</Select></Field>
         </div>
       </div>
     </Dialog>

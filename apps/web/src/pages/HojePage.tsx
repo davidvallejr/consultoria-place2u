@@ -16,6 +16,7 @@ import { DetalheEvento, ehOcupado } from "@/components/EventoDialogs";
 import { cn } from "@/lib/cn";
 import { usePersonalizar } from "@/components/PersonalizarTela";
 import { PrimeiroAcesso } from "@/components/PrimeiroAcesso";
+import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { useMarketplace } from "@/lib/consultoria";
 
 const SEM = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
@@ -61,6 +62,7 @@ export default function HojePage() {
   const [abaAuto, setAbaAuto] = useState(false);
   useEffect(() => { if (q.data && !abaAuto) { setAbaAuto(true); if (!listas.agora.length) setAba(listas.proximas.length ? "proximas" : listas.amanha.length ? "amanha" : "feitas"); } }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const dt = parseDate(today);
+  const [novaReuniao, setNovaReuniao] = useState(false);
   const saudacao = new Date().getHours() < 12 ? "Bom dia" : new Date().getHours() < 18 ? "Boa tarde" : "Boa noite";
   const ABAS: { k: Aba; label: string }[] = [{ k: "agora", label: "Agora" }, { k: "proximas", label: "Próximas" }, { k: "feitas", label: "Já aconteceram" }, { k: "sem_confirmacao", label: "Sem confirmação" }, { k: "amanha", label: "Amanhã" }];
   const GRUPOS: { k: Grupo; label: string }[] = [{ k: "todos", label: "Equipe inteira" }, { k: "consultor", label: "Consultores" }, { k: "especialista", label: "Especialistas" }, { k: "gestao", label: "Gestão" }, ...CANAIS.filter((c) => pessoas.some((p) => (p.canais ?? []).includes(c.value))).map((c) => ({ k: `canal:${c.value}` as Grupo, label: `Squad ${c.label}` }))];
@@ -68,7 +70,8 @@ export default function HojePage() {
     <div className="page py-6">
       {me.data?.isAdmin && <PrimeiroAcesso />}
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
-      <div className="float-right mt-1">{botao}</div>
+      <div className="float-right mt-1 flex items-center gap-2">{me.data?.lider && <button type="button" onClick={() => setNovaReuniao(true)} className="chip h-9 px-3 text-sm font-semibold"><Video className="h-4 w-4" />Nova reunião</button>}{botao}</div>
+      <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {/* white label só para a equipe: o Início abre nos treinamentos de cada pessoa */}
       {me.data && !!me.data.usos?.length && !me.data.usos.includes("clientes") && (me.data.isAdmin || me.data.papel === "head") && <TreinamentosDaEquipe />}

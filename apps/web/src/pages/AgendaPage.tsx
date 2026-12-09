@@ -10,12 +10,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQueries } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, Layers, LayoutGrid, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Layers, LayoutGrid, Plus, Search, SlidersHorizontal, Video } from "lucide-react";
 import { useMe } from "@/lib/session";
 import { AZUL, CANAIS, CATEGORIAS, LARANJA, agendaQuery, categoriaDe, corDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Canal, type Categoria, type ContratoBarra, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
+import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
 
@@ -130,6 +131,7 @@ export default function AgendaPage() {
   const [lista, setLista] = useState<{ eid: string; d: string } | null>(null);
   const [marcar, setMarcar] = useState<MarcarInicial | null>(null);
   const podeMarcar = !!me.data;
+  const [novaReuniao, setNovaReuniao] = useState(false);
 
   // ── rolagem (semana/mês): infinita nos dois sentidos, ir para a data, arrastar com o mouse
   const scroller = useRef<HTMLDivElement>(null);
@@ -193,6 +195,7 @@ export default function AgendaPage() {
       {carregando && <Spinner className="h-4 w-4" />}
       {livres != null && <span className="hidden rounded-full bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">{livres} livre(s) às {livreAs}</span>}
       <div className="ml-auto flex items-center gap-2">
+        {me.data?.lider && <Button size="sm" variant="outline" className="h-9" onClick={() => setNovaReuniao(true)}><Video className="h-4 w-4" />Nova reunião</Button>}
         {podeMarcar && <Button size="sm" className="h-9" onClick={() => setMarcar({ dia })}><Plus className="h-4 w-4" />Marcar</Button>}
         <Popover>
           <PopoverTrigger asChild><Button variant="outline" size="sm" className="h-9"><Layers className="h-4 w-4" />Camadas<ChevronDown className="h-3.5 w-3.5 text-ink-muted" /></Button></PopoverTrigger>
@@ -388,6 +391,7 @@ export default function AgendaPage() {
       <Dialog open={!!lista} onOpenChange={(v) => !v && setLista(null)} size="sm" title={lista ? `${dados.especialistas.find((p) => p.id === lista.eid)?.nome} · ${parseDate(lista.d).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}` : ""}>
         <div className="space-y-1.5">{lista && (porCelula.get(`${lista.eid}|${lista.d}`) ?? []).map((e) => <div key={e.id} className="[&>button]:h-9 [&>button]:text-sm"><Chip e={e} onClick={() => { setLista(null); setAberto(e); }} /></div>)}</div>
       </Dialog>
+      <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       <MarcarDialog aberto={!!marcar} inicial={marcar ?? {}} especialistas={dados.especialistas} onClose={() => setMarcar(null)} />
       <Dialog open={!!contrato} onOpenChange={(v) => !v && setContrato(null)} size="sm" title={contrato ? (contrato.cliente_empresa ?? contrato.cliente_nome) : ""} description={contrato ? `${contrato.tipo === "consultoria" ? "Consultoria" : "Assessoria"} · ${contrato.inicio.slice(8, 10)}/${contrato.inicio.slice(5, 7)}/${contrato.inicio.slice(0, 4)} → ${contrato.fim.slice(8, 10)}/${contrato.fim.slice(5, 7)}/${contrato.fim.slice(0, 4)} · ${contrato.reunioes_por_mes} reunião(ões)/mês · ${contrato.status}` : undefined}>
         {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-white">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}

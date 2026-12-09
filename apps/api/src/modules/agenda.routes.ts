@@ -85,7 +85,11 @@ const criar = z.object({
   cliente_id: z.string().uuid().nullable().optional(),
   contrato_id: z.string().uuid().nullable().optional(),
   /** outros membros da equipe (escalação: o consultor que pediu; treinamento: os consultores) */
-  participantes: z.array(z.string().uuid()).max(20).default([]),
+  participantes: z.array(z.string().uuid()).max(60).default([]),
+  /** reunião de liderança: e-mails de fora do sistema que recebem o convite do Google (só liderança) */
+  convidados: z.array(z.string().trim().toLowerCase().email("E-mail de convidado inválido.")).max(15).default([]),
+  /** pauta: vai na descrição do convite e fica nas anotações do compromisso */
+  pauta: z.string().trim().max(2000).optional(),
   /** fechamento: link do negócio (/deal/:id) ou do lead (/lead/:id) no CRM, e o e-mail do lead para o convite */
   crm_link: z.string().trim().max(300).optional(),
   crm_email: z.string().trim().email("E-mail do lead inválido.").max(200).optional().or(z.literal("")),
@@ -109,8 +113,8 @@ const COM_CLIENTE = new Set<string>(["reuniao_cliente", "encontro_consultoria", 
 function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
   if (v.agendaDeTodos) return;
   if (v.papel === "especialista" && (v.especialistaId === especialistaId || (v.especialistaId && participantes.includes(v.especialistaId)))) return; // dono da linha ou participante (escalação que eu pedi)
-  if (v.papel === "marketing" && (t === "gravacao" || t === "interno")) return; // gravações de conteúdo e reuniões internas na agenda de qualquer um
-  throw new AppError(403, v.papel === "marketing" ? "Marketing marca gravações e reuniões internas." : "Você só mexe na sua própria agenda.");
+  if (v.papel === "marketing" && (t === "gravacao" || (t === "interno" && v.lider))) return; // gravações de conteúdo na agenda de qualquer um (reunião interna só se for liderança)
+  throw new AppError(403, v.papel === "marketing" ? "Marketing marca gravações de conteúdo." : "Você só mexe na sua própria agenda.");
 }
 
 async function semConflito(esp: { id: string; email_google: string | null }, inicio: string, fim: string, ignorar?: string) {
@@ -131,6 +135,10 @@ eventosRoutes.post("/", async (c) => {
   const b = await body(c, criar);
   // escalação: o consultor que pede entra como participante; só o especialista (dono da linha) ou um participante pode marcar
   if (b.tipo === "escalacao" && v.especialistaId && !b.participantes.includes(v.especialistaId) && v.especialistaId !== b.especialista_id) b.participantes.push(v.especialistaId);
+  // convocar outras pessoas (reunião interna, de liderança, com link) é da liderança: diretor, gerente, head, supervisor.
+  // Consultor/especialista seguem marcando com cliente, pedindo escalação e dando capacitação — só não convocam reunião.
+  const convoca = b.participantes.some((id) => id !== b.especialista_id && id !== v.especialistaId) || b.convidados.length > 0;
+  if (convoca && !["escalacao", "treinamento"].includes(b.tipo) && !v.lider) throw new AppError(403, "Só a liderança (diretor, gerente, head ou supervisor) convoca reunião com outras pessoas.");
   podeMexer(v, b.especialista_id, b.tipo, b.participantes);
   const [esp] = await sql<{ id: string; nome: string; email_google: string | null; funcao: string }[]>`SELECT id, nome, email_google, funcao FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
   if (!esp) throw notFound("Pessoa não encontrada.");
@@ -138,7 +146,7 @@ eventosRoutes.post("/", async (c) => {
   const parts = b.participantes.filter((id) => id !== esp.id);
   const nomesParts = parts.length ? await sql<{ id: string; nome: string; email_google: string | null }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ANY(${parts}) AND ativo` : [];
   // os participantes também precisam estar livres
-  const forcar = !!b.forcar && v.agendaDeTodos; // só quem vê a agenda de todos passa por cima de conflito
+  const forcar = !!b.forcar && (v.agendaDeTodos || (v.lider && b.tipo === "interno")); // gestão (e a liderança na reunião que convoca) passa por cima de conflito
   for (const pp of forcar ? [] : nomesParts) await semConflito(pp, new Date(b.inicio).toISOString(), new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString()).catch(() => { throw conflict(`${pp.nome} já tem compromisso nesse horário.`); });
   // contrato informado → cliente, duração e cota vêm dele
   const [k] = b.contrato_id ? await sql<Row[]>`SELECT * FROM contratos WHERE id = ${b.contrato_id}` : [];
@@ -153,20 +161,21 @@ eventosRoutes.post("/", async (c) => {
   }
   const quemMais = nomesParts.map((x) => x.nome.split(" ")[0]).join(", ");
   const titulo = b.titulo || (b.tipo === "escalacao" ? `${prefixoTitulo()}Escalação — ${cli ? `${cli.empresa || cli.nome} · ` : ""}${quemMais || "consultor"} com ${esp.nome}`
-    : b.tipo === "treinamento" ? `${prefixoTitulo()}Treinamento — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
+    : b.tipo === "treinamento" ? `${prefixoTitulo()}Capacitação — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
     : `${prefixoTitulo()}${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
   const crm = b.tipo === "fechamento" ? crmDoLink(b.crm_link, b.crm_email || undefined) : null;
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && COM_CLIENTE.has(b.tipo) ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null })} RETURNING id, sala`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && COM_CLIENTE.has(b.tipo) ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null, anotacoes: b.pauta ? `Pauta:\n${b.pauta}` : null })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
-  let aviso: string | null = null;
+  let aviso: string | null = null, google = false;
   try {
-    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), COM_CLIENTE.has(b.tipo) || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null].filter(Boolean) as string[] });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}${b.pauta ? `\n\nPauta:\n${b.pauta}` : ""}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), COM_CLIENTE.has(b.tipo) || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null, ...b.convidados].filter(Boolean) as string[] });
+    if (g) google = true;
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
   void emitir(b.tipo === "escalacao" ? "escalacao.marcada" : b.tipo === "treinamento" ? "treinamento.marcado" : b.tipo === "gravacao" ? "gravacao.marcada" : "reuniao.marcada", ev.id);
-  return c.json({ id: ev.id, sala: ev.sala, link: linkSala(ev.sala), aviso }, 201);
+  return c.json({ id: ev.id, sala: ev.sala, link: linkSala(ev.sala), aviso, google }, 201);
 });
 
 eventosRoutes.patch("/:id", async (c) => {

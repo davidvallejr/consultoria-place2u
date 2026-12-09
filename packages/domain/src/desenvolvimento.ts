@@ -1,22 +1,24 @@
 /**
- * Desenvolvimento das pessoas — o painel do supervisor (evolução do "Painel Squad ML" para dentro do sistema).
- * O foco é o PRESTADOR: carteira, ocupação, competências, DISC, 1:1 e feedback com reavaliação. Canal é só filtro.
+ * Acompanhamento de contratos PJ (evolução do "Painel Squad ML" para dentro do sistema).
+ * Linguagem de contrato entre empresas, nunca de emprego: ocorrência (não feedback), alinhamento de escopo (não 1:1),
+ * requisitos técnicos do escopo (não competências do cargo), início do contrato (não "entrada no time"). Ver docs/NOMENCLATURA.md.
+ * O foco é a ENTREGA do parceiro: carteira atendida, ocupação, requisitos técnicos, ocorrências e ajustes acordados. Canal é só filtro.
  * Funções puras: a API monta as pessoas, aqui saem os sinais e os insights ("o que precisa de decisão hoje").
  */
 
 export const STATUS_DEV = {
-  potencia: { rotulo: "Lugar de potência", tom: "verde" },
-  desenvolvimento: { rotulo: "Em desenvolvimento", tom: "amarelo" },
-  atencao: { rotulo: "Em atenção", tom: "vermelho" },
+  potencia: { rotulo: "Entrega acima do acordado", tom: "verde" },
+  desenvolvimento: { rotulo: "Entrega com ajustes", tom: "amarelo" },
+  atencao: { rotulo: "Entrega abaixo do acordado", tom: "vermelho" },
 } as const;
 export type StatusDev = keyof typeof STATUS_DEV;
 
-export const TIPOS_REGISTRO = { um_a_um: "1:1", feedback: "Feedback", reconhecimento: "Reconhecimento" } as const;
+export const TIPOS_REGISTRO = { um_a_um: "Alinhamento de escopo", feedback: "Ocorrência", reconhecimento: "Entrega destacada" } as const;
 export type TipoRegistro = keyof typeof TIPOS_REGISTRO;
 
-/** prontidão para virar consultor (do painel original) */
+/** aptidão técnica para ampliar o escopo do contrato (atender consultoria) — chaves guardadas no banco, não renomear */
 export const PRONTIDAO = ["Conhecimento técnico", "Comunicação", "Proatividade", "Posicionamento"] as const;
-export const NIVEIS_PRONTIDAO = { domina: "Domina", desenvolvimento: "Em desenvolvimento", precisa: "Precisa desenvolver" } as const;
+export const NIVEIS_PRONTIDAO = { domina: "Atende", desenvolvimento: "Atende em parte", precisa: "Ainda não atende" } as const;
 
 export type Disc = { D: number; I: number; S: number; C: number };
 export type Traco = keyof Disc;
@@ -33,7 +35,7 @@ export function discDominante(d: Disc | null | undefined): { primario: Traco; se
   return { primario: o[0]![0], secundario: o[1]![0], valor: o[0]![1], forte: o[0]![1] >= 40 };
 }
 
-/** perfil de cliente × DISC do prestador: com quem flui e onde se policiar */
+/** perfil de cliente × estilo de comunicação (DISC autodeclarado, opcional): para escolher o melhor parceiro para cada cliente */
 export const PERFIS_CLIENTE = ["Exigente", "Pouco responsivo", "Ansioso", "Orientado a dados", "Tranquilo"] as const;
 export const GUIA_DISC_CLIENTE: Record<Traco, { facil: string[]; atencao: Record<string, string> }> = {
   D: { facil: ["Exigente", "Pouco responsivo"], atencao: { Ansioso: "desacelere e ouça antes de ir direto à solução.", "Orientado a dados": "leve números prontos, não só direção.", Tranquilo: "respeite o ritmo dele, sem atropelar." } },
@@ -42,7 +44,7 @@ export const GUIA_DISC_CLIENTE: Record<Traco, { facil: string[]; atencao: Record
   C: { facil: ["Orientado a dados", "Exigente"], atencao: { Ansioso: "acrescente acolhimento; só dado soa frio.", "Pouco responsivo": "simplifique a mensagem.", Tranquilo: "não trave em detalhe; mantenha o ritmo." } },
 };
 
-/** matriz de competências que avalia o cargo, quando a pessoa não tem uma escolhida */
+/** requisitos técnicos do escopo contratado, quando o contrato não tem uma matriz escolhida */
 export function matrizPadrao(cargo: string | null | undefined): string | null {
   if (!cargo) return null;
   if (["Consultor", "Consultor Especialista", "Supervisor técnico", "Supervisor", "Head"].includes(cargo)) return "Consultor";
@@ -117,23 +119,23 @@ export function insights(pessoas: PessoaDev[], hoje: string): Insight[] {
     .filter((x) => media > 0 && x.r > media * L.risco_acima_da_media)
     .sort((a, b) => b.r - a.r);
   for (const { p, r } of acima) out.push({ prioridade: true, tipo: "risco", pessoas: [p.id],
-    texto: `${p.nome} tem ${pct(r)} da carteira em risco (o time: ${pct(media)}). É concentração, não volume: conversa direta e apoio de um especialista.` });
+    texto: `${p.nome} tem ${pct(r)} da carteira em risco (o time: ${pct(media)}). É concentração, não volume: alinhar o escopo com a empresa parceira e acionar um especialista de apoio.` });
 
   // 2. ocupação e remanejamento (folga + maturidade)
   const comOcup = atendem.map((p) => ({ p, o: ocupacao(p), m: mesesDesde(p.data_entrada, hoje) })).filter((x) => x.o != null) as { p: PessoaDev; o: number; m: number | null }[];
   for (const x of comOcup.filter((x) => x.o >= L.ocupacao_cheia)) out.push({ prioridade: false, tipo: "capacidade", pessoas: [x.p.id],
-    texto: `${x.p.nome} está com ${pct(x.o)} da capacidade. Não alocar clientes novos.` });
+    texto: `${x.p.nome} está com ${pct(x.o)} da capacidade. Não direcionar clientes novos para este contrato.` });
   const cheios = comOcup.filter((x) => x.o >= L.ocupacao_alta).sort((a, b) => b.o - a.o);
   if (cheios.length) {
     const s = cheios[0]!;
     const maduro = comOcup.filter((x) => x.o < L.ocupacao_folga && x.m != null && x.m >= L.meses_maturidade).sort((a, b) => a.o - b.o)[0];
     const novo = comOcup.filter((x) => x.o < L.ocupacao_folga && x.m != null && x.m < L.meses_maturidade)[0];
     if (maduro) out.push({ prioridade: true, tipo: "remanejamento", pessoas: [s.p.id, maduro.p.id],
-      texto: `Remanejamento possível: ${s.p.nome} está em ${pct(s.o)}; ${maduro.p.nome} tem ${pct(1 - maduro.o)} de folga e ${maduro.m} meses de casa. Pode absorver 1 ou 2 clientes.` });
+      texto: `Remanejamento possível: ${s.p.nome} está em ${pct(s.o)}; ${maduro.p.nome} tem ${pct(1 - maduro.o)} de folga e ${maduro.m} meses de contrato. Pode absorver 1 ou 2 clientes.` });
     else if (novo) out.push({ prioridade: true, tipo: "remanejamento", pessoas: [s.p.id, novo.p.id],
-      texto: `Cuidado ao remanejar: ${s.p.nome} está em ${pct(s.o)}, mas ${novo.p.nome} tem só ${novo.m} ${novo.m === 1 ? "mês" : "meses"} de casa. Antes de passar carteira, dê apoio a ${s.p.nome}.` });
+      texto: `Cuidado ao remanejar: ${s.p.nome} está em ${pct(s.o)}, mas ${novo.p.nome} tem só ${novo.m} ${novo.m === 1 ? "mês" : "meses"} de contrato. Antes de redistribuir carteira, alinhe o escopo com ${s.p.nome}.` });
     else out.push({ prioridade: true, tipo: "remanejamento", pessoas: [s.p.id],
-      texto: `${s.p.nome} está em ${pct(s.o)} e ninguém tem folga para absorver. Sinal de contratação ou de rever o tipo de cliente da carteira.` });
+      texto: `${s.p.nome} está em ${pct(s.o)} e ninguém tem folga para absorver. Sinal para ampliar a rede de parceiros ou rever o tipo de cliente da carteira.` });
   }
 
   // 3. competências: calibração (mesmo gap em várias pessoas) e a mais fraca de cada matriz
@@ -144,30 +146,30 @@ export function insights(pessoas: PessoaDev[], hoje: string): Insight[] {
     for (const c of comps) {
       const baixos = ps.filter((p) => p.notas[c] != null && p.notas[c]! <= L.nota_baixa);
       if (baixos.length >= L.calibracao_pessoas) out.push({ prioridade: true, tipo: "calibracao", pessoas: baixos.map((p) => p.id),
-        texto: `Sinal de calibração em ${c} (${matriz}): ${baixos.length} pessoas com nota baixa (${nomes(baixos)}). O mesmo gap em várias pessoas é de processo: a supervisão desce, define o padrão e abre uma trilha coletiva.` });
+        texto: `Sinal de calibração em ${c} (${matriz}): ${baixos.length} pessoas com nota baixa (${nomes(baixos)}). O mesmo gap em vários parceiros é de processo: a coordenação técnica define o padrão de entrega e disponibiliza uma trilha coletiva.` });
     }
     const medias = comps.map((c) => { const ns = ps.map((p) => p.notas[c]).filter((n): n is number => n != null); return { c, m: ns.reduce((a, b) => a + b, 0) / ns.length }; }).sort((a, b) => a.m - b.m);
     const fraca = medias[0];
     if (fraca && fraca.m < L.media_fraca) out.push({ prioridade: false, tipo: "gap", pessoas: ps.map((p) => p.id),
-      texto: `Gap da matriz ${matriz}: ${fraca.c} é a competência mais fraca (média ${fraca.m.toFixed(1)}). Candidata a treino coletivo.` });
+      texto: `Gap da matriz ${matriz}: ${fraca.c} é o requisito mais fraco (média ${fraca.m.toFixed(1)}). Candidato a capacitação aberta aos parceiros.` });
   }
 
   // 4. cadência: 1:1 atrasado, combinados sem conferir, avaliação velha, DISC pendente
   const semUm = pessoas.filter((p) => p.matriz && (p.ultimo_um_a_um == null || diasDesde(p.ultimo_um_a_um, hoje)! > L.dias_um_a_um));
   if (semUm.length) out.push({ prioridade: semUm.length >= 3, tipo: "um_a_um", pessoas: semUm.map((p) => p.id),
-    texto: `${semUm.length} ${semUm.length === 1 ? "pessoa está" : "pessoas estão"} sem 1:1 há mais de ${L.dias_um_a_um} dias: ${nomes(semUm)}.` });
+    texto: `${semUm.length} ${semUm.length === 1 ? "parceiro está" : "parceiros estão"} sem alinhamento de escopo há mais de ${L.dias_um_a_um} dias: ${nomes(semUm)}.` });
   const vencidas = pessoas.filter((p) => p.reavaliacoes_vencidas > 0);
   if (vencidas.length) out.push({ prioridade: true, tipo: "reavaliar", pessoas: vencidas.map((p) => p.id),
-    texto: `Combinados com prazo vencido e sem conferir: ${vencidas.map((p) => `${p.nome} (${p.reavaliacoes_vencidas})`).join(", ")}. Sem conferir, o feedback não vira evolução.` });
+    texto: `Ajustes acordados com prazo vencido e sem conferir: ${vencidas.map((p) => `${p.nome} (${p.reavaliacoes_vencidas})`).join(", ")}. Sem conferir, a ocorrência não fecha.` });
   const semAval = pessoas.filter((p) => p.matriz && (p.ultima_avaliacao == null || diasDesde(p.ultima_avaliacao, hoje)! > L.dias_avaliacao));
   if (semAval.length) out.push({ prioridade: false, tipo: "avaliacao", pessoas: semAval.map((p) => p.id),
-    texto: `${semAval.length} ${semAval.length === 1 ? "pessoa" : "pessoas"} sem avaliação de competências nos últimos ${L.dias_avaliacao} dias: ${nomes(semAval)}.` });
+    texto: `${semAval.length} ${semAval.length === 1 ? "parceiro" : "parceiros"} sem conferência dos requisitos técnicos nos últimos ${L.dias_avaliacao} dias: ${nomes(semAval)}.` });
   const semDisc = pessoas.filter((p) => p.matriz && !p.disc);
   if (semDisc.length) out.push({ prioridade: false, tipo: "disc", pessoas: semDisc.map((p) => p.id),
-    texto: `DISC pendente para ${nomes(semDisc)}.` });
+    texto: `Estilo de comunicação (DISC, opcional) não informado por ${nomes(semDisc)}.` });
   const emAtencao = pessoas.filter((p) => p.status_dev === "atencao");
   if (emAtencao.length) out.push({ prioridade: true, tipo: "atencao", pessoas: emAtencao.map((p) => p.id),
-    texto: `Em atenção: ${nomes(emAtencao)}. Cada uma precisa de 1:1 marcado e um combinado com data para conferir.` });
+    texto: `Entrega abaixo do acordado: ${nomes(emAtencao)}. Registrar a ocorrência, marcar um alinhamento de escopo com a empresa parceira e um ajuste com data para conferir.` });
 
   return out.sort((a, b) => Number(b.prioridade) - Number(a.prioridade));
 }

@@ -51,13 +51,13 @@ export default function DesenvolvimentoPage() {
 
   return (
     <div className="page py-6">
-      <PageHeader title="Desenvolvimento do time" subtitle="Cada prestador: a carteira, o que está aprendendo, o último 1:1 e o que foi combinado. Os sinais saem do trabalho registrado no sistema."
-        actions={<Button variant="secondary" onClick={() => setConfig(true)}><Settings2 className="h-4 w-4" />Matrizes de competências</Button>} />
+      <PageHeader title="Acompanhamento de contratos" subtitle="Cada parceiro PJ: a carteira atendida, a qualidade da entrega, as ocorrências e os ajustes acordados entre as empresas. Os sinais saem da entrega registrada no sistema."
+        actions={<Button variant="secondary" onClick={() => setConfig(true)}><Settings2 className="h-4 w-4" />Requisitos técnicos</Button>} />
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Pessoas acompanhadas" value={acompanhadas.length} sub={`${pessoas.length} no filtro`} />
-        <Stat label="1:1 em dia" value={acompanhadas.length ? `${Math.round((100 * umEmDia) / acompanhadas.length)}%` : "—"} sub={`nos últimos ${D.LIMIARES_DEV.dias_um_a_um} dias`} />
-        <Stat label="Combinados vencidos" value={pessoas.reduce((s, p) => s + p.reavaliacoes_vencidas, 0)} sub="feedback sem conferir" />
+        <Stat label="Contratos acompanhados" value={acompanhadas.length} sub={`${pessoas.length} no filtro`} />
+        <Stat label="Alinhamentos em dia" value={acompanhadas.length ? `${Math.round((100 * umEmDia) / acompanhadas.length)}%` : "—"} sub={`nos últimos ${D.LIMIARES_DEV.dias_um_a_um} dias`} />
+        <Stat label="Ajustes vencidos" value={pessoas.reduce((s, p) => s + p.reavaliacoes_vencidas, 0)} sub="ocorrências sem conferir" />
         <Stat label="Carteira em risco" value={carteira ? `${Math.round((100 * risco) / carteira)}%` : "—"} sub={`${risco} de ${carteira} contratos`} />
       </div>
 
@@ -65,12 +65,12 @@ export default function DesenvolvimentoPage() {
         <button className={cn("chip h-8 px-3 text-xs", filtro.tipo === "todos" && "chip-on")} onClick={() => setFiltro({ tipo: "todos", valor: "" })}>Todos</button>
         {opcoes(q.data.pessoas.map((p) => p.cargo)).map((v) => <button key={`c${v}`} className={cn("chip h-8 px-3 text-xs", filtro.tipo === "cargo" && filtro.valor === v && "chip-on")} onClick={() => setFiltro({ tipo: "cargo", valor: v })}>{v}</button>)}
         {opcoes(q.data.pessoas.flatMap((p) => p.canais)).map((v) => <button key={`k${v}`} className={cn("chip h-8 px-3 text-xs", filtro.tipo === "canal" && filtro.valor === v && "chip-on")} onClick={() => setFiltro({ tipo: "canal", valor: v })}>{v}</button>)}
-        <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pessoa" className="ml-auto h-9 w-48 text-sm" aria-label="Buscar pessoa" />
+        <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar parceiro" className="ml-auto h-9 w-48 text-sm" aria-label="Buscar parceiro" />
       </div>
 
       <section className="card mb-6 p-5">
         <h2 className="text-lg font-semibold tracking-tight">O que precisa de decisão</h2>
-        <p className="mt-0.5 text-sm text-ink-muted">Primeiro o que é de processo (o mesmo sinal em várias pessoas), depois o caso a caso.</p>
+        <p className="mt-0.5 text-sm text-ink-muted">Primeiro o que é de processo (o mesmo sinal em vários contratos), depois o caso a caso.</p>
         <ul className="mt-3 space-y-2">
           {insights.map((i, n) => (
             <li key={n} className={cn("flex gap-2 rounded-2xl px-3 py-2 text-sm", i.prioridade ? "bg-amber-950/40 text-ink" : "bg-canvas text-ink-muted")}>
@@ -101,8 +101,8 @@ function MapaDisc({ pessoas }: { pessoas: PessoaPainel[] }) {
   return (
     <section className="card mb-6 p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">Mapa comportamental</h2>
-        <span className="text-sm text-ink-muted">{pendentes ? `${pendentes} pessoa(s) com DISC pendente` : "Todos com DISC"}</span>
+        <h2 className="text-lg font-semibold tracking-tight">Estilo de comunicação (opcional)</h2>
+        <span className="text-sm text-ink-muted">{pendentes ? `${pendentes} parceiro(s) sem estilo informado (opcional)` : "Todos informaram"}</span>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {(Object.keys(grupos) as D.Traco[]).map((t) => (
@@ -159,9 +159,9 @@ function CartaoPessoa({ p, hoje }: { p: PessoaPainel; hoje: string }) {
       )}
 
       <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
-        {disc && <span>DISC {disc.primario}{disc.forte ? "" : `+${disc.secundario}`}</span>}
-        <span className={cn(p.matriz && (dias1a1 == null || dias1a1 > D.LIMIARES_DEV.dias_um_a_um) && "text-amber-300")}>{dias1a1 == null ? "sem 1:1 registrado" : `1:1 há ${dias1a1} dia(s)`}</span>
-        {p.reavaliacoes_vencidas > 0 && <span className="text-coral-600">{p.reavaliacoes_vencidas} combinado(s) vencido(s)</span>}
+        {disc && <span>estilo {disc.primario}{disc.forte ? "" : `+${disc.secundario}`}</span>}
+        <span className={cn(p.matriz && (dias1a1 == null || dias1a1 > D.LIMIARES_DEV.dias_um_a_um) && "text-amber-300")}>{dias1a1 == null ? "sem alinhamento registrado" : `alinhamento há ${dias1a1} dia(s)`}</span>
+        {p.reavaliacoes_vencidas > 0 && <span className="text-coral-600">{p.reavaliacoes_vencidas} ajuste(s) vencido(s)</span>}
         {p.aniversario && <span>aniversário {p.aniversario}</span>}
       </div>
     </Link>
@@ -172,10 +172,10 @@ function ConfigMatrizes({ open, onOpenChange, matrizes }: { open: boolean; onOpe
   const qc = useQueryClient();
   const [nova, setNova] = useState({ nome: "", matriz: matrizes[0]?.matriz ?? "" });
   const ok = () => { qc.invalidateQueries({ queryKey: ["desenvolvimento"] }); qc.invalidateQueries({ queryKey: ["dev-pessoa"] }); };
-  const criar = useMutation({ mutationFn: () => api.post("/api/desenvolvimento/competencias", { ...nova, ordem: 100 }), onSuccess: () => { toast.success("Competência criada."); setNova({ ...nova, nome: "" }); ok(); }, onError: (e) => toast.error((e as Error).message) });
-  const tirar = useMutation({ mutationFn: (id: string) => api.patch(`/api/desenvolvimento/competencias/${id}`, { ativa: false }), onSuccess: () => { toast.success("Competência retirada (o histórico fica)."); ok(); }, onError: (e) => toast.error((e as Error).message) });
+  const criar = useMutation({ mutationFn: () => api.post("/api/desenvolvimento/competencias", { ...nova, ordem: 100 }), onSuccess: () => { toast.success("Requisito criado."); setNova({ ...nova, nome: "" }); ok(); }, onError: (e) => toast.error((e as Error).message) });
+  const tirar = useMutation({ mutationFn: (id: string) => api.patch(`/api/desenvolvimento/competencias/${id}`, { ativa: false }), onSuccess: () => { toast.success("Requisito retirado (o histórico fica)."); ok(); }, onError: (e) => toast.error((e as Error).message) });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Matrizes de competências" description="Cada pessoa é avaliada pela matriz do cargo (Consultor ou Analista) ou pela que você escolher na ficha. Crie quantas matrizes o time precisar.">
+    <Dialog open={open} onOpenChange={onOpenChange} title="Requisitos técnicos por escopo" description="Cada contrato é conferido pelos requisitos técnicos do escopo contratado (Consultor ou Analista) ou pelos que você escolher na ficha. Crie quantas matrizes o time precisar.">
       <div className="space-y-4">
         {matrizes.map((m) => (
           <div key={m.matriz}>
@@ -186,7 +186,7 @@ function ConfigMatrizes({ open, onOpenChange, matrizes }: { open: boolean; onOpe
           </div>
         ))}
         <div className="grid gap-2 rounded-2xl bg-canvas p-3 sm:grid-cols-[1fr_1fr_auto]">
-          <Field label="Competência"><Input value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} placeholder="Ex.: Negociação" /></Field>
+          <Field label="Requisito técnico"><Input value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} placeholder="Ex.: Negociação" /></Field>
           <Field label="Matriz" hint="Uma nova cria a matriz."><Input value={nova.matriz} onChange={(e) => setNova({ ...nova, matriz: e.target.value })} list="matrizes-dev" placeholder="Consultor" /></Field>
           <datalist id="matrizes-dev">{matrizes.map((m) => <option key={m.matriz} value={m.matriz} />)}</datalist>
           <div className="flex items-end"><Button loading={criar.isPending} disabled={nova.nome.trim().length < 2 || !nova.matriz.trim()} onClick={() => criar.mutate()}><Plus className="h-4 w-4" />Criar</Button></div>
