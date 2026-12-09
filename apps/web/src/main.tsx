@@ -29,6 +29,8 @@ const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const AgendaPessoaPage = lazy(() => import("@/pages/AgendaPessoaPage"));
 const TermosPage = lazy(() => import("@/pages/TermosPage"));
 const AoVivoPage = lazy(() => import("@/pages/AoVivoPage"));
+const PrivacidadePage = lazy(() => import("@/pages/LegalPage").then((m) => ({ default: m.PrivacidadePage })));
+const TermosServicoPage = lazy(() => import("@/pages/LegalPage").then((m) => ({ default: m.TermosServicoPage })));
 import { Presenca } from "@/components/Presenca";
 const TermoPublicoPage = lazy(() => import("@/pages/TermoPublicoPage"));
 const MesPage = lazy(() => import("@/pages/MesPage"));
@@ -112,6 +114,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="certificado/:codigo" element={<CertificadoPage />} />
             <Route path="assinatura" element={<AssinaturaPendentePage />} />
             <Route path="planos" element={<PlanosPage />} />
+            <Route path="privacidade" element={<PrivacidadePage />} />
+            <Route path="termos-de-servico" element={<TermosServicoPage />} />
             <Route path="verificar" element={<VerificarDocumentoPage />} />
             <Route element={<PanelLayout />}>
               <Route index element={<Navigate to="/hoje" replace />} />

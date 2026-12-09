@@ -1,7 +1,7 @@
 /** Tela de entrada no layout do fork: metade formulário (Senha / Código no WhatsApp), metade foto. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Button, Field, Input } from "@/components/ui";
@@ -80,6 +80,7 @@ export default function LoginPage() {
             {modo === "codigo" && enviado && <button type="button" className="w-full text-sm underline" onClick={pedirCodigo}>Mandar outro código</button>}
           </form>
           <p className="mt-6 text-sm text-ink-muted">{modo === "senha" ? <>Esqueceu a senha? Entre com o <button type="button" className="font-semibold underline" onClick={() => setModo("codigo")}>código no WhatsApp</button>.</> : `Sem acesso? Peça ao gestor da ${marca}.`}</p>
+          <p className="mt-8 text-xs text-ink-muted"><Link to="/privacidade" className="hover:underline">Política de Privacidade</Link> · <Link to="/termos-de-servico" className="hover:underline">Termos de Serviço</Link></p>
         </div>
       </div>
       <div className="relative hidden overflow-hidden lg:block" style={{ background: "#0d607d" }}>
