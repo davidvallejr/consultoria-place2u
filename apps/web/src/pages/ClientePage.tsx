@@ -3,6 +3,7 @@
  * consultores), ações (Drive, link, Editar, ⋯) e abas em pílula (?aba=). A Visão geral abre com os avisos do que
  * precisa ser resolvido (cada um leva à aba certa), os números do mês, a leitura do Merovíngio e as próximas reuniões.
  */
+import { EntregaveisContrato } from "@/components/EntregaveisContrato";
 import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -34,6 +35,7 @@ import { ContratoResumo } from "@/components/ContratoResumo";
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[]; drive_folder_id?: string | null };
   acesso: { email: string; ativo: boolean; ultimo_login: string | null } | null;
+  entregas_alerta?: { faltam: number; dias: number; itens: string[] } | null;
   funcionarios?: Funcionario[];
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
   reunioes: { id: string; contrato_id: string; titulo: string; inicio: string; fim: string; status: string; confirmacao: string; tipo: string; meet_link: string | null; link_sala: string | null; gravacao_status: string | null; arquivo_url: string | null; drive_link: string | null; plano_id: string | null; plano_aprovado_em: string | null; termometro: { nota: number; leitura: string } | null }[];
@@ -97,7 +99,9 @@ export default function ClientePage() {
   // o que precisa ser resolvido, cada aviso leva à aba onde se resolve
   const diaDoMes = new Date().getDate();
   const diasParaVencer = ativo ? Math.ceil((new Date(ativo.fim).getTime() - Date.now()) / 86_400_000) : null;
+  const ea = q.data.entregas_alerta;
   const avisos: AvisoT[] = [
+    ...(ea ? [{ titulo: `Faltam ${ea.faltam} entrega(s) do mês e o mês acaba em ${ea.dias} dia(s)`, texto: `${ea.itens.join(", ")}. O cliente vê feito/combinado no portal: entregue ou combine a troca por escrito.`, acao: "Ver entregas", aba: "contratos" as Aba }] : []),
     ...(ativo && ativo.tarefas_atrasadas > 0 ? [{ titulo: `${ativo.tarefas_atrasadas} tarefa(s) do plano com prazo vencido`, texto: "O cliente fica sem avançar e a próxima reunião começa cobrando o que ficou para trás. Reveja os prazos ou cobre a entrega.", acao: "Ver o plano de ação", aba: "plano" as Aba }] : []),
     ...(ativo?.status === "ativo" && ativo.reunioes_mes === 0 && diaDoMes >= 10 && proximas.length === 0 ? [{ titulo: "Nenhuma reunião neste mês", texto: `Já é dia ${diaDoMes} e a cota de ${ativo.reunioes_por_mes} reunião(ões) não começou. Cliente sem reunião é o primeiro sinal de saída.`, acao: "Ver reuniões", aba: "reunioes" as Aba }] : []),
     ...(ativo?.status === "ativo" && diasParaVencer != null && diasParaVencer >= 0 && diasParaVencer <= 30 ? [{ titulo: `Contrato vence em ${diasParaVencer} dia(s)`, texto: `Termina em ${dayMonth(ativo.fim)}. Prepare a renovação com os resultados do período antes da última reunião.`, acao: "Ver contratos", aba: "contratos" as Aba }] : []),
@@ -178,6 +182,7 @@ export default function ClientePage() {
                 <ContratoResumo k={k} podeEditar={!!me.data?.isAdmin} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />
                 <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-surface"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
                 <ContratoAssinatura contratoId={k.id} />
+                <EntregaveisContrato contratoId={k.id} podeEditar={!!me.data?.isAdmin || me.data?.papel === "administrativo"} />
               </div>
             ))}
           </Card>

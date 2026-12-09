@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { diaSP } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { checklistDoContrato } from "./entregaveis.service.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { hashPassword, type Viewer } from "../lib/auth.ts";
 import { randomBytes } from "node:crypto";
@@ -69,6 +70,8 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   return c.json({
     cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null, funcionarios,
     contratos, tarefas, diagnosticos,
+    // PR-02: mês acabando com entrega faltando (contratos ativos)
+    entregas_alerta: (await Promise.all(contratos.filter((k) => k.status === "ativo").map(async (k) => (await checklistDoContrato(k.id))?.alerta))).find(Boolean) ?? null,
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), drive_link: r.drive_link ?? (r.drive_file_id ? `https://drive.google.com/file/d/${r.drive_file_id}/view` : null) })),
   });
 });

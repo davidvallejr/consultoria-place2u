@@ -20,3 +20,4 @@ export * as cobranca from "./cobranca.ts";
 export * as prestadores from "./prestadores.ts";
 export * as permissoes from "./permissoes.ts";
 export * as atendimento from "./atendimento.ts";
+export * as entregaveis from "./entregaveis.ts";

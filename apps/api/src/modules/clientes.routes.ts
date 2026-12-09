@@ -1,7 +1,7 @@
 /** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { isIsoDate } from "@place2u/domain";
+import { entregaveis as E, isIsoDate, permissoes as PM } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
@@ -10,6 +10,7 @@ import { audit } from "../lib/audit.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
+import { checklistDoContrato, lerEntregaveisDoContrato, pendenciasDoCliente } from "./entregaveis.service.ts";
 
 export const clientesRoutes = new Hono();
 export const contratosRoutes = new Hono();
@@ -70,6 +71,8 @@ const contratoSchema = z.object({
   /** produtos contratados (ex.: Assessoria Performance Mercado Livre) e o total de reuniões do contrato (vazio = por mês × meses) */
   produtos: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
   reunioes_total: z.number().int().min(0).max(1000).nullable().optional(),
+  /** renovação com entrega faltando no contrato anterior: o acordo por escrito (o que vira bônus, o que se troca) */
+  pendencias_acordadas: z.string().trim().max(2000).optional(),
 }).refine((k) => k.fim >= k.inicio, "o fim precisa ser depois do início");
 
 const CONTRATO = sql`k.*, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, cl.token_publico, e.nome AS especialista_nome, e.cor AS especialista_cor,
@@ -88,10 +91,18 @@ contratosRoutes.get("/", async (c) => {
 contratosRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requirePode(v, "contratos");
   const b = await body(c, contratoSchema);
+  // PR-02: promessa de garantia de vendas não entra em contrato
+  const proibida = [...b.entregaveis_padrao, ...b.produtos].find(E.promessaProibida);
+  if (proibida) throw new AppError(422, `"${proibida}" promete garantia de resultado, e isso não se vende. Escreva o que será entregue (ex.: "10 cadastros", "1 pesquisa de mercado").`);
+  // PR-02: o que ficou faltando no contrato anterior trava a renovação até ser entregue ou acordado por escrito
+  const pend = await pendenciasDoCliente(b.cliente_id);
+  if (pend.length && (b.pendencias_acordadas ?? "").length < 10)
+    throw new AppError(409, `O contrato anterior deste cliente tem entrega faltando: ${pend.map((p) => `${p.faltam} × ${p.titulo}`).join(", ")}. Entregue antes ou escreva o acordo com o cliente no campo "Pendências do contrato anterior".`, "pendencias");
   // com assinatura exigida (config do contrato), nasce "pendente" e vira ativo quando o cliente assina
   const { pre_agendar, ...dados } = { ...b, reunioes_por_mes: b.reunioes_por_mes ?? (b.tipo === "consultoria" ? 2 : 1), status: (await configContrato()).exigir ? "pendente" : "ativo" };
   const id = await sql.begin(async (tx) => {
-    const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING id`;
+    const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, pendencias_acordadas: pend.length ? b.pendencias_acordadas! : null, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING *`;
+    await lerEntregaveisDoContrato(k!, tx); // as linhas viram o checklist com quantidade e período
     // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
     for (const t of b.entregaveis_padrao) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${b.fim})`;
     await audit(tx, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: b });
@@ -111,5 +122,47 @@ contratosRoutes.patch("/:id", async (c) => {
   if (!r) throw notFound("Contrato não encontrado.");
   if (b.produtos || b.status) await sincronizarProdutos(r.cliente_id);
   await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: r.id, acao: "editar", depois: b });
+  return c.json({ ok: true });
+});
+
+// ── PR-02: checklist de entregáveis do contrato (feito/combinado)
+async function contratoVisivel(c: Context, id: string, mexer: boolean) {
+  const v = c.get("viewer");
+  const [k] = await sql<Row[]>`SELECT id, especialista_id FROM contratos WHERE id = ${id}`;
+  if (!k) throw notFound("Contrato não encontrado.");
+  const dele = v.especialistaId && k.especialista_id === v.especialistaId;
+  if (!v.isAdmin && !dele && !(mexer ? PM.gere(v.papel, "contratos") : PM.veTudo(v.papel, "contratos"))) throw new AppError(403, "Este contrato não é da sua carteira.");
+  return k;
+}
+contratosRoutes.get("/:id/entregaveis", async (c) => {
+  await contratoVisivel(c, c.req.param("id"), false);
+  return c.json(await checklistDoContrato(c.req.param("id")));
+});
+contratosRoutes.post("/:id/entregaveis", async (c) => {
+  requirePode(c.get("viewer"), "contratos");
+  const b = await body(c, z.object({ linha: z.string().trim().min(2).max(200) }));
+  if (E.promessaProibida(b.linha)) throw new AppError(422, "Garantia de resultado não é entregável. Escreva o que será feito.");
+  const e = E.lerEntregavel(b.linha);
+  const [r] = await sql<Row[]>`INSERT INTO contrato_entregaveis (contrato_id, titulo, quantidade, periodo, ordem)
+    SELECT ${c.req.param("id")}, ${e.titulo}, ${e.quantidade}, ${e.periodo}, coalesce(max(ordem) + 1, 0) FROM contrato_entregaveis WHERE contrato_id = ${c.req.param("id")} RETURNING id`;
+  return c.json({ id: r!.id, ...e }, 201);
+});
+contratosRoutes.delete("/:id/entregaveis/:eid", async (c) => {
+  requirePode(c.get("viewer"), "contratos");
+  await sql`DELETE FROM contrato_entregaveis WHERE id = ${c.req.param("eid")} AND contrato_id = ${c.req.param("id")}`;
+  return c.json({ ok: true });
+});
+/** Registrar uma entrega (o consultor do contrato ou quem gere contratos). O link vira a prova no portal do cliente. */
+contratosRoutes.post("/:id/entregaveis/:eid/entregas", async (c) => {
+  await contratoVisivel(c, c.req.param("id"), true);
+  const b = await body(c, z.object({ quantidade: z.number().int().min(1).max(1000).default(1), nota: z.string().trim().max(500).optional(), link: z.string().trim().url().max(500).optional().or(z.literal("")) }));
+  const [r] = await sql<Row[]>`INSERT INTO entregas (entregavel_id, quantidade, por, nota, link)
+    SELECT id, ${b.quantidade}, ${c.get("viewer").nome}, ${b.nota || null}, ${b.link || null} FROM contrato_entregaveis WHERE id = ${c.req.param("eid")} AND contrato_id = ${c.req.param("id")} RETURNING id`;
+  if (!r) throw notFound("Entregável não encontrado.");
+  return c.json({ id: r.id }, 201);
+});
+contratosRoutes.delete("/:id/entregas/:enid", async (c) => {
+  await contratoVisivel(c, c.req.param("id"), true);
+  await sql`DELETE FROM entregas WHERE id = ${c.req.param("enid")} AND entregavel_id IN (SELECT id FROM contrato_entregaveis WHERE contrato_id = ${c.req.param("id")})`;
   return c.json({ ok: true });
 });
