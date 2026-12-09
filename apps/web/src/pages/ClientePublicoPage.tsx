@@ -36,6 +36,8 @@ interface Dados {
   processo?: { fase: Fase; dia: number; proximo_passo: Tarefa | null } | null;
   pagamentos?: PagamentoCliente[];
   /** PR-02: o que foi vendido, feito/combinado, com o link de cada entrega */
+  /** PR-05: relatórios da semana enviados/publicados pelo consultor */
+  relatorios?: { semana: string; texto: string; enviado_em: string }[];
   entregaveis?: { titulo: string; quantidade: number; periodo: "mes" | "contrato"; feito_mes: number; feito_total: number; devido: number; ultimas: { feito_em: string; nota: string | null; link: string | null }[] }[];
 }
 
@@ -140,6 +142,20 @@ export default function ClientePublicoPage() {
             </div>
           )}
         </section>
+
+        {(d.relatorios?.length ?? 0) > 0 && (
+          <section className="secao">
+            <h2 className="text-[28px] font-semibold">Relatório da semana</h2>
+            <p className="mb-6 mt-2 text-ink-muted">Semana de {new Date(`${d.relatorios![0].semana}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}. O que foi feito, o que mudou nos números e o que vem agora.</p>
+            <div className="max-w-2xl whitespace-pre-wrap break-words text-[15px] leading-relaxed">{d.relatorios![0].texto.replace(/\*([^*\n]+)\*/g, "$1")}</div>
+            {d.relatorios!.length > 1 && (
+              <details className="mt-6 text-sm">
+                <summary className="cursor-pointer text-ink-muted">Semanas anteriores</summary>
+                {d.relatorios!.slice(1).map((r) => <div key={r.semana} className="mt-4 max-w-2xl whitespace-pre-wrap break-words text-ink-muted">{r.texto.replace(/\*([^*\n]+)\*/g, "$1")}</div>)}
+              </details>
+            )}
+          </section>
+        )}
 
         {ve("jornada") && j && j.etapas.some((e) => e.itens.length) && (
           <section className="secao">

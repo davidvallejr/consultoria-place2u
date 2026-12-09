@@ -1,7 +1,7 @@
 /** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { entregaveis as E, isIsoDate, permissoes as PM } from "@place2u/domain";
+import { entregaveis as E, isIsoDate, permissoes as PM, relatorio as RS } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
@@ -11,6 +11,7 @@ import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
 import { checklistDoContrato, lerEntregaveisDoContrato, pendenciasDoCliente } from "./entregaveis.service.ts";
+import { gerarRelatorio, grupoDoCliente } from "./relatorio.service.ts";
 
 export const clientesRoutes = new Hono();
 export const contratosRoutes = new Hono();
@@ -128,7 +129,7 @@ contratosRoutes.patch("/:id", async (c) => {
 // ── PR-02: checklist de entregáveis do contrato (feito/combinado)
 async function contratoVisivel(c: Context, id: string, mexer: boolean) {
   const v = c.get("viewer");
-  const [k] = await sql<Row[]>`SELECT id, especialista_id FROM contratos WHERE id = ${id}`;
+  const [k] = await sql<Row[]>`SELECT id, especialista_id, cliente_id FROM contratos WHERE id = ${id}`;
   if (!k) throw notFound("Contrato não encontrado.");
   const dele = v.especialistaId && k.especialista_id === v.especialistaId;
   if (!v.isAdmin && !dele && !(mexer ? PM.gere(v.papel, "contratos") : PM.veTudo(v.papel, "contratos"))) throw new AppError(403, "Este contrato não é da sua carteira.");
@@ -165,4 +166,40 @@ contratosRoutes.delete("/:id/entregas/:enid", async (c) => {
   await contratoVisivel(c, c.req.param("id"), true);
   await sql`DELETE FROM entregas WHERE id = ${c.req.param("enid")} AND entregavel_id IN (SELECT id FROM contrato_entregaveis WHERE contrato_id = ${c.req.param("id")})`;
   return c.json({ ok: true });
+});
+
+// ── PR-05: relatório semanal (rascunho na sexta → o consultor revisa → grupo do cliente ou só portal)
+contratosRoutes.get("/:id/relatorios", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), false);
+  const itens = await sql<Row[]>`SELECT * FROM relatorios_semanais WHERE contrato_id = ${k.id} ORDER BY semana DESC LIMIT 12`;
+  return c.json({ itens, grupo: !!(await grupoDoCliente(k.cliente_id)) });
+});
+contratosRoutes.post("/:id/relatorios/gerar", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  return c.json(await gerarRelatorio(k.id), 201);
+});
+contratosRoutes.patch("/:id/relatorios/:rid", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const b = await body(c, z.object({ texto: z.string().trim().min(20).max(6000) }));
+  const [r] = await sql<Row[]>`UPDATE relatorios_semanais SET texto = ${b.texto}, editado_em = now() WHERE id = ${c.req.param("rid")} AND contrato_id = ${k.id} AND status = 'rascunho' RETURNING *`;
+  if (!r) throw new AppError(409, "Este relatório já foi enviado.");
+  return c.json(r);
+});
+contratosRoutes.post("/:id/relatorios/:rid/enviar", async (c) => {
+  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const b = await body(c, z.object({ canal: z.enum(["grupo", "portal"]) }));
+  const [r] = await sql<Row[]>`SELECT * FROM relatorios_semanais WHERE id = ${c.req.param("rid")} AND contrato_id = ${k.id}`;
+  if (!r) throw notFound("Relatório não encontrado.");
+  if (r.status !== "rascunho") throw new AppError(409, "Este relatório já foi enviado.");
+  if (RS.pendenteDeRevisao(r.texto)) throw new AppError(422, "Complete os trechos marcados \"antes de enviar\" no texto.");
+  if (b.canal === "grupo") {
+    const jid = await grupoDoCliente(k.cliente_id);
+    if (!jid) throw new AppError(422, "O cliente não tem grupo de WhatsApp ligado. Ligue o grupo na Fila de atendimento ou publique só no portal.");
+    const { enviarWhatsApp } = await import("./whatsapp.service.ts");
+    await enviarWhatsApp(jid, r.texto);
+  }
+  const [x] = await sql<Row[]>`UPDATE relatorios_semanais SET status = ${b.canal === "grupo" ? "enviado" : "publicado"}, enviado_em = now(), enviado_por = ${c.get("viewer").nome}, canal = ${b.canal}
+    WHERE id = ${r.id} RETURNING *`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "contrato", entidadeId: k.id, acao: "relatorio_enviado", depois: { semana: r.semana, canal: b.canal } });
+  return c.json(x);
 });

@@ -125,10 +125,11 @@ export async function religarWhatsApp() {
     if (existsSync(join(pastaDe(t), "creds.json"))) void comTenant(t, () => conectarWhatsApp()).catch((e) => console.error(`[whatsapp] religar ${t.slug}:`, (e as Error).message));
 }
 
-/** Envia texto para um número (E.164 sem "+"). Lança se desconectado ou se o número não tem WhatsApp. */
+/** Envia texto para um número (E.164 sem "+") ou para um grupo (jid "…@g.us"). Lança se desconectado ou se o número não tem WhatsApp. */
 export async function enviarWhatsApp(destino: string, texto: string): Promise<string | null> {
   const sessao = sessaoAtual(), sock = sessao?.status === "conectado" ? sessao.sock : null;
   if (!sock) throw new Error("canal desligado (WhatsApp sem sessão: conecte em /whatsapp)");
+  if (destino.endsWith("@g.us")) return (await sock.sendMessage(destino, { text: texto }))?.key?.id ?? null; // grupo do cliente
   const [r] = await sock.onWhatsApp(destino);
   if (!r?.exists) throw new Error(`O número ${destino} não tem WhatsApp.`);
   const msg = await sock.sendMessage(r.jid, { text: texto });

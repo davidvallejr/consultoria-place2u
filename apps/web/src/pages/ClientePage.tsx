@@ -4,6 +4,7 @@
  * precisa ser resolvido (cada um leva à aba certa), os números do mês, a leitura do Merovíngio e as próximas reuniões.
  */
 import { EntregaveisContrato } from "@/components/EntregaveisContrato";
+import { RelatorioSemanal } from "@/components/RelatorioSemanal";
 import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -183,6 +184,7 @@ export default function ClientePage() {
                 <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-surface"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
                 <ContratoAssinatura contratoId={k.id} />
                 <EntregaveisContrato contratoId={k.id} podeEditar={!!me.data?.isAdmin || me.data?.papel === "administrativo"} />
+                {k.status === "ativo" && <RelatorioSemanal contratoId={k.id} />}
               </div>
             ))}
           </Card>

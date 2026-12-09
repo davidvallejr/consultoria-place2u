@@ -17,6 +17,7 @@ import { rodadaIntegracoes } from "../modules/fechamento.service.ts";
 import { rodadaAprovacoes } from "../modules/cobrancas.service.ts";
 import { finalizarAbandonadas } from "../modules/gravacao-partes.service.ts";
 import { rodadaPrestadoresPJ } from "../modules/prestadores-pj.service.ts";
+import { rodadaRelatorios } from "../modules/relatorio.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
@@ -30,6 +31,7 @@ const JOBS: Job[] = [
   { name: "integracoes", everyMs: 60_000, run: () => rodadaIntegracoes() }, // fechamento: fila do CRM (contrato → Autentique) e do Conta Azul, com novas tentativas
   { name: "gravacoes-sala", everyMs: 5 * 60_000, run: () => finalizarAbandonadas() }, // gravação da sala que ficou sem "Parar e salvar" (navegador caiu) → finaliza sozinha
   { name: "prestadores-pj", everyMs: 5 * 60_000, run: () => rodadaPrestadoresPJ() }, // NFS-e em processamento no gateway → autorizada/rejeitada; certificado A1 vencido desliga a emissão automática
+  { name: "relatorio-semanal", everyMs: 30 * 60_000, run: () => rodadaRelatorios() }, // sexta 9h+: rascunho do relatório semanal por contrato ativo (o consultor revisa e envia)
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas
   { name: "limpeza-diaria", everyMs: 6 * 3600_000, run: async () => { await sql`DELETE FROM sessoes WHERE expira_em < now()`; await apagarVencidas(); } }, // + retenção das mensagens dos grupos (LGPD),
 ];
