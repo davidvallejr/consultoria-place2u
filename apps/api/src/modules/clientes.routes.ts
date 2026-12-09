@@ -170,6 +170,43 @@ contratosRoutes.delete("/:id/entregas/:enid", async (c) => {
   return c.json({ ok: true });
 });
 
+// ── PR-10: cofre de acessos do cliente. Segredo cifrado (AES-256-GCM), nunca na listagem; ver a senha fica no histórico.
+async function clienteVisivel(c: Context, id: string) {
+  const v = c.get("viewer");
+  if (v.isAdmin || PM.veTudo(v.papel, "contratos")) return;
+  const [k] = await sql<Row[]>`SELECT 1 FROM contratos WHERE cliente_id = ${id} AND especialista_id = ${v.especialistaId ?? null} LIMIT 1`;
+  if (!k) throw new AppError(403, "Este cliente não é da sua carteira.");
+}
+clientesRoutes.get("/:id/acessos", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  return c.json({ itens: await sql<Row[]>`SELECT id, canal, usuario, obs, segredo IS NOT NULL AS tem_segredo, criado_por, atualizado_em FROM cliente_acessos WHERE cliente_id = ${c.req.param("id")} ORDER BY canal` });
+});
+clientesRoutes.post("/:id/acessos", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  const b = await body(c, z.object({ canal: z.string().trim().min(2).max(60), usuario: z.string().trim().max(200).optional(), segredo: z.string().max(500).optional(), obs: z.string().trim().max(500).optional() }));
+  const { cifrar } = await import("./integracoes.service.ts");
+  const [r] = await sql<Row[]>`INSERT INTO cliente_acessos (cliente_id, canal, usuario, segredo, obs, criado_por)
+    VALUES (${c.req.param("id")}, ${b.canal}, ${b.usuario || null}, ${b.segredo ? await cifrar(b.segredo) : null}, ${b.obs || null}, ${c.get("viewer").nome}) RETURNING id`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "cliente", entidadeId: c.req.param("id"), acao: "acesso_cofre_criar", depois: { canal: b.canal } });
+  return c.json({ id: r!.id }, 201);
+});
+clientesRoutes.post("/:id/acessos/:aid/revelar", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  const [r] = await sql<Row[]>`SELECT canal, segredo FROM cliente_acessos WHERE id = ${c.req.param("aid")} AND cliente_id = ${c.req.param("id")}`;
+  if (!r?.segredo) throw notFound("Sem senha guardada.");
+  const { decifrar } = await import("./integracoes.service.ts");
+  const segredo = await decifrar(r.segredo);
+  if (segredo === null) throw new AppError(500, "Não foi possível abrir este segredo (chave do cofre trocada?).");
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "cliente", entidadeId: c.req.param("id"), acao: "acesso_cofre_ver", depois: { canal: r.canal } });
+  return c.json({ segredo });
+});
+clientesRoutes.delete("/:id/acessos/:aid", async (c) => {
+  await clienteVisivel(c, c.req.param("id"));
+  await sql`DELETE FROM cliente_acessos WHERE id = ${c.req.param("aid")} AND cliente_id = ${c.req.param("id")}`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "cliente", entidadeId: c.req.param("id"), acao: "acesso_cofre_apagar" });
+  return c.json({ ok: true });
+});
+
 // ── PR-01: implantação D0–D7
 contratosRoutes.get("/:id/implantacao", async (c) => {
   const k = await contratoVisivel(c, c.req.param("id"), false);

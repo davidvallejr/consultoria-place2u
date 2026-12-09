@@ -25,6 +25,29 @@ atendimentoRoutes.get("/", async (c) => {
 });
 atendimentoRoutes.get("/sino", async (c) => c.json({ n: await contadorDoSino(c.get("viewer")) }));
 
+/** PR-06/PR-10: responder pelo sistema com o texto do roteiro (ou o de senha), editado pelo consultor. Conta como resposta da equipe. */
+atendimentoRoutes.post("/:id/responder", async (c) => {
+  const v = c.get("viewer"), esp = escopo(v);
+  const b = await body(c, z.object({ texto: z.string().trim().min(5).max(2000) }));
+  const [i] = await sql<Row[]>`SELECT a.*, EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = a.cliente_id AND k.especialista_id = ${esp}) AS da_carteira FROM atendimentos a WHERE a.id = ${c.req.param("id")}`;
+  if (!i) throw new AppError(404, "Item não encontrado.");
+  if (esp && i.dono_id !== esp && !i.da_carteira) throw new AppError(403, "Este cliente não é da sua carteira.");
+  const { enviarWhatsApp } = await import("./whatsapp.service.ts");
+  const { aoRespostaEquipe } = await import("./atendimento.service.ts");
+  if (i.origem === "grupo") {
+    try { await enviarWhatsApp(i.chat, b.texto); } catch (e) { throw new AppError(409, (e as Error).message); }
+  } else {
+    const [cv] = await sql<Row[]>`SELECT * FROM conversas WHERE id = ${i.chat}`;
+    if (!cv) throw new AppError(404, "Conversa não encontrada.");
+    let waId: string | null = null;
+    try { waId = await enviarWhatsApp(cv.telefone, b.texto); } catch (e) { throw new AppError(409, (e as Error).message); }
+    const { registrarMensagem } = await import("./conversas.service.ts");
+    await registrarMensagem(cv.id, { direcao: "saida", conteudo: b.texto, status: "enviada", autor_nome: v.nome, wa_id: waId });
+  }
+  await aoRespostaEquipe(i.chat, v.nome);
+  return c.json({ ok: true });
+});
+
 atendimentoRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"), esp = escopo(v);
   const b = await body(c, z.object({ status: z.enum(["resolvido", "ignorado"]).optional(), tipo: z.enum(A.TIPOS).optional() }));

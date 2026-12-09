@@ -6,6 +6,7 @@
 import { EntregaveisContrato } from "@/components/EntregaveisContrato";
 import { RelatorioSemanal } from "@/components/RelatorioSemanal";
 import { ImplantacaoContrato } from "@/components/ImplantacaoContrato";
+import { CofreAcessos } from "@/components/CofreAcessos";
 import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -272,6 +273,7 @@ export default function ClientePage() {
       {aba === "acesso" && <div className="grid gap-4 lg:grid-cols-2">
           {ve("acesso") && <>
           {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          {me.data?.papel !== "marketing" && <CofreAcessos clienteId={id} />}
           {me.data?.papel !== "marketing" && <FuncionariosCard clienteId={id} funcionarios={q.data.funcionarios ?? []} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
           </>}
           {ve("link") && <>

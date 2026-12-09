@@ -4,7 +4,7 @@
  * grava a 1ª resposta. Palavras-chave classificam na hora; com chave de IA, a IA refina logo depois.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { atendimento as A, mascararDados } from "@place2u/domain";
+import { crise as C, atendimento as A, mascararDados } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { chaveIA } from "./plano.service.ts";
 import { adaptar } from "../plataforma/consultorias.service.ts";
@@ -22,23 +22,40 @@ export async function aoMensagemCliente(m: { origem: "grupo" | "conversa"; chat:
     const junto = `${aberto.texto}\n${texto}`.slice(-1500);
     const c = A.classificar(junto);
     // ponytail: no bloco já aberto só sobe para urgente (a IA lê de novo só itens novos); reler tudo a cada mensagem custa chamada
-    const vira = c.tipo === "urgente" && aberto.tipo !== "urgente";
-    await sql`UPDATE atendimentos SET texto = ${junto}, sinais = ${sql.array([...new Set([...aberto.sinais, ...c.sinais])])},
+    const rot = aberto.roteiro ?? C.escolherRoteiro(junto)?.id ?? null; // PR-06: crise de plataforma vira urgente com roteiro
+    const vira = (c.tipo === "urgente" || !!rot) && aberto.tipo !== "urgente";
+    if (c.sinais.includes("contem_senha") && !aberto.sinais.includes("contem_senha")) void avisarSenha(aberto.id, m.cliente_id);
+    await sql`UPDATE atendimentos SET texto = ${junto}, roteiro = ${rot}, sinais = ${sql.array([...new Set([...aberto.sinais, ...c.sinais])])},
       ${vira ? sql`tipo = 'urgente', prazo_em = ${prazoDe("urgente", new Date(aberto.recebida_em))},` : sql``} sentimento = ${c.sentimento === "neutro" ? aberto.sentimento : c.sentimento}
       WHERE id = ${aberto.id}`;
     return aberto.id as string;
   }
   let c = A.classificar(m.texto);
+  const rot = C.escolherRoteiro(m.texto)?.id ?? null;
+  if (rot) c = { ...c, tipo: "urgente" }; // PR-06: suspensão, Full, NF, marca… sempre urgente, com o roteiro na fila
   if (MIDIA.test(m.texto) && !A.entraNaFila(c.tipo)) c = { ...c, tipo: "duvida", resumo: `${m.texto.slice(1).split(")")[0]} do cliente: abrir no WhatsApp` };
   if (!A.entraNaFila(c.tipo)) return null; // "ok", "obrigado", resposta automática do cliente
   // dono = consultor do contrato do cliente (o ativo; sem ativo, o mais recente)
   const [cli] = await sql<Row[]>`SELECT especialista_id FROM contratos WHERE cliente_id = ${m.cliente_id} ORDER BY (status = 'ativo') DESC, inicio DESC LIMIT 1`;
   const agora = new Date();
-  const [novo] = await sql<Row[]>`INSERT INTO atendimentos (chat, origem, cliente_id, dono_id, tipo, tema, sentimento, sinais, resumo, texto, recebida_em, prazo_em)
-    VALUES (${m.chat}, ${m.origem}, ${m.cliente_id}, ${cli?.especialista_id ?? null}, ${c.tipo}, ${c.tema}, ${c.sentimento}, ${sql.array(c.sinais)}, ${A.mascararSenha(mascararDados(c.resumo))}, ${texto}, ${agora}, ${prazoDe(c.tipo, agora)})
+  const [novo] = await sql<Row[]>`INSERT INTO atendimentos (chat, origem, cliente_id, dono_id, tipo, tema, sentimento, sinais, resumo, texto, recebida_em, prazo_em, roteiro)
+    VALUES (${m.chat}, ${m.origem}, ${m.cliente_id}, ${cli?.especialista_id ?? null}, ${c.tipo}, ${c.tema}, ${c.sentimento}, ${sql.array(c.sinais)}, ${A.mascararSenha(mascararDados(c.resumo))}, ${texto}, ${agora}, ${prazoDe(c.tipo, agora)}, ${rot})
     RETURNING id`;
+  if (c.sinais.includes("contem_senha")) void avisarSenha(novo!.id, m.cliente_id);
   void refinarComIA(novo!.id).catch((e) => console.error("[atendimento ia]", (e as Error).message));
   return novo!.id as string;
+}
+
+/** PR-10: senha na conversa → aviso em privado para quem conduz (uma vez por item; a senha nunca vai no aviso). */
+async function avisarSenha(atendimentoId: string, clienteId: string) {
+  try {
+    const [k] = await sql<Row[]>`SELECT e.nome, e.telefone, coalesce(cl.empresa, cl.nome) AS empresa FROM contratos k JOIN especialistas e ON e.id = k.especialista_id JOIN clientes cl ON cl.id = k.cliente_id
+      WHERE k.cliente_id = ${clienteId} ORDER BY (k.status = 'ativo') DESC, k.inicio DESC LIMIT 1`;
+    if (!k) return;
+    const { emitirRotina } = await import("./automacao.service.ts");
+    const { telefoneWhats } = await import("./avisos.service.ts");
+    await emitirRotina("acesso.senha_no_grupo", `senha:${atendimentoId}`, { consultor: k.nome.split(" ")[0], empresa: k.empresa }, { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.nome }] });
+  } catch (e) { console.error("[atendimento senha]", (e as Error).message); }
 }
 
 /** Alguém da equipe falou na conversa: fecha o que estava aberto e grava a 1ª resposta. */
@@ -56,7 +73,7 @@ export async function clienteDoGrupo(jid: string): Promise<string | null> {
 async function refinarComIA(id: string) {
   const chave = await chaveIA();
   if (!chave) return;
-  const [i] = await sql<Row[]>`SELECT texto, recebida_em FROM atendimentos WHERE id = ${id}`;
+  const [i] = await sql<Row[]>`SELECT texto, recebida_em, roteiro FROM atendimentos WHERE id = ${id}`;
   if (!i) return;
   const r = await new Anthropic({ apiKey: chave.chave }).messages.create({
     model: MODELO, max_tokens: 400,
@@ -70,7 +87,7 @@ Responda só com JSON: {"tipo": "...", "tema": "...", "sentimento": "...", "sina
   const j = t.match(/\{[\s\S]*\}/);
   if (!j) return;
   const o = JSON.parse(j[0]) as Row;
-  const tipo = (A.TIPOS as readonly string[]).includes(o.tipo) ? (o.tipo as A.Tipo) : null;
+  const tipo = i.roteiro ? "urgente" : (A.TIPOS as readonly string[]).includes(o.tipo) ? (o.tipo as A.Tipo) : null; // roteiro de crise não desce de urgente
   if (!tipo) return;
   const sentimento = (A.SENTIMENTOS as readonly string[]).includes(o.sentimento) ? o.sentimento : "neutro";
   const sinais = (Array.isArray(o.sinais) ? o.sinais : []).filter((s: string) => (A.SINAIS as readonly string[]).includes(s));
