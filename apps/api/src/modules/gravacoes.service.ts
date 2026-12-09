@@ -74,6 +74,12 @@ export async function subirGravacao(eventoId: string, arquivo: File | null, tran
     await writeFile(caminho, Buffer.from(await arquivo.arrayBuffer()));
     arquivo_url = `/files/gravacoes/${eventoId}${ext}`;
   }
+  return registrarGravacao(ev, caminho, arquivo_url, arquivo?.type || "application/octet-stream", transcricaoColada);
+}
+
+/** Arquivo já salvo em uploads/gravacoes (upload inteiro ou montado das partes da sala) → linha, Drive, transcrição e plano. */
+export async function registrarGravacao(ev: Row, caminho: string | null, arquivo_url: string | null, mime: string, transcricaoColada: string | null) {
+  const eventoId = ev.id as string;
   const pronta = !!transcricaoColada;
   const whisper = !pronta && (await transcricaoDisponivel());
   const status = pronta ? "pronta" : whisper ? "transcrevendo" : "falhou";
@@ -82,7 +88,7 @@ export async function subirGravacao(eventoId: string, arquivo: File | null, tran
     VALUES (${eventoId}, 'upload', ${arquivo_url}, ${transcricaoColada}, ${pronta ? sql`now()` : null}, ${status}, ${erro})
     ON CONFLICT (evento_id) DO UPDATE SET fonte = 'upload', arquivo_url = coalesce(EXCLUDED.arquivo_url, gravacoes.arquivo_url), transcricao = coalesce(EXCLUDED.transcricao, gravacoes.transcricao),
       transcricao_em = coalesce(EXCLUDED.transcricao_em, gravacoes.transcricao_em), status = EXCLUDED.status, erro = EXCLUDED.erro`;
-  if (caminho) void enviarParaDrive(eventoId, { caminho, mime: arquivo!.type || "application/octet-stream" }); // em segundo plano; a linha já existe
+  if (caminho) void enviarParaDrive(eventoId, { caminho, mime }); // em segundo plano; a linha já existe
   if (pronta && ev.tipo === "fechamento") return { status }; // venda: sem plano de ação; a transcrição fica como prova
   if (pronta) { void gerarPlano(eventoId).catch((e) => console.error("[plano]", eventoId, (e as Error).message)); return { status }; }
   if (whisper && caminho) {

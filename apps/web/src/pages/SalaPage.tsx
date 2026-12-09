@@ -5,20 +5,19 @@
  * mixado no navegador) que, ao encerrar, vira a gravação do evento → transcrição → plano de ação.
  *  ponytail: gravação de VÍDEO composto fica para o Egress do LiveKit (precisa de armazenamento S3); o áudio já resolve transcrição e análise.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { LiveKitRoom, VideoConference, useLocalParticipant, useTracks } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import "@livekit/components-styles";
-import { Circle, Square } from "lucide-react";
 import { api } from "@/lib/api";
 import { hora } from "@/lib/agenda";
 import { fullDate, cap } from "@/lib/format";
 import { Button, Field, Input, Spinner } from "@/components/ui";
 import { Copiloto } from "@/pages/CopilotoPage";
-import { SalaP2P } from "@/components/SalaP2P";
+import { SalaP2P, GravadorAudio as GravadorSeguro } from "@/components/SalaP2P";
 import { VenderPlacePay } from "@/components/placepay/VenderPlacePay";
 
 interface Info { ativa: boolean; modo: "livekit" | "p2p"; ice: RTCIceServer[]; url: string | null; evento: { id: string; titulo: string; tipo: string; inicio: string; fim: string; especialista: string; cliente: string | null }; eu: { nome: string; equipe: boolean; podeCopiloto: boolean } | null }
@@ -95,37 +94,10 @@ function Tela({ children }: { children: React.ReactNode }) {
   return <div className="flex min-h-dvh items-center justify-center bg-canvas px-6"><div className="card w-full max-w-md p-8">{children}</div></div>;
 }
 
-/** Grava o áudio de todos (microfones remotos + o meu) num único arquivo e, ao parar, sobe como gravação do evento. */
+/** Modo LiveKit: mesmas faixas de microfone, mesmo gravador à prova de queda do PlaceMeet (trechos de 5 s → servidor). */
 function GravadorAudio({ eventoId }: { eventoId: string }) {
   const tracks = useTracks([Track.Source.Microphone], { onlySubscribed: true });
   const { microphoneTrack } = useLocalParticipant();
-  const [gravando, setGravando] = useState(false);
-  const rec = useRef<{ mr: MediaRecorder; ctx: AudioContext; dest: MediaStreamAudioDestinationNode; ligados: Set<string>; partes: Blob[] } | null>(null);
-  const subir = useMutation({
-    mutationFn: (blob: Blob) => { const fd = new FormData(); fd.append("arquivo", new File([blob], `reuniao-${eventoId}.webm`, { type: "audio/webm" })); return api.post<{ status: string; erro?: string | null }>(`/api/eventos/${eventoId}/gravacao`, fd); },
-    onSuccess: (r) => toast[r.erro ? "warning" : "success"](r.erro ?? "Gravação salva. Transcrevendo…"), onError: (e) => toast.error((e as Error).message),
-  });
-  // liga cada faixa de microfone (remota ou local) no mixer enquanto grava
-  useEffect(() => {
-    const r = rec.current; if (!r) return;
-    const faixas = [...tracks.map((t) => t.publication?.track?.mediaStreamTrack).filter(Boolean), microphoneTrack?.track?.mediaStreamTrack].filter(Boolean) as MediaStreamTrack[];
-    for (const mst of faixas) { if (r.ligados.has(mst.id)) continue; r.ligados.add(mst.id); r.ctx.createMediaStreamSource(new MediaStream([mst])).connect(r.dest); }
-  }, [tracks, microphoneTrack, gravando]);
-  function iniciar() {
-    const ctx = new AudioContext(), dest = ctx.createMediaStreamDestination();
-    const mr = new MediaRecorder(dest.stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm" });
-    const partes: Blob[] = [];
-    mr.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
-    mr.onstop = () => { const blob = new Blob(partes, { type: "audio/webm" }); if (blob.size > 10_000) subir.mutate(blob); else toast.error("Gravação vazia."); ctx.close(); };
-    rec.current = { mr, ctx, dest, ligados: new Set(), partes };
-    mr.start(5_000); setGravando(true);
-    toast.message("Gravando o áudio da reunião. Avise os participantes.");
-  }
-  function parar() { rec.current?.mr.stop(); rec.current = null; setGravando(false); }
-  return (
-    <div className="pointer-events-auto absolute left-3 top-3 z-20">
-      {!gravando ? <Button size="sm" variant="danger" className="h-8" onClick={iniciar}><Circle className="h-3 w-3 fill-current" />Gravar</Button>
-        : <Button size="sm" variant="dark" className="h-8 animate-pulse" loading={subir.isPending} onClick={parar}><Square className="h-3 w-3 fill-current" />Parar e salvar</Button>}
-    </div>
-  );
+  const faixas = [...tracks.map((t) => t.publication?.track?.mediaStreamTrack), microphoneTrack?.track?.mediaStreamTrack].filter(Boolean) as MediaStreamTrack[];
+  return <div className="pointer-events-auto absolute left-3 top-3 z-20"><GravadorSeguro eventoId={eventoId} faixas={faixas} /></div>;
 }

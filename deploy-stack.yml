@@ -1,0 +1,56 @@
+services:
+  app:
+    image: place-prime-sistema:latest
+    container_name: place-prime-sistema-app
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://place2u:${PG_PASSWORD}@db:5432/place2u_agenda
+      PUBLIC_URL: ${PUBLIC_URL}
+      GOOGLE_SA_JSON: ${GOOGLE_SA_JSON}
+      GOOGLE_AGENDA_HUB: ${GOOGLE_AGENDA_HUB}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET}
+      GOOGLE_DRIVE_RAIZ: ${GOOGLE_DRIVE_RAIZ}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      IA_VIVO_TETO_USD_DIA: ${IA_VIVO_TETO_USD_DIA:-3}
+      TURN_URL: ${TURN_URL}
+      TURN_USER: ${TURN_USER}
+      TURN_PASS: ${TURN_PASS}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL}
+      LIVEKIT_URL: ${LIVEKIT_URL}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      RAD_WEBHOOK_URL: ${RAD_WEBHOOK_URL}
+    volumes:
+      - consultoria-data:/app/data
+    ports:
+      - "3110:3110"
+    depends_on:
+      - db
+    networks:
+      interna:
+      nginx-proxy-manager_default:
+        aliases: [consultoria-place2u-app]
+  db:
+    image: postgres:16-alpine
+    container_name: place-prime-sistema-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: place2u
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: place2u_agenda
+    volumes:
+      - consultoria-pg:/var/lib/postgresql/data
+    networks: [interna]
+volumes:
+  consultoria-data:
+    external: true
+    name: consultoria-place2u_consultoria-data
+  consultoria-pg:
+    external: true
+    name: consultoria-place2u_consultoria-pg
+networks:
+  interna:
+  nginx-proxy-manager_default:
+    external: true

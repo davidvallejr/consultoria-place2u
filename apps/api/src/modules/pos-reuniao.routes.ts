@@ -1,4 +1,5 @@
 /** Depois da reunião: gravação, plano e tarefas (GET /eventos/:id/pos, POST /eventos/:id/gravacao, POST /eventos/:id/plano, PATCH /planos/:id, POST /planos/:id/aprovar, /tarefas). */
+import { receberParte, finalizarGravacao } from "./gravacao-partes.service.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDaysIso, crm as CRM, isIsoDate, reuniao as reuniaoD, todaySP } from "@place2u/domain";
@@ -73,6 +74,22 @@ posReuniaoRoutes.post("/:id/gravacao", async (c) => {
   if (f && f.size > 2 * 1024 * 1024 * 1024) throw new AppError(422, "Arquivo acima de 2 GB.");
   const r = await subirGravacao(ev.id, f, texto || null);
   await audit(sql, { userId: v.userId, entidade: "gravacao", entidadeId: ev.id, acao: "subir", depois: { arquivo: f?.name ?? null, colada: !!texto } });
+  return c.json(r, 201);
+});
+
+/** Gravação da sala em pedaços de 5 s (à prova de queda): ?sessao=&n= no form. Ver gravacao-partes.service.ts. */
+posReuniaoRoutes.post("/:id/gravacao/parte", async (c) => {
+  const ev = await eventoDe(c.get("viewer"), c.req.param("id"));
+  const form = await c.req.formData().catch(() => { throw new AppError(400, "Envie como multipart/form-data."); });
+  const f = form.get("arquivo");
+  if (!(f instanceof File)) throw new AppError(422, "Falta o pedaço da gravação.");
+  return c.json(await receberParte(ev.id, String(form.get("sessao") ?? ""), Number(form.get("n")), Buffer.from(await f.arrayBuffer())));
+});
+posReuniaoRoutes.post("/:id/gravacao/finalizar", async (c) => {
+  const v = c.get("viewer");
+  const ev = await eventoDe(v, c.req.param("id"));
+  const r = await finalizarGravacao(ev.id);
+  await audit(sql, { userId: v.userId, entidade: "gravacao", entidadeId: ev.id, acao: "finalizar_sala", depois: { minutos: r.minutos, sessoes: r.sessoes } });
   return c.json(r, 201);
 });
 

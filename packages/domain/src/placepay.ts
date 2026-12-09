@@ -16,10 +16,11 @@
 import { addDaysIso } from "./dates.ts";
 
 /** Forma do pedido. Em cada cobrança o cliente escolhe Pix ou cartão (se o vendedor liberou o cartão); no híbrido o vendedor fixa a divisão. */
-export type Forma = "avista" | "hibrido" | "playparcela" | "recorrente";
-export const FORMAS: Forma[] = ["avista", "hibrido", "playparcela", "recorrente"];
+export type Forma = "avista" | "hibrido" | "playparcela" | "recorrente" | "semanal" | "personalizado";
+export const FORMAS: Forma[] = ["avista", "hibrido", "playparcela", "semanal", "personalizado", "recorrente"];
 export const FORMA_ROTULO: Record<Forma, string> = {
   avista: "À vista (Pix ou cartão)", hibrido: "Pix + cartão", playparcela: "PlayParcela (no Pix até a data)", recorrente: "Mensal no Pix",
+  semanal: "Entrada + parcelas semanais", personalizado: "Condição personalizada",
 };
 
 export interface Parcela { n: number; vencimento: string; centavos: number; tipo: "entrada" | "parcela" | "unica"; forma: "pix" | "cartao" }
@@ -45,6 +46,29 @@ export function dividir(cent: number, n: number): number[] {
 }
 
 export const reais = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/* ═══════════════ Semanal: entrada em reais + parcelas toda semana até a data-limite ═══════════════ */
+
+/**
+ * O formato da call de fechamento: "R$ 300 de entrada e o resto toda semana até antes do último encontro".
+ * Entrada hoje (valor fixo em reais); o saldo em k parcelas iguais, a cada 7 dias a partir de hoje, a última no máximo na data-limite.
+ * k = quantas semanas cabem até a data-limite, limitado para cada parcela não ficar abaixo do mínimo e a no máximo `maxParcelas`.
+ */
+export function planoSemanal(o: { totalCent: number; entradaCent: number; hoje: string; dataLimite: string; parcelaMinimaCent?: number; maxParcelas?: number }): Parcela[] | { erro: string } {
+  const total = Math.round(o.totalCent), entrada = Math.round(o.entradaCent);
+  if (entrada <= 0) return { erro: "Informe o valor da entrada." };
+  if (entrada >= total) return { erro: "A entrada precisa ser menor que o total (para pagar tudo hoje, use À vista)." };
+  const semanas = Math.floor(diasEntre(o.hoje, o.dataLimite) / 7);
+  if (semanas < 1) return { erro: "A data-limite precisa ser pelo menos 7 dias depois de hoje." };
+  const saldo = total - entrada;
+  const minimo = Math.max(1, Math.round(o.parcelaMinimaCent ?? 10000));
+  const k = Math.max(1, Math.min(semanas, Math.max(1, Math.floor(o.maxParcelas ?? 24)), Math.floor(saldo / minimo) || 1));
+  const valores = dividir(saldo, k);
+  return [
+    { n: 1, vencimento: o.hoje, centavos: entrada, tipo: "entrada", forma: "pix" },
+    ...valores.map((v, i): Parcela => ({ n: i + 2, vencimento: addDaysIso(o.hoje, 7 * (i + 1)), centavos: v, tipo: "parcela", forma: "pix" })),
+  ];
+}
 
 /* ═══════════════ PlayParcela (ex-Carnê Maré): elástico até a data-limite ═══════════════ */
 

@@ -10,15 +10,20 @@ import { Check, ChevronDown, Copy, CreditCard, Lock, QrCode, X } from "lucide-re
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Losangos } from "./Losangos";
+import { BlocoContrato, FormDadosContrato, type VisaoFechamento } from "./DadosContrato";
 
 export interface VisaoPP {
   codigo: string; produto: string; descricao: string | null; nome: string; total_centavos: number; forma: string; forma_rotulo: string; status: string;
   tema: { primaria: string; tinta: string; secundaria: string; fundo: string; gradiente: string; canais: string[]; nome: string };
   categoria: string; imagens: { url: string; titulo: string | null }[]; confirmacao: "manual" | "mercadopago";
   cs: { link: string | null; nome: string | null } | null;
+  fechamento: VisaoFechamento;
+  aguardando_gestor?: boolean;
+  escolher?: { id: string; rotulo: string; recomendada: boolean; entrada_centavos: number; parcelas: { vencimento: string; centavos: number; tipo: string; meio_fixo: string | null; descricao: string | null }[] }[] | null;
   cobrancas: { codigo: string; n: number; tipo: string; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; meio_fixo: string | null }[];
   atual: null | {
     codigo: string; n: number; de: number; centavos: number; vencimento: string; status: string; meio_fixo: "pix" | "cartao" | null;
+    original_centavos?: number; encargos?: { dias: number; multa: number; juros: number } | null; descricao?: string | null;
     pix: null | { automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null } | { erro: string };
     cartao: null | { public_key: string; sem_juros_ate: number; opcoes: { n: number; parcelaCent: number; totalCent: number; jurosCent: number; semJuros: boolean }[] };
   };
@@ -29,7 +34,7 @@ const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.sl
 
 export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: string; naCall?: boolean; onFechar?: () => void }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["pp", token], queryFn: () => api.get<VisaoPP>(`/api/public/placepay/p/${token}`), refetchInterval: (x) => (x.state.data?.status === "pago" ? false : 4000) });
+  const q = useQuery({ queryKey: ["pp", token], queryFn: () => api.get<VisaoPP>(`/api/public/placepay/p/${token}`), refetchInterval: (x) => (x.state.data?.status === "pago" && !["preparando", "aguardando_assinatura"].includes(x.state.data?.fechamento?.etapa ?? "") ? false : 4000) });
   const d = q.data;
   const [meio, setMeio] = useState<"pix" | "cartao">("pix");
   useEffect(() => { if (d?.atual?.meio_fixo === "cartao" || (d?.atual && !d.atual.pix && d.atual.cartao)) setMeio("cartao"); else if (d?.atual?.meio_fixo === "pix") setMeio("pix"); }, [d?.atual?.codigo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,12 +64,18 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
       </div>
 
       <div className={cn("space-y-5 px-6 py-6 text-white", naCall ? "bg-[#0E0E16]/65" : "bg-[#0E0E16]")}>
-        {pago ? <Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} /> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
+        {d.aguardando_gestor ? <div className="space-y-2 py-6 text-center"><span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-white/25" style={{ borderTopColor: t.primaria }} /><p className="font-semibold">Seu consultor está finalizando a proposta</p><p className="text-sm text-white/60">Em instantes o pagamento libera aqui mesmo.</p></div>
+          : d.escolher ? <EscolherModalidade token={token} opcoes={d.escolher} cor={t.primaria} onEscolheu={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />
+          : d.fechamento?.etapa === "aguardando_dados" ? <FormDadosContrato token={token} cor={t.primaria} onSalvo={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />
+          : pago ? <><Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} />{d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}</> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
           <>
+            {d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}
             {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
             {d.cs?.link && <BotaoCS link={d.cs.link} nome={d.cs.nome} cor={t.primaria} compacto />}
             {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}
             <p className="-mt-2 text-center text-3xl font-bold">{brl(a.centavos)}</p>
+            {a.descricao && <p className="-mt-3 text-center text-xs text-white/55">{a.descricao}</p>}
+            {a.encargos && a.original_centavos != null && <p className="-mt-3 text-center text-xs text-amber-200/90">{brl(a.original_centavos)} + multa {brl(a.encargos.multa)} + juros {brl(a.encargos.juros)} ({a.encargos.dias} dias de atraso)</p>}
 
             {a.pix && a.cartao && !a.meio_fixo && (
               <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/5 p-1 ring-1 ring-white/10">
@@ -87,6 +98,40 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
         <p className="flex items-center justify-center gap-1.5 text-[11px] text-white/40"><Lock className="h-3 w-3" />Pagamento seguro · Place2u · pedido {d.codigo}</p>
       </div>
     </Moldura>
+  );
+}
+
+/** As condições que o consultor montou na call: o cliente escolhe uma e as cobranças nascem dela. */
+function EscolherModalidade({ token, opcoes, cor, onEscolheu }: { token: string; opcoes: NonNullable<VisaoPP["escolher"]>; cor: string; onEscolheu: () => void }) {
+  const [sel, setSel] = useState((opcoes.find((o) => o.recomendada) ?? opcoes[0]).id);
+  const [aberta, setAberta] = useState<string | null>(null);
+  const m = useMutation({ mutationFn: () => api.post(`/api/public/placepay/p/${token}/escolher`, { opcao: sel }), onSuccess: onEscolheu });
+  const curto = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  return (
+    <div className="space-y-3">
+      <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Escolha a condição</p>
+      {opcoes.map((o) => {
+        const resto = o.parcelas.filter((p) => p.tipo !== "entrada");
+        const iguais = new Set(resto.map((p) => p.centavos));
+        return (
+          <button key={o.id} type="button" onClick={() => setSel(o.id)} className={cn("block w-full rounded-2xl p-4 text-left ring-1 transition", sel === o.id ? "bg-white/10 ring-2" : "bg-white/[.04] ring-white/10 hover:bg-white/[.07]")} style={sel === o.id ? { boxShadow: `0 0 0 2px ${cor}` } : undefined}>
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-semibold">{o.rotulo}</p>
+              {o.recomendada && <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#111]" style={{ background: cor }}>Recomendada</span>}
+            </div>
+            <p className="mt-1 text-2xl font-black">{brl(o.entrada_centavos)} <span className="text-sm font-normal text-white/60">de entrada</span></p>
+            <ul className="mt-1 space-y-0.5 text-sm text-white/75">
+              {o.parcelas.filter((p) => p.tipo === "entrada").map((p, i) => <li key={i}>• {brl(p.centavos)} {p.meio_fixo === "cartao" ? "no cartão (pode parcelar)" : p.meio_fixo === "pix" ? "via Pix" : "no Pix ou cartão"}</li>)}
+              {resto.length > 0 && <li>• depois {iguais.size <= 2 ? `${resto.length}× de ${brl(Math.min(...resto.map((p) => p.centavos)))}` : `${resto.length} pagamentos`} até {curto(resto[resto.length - 1].vencimento)}</li>}
+            </ul>
+            <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setAberta(aberta === o.id ? null : o.id); }} className="mt-2 inline-block text-xs underline text-white/55">{aberta === o.id ? "esconder datas" : "ver todas as datas"}</span>
+            {aberta === o.id && <ul className="mt-2 grid grid-cols-2 gap-x-4 text-xs text-white/70">{o.parcelas.map((p, i) => <li key={i} className="flex justify-between"><span>{curto(p.vencimento)}</span><b>{brl(p.centavos)}</b></li>)}</ul>}
+          </button>
+        );
+      })}
+      {m.error && <p className="rounded-xl bg-red-500/15 p-3 text-sm text-red-200">{(m.error as Error).message}</p>}
+      <button type="button" disabled={m.isPending} onClick={() => m.mutate()} className="w-full rounded-2xl py-3.5 text-sm font-bold text-[#111] transition hover:brightness-105 disabled:opacity-60" style={{ background: cor }}>{m.isPending ? "Confirmando…" : "Quero esta condição"}</button>
+    </div>
   );
 }
 

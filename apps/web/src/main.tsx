@@ -16,6 +16,7 @@ const qc = new QueryClient({
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
 const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
+const CobrarPage = lazy(() => import("@/pages/CobrarPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
 const DuvidasPage = lazy(() => import("@/pages/DuvidasPage"));
@@ -43,6 +44,7 @@ const ClientePublicoPage = lazy(() => import("@/pages/ClientePublicoPage"));
 const DinamicaPage = lazy(() => import("@/pages/DinamicaPage"));
 const WhatsAppPage = lazy(() => import("@/pages/WhatsAppPage"));
 const IaPage = lazy(() => import("@/pages/IaPage"));
+const IntegracoesPage = lazy(() => import("@/pages/IntegracoesPage"));
 const CopilotoPage = lazy(() => import("@/pages/CopilotoPage"));
 const SalaPage = lazy(() => import("@/pages/SalaPage"));
 const EscalarPage = lazy(() => import("@/pages/EscalarPage"));
@@ -72,6 +74,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="meu/curso/:id" element={<ClienteCursoPage />} />
             <Route path="sala/:codigo" element={<SalaPage />} />
             <Route path="pp/:token" element={<PlacePayCheckoutPage />} />
+            <Route path="cobrar" element={<CobrarPage />} />
             <Route path="assinar/:token" element={<AssinarContratoPage />} />
             <Route path="verificar/:codigo" element={<VerificarDocumentoPage />} />
             <Route path="certificado/:codigo" element={<CertificadoPage />} />
@@ -91,6 +94,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="dinamica" element={<DinamicaPage />} />
               <Route path="whatsapp" element={<WhatsAppPage />} />
               <Route path="ia" element={<IaPage />} />
+              <Route path="integracoes" element={<IntegracoesPage />} />
               <Route path="placepay" element={<PlacePayPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />

@@ -3,19 +3,24 @@
  *  Painel (/api/placepay): config (gestor), simular/criar pedido (vendedor), mostrar na sala, reenviar WhatsApp, "Recebi", banco de imagens.
  *  Público (/api/public/placepay): o checkout pelo token, "já paguei", pagar no cartão e o webhook do Mercado Pago.
  */
+import { randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
-import { placepay as PP, todaySP } from "@place2u/domain";
+import { cobranca as C, placepay as PP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
-import { requireAdmin, type Viewer } from "../lib/auth.ts";
+import { hashPassword, requireAdmin, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 import {
   cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, pixMPPronto, planoDe,
-  salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, type NovoPedido,
+  salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, planoDosBlocos, type NovoPedido,
 } from "./placepay.service.ts";
+import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
+import { contratoAssinado, contratoGerado, liberarAssinatura, pedirAjuste } from "./contrato-fluxo.service.ts";
+import { hashChave } from "./integracao.routes.ts";
+import { cancelarCobranca, clientesComCobranca, pagamentosDoCliente, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
 
 type Row = Record<string, any>;
 export const placepayRoutes = new Hono();
@@ -72,23 +77,70 @@ placepayRoutes.put("/config/cs", admin, async (c) => {
 placepayRoutes.put("/config/geral", admin, async (c) => {
   const b = await body(c, z.object({
     confirmacao_padrao: z.enum(["manual", "mercadopago"]),
-    produtos: z.array(z.object({ id: z.string().trim().min(1).max(40), nome: z.string().trim().min(1).max(60), preco_centavos: z.number().int().positive().nullable() })).min(1).max(20),
+    produtos: z.array(z.object({ id: z.string().trim().min(1).max(40), nome: z.string().trim().min(1).max(60), preco_centavos: z.number().int().positive().nullable(),
+      preco_minimo_centavos: z.number().int().positive().nullable().optional(), entrada_minima_centavos: z.number().int().positive().nullable().optional(),
+      encontros: z.number().int().min(1).max(60).nullable().optional(), consultor_pct: z.number().min(0).max(100).nullable().optional() })).min(1).max(30),
   }));
   await salvarConfigPP(b);
+  return c.json({ ok: true });
+});
+/** Jurídico: quem valida o contrato no WhatsApp antes de liberar a assinatura. */
+placepayRoutes.put("/config/juridico", admin, async (c) => {
+  const b = await body(c, z.object({ ativo: z.boolean(), nome: z.string().trim().min(2).max(40), whatsapp: z.string().trim().max(30).nullable() }));
+  if (b.ativo && (b.whatsapp ?? "").replace(/\D/g, "").length < 10) throw new AppError(422, "WhatsApp do jurídico com DDD.");
+  await salvarConfigPP({ juridico: b });
+  return c.json({ ok: true });
+});
+/** Gera (ou troca) a chave da API do CRM. Mostra uma vez só; aqui fica só o hash. */
+placepayRoutes.post("/config/integracao", admin, async (c) => {
+  const chave = `pp_${randomBytes(24).toString("base64url")}`;
+  await salvarConfigPP({ integracao: { chave_hash: hashChave(chave), final: chave.slice(-4), criada_em: new Date().toISOString() } });
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.integracao", acao: "gerar_chave", depois: { final: chave.slice(-4) } });
+  return c.json({ chave });
+});
+placepayRoutes.delete("/config/integracao", admin, async (c) => { await salvarConfigPP({ integracao: null }); return c.json({ ok: true }); });
+
+/** Tarifas (multa/juros de atraso, taxas dos meios, % do consultor), régua (dias) e aprovação (aprovadores no WhatsApp). */
+placepayRoutes.put("/config/tarifas", admin, async (c) => {
+  const b = await body(c, z.object({
+    tarifas: z.object({ cobrar_atraso: z.boolean(), multa_pct: z.number().min(0).max(2), juros_mes_pct: z.number().min(0).max(1), taxa_pix_chave_pct: z.number().min(0).max(20), taxa_pix_mp_pct: z.number().min(0).max(20), taxa_cartao_pct: z.number().min(0).max(20), taxa_cartao_parcelado_pct: z.number().min(0).max(20), consultor_pct: z.number().min(0).max(100) }),
+    regua: z.object({ antes: z.array(z.number().int().min(1).max(60)).max(8), depois: z.array(z.number().int().min(1).max(60)).max(8) }),
+  }));
+  await salvarConfigPP(b);
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.tarifas", acao: "editar", depois: b });
+  return c.json({ ok: true });
+});
+placepayRoutes.put("/config/aprovacao", admin, async (c) => {
+  const b = await body(c, z.object({ ativa: z.boolean(), sem_minimo_pede: z.boolean(), espera_min: z.number().int().min(1).max(30),
+    aprovadores: z.array(z.object({ nome: z.string().trim().min(2).max(40), whatsapp: z.string().trim().max(30).refine((x) => x.replace(/\D/g, "").length >= 10, "WhatsApp com DDD.") })).max(5) }));
+  await salvarConfigPP({ aprovacao: b });
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "placepay.aprovacao", acao: "editar", depois: { ativa: b.ativa, aprovadores: b.aprovadores.map((a) => a.nome) } });
   return c.json({ ok: true });
 });
 
 /* ───────── vender ───────── */
 
-const pedidoSchema = z.object({
+const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const meioBloco = z.enum(["pix", "cartao", "livre"]).optional();
+const blocoSchema = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("avulsa"), centavos: z.number().int().min(100).max(100_000_000), vencimento: dia, meio: meioBloco, descricao: z.string().trim().max(80).nullable().optional() }),
+  z.object({ tipo: z.literal("serie"), n: z.number().int().min(1).max(60), inicio: dia, a_cada: z.enum(["semana", "quinzena", "mes"]), total_centavos: z.number().int().min(100).nullable().optional(),
+    centavos_cada: z.number().int().min(100).nullable().optional(), meio: meioBloco, descricao: z.string().trim().max(80).nullable().optional(), pular_ocupadas: z.boolean().optional() }),
+]);
+export const pedidoSchema = z.object({
   produto: z.string().trim().min(1).max(80), descricao: z.string().trim().max(300).nullable().optional(),
-  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente"]),
+  total_centavos: z.number().int().min(100).max(100_000_000), forma: z.enum(["avista", "hibrido", "playparcela", "recorrente", "semanal", "personalizado"]),
   confirmacao: z.enum(["manual", "mercadopago"]).optional(), aceita_cartao: z.boolean().optional(), cartao_sem_juros_ate: z.number().int().min(1).max(12).optional(),
   pix_centavos: z.number().int().nullable().optional(), data_limite: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   meses: z.number().int().min(2).max(36).nullable().optional(), primeiro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   nome: z.string().trim().min(2, "Nome do cliente.").max(120), telefone: z.string().trim().max(30).nullable().optional(), email: z.string().trim().email("E-mail inválido.").nullable().optional().or(z.literal("").transform(() => null)),
   documento: z.string().trim().max(20).nullable().optional(), canais: z.array(z.string().max(5)).max(4).optional(), categoria: z.string().max(30).nullable().optional(),
   cliente_id: z.string().uuid().nullable().optional(), evento_id: z.string().uuid().nullable().optional(),
+  entrada_centavos: z.number().int().min(100).max(100_000_000).nullable().optional(), ultimo_encontro: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  exigir_dados: z.boolean().optional(),
+  blocos: z.array(blocoSchema).max(20).nullable().optional(),
+  opcoes: z.array(z.object({ id: z.string().max(20), rotulo: z.string().trim().max(60), recomendada: z.boolean().optional(), blocos: z.array(blocoSchema).min(1).max(20) })).max(3).nullable().optional(),
+  encontros: z.number().int().min(1).max(60).nullable().optional(), consultor_pct: z.number().min(0).max(100).nullable().optional(),
 });
 
 placepayRoutes.post("/simular", async (c) => {
@@ -96,8 +148,18 @@ placepayRoutes.post("/simular", async (c) => {
   const b = await body(c, pedidoSchema.omit({ nome: true, email: true, telefone: true, documento: true, cliente_id: true, evento_id: true }));
   const cfg = await configPP();
   const parcelas = planoDe({ ...b, nome: "-" } as NovoPedido);
+  // modalidades: a prévia de cada uma + a aprovação que vai precisar
+  const prod = cfg.produtos.find((x) => x.nome.trim().toLowerCase() === b.produto.trim().toLowerCase()) ?? null;
+  const modalidades = b.forma === "personalizado" && b.opcoes && b.opcoes.length > 1
+    ? b.opcoes.map((o, i) => { try { const pl = planoDosBlocos({ ...b, nome: "-" } as NovoPedido, o.blocos); return { id: o.id, rotulo: o.rotulo || `Modalidade ${i + 1}`, parcelas: pl, entrada_centavos: C.entradaDoPlano(pl) }; } catch (e) { return { id: o.id, rotulo: o.rotulo || `Modalidade ${i + 1}`, erro: (e as Error).message }; } })
+    : null;
+  const entradas = modalidades ? modalidades.flatMap((m) => ("entrada_centavos" in m ? [m.entrada_centavos!] : [])) : [C.entradaDoPlano(parcelas)];
+  const aprov = C.analisarAprovacao({ produto: prod, totalCent: b.total_centavos, entradaCent: entradas.length ? Math.min(...entradas) : 0, semMinimoPede: cfg.aprovacao.sem_minimo_pede });
+  const encontros = b.encontros ?? prod?.encontros ?? null;
   const regras = PP.regrasCartaoDoPedido(cfg.cartao, b.cartao_sem_juros_ate);
-  return c.json({ parcelas, cartao: PP.tabelaCartao(parcelas[0]?.forma === "cartao" ? parcelas[0].centavos : parcelas.find((p) => p.forma === "cartao")?.centavos ?? parcelas[0].centavos, regras), sem_juros_ate: regras.semJurosAte, tema: PP.temaDosCanais(b.canais) });
+  return c.json({ parcelas, cartao: PP.tabelaCartao(parcelas[0]?.forma === "cartao" ? parcelas[0].centavos : parcelas.find((p) => p.forma === "cartao")?.centavos ?? parcelas[0].centavos, regras), sem_juros_ate: regras.semJurosAte, tema: PP.temaDosCanais(b.canais),
+    modalidades, aprovacao: cfg.aprovacao.ativa ? aprov : { precisa: false, motivos: [] }, produto: prod,
+    liberacao: encontros ? C.liberacaoEncontros({ totalCent: b.total_centavos, pagoCent: 0, encontros }).marcos : null });
 });
 
 placepayRoutes.post("/pedidos", async (c) => {
@@ -106,23 +168,31 @@ placepayRoutes.post("/pedidos", async (c) => {
   const { mostrar, whatsapp, ...dados } = b;
   const ped = await criarPedido(dados as NovoPedido, { userId: v.userId, especialistaId: v.especialistaId });
   await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: ped.id, acao: "criar", depois: { codigo: ped.codigo, total: ped.total_centavos, forma: ped.forma } });
+  if (ped.aprovacao?.status === "aguardando") { // o gestor decide; o link vai ao cliente (tela/WhatsApp) quando aprovar
+    const r = await iniciarAprovacao(ped.id, { mostrar, whatsapp });
+    return c.json({ id: ped.id, codigo: ped.codigo, token: ped.token, link: linkPedido(ped.token), aprovacao: { status: "aguardando", motivos: ped.aprovacao.motivos, aviso: r.aviso }, sala: null, whatsapp: null });
+  }
   const sala = mostrar && ped.evento_id ? await mostrarNaSala(ped.id, true).catch((e) => ({ erro: (e as Error).message })) : null;
   const whats = whatsapp ? await enviarLinkWhats(ped.id) : null;
   return c.json({ id: ped.id, codigo: ped.codigo, token: ped.token, link: linkPedido(ped.token), sala, whatsapp: whats });
 });
 
-async function pedidoComCobrancas(where: { id?: string; evento?: string }) {
-  const peds = where.id ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${where.id}`
+async function pedidoComCobrancas(where: { id?: string; evento?: string; criadoPor?: string | null }) {
+  const peds = where.id ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${where.id} AND (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid)`
     : where.evento ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE evento_id = ${where.evento} ORDER BY criado_em DESC`
-    : await sql<Row[]>`SELECT * FROM pp_pedidos ORDER BY criado_em DESC LIMIT 200`;
+    : await sql<Row[]>`SELECT * FROM pp_pedidos WHERE (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid) ORDER BY criado_em DESC LIMIT 200`;
   if (!peds.length) return [];
   const cobs = await sql<Row[]>`SELECT id, pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento, status, pago_em, pago_centavos, meio, parcelas_cartao, informado_em FROM pp_cobrancas WHERE pedido_id IN ${sql(peds.map((p) => p.id))} ORDER BY n`;
   const hoje = todaySP();
   return peds.map(({ token, ...p }) => ({ ...p, link: linkPedido(token), cobrancas: cobs.filter((x) => x.pedido_id === p.id).map((x) => ({ ...x, vencida: x.status === "pendente" && x.vencimento < hoje })) }));
 }
-placepayRoutes.get("/pedidos", async (c) => c.json({ itens: await pedidoComCobrancas({ evento: c.req.query("evento_id") || undefined }) }));
-placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id") }); if (!p) throw notFound(); return c.json(p); });
+/** o closer só vê o que ele mesmo criou */
+const soMeus = (v: Viewer) => (v.papel === "closer" ? v.userId : null);
+placepayRoutes.get("/pedidos", async (c) => c.json({ itens: await pedidoComCobrancas({ evento: soMeus(c.get("viewer")) ? undefined : c.req.query("evento_id") || undefined, criadoPor: soMeus(c.get("viewer")) }) }));
+placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id"), criadoPor: soMeus(c.get("viewer")) }); if (!p) throw notFound(); return c.json({ ...p, integracoes: await filaDoPedido(c.req.param("id")) }); });
 
+/** Baixa manual, cancelar e mudar cobrança são do financeiro/vendedor da casa — o closer externo só gera e acompanha. */
+function naoCloser(v: Viewer) { if (v.papel === "closer") throw forbidden("Peça ao financeiro: o closer não dá baixa nem altera cobranças."); }
 async function podeMexer(v: Viewer, pedidoId: string) {
   const [p] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${pedidoId}`;
   if (!p) throw notFound();
@@ -136,7 +206,7 @@ placepayRoutes.post("/pedidos/:id/mostrar", async (c) => {
 });
 placepayRoutes.post("/pedidos/:id/whatsapp", async (c) => { await podeMexer(c.get("viewer"), c.req.param("id")); return c.json(await enviarLinkWhats(c.req.param("id"))); });
 placepayRoutes.post("/pedidos/:id/cancelar", async (c) => {
-  const v = c.get("viewer"); await podeMexer(v, c.req.param("id"));
+  const v = c.get("viewer"); naoCloser(v); await podeMexer(v, c.req.param("id"));
   await sql.begin(async (tx) => {
     await tx`UPDATE pp_pedidos SET status = 'cancelado', atualizado_em = now() WHERE id = ${c.req.param("id")} AND status <> 'pago'`;
     await tx`UPDATE pp_cobrancas SET status = 'cancelado' WHERE pedido_id = ${c.req.param("id")} AND status IN ('pendente','em_analise')`;
@@ -151,6 +221,7 @@ placepayRoutes.post("/cobrancas/:id/recebi", async (c) => {
   const v = c.get("viewer");
   const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE id = ${c.req.param("id")}`;
   if (!cob) throw notFound();
+  naoCloser(v);
   await podeMexer(v, cob.pedido_id);
   const r = await marcarPago(cob.id, { meio: cob.mp_id ? "pix_mp" : "pix_chave", por: v.userId });
   await audit(sql, { userId: v.userId, entidade: "pp_cobranca", entidadeId: cob.id, acao: "baixa_manual", depois: { codigo: cob.codigo, centavos: cob.centavos } });
@@ -162,13 +233,91 @@ placepayRoutes.post("/cobrancas/:id/consultar", async (c) => {
   return c.json((await consultarMP(await configPP(), cob)) ?? { status: "sem_mercado_pago" });
 });
 
+/* ───────── gerenciador de cobranças (extrato) ───────── */
+
+placepayRoutes.get("/cobrancas", async (c) => {
+  const q = c.req.query();
+  const d = (x?: string) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+  return c.json(await extrato({ situacao: q.situacao || null, de: d(q.de), ate: d(q.ate), q: q.q?.slice(0, 80) || null, pedido: q.pedido && /^[0-9a-f-]{36}$/.test(q.pedido) ? q.pedido : null, cliente: q.cliente?.slice(0, 80) || null, campo: q.campo === "pago_em" ? "pago_em" : "vencimento", criadoPor: soMeus(c.get("viewer")) }));
+});
+placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca(soMeus(c.get("viewer"))) }));
+/** Pagamentos de um cliente cadastrado (ficha do cliente na equipe). */
+placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => { naoCloser(c.get("viewer")); return c.json({ itens: await pagamentosDoCliente(c.req.param("clienteId")) }); });
+
+/* ───────── closers: acesso só ao gerador de cobranças (/cobrar) ───────── */
+placepayRoutes.get("/closers", admin, async (c) => c.json({ itens: await sql`SELECT u.id, u.nome, u.email, u.ativo, u.criado_em,
+  (SELECT count(*)::int FROM pp_pedidos p WHERE p.criado_por = u.id) AS pedidos FROM usuarios u WHERE u.papel = 'closer' ORDER BY u.nome` }));
+placepayRoutes.post("/closers", admin, async (c) => {
+  const b = await body(c, z.object({ nome: z.string().trim().min(2).max(80), email: z.string().trim().toLowerCase().email(), senha: z.string().min(8, "Senha com pelo menos 8 caracteres.").max(100) }));
+  const [ja] = await sql<Row[]>`SELECT id, papel FROM usuarios WHERE lower(email) = ${b.email}`;
+  if (ja && ja.papel !== "closer") throw new AppError(409, "Esse e-mail já é de outra pessoa da equipe.");
+  const hash = await hashPassword(b.senha);
+  const [u] = ja ? await sql<Row[]>`UPDATE usuarios SET nome = ${b.nome}, senha_hash = ${hash}, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL WHERE id = ${ja.id} RETURNING id`
+    : await sql<Row[]>`INSERT INTO usuarios (email, nome, senha_hash, papel) VALUES (${b.email}, ${b.nome}, ${hash}, 'closer') RETURNING id`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "usuario", entidadeId: u.id, acao: ja ? "closer_senha" : "closer_criar", depois: { email: b.email } });
+  return c.json({ ok: true, id: u.id });
+});
+placepayRoutes.patch("/closers/:id", admin, async (c) => {
+  const b = await body(c, z.object({ ativo: z.boolean() }));
+  await sql`UPDATE usuarios SET ativo = ${b.ativo} WHERE id = ${c.req.param("id")} AND papel = 'closer'`;
+  if (!b.ativo) await sql`DELETE FROM sessoes WHERE usuario_id = ${c.req.param("id")}`;
+  return c.json({ ok: true });
+});
+async function cobDoVendedor(c: any) {
+  const [cob] = await sql<Row[]>`SELECT pedido_id FROM pp_cobrancas WHERE id = ${c.req.param("id")}`;
+  if (!cob) throw notFound();
+  await podeMexer(c.get("viewer"), cob.pedido_id);
+}
+placepayRoutes.post("/cobrancas/:id/lembrar", async (c) => { await cobDoVendedor(c); return c.json(await lembrarAgora(c.req.param("id"))); });
+placepayRoutes.patch("/cobrancas/:id", async (c) => {
+  naoCloser(c.get("viewer")); await cobDoVendedor(c);
+  const b = await body(c, z.object({ vencimento: dia.nullable().optional(), centavos: z.number().int().min(100).max(100_000_000).nullable().optional() }));
+  const r = await editarCobranca(c.req.param("id"), b);
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "editar", depois: b });
+  return c.json(r);
+});
+placepayRoutes.post("/cobrancas/:id/cancelar", async (c) => {
+  naoCloser(c.get("viewer")); await cobDoVendedor(c);
+  const r = await cancelarCobranca(c.req.param("id"));
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "cancelar" });
+  return c.json(r);
+});
+/* ───────── contrato: colar o link (enquanto o CRM não devolve sozinho), jurídico e assinatura ───────── */
+placepayRoutes.post("/pedidos/:id/contrato", admin, async (c) => {
+  const b = await body(c, z.object({ link_assinatura: z.string().url().max(500), pdf_url: z.string().url().max(500).nullable().optional() }));
+  const r = await contratoGerado(c.req.param("id"), b);
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_pedido", entidadeId: c.req.param("id"), acao: "contrato_gerado" });
+  return c.json(r);
+});
+placepayRoutes.post("/pedidos/:id/juridico", admin, async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ decisao: z.enum(["ok", "ajuste"]), obs: z.string().trim().max(500).nullable().optional() }));
+  const [u] = await sql<{ nome: string }[]>`SELECT nome FROM usuarios WHERE id = ${v.userId}`;
+  const r = b.decisao === "ok" ? await liberarAssinatura(c.req.param("id"), u?.nome ?? "gestor") : await pedirAjuste(c.req.param("id"), u?.nome ?? "gestor", b.obs ?? null);
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: c.req.param("id"), acao: `juridico_${b.decisao}` });
+  return c.json(r);
+});
+placepayRoutes.post("/pedidos/:id/assinado", admin, async (c) => c.json(await contratoAssinado(c.req.param("id"))));
+
+/** Gestor aprova/recusa pelo painel (o mesmo que responder SIM/NÃO no WhatsApp). */
+placepayRoutes.post("/pedidos/:id/aprovacao", admin, async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ decisao: z.enum(["aprovado", "recusado"]) }));
+  const [u] = await sql<{ nome: string }[]>`SELECT nome FROM usuarios WHERE id = ${v.userId}`;
+  const r = await decidirAprovacao(c.req.param("id"), b.decisao, u?.nome ?? "gestor");
+  if (!r) throw new AppError(409, "Essa aprovação já foi decidida.");
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: c.req.param("id"), acao: `aprovacao_${b.decisao}` });
+  return c.json({ ok: true });
+});
+
 /** Dados do cliente da reunião para pré-preencher o pedido (nome, WhatsApp, canais do contrato, categoria pelo nicho). */
 placepayRoutes.get("/contexto/:eventoId", async (c) => {
   const [ev] = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.contrato_id, ev.titulo, ev.participantes, cl.nome, cl.empresa, cl.email, cl.telefone, cl.cnpj, cl.nicho
     FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id WHERE ev.id = ${c.req.param("eventoId")}`;
   if (!ev) throw notFound();
   const [ct] = ev.cliente_id ? await sql<{ canais: string[] }[]>`SELECT canais FROM contratos WHERE (${ev.contrato_id}::uuid IS NOT NULL AND id = ${ev.contrato_id}) OR (${ev.contrato_id}::uuid IS NULL AND cliente_id = ${ev.cliente_id}) ORDER BY criado_em DESC LIMIT 1` : [];
-  return c.json({ cliente_id: ev.cliente_id, nome: ev.empresa || ev.nome || "", email: ev.email ?? "", telefone: ev.telefone ?? "", documento: ev.cnpj ?? "", canais: ct?.canais ?? [], categoria: PP.categoriaDoNicho(ev.nicho), nicho: ev.nicho ?? null,
+  const prazo = await prazoDoContrato({ contratoId: ev.contrato_id, clienteId: ev.cliente_id });
+  return c.json({ ...prazo, cliente_id: ev.cliente_id, nome: ev.empresa || ev.nome || "", email: ev.email ?? "", telefone: ev.telefone ?? "", documento: ev.cnpj ?? "", canais: ct?.canais ?? [], categoria: PP.categoriaDoNicho(ev.nicho), nicho: ev.nicho ?? null,
     pedidos: await pedidoComCobrancas({ evento: ev.id }) });
 });
 
@@ -200,6 +349,19 @@ placepayPublicRoutes.post("/placepay/p/:token/cartao", rateLimit("pp-cartao", 10
     issuer_id: z.union([z.string(), z.number()]).nullable().optional(), email: z.string().email("E-mail inválido."), doc_tipo: z.string().max(10).nullable().optional(), doc_numero: z.string().max(20).nullable().optional() }));
   return c.json(await pagarNoCartao(c.req.param("token"), b));
 });
+/** O cliente escolhe a modalidade (as cobranças nascem aqui). */
+placepayPublicRoutes.post("/placepay/p/:token/escolher", rateLimit("pp-escolher", 20, 10 * 60_000), async (c) => {
+  const b = await body(c, z.object({ opcao: z.string().max(20) }));
+  return c.json(await escolherModalidade(c.req.param("token"), b.opcao));
+});
+/** Dados do contrato (antes de pagar). Validação no domínio; os erros voltam por campo para a tela. */
+placepayPublicRoutes.post("/placepay/p/:token/dados", rateLimit("pp-dados", 20, 10 * 60_000), async (c) => {
+  const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!b || typeof b !== "object" || JSON.stringify(b).length > 4000) throw new AppError(400, "Dados inválidos.");
+  const r = await salvarDadosContrato(c.req.param("token"), b);
+  return c.json(r); // erros por campo voltam com 200 para a tela mostrar ao lado de cada campo
+});
+placepayPublicRoutes.get("/placepay/cep/:cep", rateLimit("pp-cep", 30, 60_000), async (c) => c.json(await buscarCep(c.req.param("cep"))));
 placepayPublicRoutes.get("/placepay/webhook/mercadopago", (c) => c.json({ ok: true }));
 placepayPublicRoutes.post("/placepay/webhook/mercadopago", rateLimit("pp-webhook", 600, 60_000), async (c) => {
   const corpo = (await c.req.json().catch(() => ({}))) as Row;

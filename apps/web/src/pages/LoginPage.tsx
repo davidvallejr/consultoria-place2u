@@ -40,7 +40,7 @@ export default function LoginPage() {
       qc.clear();
       const me = await api.get<{ papel: string }>("/api/me");
       const volta = sp.get("volta");
-      nav(me.papel === "cliente" ? "/meu" : volta && volta.startsWith("/") && !volta.startsWith("/entrar") ? volta : "/hoje", { replace: true });
+      nav(me.papel === "cliente" ? "/meu" : me.papel === "closer" ? "/cobrar" : volta && volta.startsWith("/") && !volta.startsWith("/entrar") ? volta : "/hoje", { replace: true });
     } catch (e) { setErro((e as Error).message); } finally { setLoading(false); }
   }
 
