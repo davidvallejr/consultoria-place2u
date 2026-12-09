@@ -60,7 +60,7 @@ export function MenuLateral({ me, naoLidas = 0 }: { me: Me; naoLidas?: number })
               {grupos.length === 0 && <p className="px-3 py-6 text-center text-sm text-ink-muted">Nenhum painel com "{busca}".</p>}
               {grupos.map(({ grupo: g, abas }) => {
                 const fechada = !busca && recolhidas.includes(g.id);
-                const avisoGrupo = g.id === "mensagens" ? naoLidas : 0;
+                const avisoGrupo = g.id === "whatsapp" ? naoLidas : 0;
                 return (
                   <section key={g.id} className={cn("mb-1", g.id === "configuracoes" && "mt-3 border-t border-line pt-3")}>
                     <button type="button" onClick={() => alternar(g.id)} aria-expanded={!fechada}

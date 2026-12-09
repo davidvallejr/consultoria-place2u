@@ -1,19 +1,20 @@
 /**
- * Ficha do cliente ("ficha do aluno" do MFIT): contrato e cota do mês, plano de ação com progresso, reuniões com gravação,
- * diagnóstico e evolução por canal. Padrão PageHeader + Card do fork.
+ * Ficha do cliente no padrão do sistema Place2u: "‹ Clientes", nome grande, linha de dados (CNPJ · produtos · nicho ·
+ * consultores), ações (Drive, link, Editar, ⋯) e abas em pílula (?aba=). A Visão geral abre com os avisos do que
+ * precisa ser resolvido (cada um leva à aba certa), os números do mês, a leitura do Merovíngio e as próximas reuniões.
  */
 import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Copy, FileSignature, LineChart, Mail, Phone, Video } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, ChevronLeft, Copy, FileSignature, MoreHorizontal, LineChart, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
-import { AZUL, LARANJA, CANAIS, CANAL_TONE, diaDe, hora, type Canal, type Evento } from "@/lib/agenda";
+import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
-import { Avatar, Badge, Button, Card, Dialog, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+import { Avatar, Badge, Button, Card, Dialog, Field, Input, LoadError, Menu, MenuContent, MenuItem, MenuTrigger, SectionTitle, Select, Spinner, Tabs, Textarea } from "@/components/ui";
 import { FAIXA_TXT, FASES, NICHOS, UFS, faixaFaturamento, normalizarNicho, regiaoDe, temas as T, type Fase } from "@place2u/domain";
 import { KeyRound, Route } from "lucide-react";
 import { DetalheEvento } from "@/components/EventoDialogs";
@@ -31,7 +32,7 @@ import { useMarketplace } from "@/lib/consultoria";
 import { ContratoResumo } from "@/components/ContratoResumo";
 
 interface Ficha {
-  cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[] };
+  cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[]; drive_folder_id?: string | null };
   acesso: { email: string; ativo: boolean; ultimo_login: string | null } | null;
   funcionarios?: Funcionario[];
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
@@ -43,6 +44,10 @@ const STATUS: Record<string, string> = { ativo: "bg-emerald-950/50 text-emerald-
 
 export default function ClientePage() {
   const { id = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const aba = (params.get("aba") ?? "geral") as Aba;
+  const irPara = (a: Aba) => setParams(a === "geral" ? {} : { aba: a }, { replace: true });
+  const [editar, setEditar] = useState(false);
   const me = useMe();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["ficha-cliente", id], queryFn: () => api.get<Ficha>(`/api/clientes/${id}/ficha`) });
@@ -78,16 +83,54 @@ export default function ClientePage() {
   const passadas = reunioes.filter((r) => !proximas.includes(r));
   const feitas = tarefas.filter((t) => t.status === "feita").length, progresso = tarefas.length ? Math.round((100 * feitas) / tarefas.length) : null;
   const ultimo = [...diagnosticos].reverse()[0];
+  const naoMkt = me.data?.papel !== "marketing";
+  const equipe = [...new Map(contratos.filter((k) => k.status === "ativo").map((k) => [k.especialista_id, { id: k.especialista_id, nome: k.especialista_nome, foto: k.especialista_foto }])).values()];
+  const ABAS: { value: Aba; label: string; count?: number }[] = [
+    { value: "geral", label: "Visão geral" },
+    { value: "reunioes", label: "Reuniões", count: proximas.length },
+    { value: "plano", label: "Plano de ação", count: ativo?.tarefas_atrasadas },
+    ...(naoMkt ? [{ value: "jornada" as Aba, label: "Jornada" }] : []),
+    ...(mkt ? [{ value: "canais" as Aba, label: "Canais" }] : []),
+    { value: "contratos", label: "Contratos" },
+    ...(naoMkt ? [{ value: "pagamentos" as Aba, label: "Pagamentos" }, { value: "acesso" as Aba, label: "Acesso" }] : []),
+  ];
+  // o que precisa ser resolvido, cada aviso leva à aba onde se resolve
+  const diaDoMes = new Date().getDate();
+  const diasParaVencer = ativo ? Math.ceil((new Date(ativo.fim).getTime() - Date.now()) / 86_400_000) : null;
+  const avisos: AvisoT[] = [
+    ...(ativo && ativo.tarefas_atrasadas > 0 ? [{ titulo: `${ativo.tarefas_atrasadas} tarefa(s) do plano com prazo vencido`, texto: "O cliente fica sem avançar e a próxima reunião começa cobrando o que ficou para trás. Reveja os prazos ou cobre a entrega.", acao: "Ver o plano de ação", aba: "plano" as Aba }] : []),
+    ...(ativo?.status === "ativo" && ativo.reunioes_mes === 0 && diaDoMes >= 10 && proximas.length === 0 ? [{ titulo: "Nenhuma reunião neste mês", texto: `Já é dia ${diaDoMes} e a cota de ${ativo.reunioes_por_mes} reunião(ões) não começou. Cliente sem reunião é o primeiro sinal de saída.`, acao: "Ver reuniões", aba: "reunioes" as Aba }] : []),
+    ...(ativo?.status === "ativo" && diasParaVencer != null && diasParaVencer >= 0 && diasParaVencer <= 30 ? [{ titulo: `Contrato vence em ${diasParaVencer} dia(s)`, texto: `Termina em ${dayMonth(ativo.fim)}. Prepare a renovação com os resultados do período antes da última reunião.`, acao: "Ver contratos", aba: "contratos" as Aba }] : []),
+  ];
   const abrir = (r: Ficha["reunioes"][number]) => setAberto({ id: r.id, especialista_id: ativo?.especialista_id ?? "", tipo: r.tipo, titulo: r.titulo, inicio: r.inicio, fim: r.fim, contrato_id: r.contrato_id, cliente_id: cl.id, cliente_nome: cl.nome, cliente_empresa: cl.empresa, meet_link: r.meet_link, sala: null, origem: "sistema", status: r.status, confirmacao: r.confirmacao, contrato_tipo: ativo?.tipo ?? null } as unknown as Evento);
   return (
     <div className="page py-6">
-      <Link to="/clientes" className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Clientes</Link>
-      <PageHeader
-        title={<span className="flex items-center gap-3"><Avatar name={cl.empresa || cl.nome} className="h-12 w-12 text-base" />{cl.empresa || cl.nome}</span>}
-        subtitle={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{cl.empresa && <span>{cl.nome}</span>}{cl.telefone && <span className="inline-flex items-center gap-1"><Phone className="h-3.5 w-3.5" />{phoneBR(cl.telefone)}</span>}{cl.email && <span className="inline-flex items-center gap-1"><Mail className="h-3.5 w-3.5" />{cl.email}</span>}{ativo?.canais?.map((c) => <Badge key={c} tone={CANAL_TONE[c as Canal]}>{CANAIS.find((x) => x.value === c)?.label ?? c}</Badge>)}</span>}
-        actions={<div className="flex flex-wrap items-center gap-2">{botao}<Button variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-4 w-4" />Link do cliente</Button></div>} />
+      <Link to="/clientes" className="mb-4 inline-flex items-center gap-1 text-[15px] font-medium text-brand-600 hover:underline"><ChevronLeft className="h-4 w-4" />Clientes</Link>
+      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{cl.empresa || cl.nome}</h1>
+      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[15px] text-ink-muted">
+        {[cl.cnpj, cl.produtos?.length ? cl.produtos.join(" · ") : null, cl.nicho, cl.empresa ? cl.nome : null, cl.telefone ? phoneBR(cl.telefone) : null].filter(Boolean).map((x, i) => <span key={i} className="flex items-center gap-2.5">{i > 0 && <span aria-hidden className="text-ink-soft">·</span>}{x}</span>)}
+        {equipe.length > 0 && <span className="flex items-center gap-2"><span aria-hidden className="text-ink-soft">·</span>
+          <span className="flex -space-x-1.5">{equipe.slice(0, 5).map((e) => <Avatar key={e.id} name={e.nome} src={e.foto} className="h-7 w-7 text-[10px] ring-2 ring-canvas" />)}</span>
+          {equipe.length === 1 ? equipe[0]!.nome : "Consultores"}</span>}
+      </div>
+      <div className="mt-5 flex flex-wrap items-center gap-2">
+        {cl.drive_folder_id && <a href={`https://drive.google.com/drive/folders/${cl.drive_folder_id}`} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-1.5 rounded-full bg-surface px-5 text-[15px] font-semibold hover:bg-line/60">Abrir pasta no Drive<ArrowUpRight className="h-4 w-4" /></a>}
+        <Button variant="secondary" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link do cliente copiado."))}><Copy className="h-4 w-4" />Copiar link do cliente</Button>
+        <Button variant="secondary" onClick={() => setEditar(true)}>Editar</Button>
+        <Menu>
+          <MenuTrigger className="grid h-11 w-11 place-items-center rounded-full bg-surface hover:bg-line/60" aria-label="Mais ações"><MoreHorizontal className="h-5 w-5" /></MenuTrigger>
+          <MenuContent align="start">
+            <a href={cl.link} target="_blank" rel="noreferrer"><MenuItem icon={ArrowUpRight}>Abrir o painel do cliente</MenuItem></a>
+            {ativo && <Link to={`/contratos/${ativo.id}/dossie`}><MenuItem icon={ShieldCheck}>Dossiê do contrato</MenuItem></Link>}
+          </MenuContent>
+        </Menu>
+        <span className="ml-auto">{botao}</span>
+      </div>
 
-      {/* resumo em números, como os cards do MFIT */}
+      <Tabs className="mb-6 mt-6" value={aba} onChange={irPara} items={ABAS} />
+
+      {aba === "geral" && <>
+      {avisos.length > 0 && <div className="mb-5 space-y-3">{avisos.map((a) => <Aviso key={a.titulo} {...a} onAcao={() => irPara(a.aba)} />)}</div>}
       {ve("numeros") && <>
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Numero label="Reuniões no mês" valor={ativo ? `${ativo.reunioes_mes} / ${ativo.reunioes_por_mes}` : "—"} sub={ativo ? `${ativo.tipo} · até ${dayMonth(ativo.fim)}` : "sem contrato ativo"} cor={ativo?.tipo === "assessoria" ? LARANJA : AZUL} />
@@ -96,16 +139,13 @@ export default function ClientePage() {
         <Numero label="Última nota" valor={ultimo?.nota != null ? `${ultimo.nota}/10` : "—"} sub={ultimo ? `${CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal} · ${dayMonth(ultimo.registrado_em)}` : "sem diagnóstico"} />
       </div>
       </>}
-
       {leiturasMv.length > 0 && (
         <section className="mb-5">
           <div className="mb-2 flex items-center gap-2"><MerovingioSVG size={28} /><h2 className="font-semibold">Leitura do Merovíngio</h2><span className="text-xs text-ink-muted">causalidade: o que está acontecendo, o que derrubaria a leitura e as jogadas em ordem</span></div>
           <div className="grid gap-3 lg:grid-cols-2">{leiturasMv.map((l) => <CartaoLeitura key={l.contrato_id} l={l} />)}</div>
         </section>
       )}
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-2">
           {ve("onde") && <>
           <Card className="border-amber-900 bg-amber-950/50 p-5">
             <div className="mb-2 flex flex-wrap items-center gap-2"><h2 className="font-semibold">📍 Onde paramos</h2><span className="text-xs text-ink-muted">o fio da meada da consultoria</span>
@@ -115,16 +155,39 @@ export default function ClientePage() {
             <p className="mt-1 text-xs text-ink-muted">💡 Próximos temas pelo nível: {T.sugerirTemas(cl.nivel, ativo?.canais ?? [], cl.temas_feitos ?? {}, 3).map((t) => t.titulo).join(" · ") || "—"}</p>
           </Card>
           </>}
-          {ve("perfil") && <>
-          <PerfilCard cl={cl} salvar={(b) => mfit.mutate(b)} />
-          </>}
-          {ve("evolucao") && mkt && <>
+      <Card className="p-5">
+        <SectionTitle title="Próximas reuniões" subtitle="As marcadas daqui para frente · a confirmação é do cliente" action={reunioes.length > 0 ? <button type="button" onClick={() => irPara("reunioes")} className="text-sm font-semibold text-brand-600 hover:underline">Ver todas</button> : undefined} />
+        {proximas.length === 0 ? <p className="text-sm text-ink-muted">Nenhuma reunião marcada. O cliente marca pelo link dele ou a equipe marca na Agenda.</p> : (
+          <ul className="divide-y divide-line">{proximas.slice(0, 4).map((r) => (
+            <li key={r.id} className="flex items-center gap-3 py-2.5 text-sm"><span className="w-28 shrink-0"><b>{dayMonth(diaDe(r.inicio))}</b> <span className="text-ink-muted">{hora(r.inicio)}</span></span>
+              <button type="button" onClick={() => abrir(r)} className="min-w-0 flex-1 truncate text-left hover:underline">{r.titulo.replace(/^\[Place2u\]\s*/, "")}</button>
+              <Badge tone={r.confirmacao === "confirmado" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : "bg-amber-950/50 text-amber-300 ring-amber-900"}>{r.confirmacao === "confirmado" ? "confirmada" : "aguardando"}</Badge></li>))}</ul>
+        )}
+      </Card>
+      </div>
+      </>}
+
+      {aba === "contratos" && <div className="grid gap-4 lg:grid-cols-2">
+          {ve("contratos") && <>
           <Card className="p-5">
-            <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
-            <Evolucao itens={diagnosticos} />
-            {diagnosticos.length > 0 && <p className="mt-2 text-xs text-ink-muted">O diagnóstico é registrado pelo consultor no painel da reunião (Depois da reunião → Diagnóstico da conta).</p>}
+            <h2 className="mb-3 flex items-center gap-2 font-semibold"><FileSignature className="h-[18px] w-[18px] text-ink-muted" />Contratos</h2>
+            {contratos.length === 0 ? <p className="text-sm text-ink-muted">Nenhum contrato. <Link to="/contratos" className="underline">Criar em Contratos</Link>.</p> : contratos.map((k) => (
+              <div key={k.id} className="mb-2 rounded-2xl border border-line p-3 text-sm" style={{ boxShadow: `inset 4px 0 0 ${k.tipo === "assessoria" ? LARANJA : AZUL}` }}>
+                <div className="flex items-center gap-2"><b className="capitalize">{k.tipo}</b><Badge tone={STATUS[k.status]}>{k.status}</Badge></div>
+                <p className="mt-1 text-ink-muted">{dateRange(k.inicio, k.fim)} · {k.duracao_min} min por reunião</p>
+                <ContratoResumo k={k} podeEditar={!!me.data?.isAdmin} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />
+                <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-surface"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
+                <ContratoAssinatura contratoId={k.id} />
+              </div>
+            ))}
           </Card>
           </>}
+          {ve("processo") && <>
+          {ativo && ativo.status === "ativo" && me.data?.papel !== "marketing" && <ProcessoCard contratoId={ativo.id} onAplicou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          </>}
+      </div>}
+
+      {aba === "reunioes" && <>
           {ve("reunioes") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><Video className="h-[18px] w-[18px] text-ink-muted" />Reuniões <span className="text-ink-soft">{reunioes.length}</span></h2>
@@ -146,6 +209,9 @@ export default function ClientePage() {
             )}
           </Card>
           </>}
+      </>}
+
+      {aba === "plano" && <div className="space-y-4">
           {ve("plano") && <>
           <Card className="p-5">
             <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -160,29 +226,41 @@ export default function ClientePage() {
               : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
           </>}
+          {ve("videos") && me.data?.papel !== "marketing" && <VideosAssistidos clienteId={id} />}
+      </div>}
+
+      {aba === "jornada" && <div className="space-y-4">
           {ve("jornada") && ativo && me.data?.papel !== "marketing" && <JornadaEditor contratoId={ativo.id} linkCliente={cl.link} gestao={!!(me.data?.isAdmin || me.data?.papel === "head")} />}
           {ve("consumo") && ativo && me.data?.papel !== "marketing" && <RelatorioConsumo contratoId={ativo.id} />}
-          {ve("videos") && me.data?.papel !== "marketing" && <VideosAssistidos clienteId={id} />}
-          {ve("pagamentos") && me.data?.papel !== "marketing" && <PagamentosDaFicha clienteId={id} />}
-        </div>
+      </div>}
+
+      {aba === "canais" && <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
-          {ve("contratos") && <>
+          {ve("evolucao") && mkt && <>
           <Card className="p-5">
-            <h2 className="mb-3 flex items-center gap-2 font-semibold"><FileSignature className="h-[18px] w-[18px] text-ink-muted" />Contratos</h2>
-            {contratos.length === 0 ? <p className="text-sm text-ink-muted">Nenhum contrato. <Link to="/contratos" className="underline">Criar em Contratos</Link>.</p> : contratos.map((k) => (
-              <div key={k.id} className="mb-2 rounded-2xl border border-line p-3 text-sm" style={{ boxShadow: `inset 4px 0 0 ${k.tipo === "assessoria" ? LARANJA : AZUL}` }}>
-                <div className="flex items-center gap-2"><b className="capitalize">{k.tipo}</b><Badge tone={STATUS[k.status]}>{k.status}</Badge></div>
-                <p className="mt-1 text-ink-muted">{dateRange(k.inicio, k.fim)} · {k.duracao_min} min por reunião</p>
-                <ContratoResumo k={k} podeEditar={!!me.data?.isAdmin} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />
-                <Link to={`/especialistas/${k.especialista_id}`} className="mt-2 flex items-center gap-2 rounded-xl bg-canvas p-2 hover:bg-surface"><Avatar name={k.especialista_nome} src={k.especialista_foto} className="h-8 w-8 text-xs" /><span className="min-w-0"><span className="block truncate font-semibold">{k.especialista_nome}</span><span className="block text-xs text-ink-muted">consultor · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</span></span></Link>
-                <ContratoAssinatura contratoId={k.id} />
-              </div>
-            ))}
+            <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
+            <Evolucao itens={diagnosticos} />
+            {diagnosticos.length > 0 && <p className="mt-2 text-xs text-ink-muted">O diagnóstico é registrado pelo consultor no painel da reunião (Depois da reunião → Diagnóstico da conta).</p>}
           </Card>
           </>}
-          {ve("processo") && <>
-          {ativo && ativo.status === "ativo" && me.data?.papel !== "marketing" && <ProcessoCard contratoId={ativo.id} onAplicou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          {ve("perfil") && <>
+          <PerfilCard cl={cl} salvar={(b) => mfit.mutate(b)} />
           </>}
+        </div>
+        <div className="space-y-4">
+          {ve("diag") && mkt && <>
+          {ultimo && <Card className="p-5"><h2 className="mb-2 font-semibold">Último diagnóstico</h2><p className="text-xs text-ink-muted">{cap(fullDate(ultimo.registrado_em))} · {CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal}</p>
+            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{[["Vendas", ultimo.vendas == null ? "—" : `R$ ${Number(ultimo.vendas).toLocaleString("pt-BR")}`], ["Reputação", ultimo.reputacao == null ? "—" : `${ultimo.reputacao}/100`], ["Anúncios", ultimo.anuncios ?? "—"], ["ACOS", ultimo.acos == null ? "—" : `${ultimo.acos}%`]].map(([k, v]) => <div key={String(k)} className="rounded-xl bg-canvas p-2"><dt className="text-[11px] text-ink-muted">{k}</dt><dd className="font-bold">{v as string}</dd></div>)}</dl>
+            {ultimo.observacao && <p className="mt-2 text-sm">{ultimo.observacao}</p>}</Card>}
+          </>}
+        </div>
+      </div>}
+
+      {aba === "pagamentos" && <>
+          {ve("pagamentos") && me.data?.papel !== "marketing" && <PagamentosDaFicha clienteId={id} />}
+      </>}
+
+      {aba === "acesso" && <div className="grid gap-4 lg:grid-cols-2">
           {ve("acesso") && <>
           {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
           {me.data?.papel !== "marketing" && <FuncionariosCard clienteId={id} funcionarios={q.data.funcionarios ?? []} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
@@ -194,13 +272,9 @@ export default function ClientePage() {
             <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Copiar</Button><a href={cl.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
           </Card>
           </>}
-          {ve("diag") && mkt && <>
-          {ultimo && <Card className="p-5"><h2 className="mb-2 font-semibold">Último diagnóstico</h2><p className="text-xs text-ink-muted">{cap(fullDate(ultimo.registrado_em))} · {CANAIS.find((x) => x.value === ultimo.canal)?.label ?? ultimo.canal}</p>
-            <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">{[["Vendas", ultimo.vendas == null ? "—" : `R$ ${Number(ultimo.vendas).toLocaleString("pt-BR")}`], ["Reputação", ultimo.reputacao == null ? "—" : `${ultimo.reputacao}/100`], ["Anúncios", ultimo.anuncios ?? "—"], ["ACOS", ultimo.acos == null ? "—" : `${ultimo.acos}%`]].map(([k, v]) => <div key={String(k)} className="rounded-xl bg-canvas p-2"><dt className="text-[11px] text-ink-muted">{k}</dt><dd className="font-bold">{v as string}</dd></div>)}</dl>
-            {ultimo.observacao && <p className="mt-2 text-sm">{ultimo.observacao}</p>}</Card>}
-          </>}
-        </div>
-      </div>
+      </div>}
+
+      {editar && <EditarCliente cl={cl} onClose={() => setEditar(false)} onSalvo={() => { setEditar(false); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />}
       <DetalheEvento e={aberto} onClose={() => { setAberto(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />
       <Dialog open={escolherTreino} onOpenChange={(v) => !v && setEscolherTreino(false)} size="md" title="Treino da biblioteca" description="Escolha um modelo: vira uma tarefa no plano com checklist e passo a passo.">
         <Input value={buscaTreino} onChange={(e) => setBuscaTreino(e.target.value)} placeholder="Buscar…" className="mb-2 h-9" autoFocus />
@@ -322,5 +396,38 @@ function PagamentosDaFicha({ clienteId }: { clienteId: string }) {
       <div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">Pagamentos</h2><Link to={`/placepay?aba=vender`} className="text-xs font-semibold text-brand-700 hover:underline">Nova cobrança</Link></div>
       {!q.data ? <Spinner /> : <PagamentosCliente itens={q.data.itens} equipe />}
     </Card>
+  );
+}
+
+type Aba = "geral" | "reunioes" | "plano" | "jornada" | "canais" | "contratos" | "pagamentos" | "acesso";
+interface AvisoT { titulo: string; texto: string; acao: string; aba: Aba }
+
+/** Aviso em âmbar: o que está errado, por que importa e onde resolver. */
+function Aviso({ titulo, texto, acao, onAcao }: AvisoT & { onAcao: () => void }) {
+  return (
+    <div className="flex gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
+      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+      <div className="min-w-0">
+        <p className="font-semibold">{titulo}</p>
+        <p className="mt-0.5 text-sm text-ink-muted">{texto}</p>
+        <button type="button" onClick={onAcao} className="mt-1.5 text-sm font-semibold text-brand-600 hover:underline">{acao} →</button>
+      </div>
+    </div>
+  );
+}
+
+/** Editar o cadastro (nome, empresa, contato). Perfil, nicho e produtos ficam na aba Canais. */
+function EditarCliente({ cl, onClose, onSalvo }: { cl: Ficha["cliente"]; onClose: () => void; onSalvo: () => void }) {
+  const [f, setF] = useState({ nome: cl.nome, empresa: cl.empresa ?? "", email: cl.email ?? "", telefone: cl.telefone ?? "" });
+  const salvar = useMutation({ mutationFn: () => api.patch(`/api/clientes/${cl.id}`, { nome: f.nome, empresa: f.empresa || null, email: f.email || null, telefone: f.telefone || null }), onSuccess: () => { toast.success("Cadastro salvo."); onSalvo(); }, onError: (e) => toast.error((e as Error).message) });
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()} title="Editar cliente" description="Nome, empresa e contato. O WhatsApp usa o telefone daqui." footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={() => salvar.mutate()} disabled={!f.nome.trim() || salvar.isPending}>Salvar</Button></>}>
+      <div className="space-y-3">
+        <Field label="Nome do responsável"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
+        <Field label="Empresa"><Input value={f.empresa} onChange={(e) => setF({ ...f, empresa: e.target.value })} /></Field>
+        <Field label="E-mail"><Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label="WhatsApp"><Input value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="(11) 99999-9999" /></Field>
+      </div>
+    </Dialog>
   );
 }
