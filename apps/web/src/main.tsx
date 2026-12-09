@@ -1,6 +1,6 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import "@fontsource-variable/inter";
@@ -8,6 +8,10 @@ import "./index.css";
 import { Spinner } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { NaoEncontrado } from "@/lib/nao-encontrado";
+import { lazySeguro as lazy, ligarProtecao } from "@/lib/protecao";
+import { ProtecaoTela } from "@/components/ProtecaoTela";
+
+ligarProtecao(); // tela branca vira aviso + recarga automática quando o sistema é atualizado
 
 const qc = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 } },
@@ -63,12 +67,19 @@ const PortalPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage"));
 const MinhasNotasPJPage = lazy(() => import("@/pages/PortalPrestadorPage").then((m) => ({ default: m.MinhasNotasPJPage })));
 const AutocadastroPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage").then((m) => ({ default: m.AutocadastroPrestadorPage })));
 
+/** A proteção reinicia a cada troca de página (o aviso de erro não "gruda" nas outras telas). */
+function ProtecaoPorRota({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  return <ProtecaoTela key={pathname}>{children}</ProtecaoTela>;
+}
+
 const Loading = () => <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={qc}>
       <BrowserRouter>
+        <ProtecaoPorRota>
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
@@ -130,6 +141,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="*" element={<NaoEncontrado />} />
           </Routes>
         </Suspense>
+        </ProtecaoPorRota>
       </BrowserRouter>
       <Toaster richColors position="top-center" />
     </QueryClientProvider>
