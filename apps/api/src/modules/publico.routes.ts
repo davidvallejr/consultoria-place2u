@@ -7,6 +7,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { addDaysIso, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { checklistDoContrato } from "./entregaveis.service.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { audit } from "../lib/audit.ts";
@@ -113,6 +114,8 @@ app.get(p || "/", async (c) => {
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),
     reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
     planos, tarefas, hoje: todaySP(), pagamentos,
+    // PR-02: o que foi vendido, feito/combinado, com o link de cada entrega (reuniões ficam na coluna de reuniões)
+    entregaveis: ((await checklistDoContrato(k.id))?.itens ?? []).filter((i) => !i.auto).map(({ titulo, quantidade, periodo, feito_mes, feito_total, devido, ultimas }) => ({ titulo, quantidade, periodo, feito_mes, feito_total, devido, ultimas })),
     // onde o cliente está no processo e qual é o próximo dever de casa dele
     processo: { fase: faseDoContrato(String(k.inicio).slice(0, 10), todaySP()), dia: Math.max(1, Math.round((Date.parse(todaySP()) - Date.parse(String(k.inicio).slice(0, 10))) / 86400_000) + 1),
       proximo_passo: tarefas.find((t) => t.status === "aberta" && t.responsavel === "cliente") ?? null },

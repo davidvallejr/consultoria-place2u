@@ -1,0 +1,43 @@
+/** Fila de atendimento (PR-04): o que os clientes mandaram, com dono e prazo; vínculo grupo → cliente; contador do sino. */
+import { Hono } from "hono";
+import { z } from "zod";
+import { atendimento as A, permissoes as PM } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { body, AppError } from "../lib/http.ts";
+import type { Viewer } from "../lib/auth.ts";
+import { chaveIA } from "./plano.service.ts";
+import { contadorDoSino, itensDaFila, metricasDaFila } from "./atendimento.service.ts";
+
+type Row = Record<string, any>;
+export const atendimentoRoutes = new Hono();
+/** quem vê só a carteira recebe o id do especialista; quem vê a área toda, null */
+const escopo = (v: Viewer) => (v.isAdmin || PM.veTudo(v.papel, "whatsapp") ? null : v.especialistaId ?? "00000000-0000-0000-0000-000000000000");
+atendimentoRoutes.use("*", async (c, next) => { const v = c.get("viewer"); if (!v.isAdmin && !PM.ve(v.papel, "whatsapp")) throw new AppError(403, "Sem acesso."); await next(); });
+
+atendimentoRoutes.get("/", async (c) => {
+  const v = c.get("viewer"), esp = escopo(v);
+  const grupos = esp ? [] : await sql<Row[]>`SELECT jid, nome FROM whatsapp_grupos WHERE cliente_id IS NULL ORDER BY nome`;
+  return c.json({ itens: await itensDaFila(esp), metricas: await metricasDaFila(esp), grupos_sem_cliente: grupos, ia: !!(await chaveIA()) });
+});
+atendimentoRoutes.get("/sino", async (c) => c.json({ n: await contadorDoSino(c.get("viewer")) }));
+
+atendimentoRoutes.patch("/:id", async (c) => {
+  const v = c.get("viewer"), esp = escopo(v);
+  const b = await body(c, z.object({ status: z.enum(["resolvido", "ignorado"]).optional(), tipo: z.enum(A.TIPOS).optional() }));
+  const [i] = await sql<Row[]>`SELECT a.*, EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = a.cliente_id AND k.especialista_id = ${esp}) AS da_carteira FROM atendimentos a WHERE a.id = ${c.req.param("id")}`;
+  if (!i) throw new AppError(404, "Item não encontrado.");
+  if (esp && i.dono_id !== esp && !i.da_carteira) throw new AppError(403, "Este cliente não é da sua carteira.");
+  if (b.tipo) { const s = A.SLA_MIN[b.tipo]; await sql`UPDATE atendimentos SET tipo = ${b.tipo}, prazo_em = ${s === null ? null : A.somarMinutosUteis(new Date(i.recebida_em), s)}, status = ${A.entraNaFila(b.tipo) ? i.status : "ignorado"} WHERE id = ${i.id}`; }
+  if (b.status) await sql`UPDATE atendimentos SET status = ${b.status}, resolvida_em = ${b.status === "resolvido" ? new Date() : null} WHERE id = ${i.id}`;
+  return c.json({ ok: true });
+});
+
+/** Liga um grupo do WhatsApp a um cliente: a partir daí as mensagens dele entram na fila. */
+atendimentoRoutes.patch("/grupos/:jid", async (c) => {
+  const v = c.get("viewer");
+  if (escopo(v)) throw new AppError(403, "Só quem vê a área toda vincula grupos.");
+  const b = await body(c, z.object({ cliente_id: z.string().uuid().nullable() }));
+  const [g] = await sql<Row[]>`UPDATE whatsapp_grupos SET cliente_id = ${b.cliente_id}, atualizado_em = now() WHERE jid = ${c.req.param("jid")} RETURNING jid`;
+  if (!g) throw new AppError(404, "Grupo não encontrado.");
+  return c.json({ ok: true });
+});

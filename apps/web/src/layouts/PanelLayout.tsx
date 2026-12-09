@@ -28,8 +28,9 @@ export default function PanelLayout() {
   const me = useMe();
   const loc = useLocation();
   const naoLidas = useQuery({
-    queryKey: ["conversas", "badge"], enabled: !!me.data && PM.ve(me.data.papel, "whatsapp"), refetchInterval: 60_000,
-    queryFn: () => api.get<{ items: { nao_lidas: number }[] }>("/api/conversas").then((r) => r.items.reduce((s, c) => s + (c.nao_lidas ?? 0), 0)),
+    // sino = fila de atendimento: meus atrasados + o que subiu para o meu nível (head, diretoria)
+    queryKey: ["atendimento-sino"], enabled: !!me.data && PM.ve(me.data.papel, "whatsapp") && (!me.data.modulos || me.data.modulos.includes("*") || me.data.modulos.includes("whatsapp")), refetchInterval: 60_000,
+    queryFn: () => api.get<{ n: number }>("/api/atendimento/sino").then((r) => r.n),
   });
   if (me.isLoading) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
@@ -60,7 +61,7 @@ export default function PanelLayout() {
           <div className="ml-auto flex min-w-0 flex-1 justify-end lg:justify-center"><Busca me={me.data} /></div>
           <div className="flex shrink-0 items-center gap-2">
             {PM.ve(me.data.papel, "whatsapp") && (
-              <Link to="/mensagens" className="relative grid h-10 w-10 place-items-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink" aria-label={badge ? `${badge} conversas sem resposta` : "Conversas"}>
+              <Link to="/atendimento" className="relative grid h-10 w-10 place-items-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink" aria-label={badge ? `${badge} mensagens de cliente atrasadas` : "Fila de atendimento"}>
                 <Bell className="h-5 w-5" />
                 {badge > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{badge > 99 ? "99+" : badge}</span>}
               </Link>

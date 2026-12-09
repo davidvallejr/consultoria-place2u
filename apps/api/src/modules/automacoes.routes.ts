@@ -76,6 +76,7 @@ conversasRoutes.post("/:id/mensagens", async (c) => {
   let waId: string | null = null;
   try { waId = await enviarWhatsApp(cv.telefone, b.texto); } catch (e) { throw new AppError(409, (e as Error).message); }
   await registrarMensagem(cv.id, { direcao: "saida", conteudo: b.texto, status: "enviada", autor_nome: v.nome, wa_id: waId });
+  await (await import("./atendimento.service.ts")).aoRespostaEquipe(cv.id, v.nome);
   return c.json({ ok: true }, 201);
 });
 /** Nova conversa a partir de um telefone de cadastro (cliente ou pessoa da equipe). */

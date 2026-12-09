@@ -25,6 +25,7 @@ export async function salvarRetencao(dias: number) {
 export async function apagarVencidas() {
   const { retencao_dias } = await configDuvidas();
   await sql`DELETE FROM mensagens_grupo WHERE recebida_em < now() - make_interval(days => ${retencao_dias})`;
+  await sql`UPDATE atendimentos SET texto = '', resumo = '' WHERE texto <> '' AND recebida_em < now() - make_interval(days => ${retencao_dias})`; // fila: fica só o tempo de resposta
   await sql`DELETE FROM config WHERE chave = 'duvidas_ranking' AND atualizado_em < now() - make_interval(days => ${retencao_dias})`; // os exemplos do ranking também vencem
 }
 
@@ -33,13 +34,20 @@ export async function sincronizarGrupos(grupos: { jid: string; nome: string }[])
   for (const g of grupos) await sql`INSERT INTO whatsapp_grupos (jid, nome) VALUES (${g.jid}, ${g.nome}) ON CONFLICT (jid) DO UPDATE SET nome = EXCLUDED.nome, atualizado_em = now()`;
 }
 
+/** O telefone é de alguém da equipe (cadastro de especialistas, últimos 8 dígitos)? */
+export async function ehDaEquipe(fone: string) {
+  const fim = fone.replace(/\D/g, "").slice(-8);
+  if (fim.length !== 8) return false;
+  const [eq] = await sql<Row[]>`SELECT 1 FROM especialistas WHERE right(regexp_replace(coalesce(telefone,''), '\\D', '', 'g'), 8) = ${fim} LIMIT 1`;
+  return !!eq;
+}
+
 /** Mensagem de texto num grupo. Grava só se o grupo estiver marcado. */
 export async function aoReceberNoGrupo(m: { grupo: string; texto: string; autor_nome: string | null; autor_fone: string | null; wa_id: string | null }) {
   const [g] = await sql<Row[]>`SELECT capturar FROM whatsapp_grupos WHERE jid = ${m.grupo}`;
   if (!g?.capturar || !m.texto.trim()) return;
-  const fim = (m.autor_fone ?? "").replace(/\D/g, "").slice(-8);
-  const [eq] = fim.length === 8 ? await sql<Row[]>`SELECT 1 FROM especialistas WHERE right(regexp_replace(coalesce(telefone,''), '\\D', '', 'g'), 8) = ${fim} LIMIT 1` : [];
-  await sql`INSERT INTO mensagens_grupo (grupo_jid, wa_id, autor_nome, da_equipe, texto) VALUES (${m.grupo}, ${m.wa_id}, ${m.autor_nome?.slice(0, 80) ?? null}, ${!!eq}, ${mascararDados(m.texto).slice(0, 2000)}) ON CONFLICT (wa_id) DO NOTHING`;
+  const eq = m.autor_fone ? await ehDaEquipe(m.autor_fone) : false;
+  await sql`INSERT INTO mensagens_grupo (grupo_jid, wa_id, autor_nome, da_equipe, texto) VALUES (${m.grupo}, ${m.wa_id}, ${m.autor_nome?.slice(0, 80) ?? null}, ${eq}, ${mascararDados(m.texto).slice(0, 2000)}) ON CONFLICT (wa_id) DO NOTHING`;
 }
 
 /** Mensagens dos clientes (sem a equipe) dentro do período, já filtradas pelo que parece dúvida. */

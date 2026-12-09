@@ -35,6 +35,8 @@ interface Dados {
   diagnosticos: Diag[]; progresso: number | null;
   processo?: { fase: Fase; dia: number; proximo_passo: Tarefa | null } | null;
   pagamentos?: PagamentoCliente[];
+  /** PR-02: o que foi vendido, feito/combinado, com o link de cada entrega */
+  entregaveis?: { titulo: string; quantidade: number; periodo: "mes" | "contrato"; feito_mes: number; feito_total: number; devido: number; ultimas: { feito_em: string; nota: string | null; link: string | null }[] }[];
 }
 
 export default function ClientePublicoPage() {
@@ -115,6 +117,20 @@ export default function ClientePublicoPage() {
                 <p className="text-ink-muted">O que você contratou</p>
                 {(k.produtos?.length ?? 0) > 0 ? <div className="mt-2 flex flex-wrap gap-2">{k.produtos!.map((p) => <span key={p} className="rounded-full bg-canvas px-3 py-1.5 font-medium">{p}</span>)}</div>
                   : <p className="mt-1 font-medium">{cap(k.tipo)}</p>}
+                {(d.entregaveis?.length ?? 0) > 0 && (
+                  <ul className="mt-4 space-y-1.5">
+                    {d.entregaveis!.map((e) => {
+                      const alvo = e.periodo === "mes" ? e.quantidade : e.devido, feito = e.periodo === "mes" ? e.feito_mes : e.feito_total, ult = e.ultimas[0];
+                      return (
+                        <li key={e.titulo} className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="font-semibold tabular-nums">{feito} de {alvo}</span>
+                          <span>{e.titulo} {e.periodo === "mes" ? "neste mês" : "no contrato"}</span>
+                          {ult?.link && <a href={ult.link} target="_blank" rel="noreferrer" className="text-ink-muted underline underline-offset-2">ver a última entrega</a>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
               <div className="sm:text-right">
                 <p className="text-ink-muted">Suas reuniões</p>
