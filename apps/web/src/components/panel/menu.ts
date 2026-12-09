@@ -4,7 +4,7 @@
  * Daqui saem o topo, a barra do celular, o menu lateral (busca) e a faixa de abas de cada página.
  * "Configurações" não é grupo do topo: mora no menu da conta. Cada aba respeita o papel (`ve`).
  */
-import { Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import { plataforma as P } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -41,6 +41,7 @@ export const GRUPOS: Grupo[] = [
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
     { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, busca: "consultor especialista escalação treinamento carteira" },
     { to: "/especialistas", label: "Pessoas", icon: UserRound, ve: gestao, busca: "janelas horários função canais telefone" },
+    { to: "/desenvolvimento", label: "Desenvolvimento", icon: TrendingUp, ve: gestao, busca: "supervisor 1:1 feedback disc competências matriz avaliação carteira capacidade time evolução" },
   ] },
   { id: "mensagens", label: "Mensagens", icon: Inbox, abas: [
     { to: "/mensagens", label: "Caixa de entrada", icon: Inbox, ve: naoMkt, end: true, busca: "whatsapp conversas respostas", modulo: "whatsapp" },

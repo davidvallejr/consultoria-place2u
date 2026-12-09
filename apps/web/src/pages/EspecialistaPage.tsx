@@ -3,7 +3,7 @@
  * O gestor edita tudo; o próprio especialista só as janelas.
  */
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
@@ -41,7 +41,7 @@ export default function EspecialistaPage() {
   const setDia = (dia: (typeof DIAS)[number]["key"], faixas: Faixa[]) => setF({ ...f, janelas: { ...f.janelas, [dia]: faixas } });
   return (
     <div className="page py-6">
-      <PageHeader title={q.data.nome} subtitle={q.data.email_google} actions={<Button loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Button>} />
+      <PageHeader title={q.data.nome} subtitle={q.data.email_google} actions={<>{admin && <Link to={`/desenvolvimento/${id}`} className="chip h-10 px-4 text-sm">Desenvolvimento</Link>}<Button loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Button></>} />
       {q.data.funcao !== "especialista" && me.data?.papel !== "marketing" && <Carteira especialistaId={id} />}
       {admin && (
         <section className="card mb-6 grid gap-3 p-5 sm:grid-cols-2">

@@ -16,13 +16,19 @@ const dia = (d: Date | string | null) => (d == null ? null : typeof d === "strin
 merovingioRoutes.get("/", async (c) => {
   const v = c.get("viewer");
   if (v.papel === "marketing" || v.papel === "cliente") throw new AppError(403, "Sem acesso.");
-  const minha = v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``;
+  const { hoje, leituras } = await leiturasDaCarteira(v.papel === "especialista" ? v.especialistaId ?? "00000000-0000-0000-0000-000000000000" : undefined);
+  return c.json({ hoje, leituras, padroes: merovingio.padroesDaCarteira(leituras) });
+});
+
+/** Leitura de cada contrato ativo (de uma pessoa, ou de todos). Também alimenta a saúde da carteira no painel de desenvolvimento. */
+export async function leiturasDaCarteira(especialistaId?: string) {
+  const minha = especialistaId !== undefined ? sql`AND k.especialista_id = ${especialistaId}` : sql``;
   const [{ hoje }] = await sql<{ hoje: string }[]>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS hoje`;
   const contratos = await sql<Row[]>`SELECT k.id, k.cliente_id, k.especialista_id, k.tipo, to_char(k.inicio, 'YYYY-MM-DD') AS inicio, to_char(k.fim, 'YYYY-MM-DD') AS fim,
       k.reunioes_por_mes, k.reunioes_total, k.duracao_min, cl.nome AS cliente_nome, cl.empresa, e.nome AS consultor
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
     WHERE k.status = 'ativo' ${minha} ORDER BY coalesce(cl.empresa, cl.nome)`;
-  if (!contratos.length) return c.json({ hoje, leituras: [], padroes: merovingio.padroesDaCarteira([]) });
+  if (!contratos.length) return { hoje, leituras: [] };
   const ids = contratos.map((k) => k.id as string);
 
   // uma consulta por fonte para a carteira inteira (nada de N+1)
@@ -68,5 +74,5 @@ merovingioRoutes.get("/", async (c) => {
       ...merovingio.lerContrato(estado),
     };
   });
-  return c.json({ hoje, leituras, padroes: merovingio.padroesDaCarteira(leituras) });
-});
+  return { hoje, leituras };
+}

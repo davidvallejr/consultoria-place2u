@@ -52,6 +52,8 @@ const MensagensPage = lazy(() => import("@/pages/MensagensPage"));
 const GravarPage = lazy(() => import("@/pages/GravarPage"));
 const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
+const DesenvolvimentoPage = lazy(() => import("@/pages/DesenvolvimentoPage"));
+const DesenvolvimentoPessoaPage = lazy(() => import("@/pages/DesenvolvimentoPessoaPage"));
 
 const Loading = () => <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
 
@@ -106,6 +108,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="contratos" element={<ContratosPage />} />
               <Route path="especialistas" element={<EspecialistasPage />} />
               <Route path="especialistas/:id" element={<EspecialistaPage />} />
+              <Route path="desenvolvimento" element={<DesenvolvimentoPage />} />
+              <Route path="desenvolvimento/:id" element={<DesenvolvimentoPessoaPage />} />
             </Route>
             <Route path="*" element={<NaoEncontrado />} />
           </Routes>
