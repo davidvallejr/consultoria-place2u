@@ -21,3 +21,4 @@ export * as prestadores from "./prestadores.ts";
 export * as permissoes from "./permissoes.ts";
 export * as atendimento from "./atendimento.ts";
 export * as entregaveis from "./entregaveis.ts";
+export * as relatorio from "./relatorio.ts";
