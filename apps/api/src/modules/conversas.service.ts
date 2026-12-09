@@ -36,6 +36,10 @@ export async function aoReceber(telefone: string, texto: string, pushName: strin
   const cv = await conversaDoContato(telefone, pushName);
   const mid = await registrarMensagem(cv.id, { direcao: "entrada", conteudo: texto, wa_id: waId });
   if (!mid) return null; // repetido
+  if (cv.cliente_id) { // fila de atendimento: dono e prazo
+    const { aoMensagemCliente } = await import("./atendimento.service.ts");
+    await aoMensagemCliente({ origem: "conversa", chat: cv.id, cliente_id: cv.cliente_id, texto }).catch((e) => console.error("[atendimento]", (e as Error).message));
+  }
   // gestor/jurídico respondendo uma aprovação do PlacePay ("SIM 4821", "OK 4821")
   if (!cv.cliente_id) {
     const { respostaDeAprovador } = await import("./cobrancas.service.ts");

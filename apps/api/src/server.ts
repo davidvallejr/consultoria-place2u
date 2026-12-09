@@ -45,6 +45,7 @@ import { aprenderRoutes } from "./modules/aprender.routes.ts";
 import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
 import { conteudoRoutes } from "./modules/conteudo.routes.ts";
 import { duvidasRoutes } from "./modules/duvidas.routes.ts";
+import { atendimentoRoutes } from "./modules/atendimento.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
 import { salaPublicRoutes } from "./modules/sala.routes.ts";
 import { rituaisRoutes } from "./modules/rituais.routes.ts";
@@ -87,7 +88,7 @@ app.get("/api/health", async (c) => {
 const panel = new Hono();
 panel.use("*", requireAuth, sameOriginWrites);
 // white label: o que o plano da consultoria não libera responde 403 "disponível no plano X" (a Place2u tem tudo)
-for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsapp"], ["/conversas/*", "whatsapp"], ["/ia/*", "ia"], ["/conteudo/*", "ia"],
+for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsapp"], ["/conversas/*", "whatsapp"], ["/atendimento/*", "whatsapp"], ["/ia/*", "ia"], ["/conteudo/*", "ia"],
   ["/eventos/:id/copiloto", "ia"], ["/eventos/:id/plano", "ia"], ["/clientes/:id/funcionarios", "funcionarios"], ["/clientes/:id/funcionarios/*", "funcionarios"],
   ["/clientes/:id/videos", "funcionarios"], ["/jornada/contrato/:id/consumo", "funcionarios"], ["/contratos/:id/assinatura", "assinatura"], ["/contratos/:id/assinatura/*", "assinatura"],
   ["/consultoria/dominio", "dominio"], ["/aprender/atribuicoes", "trilhas"], ["/aprender/atribuicoes/*", "trilhas"], ["/consultoria/dominio/*", "dominio"], ["/eventos/:id/fechamento", "fechamento"], ["/eventos/:id/crm", "fechamento"], ["/eventos/:id/crm/*", "fechamento"], ["/duvidas/*", "duvidas"]] as const) panel.use(rota, exigeModulo(m));
@@ -121,6 +122,7 @@ panel.route("/escola", escolaRoutes); // escola: capa, logo, cor e modelo do cer
 panel.route("/aprender", aprenderRoutes);
 panel.route("/plataforma-admin", plataformaAdminRoutes); // white label: vendas, planos e consultorias (só admins da Place2u)
 panel.route("/consultoria", consultoriaRoutes); // white label: marca e primeiro acesso da consultoria // modo aluno da equipe (novatos): aulas com vídeo medido
+panel.route("/atendimento", atendimentoRoutes); // fila de atendimento: dono e prazo para cada mensagem de cliente (PR-04)
 panel.route("/duvidas", duvidasRoutes); // dúvidas frequentes dos grupos do WhatsApp
 panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
 panel.route("/eventos", diagnosticoEventoRoutes);

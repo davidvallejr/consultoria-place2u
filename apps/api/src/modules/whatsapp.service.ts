@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import QRCode from "qrcode";
 import { env } from "../env.ts";
-import { comTenant, tenantAtual, type Tenant } from "../db.ts";
+import { comTenant, sql, tenantAtual, type Tenant } from "../db.ts";
 
 interface Sessao { sock: any; status: "conectando" | "qr" | "conectado" | "desconectado"; qr: string | null; numero: string | null; erro: string | null }
 // white label: uma sessão por consultoria (o número dela), credenciais em data/whatsapp (Place2u) ou data/whatsapp-t/<slug>
@@ -52,24 +52,39 @@ export async function conectarWhatsApp(): Promise<void> {
   sock.ev.on("creds.update", saveCreds);
   // mensagens recebidas: entram na caixa (conversa pelo número de cadastro) e podem ter resposta automática
   sock.ev.on("messages.upsert", (ev: any) => comTenant(t, async () => { // o que chega do celular volta para o schema desta consultoria
-    if (ev.type !== "notify") return;
     for (const m of ev.messages ?? []) {
       try {
         const jid: string = m.key?.remoteJid ?? "";
-        if (!jid || m.key?.fromMe) continue; // ecos ficam de fora
-        if (jid.endsWith("@g.us")) { // grupo: só texto (sem mídia nem legenda), e só se o grupo estiver marcado
-          const texto: string = m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? "";
+        const doNumero = !!m.key?.fromMe; // alguém respondeu pelo próprio celular da Place2u
+        if (!jid || (ev.type !== "notify" && !doNumero)) continue;
+        const em = m.messageTimestamp ? new Date(Number(m.messageTimestamp) * 1000) : new Date();
+        const msg = m.message ?? {};
+        const midia = msg.audioMessage ? "(áudio)" : msg.imageMessage ? `(imagem) ${msg.imageMessage.caption ?? ""}`.trim() : msg.videoMessage ? "(vídeo)" : msg.documentMessage ? "(documento)" : "";
+        const { aoMensagemCliente, aoRespostaEquipe, clienteDoGrupo } = await import("./atendimento.service.ts");
+        if (jid.endsWith("@g.us")) { // grupo: dúvidas (só texto, grupo marcado) + fila de atendimento (grupo vinculado a cliente)
+          const texto: string = msg.conversation ?? msg.extendedTextMessage?.text ?? "";
           const autor: string = m.key?.participantPn ?? m.key?.participant ?? "";
-          const { aoReceberNoGrupo } = await import("./duvidas.service.ts");
-          if (texto) await aoReceberNoGrupo({ grupo: jid, texto, autor_nome: m.pushName ?? null, autor_fone: autor.endsWith("@s.whatsapp.net") ? autor.split("@")[0]!.split(":")[0]! : null, wa_id: m.key?.id ?? null });
+          const fone = autor.endsWith("@s.whatsapp.net") ? autor.split("@")[0]!.split(":")[0]! : null;
+          const { aoReceberNoGrupo, ehDaEquipe } = await import("./duvidas.service.ts");
+          if (texto && !doNumero && ev.type === "notify") await aoReceberNoGrupo({ grupo: jid, texto, autor_nome: m.pushName ?? null, autor_fone: fone, wa_id: m.key?.id ?? null });
+          const cliente = await clienteDoGrupo(jid);
+          if (cliente && (texto || midia)) {
+            if (doNumero || (fone && (await ehDaEquipe(fone)))) await aoRespostaEquipe(jid, doNumero ? "Número da Place2u" : m.pushName ?? null, em);
+            else if (ev.type === "notify") await aoMensagemCliente({ origem: "grupo", chat: jid, cliente_id: cliente, texto: texto || midia });
+          }
           continue;
         }
         if (!jid.endsWith("@s.whatsapp.net")) continue; // status e canais ficam de fora
-        const texto: string = m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? m.message?.imageMessage?.caption ?? "";
         const fone = (m.key?.senderPn ?? jid).split("@")[0].split(":")[0].replace(/\D/g, "");
         if (!fone) continue;
+        if (doNumero) { // resposta digitada direto no celular: conta como 1ª resposta da conversa
+          const [cv] = await sql<{ id: string }[]>`SELECT id FROM conversas WHERE telefone = ${fone}`;
+          if (cv) await aoRespostaEquipe(cv.id, "Número da Place2u", em);
+          continue;
+        }
+        const texto: string = msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? "";
         const { aoReceber } = await import("./conversas.service.ts");
-        const resposta = await aoReceber(fone, texto || "(mídia)", m.pushName ?? null, m.key?.id ?? null);
+        const resposta = await aoReceber(fone, texto || midia || "(mídia)", m.pushName ?? null, m.key?.id ?? null);
         if (resposta) await sock.sendMessage(jid, { text: resposta });
       } catch (e) { console.error("[whatsapp entrada]", (e as Error).message); }
     }

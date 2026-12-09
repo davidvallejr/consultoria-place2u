@@ -74,7 +74,7 @@ export function MenuLateral({ me, naoLidas = 0 }: { me: Me; naoLidas?: number })
                         {abas.map((a) => (
                           <NavLink key={a.to} to={a.to} end={a.end} className={({ isActive }) => cn("flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-ink-muted transition hover:bg-canvas hover:text-ink", isActive && "bg-brand-50 font-semibold text-brand-900")}>
                             <a.icon className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1 truncate">{a.label}</span>
-                            {a.to === "/mensagens" && naoLidas > 0 && <span className="rounded-full bg-coral-600 px-2 text-xs font-bold text-white">{naoLidas}</span>}
+                            {a.to === "/atendimento" && naoLidas > 0 && <span className="rounded-full bg-coral-600 px-2 text-xs font-bold text-white">{naoLidas}</span>}
                           </NavLink>
                         ))}
                       </div>

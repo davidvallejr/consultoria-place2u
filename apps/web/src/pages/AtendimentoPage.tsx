@@ -1,0 +1,127 @@
+/**
+ * Fila de atendimento (PR-04): toda mensagem de cliente com tipo, dono e prazo em horário útil.
+ * Atrasou → sino do dono; 2× o prazo → head; urgente sem resposta em 1 h útil → diretoria.
+ * Responder no WhatsApp (grupo ou conversa) fecha o item sozinho; "Resolvido" fecha o que pedia solução.
+ */
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { AlertTriangle, CheckCircle2, KeyRound, ListChecks } from "lucide-react";
+import { atendimento as A } from "@place2u/domain";
+import { api } from "@/lib/api";
+import { Badge, Button, Card, Empty, LoadError, PageHeader, Select, Spinner, Stat, Tabs } from "@/components/ui";
+
+interface Item {
+  id: string; origem: "grupo" | "conversa"; cliente: string | null; empresa: string | null; grupo: string | null; dono: string | null;
+  tipo: A.Tipo; tema: string; sentimento: A.Sentimento; sinais: A.Sinal[]; resumo: string; classificado_por: string;
+  status: "aberto" | "respondido"; recebida_em: string; respondida_em: string | null; respondido_por: string | null; nivel: 0 | 1 | 2 | 3; restam: number | null;
+}
+interface Dados { itens: Item[]; metricas: { recebidas: number; respondidas: number; no_prazo: number; mediana_min: number; abertas: number }; grupos_sem_cliente: { jid: string; nome: string }[]; ia: boolean }
+
+const TOM: Record<A.Tipo, string> = {
+  urgente: "bg-coral-950 text-coral-700 ring-coral-900", pedido: "bg-sky-950/50 text-sky-300 ring-sky-900", duvida: "bg-violet-950/50 text-violet-300 ring-violet-900",
+  financeiro: "bg-amber-950/50 text-amber-300 ring-amber-900", social: "", automatica: "",
+};
+const horas = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60}` : ""}`);
+const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+export default function AtendimentoPage() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["atendimento"], queryFn: () => api.get<Dados>("/api/atendimento"), refetchInterval: 60_000 });
+  const clientes = useQuery({ queryKey: ["clientes"], enabled: !!q.data?.grupos_sem_cliente.length, queryFn: () => api.get<{ items: { id: string; nome: string; empresa: string | null }[] }>("/api/clientes") });
+  const inval = () => { void qc.invalidateQueries({ queryKey: ["atendimento"] }); void qc.invalidateQueries({ queryKey: ["atendimento-sino"] }); };
+  const erro = (e: unknown) => toast.error((e as Error).message);
+  const mudar = useMutation({ mutationFn: (b: { id: string; status?: string; tipo?: string }) => api.patch(`/api/atendimento/${b.id}`, b), onSuccess: inval, onError: erro });
+  const vincular = useMutation({ mutationFn: (b: { jid: string; cliente_id: string }) => api.patch(`/api/atendimento/grupos/${encodeURIComponent(b.jid)}`, { cliente_id: b.cliente_id }), onSuccess: () => { toast.success("Grupo vinculado: as próximas mensagens entram na fila."); inval(); }, onError: erro });
+  const [aba, setAba] = useState<"responder" | "solucao">("responder");
+
+  const { responder, solucao } = useMemo(() => {
+    const it = q.data?.itens ?? [];
+    return { responder: it.filter((i) => i.status === "aberto").sort((a, b) => b.nivel - a.nivel || (a.restam ?? 0) - (b.restam ?? 0)), solucao: it.filter((i) => i.status === "respondido") };
+  }, [q.data]);
+
+  if (q.isLoading) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
+  if (q.error || !q.data) return <LoadError error={q.error} retry={() => q.refetch()} />;
+  const m = q.data.metricas;
+  const lista = aba === "responder" ? responder : solucao;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+      <PageHeader title="Fila de atendimento" subtitle={`Cada mensagem de cliente com dono e prazo (horário útil, seg–sex 9h–18h). Classificação ${q.data.ia ? "pela IA" : "por palavras-chave (ligue a IA em Configurações para ler melhor)"}.`} />
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat label="Esperando resposta" value={responder.length} sub={`${responder.filter((i) => i.nivel > 0).length} atrasadas`} />
+        <Stat label="1ª resposta (mediana)" value={horas(m.mediana_min)} sub="últimos 7 dias, horário útil" />
+        <Stat label="Respondidas no prazo" value={m.respondidas ? `${Math.round((100 * m.no_prazo) / m.respondidas)}%` : "—"} sub={`${m.no_prazo} de ${m.respondidas}`} />
+        <Stat label="Entraram em 7 dias" value={m.recebidas} />
+      </div>
+
+      <Tabs value={aba} onChange={setAba} items={[{ value: "responder", label: "Para responder", count: responder.length }, { value: "solucao", label: "Respondido, falta resolver", count: solucao.length }]} />
+
+      {!lista.length ? (
+        <Empty icon={CheckCircle2} title={aba === "responder" ? "Ninguém esperando resposta" : "Nada pendente de solução"}>
+          {aba === "responder" ? "Quando um cliente mandar mensagem num grupo vinculado ou na conversa direta, ela aparece aqui." : "Pedidos e urgências já respondidos, mas ainda sem solução, ficam aqui até alguém marcar Resolvido."}
+        </Empty>
+      ) : (
+        <div className="space-y-2">
+          {lista.map((i) => (
+            <Card key={i.id} className={i.nivel >= 2 ? "ring-1 ring-coral-900" : ""}>
+              <div className="flex flex-wrap items-start gap-3 p-4">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{i.empresa || i.cliente || "Cliente"}</span>
+                    <Badge tone={TOM[i.tipo]}>{A.TIPO_TXT[i.tipo]}</Badge>
+                    <span className="text-xs text-ink-muted">{i.tema}</span>
+                    {i.sinais.map((s) => <Badge key={s} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{s === "contem_senha" && <KeyRound className="h-3 w-3" />}{A.SINAL_TXT[s]}</Badge>)}
+                  </div>
+                  <p className="text-[15px]">{i.resumo || "(sem texto)"}</p>
+                  {i.sinais.includes("contem_senha") && <p className="text-xs text-amber-300">O cliente mandou uma senha na conversa. Peça para trocar a senha e cadastrar na aba Acesso do cliente; apague a mensagem do grupo.</p>}
+                  <p className="text-xs text-ink-muted">
+                    {i.origem === "grupo" ? `Grupo ${i.grupo ?? ""}` : "Conversa direta"} · chegou {quando(i.recebida_em)} · dono {i.dono ?? "sem dono"}
+                    {i.respondida_em && ` · respondido ${quando(i.respondida_em)}${i.respondido_por ? ` por ${i.respondido_por}` : ""}`}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  {i.status === "aberto" && i.restam !== null && (
+                    <Badge tone={i.restam < 0 ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-emerald-950/50 text-emerald-300 ring-emerald-900"}>
+                      {i.restam < 0 && <AlertTriangle className="h-3 w-3" />}{i.restam < 0 ? `atrasado ${horas(-i.restam)}` : `vence em ${horas(i.restam)}`}
+                    </Badge>
+                  )}
+                  {i.nivel >= 2 && <span className="text-xs font-semibold text-coral-700">{A.NIVEL_TXT[i.nivel]}</span>}
+                  <div className="flex items-center gap-2">
+                    <Select aria-label="Tipo" value={i.tipo} onChange={(e) => mudar.mutate({ id: i.id, tipo: e.target.value })} className="h-8 w-32 text-xs">
+                      {A.TIPOS.map((t) => <option key={t} value={t}>{A.TIPO_TXT[t]}</option>)}
+                    </Select>
+                    {i.status === "aberto"
+                      ? <Button size="sm" variant="secondary" onClick={() => mudar.mutate({ id: i.id, status: "ignorado" })}>Não precisa</Button>
+                      : <Button size="sm" onClick={() => mudar.mutate({ id: i.id, status: "resolvido" })}>Resolvido</Button>}
+                  </div>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {q.data.grupos_sem_cliente.length > 0 && (
+        <Card>
+          <div className="space-y-3 p-4">
+            <div className="flex items-center gap-2 font-semibold"><ListChecks className="h-4 w-4" />{q.data.grupos_sem_cliente.length} grupos sem cliente</div>
+            <p className="text-sm text-ink-muted">Só entra na fila o grupo ligado a um cliente: é assim que a mensagem ganha dono. Grupo da equipe ou que não é de cliente pode ficar sem vínculo.</p>
+            <div className="divide-y divide-line">
+              {q.data.grupos_sem_cliente.map((g) => (
+                <div key={g.jid} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="truncate text-sm">{g.nome}</span>
+                  <Select aria-label={`Cliente do grupo ${g.nome}`} defaultValue="" className="h-8 w-64 text-sm" onChange={(e) => e.target.value && vincular.mutate({ jid: g.jid, cliente_id: e.target.value })}>
+                    <option value="">Vincular ao cliente…</option>
+                    {(clientes.data?.items ?? []).map((c) => <option key={c.id} value={c.id}>{c.empresa ? `${c.empresa} (${c.nome})` : c.nome}</option>)}
+                  </Select>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

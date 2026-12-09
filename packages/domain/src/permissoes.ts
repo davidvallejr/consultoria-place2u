@@ -65,7 +65,7 @@ export const veTudo = (perfil: string, area: Area) => { const n = nivel(perfil, 
  * nível → bloqueia; área "ver" → só leitura. Os perfis antigos seguem com as travas que já existem em cada rota.
  */
 const ROTAS: [RegExp, Area][] = [
-  [/^\/api\/(whatsapp|conversas|automacoes)(\/|$)/, "whatsapp"],
+  [/^\/api\/(whatsapp|conversas|automacoes|atendimento)(\/|$)/, "whatsapp"],
   [/^\/api\/(desenvolvimento|dinamica|rituais)(\/|$)/, "desenvolvimento"],
   [/^\/api\/(integracoes|ia|plataforma-admin)(\/|$)/, "configuracoes"],
   [/^\/api\/placepay(\/|$)/, "cobrancas"],
