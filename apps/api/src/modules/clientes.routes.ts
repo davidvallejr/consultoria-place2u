@@ -5,7 +5,7 @@ import { isIsoDate } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { requireAdmin } from "../lib/auth.ts";
+import { requirePode } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
@@ -33,7 +33,7 @@ clientesRoutes.get("/", async (c) => {
 
 clientesRoutes.post("/", async (c) => {
   await conferirLimite("clientes"); // limite do plano da consultoria
-  const v = c.get("viewer"); requireAdmin(v);
+  const v = c.get("viewer"); requirePode(v, "clientes");
   const b = await body(c, clienteSchema);
   const [r] = await sql<Row[]>`INSERT INTO clientes ${sql(b as Row)} RETURNING id, token_publico`;
   await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: r.id, acao: "criar", depois: b });
@@ -41,7 +41,7 @@ clientesRoutes.post("/", async (c) => {
 });
 
 clientesRoutes.patch("/:id", async (c) => {
-  const v = c.get("viewer"); requireAdmin(v);
+  const v = c.get("viewer"); requirePode(v, "clientes");
   const b = await body(c, clienteSchema.partial());
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const [r] = await sql`UPDATE clientes SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
@@ -86,7 +86,7 @@ contratosRoutes.get("/", async (c) => {
 });
 
 contratosRoutes.post("/", async (c) => {
-  const v = c.get("viewer"); requireAdmin(v);
+  const v = c.get("viewer"); requirePode(v, "contratos");
   const b = await body(c, contratoSchema);
   // com assinatura exigida (config do contrato), nasce "pendente" e vira ativo quando o cliente assina
   const { pre_agendar, ...dados } = { ...b, reunioes_por_mes: b.reunioes_por_mes ?? (b.tipo === "consultoria" ? 2 : 1), status: (await configContrato()).exigir ? "pendente" : "ativo" };
@@ -104,7 +104,7 @@ contratosRoutes.post("/", async (c) => {
 });
 
 contratosRoutes.patch("/:id", async (c) => {
-  const v = c.get("viewer"); requireAdmin(v);
+  const v = c.get("viewer"); requirePode(v, "contratos");
   const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id, cliente_id`;

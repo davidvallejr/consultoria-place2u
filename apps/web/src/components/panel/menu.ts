@@ -5,16 +5,22 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { Gauge, Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
-import { plataforma as P } from "@place2u/domain";
+import { Gauge, ShieldCheck, Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { plataforma as P, permissoes as PM } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** uma linha: o que se resolve nesta tela (aparece no submenu) */ dica?: string; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string }
 export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
 
-const todos = () => true;
+/** o painel da equipe (o prestador avulso e o closer têm área própria) */
+const todos = (me: Me) => me.papel !== "prestador" && me.papel !== "closer";
 const admin = (me: Me) => me.isAdmin;
-const naoMkt = (me: Me) => me.papel !== "marketing";
+/** quem opera a carteira de clientes no dia a dia */
+const operacao = (me: Me) => ["admin", "head", "especialista"].includes(me.papel);
+const naoMkt = (me: Me) => ["admin", "head", "especialista", "financeiro", "administrativo"].includes(me.papel);
+/** a tabela de permissões decide (packages/domain/src/permissoes.ts) */
+const area = (a: PM.Area) => (me: Me) => PM.ve(me.papel, a);
+const areaToda = (a: PM.Area) => (me: Me) => PM.veTudo(me.papel, a);
 const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "head" || me.papel === "marketing";
 /** diretor e head: gestão da operação */
 const gestao = (me: Me) => me.isAdmin || me.papel === "head";
@@ -26,29 +32,29 @@ export const GRUPOS: Grupo[] = [
   { id: "agenda", label: "Agenda", icon: CalendarDays, abas: [
     { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: todos, end: true, dica: "A equipe toda, dia a dia", busca: "equipe horas livre ocupado squad canal" },
     { to: "/agenda/mes", label: "Grade mensal", icon: LayoutGrid, ve: todos, dica: "O mês de uma pessoa", busca: "mês de uma pessoa" },
-    { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: naoMkt, dica: "Horário com um especialista para um cliente", busca: "escalação especialista problema do cliente" },
+    { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: operacao, dica: "Horário com um especialista para um cliente", busca: "escalação especialista problema do cliente" },
     { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, dica: "Gravação sem bater em reunião", busca: "gravação marketing reels pauta" },
   ] },
   { id: "carteira", label: "Carteira", icon: FileSignature, abas: [
-    { to: "/contratos", label: "Contratos", icon: FileSignature, ve: naoMkt, dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
-    { to: "/placepay", label: "Cobranças", icon: Wallet, ve: naoMkt, dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
+    { to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
+    { to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
   ] },
   { id: "clientes", label: "Clientes", icon: Users, abas: [
-    { to: "/clientes", label: "Clientes", icon: Users, ve: gestao, busca: "cadastro empresa telefone notion ficha" },
+    { to: "/clientes", label: "Clientes", icon: Users, ve: areaToda("clientes"), busca: "cadastro empresa telefone notion ficha" },
   ] },
   { id: "whatsapp", label: "WhatsApp", icon: Inbox, abas: [
-    { to: "/mensagens", label: "Conversas", icon: Inbox, ve: naoMkt, end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
+    { to: "/mensagens", label: "Conversas", icon: Inbox, ve: area("whatsapp"), end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
     { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, dica: "Lembretes e avisos que saem sozinhos", busca: "lembretes fila fluxos simulação envio real", modulo: "whatsapp" },
     { to: "/whatsapp", label: "Conexão", icon: MessageCircle, ve: admin, dica: "Parear o número pelo QR", busca: "qr code parear conexão número", modulo: "whatsapp" },
   ] },
   { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
     { to: "/gestao", label: "Central de entrega", icon: Gauge, ve: (me) => gestao(me) || me.papel === "especialista", dica: "Entrega × cota, buracos na agenda, quem estimular", busca: "retorno prestador entrega cota buracos agenda ociosa horas livres clientes consomem reuniões estimular parados faltas" },
-    { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: naoMkt, dica: "Horas por pessoa e por tipo", busca: "consultor especialista escalação treinamento carteira" },
-    { to: "/especialistas", label: "Parceiros", icon: UserRound, ve: gestao, dica: "Função contratada, janelas de atendimento e capacidade", busca: "pessoas equipe janelas horários função cargo canais telefone" },
-    { to: "/desenvolvimento", label: "Acompanhamento", icon: TrendingUp, ve: gestao, dica: "Ocorrências, alinhamentos e requisitos de cada contrato", busca: "desenvolvimento ocorrência alinhamento escopo requisitos técnicos ajuste acordado qualidade da entrega carteira capacidade 1:1 feedback disc" },
+    { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: operacao, dica: "Horas por pessoa e por tipo", busca: "consultor especialista escalação treinamento carteira" },
+    { to: "/especialistas", label: "Parceiros", icon: UserRound, ve: areaToda("equipe"), dica: "Função contratada, janelas de atendimento e capacidade", busca: "pessoas equipe janelas horários função cargo canais telefone" },
+    { to: "/desenvolvimento", label: "Acompanhamento", icon: TrendingUp, ve: areaToda("desenvolvimento"), dica: "Ocorrências, alinhamentos e requisitos de cada contrato", busca: "desenvolvimento ocorrência alinhamento escopo requisitos técnicos ajuste acordado qualidade da entrega carteira capacidade 1:1 feedback disc" },
     { to: "/rituais", label: "Rituais", icon: Repeat, ve: (me) => gestao(me) || !!me.lider, dica: "Alinhamentos e capacitações recorrentes", busca: "recorrentes alinhamento reunião de liderança capacitação treinamento 1:1" },
-    { to: "/prestadores", label: "Prestadores PJ", icon: Briefcase, ve: (me) => !!me.pj?.gerir, end: true, dica: "Cadastro, valor e portal de cada PJ", busca: "pj cnpj mei contrata pj cadastro avulsos freelancer consultor analista" },
-    { to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!me.pj?.gerir, dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
+    { to: "/prestadores", label: "Prestadores PJ", icon: Briefcase, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), end: true, dica: "Cadastro, valor e portal de cada PJ", busca: "pj cnpj mei contrata pj cadastro avulsos freelancer consultor analista" },
+    { to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
   ] },
   { id: "treinamentos", label: "Capacitação", icon: GraduationCap, soDesktop: true, abas: [
     { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, dica: "Modelos de tarefa com passo a passo", busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
@@ -60,6 +66,7 @@ export const GRUPOS: Grupo[] = [
 
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
+  { to: "/permissoes", label: "Permissões e usuários", icon: ShieldCheck, ve: admin, busca: "perfil acesso usuários login financeiro administrativo head consultor ver como prestador" },
   { to: "/integracoes", label: "Integrações", icon: Plug, ve: admin, busca: "api crm whatsapp google agenda calendar meet drive meta facebook instagram calendly smtp email webhook chaves conectar" },
   { to: "/plano", label: "Seu plano", icon: Store, ve: (me) => me.isAdmin && !!me.modulos && !me.modulos.includes("*"), busca: "plano assinatura upgrade módulos limites mudar de plano" },
   { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), busca: "vender consultorias planos white label vallepay assinaturas" },

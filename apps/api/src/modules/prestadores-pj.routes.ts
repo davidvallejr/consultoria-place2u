@@ -14,12 +14,12 @@ import { requireAdmin, newToken, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import {
-  CAMPOS_CADASTRO, carteiras, configPJ, csvConciliacao, emitirDaSugestao, enviarCertificado, evento, importar, normalizarCadastro, pessoasDoPainel, podeGerir,
+  CAMPOS_CADASTRO, carteiras, configPJ, csvConciliacao, emitirDaSugestao, enviarCertificado, evento, importar, normalizarCadastro, pessoasDoPainel, podeGerir, podeVer,
   prestadorDoUsuario, receberXml, rodadaLembretes, salvarConfigPJ, valoresDoMes, vincularPessoas, visaoConfig, visaoDoMes, visaoPrestador,
 } from "./prestadores-pj.service.ts";
 
 type Row = Record<string, any>;
-const gestao = async (v: Viewer) => { if (!(await podeGerir(v))) throw forbidden("Prestadores PJ é da gestão (diretor, head e quem o diretor liberar)."); return v; };
+const gestao = async (v: Viewer) => { if (!(await podeGerir(v))) throw forbidden("Alterar prestadores PJ é da diretoria, do administrativo e do financeiro."); return v; };
 const linkPortal = (token: string) => `${env.PUBLIC_URL}/pj/${token}`;
 const competenciaSchema = z.string().regex(/^\d{4}-\d{2}(-01)?$/).transform((s) => (s.length === 7 ? `${s}-01` : s));
 
@@ -46,7 +46,12 @@ function validarDocs(b: Row) {
 }
 
 export const prestadoresPjRoutes = new Hono();
-prestadoresPjRoutes.use("*", async (c, next) => { await gestao(c.get("viewer")); await next(); });
+prestadoresPjRoutes.use("*", async (c, next) => {
+  // consultar: diretoria, head, administrativo e financeiro; alterar: só quem gere (head analisa, não opera)
+  if (["GET", "HEAD"].includes(c.req.method)) { if (!(await podeVer(c.get("viewer")))) throw forbidden("Prestadores PJ é da diretoria, do administrativo e do financeiro."); }
+  else await gestao(c.get("viewer"));
+  await next();
+});
 
 /* ───────── configuração ───────── */
 

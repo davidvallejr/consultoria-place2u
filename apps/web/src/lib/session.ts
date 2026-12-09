@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 
-export type Papel = "admin" | "head" | "especialista" | "marketing" | "cliente" | "closer";
+import type { permissoes } from "@place2u/domain";
+/** o que cada perfil vê: packages/domain/src/permissoes.ts */
+export type Papel = permissoes.Perfil;
 /** diretor e head: veem e editam a agenda de todo mundo */
 export const agendaDeTodos = (me?: { papel: Papel } | null) => me?.papel === "admin" || me?.papel === "head";
-export const PAPEL_TXT: Record<Papel, string> = { admin: "Diretor executivo", head: "Head operacional", especialista: "Consultor / analista", marketing: "Analista de marketing", cliente: "Cliente", closer: "Closer (cobranças)" };
-export interface Me { id: string; email: string; nome: string; papel: Papel; especialistaId: string | null; clienteId: string | null; isAdmin: boolean; setores?: string[]; coordena?: string[]; /** função contratada (Diretor, Gerente…) */ cargo?: string | null; /** liderança: convoca reuniões com link e cria rituais */ lider?: boolean; /** white label: módulos que o plano da consultoria libera ("*" = tudo) */ modulos?: string[]; /** white label: para quem a consultoria usa a plataforma (clientes, equipe); sem = os dois */ usos?: string[]; /** Prestadores PJ: opera o módulo (gestão/financeiro) e/ou é prestador cadastrado */ pj?: { gerir: boolean; prestador: boolean } }
+export const PAPEL_TXT: Record<Papel, string> = { admin: "Diretoria", head: "Head operacional", especialista: "Consultor / analista", financeiro: "Financeiro", administrativo: "Administrativo", marketing: "Analista de marketing", cliente: "Cliente", closer: "Closer (cobranças)", prestador: "Prestador PJ" };
+export interface Me { id: string; email: string; nome: string; papel: Papel; especialistaId: string | null; clienteId: string | null; isAdmin: boolean; setores?: string[]; coordena?: string[]; /** função contratada (Diretor, Gerente…) */ cargo?: string | null; /** liderança: convoca reuniões com link e cria rituais */ lider?: boolean; /** white label: módulos que o plano da consultoria libera ("*" = tudo) */ modulos?: string[]; /** white label: para quem a consultoria usa a plataforma (clientes, equipe); sem = os dois */ usos?: string[]; /** Prestadores PJ: opera o módulo (gestão/financeiro) e/ou é prestador cadastrado */ pj?: { gerir: boolean; ver?: boolean; prestador: boolean }; /** diretoria vendo o painel como esta pessoa (só leitura) */ verComo?: { nome: string } | null }
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/me"), staleTime: 5 * 60_000, retry: false });

@@ -12,6 +12,7 @@ import { prestadores as PJ, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
+import { permissoes as PM } from "@place2u/domain";
 import { env } from "../env.ts";
 import { avisar, telefoneWhats } from "./avisos.service.ts";
 import { enviarEmail } from "./email.service.ts";
@@ -76,8 +77,12 @@ export const visaoConfig = (c: ConfigPJ) => ({ ...c, gateway: c.gateway ? { prov
 /** quem opera o módulo: diretor, head e os usuários liberados na configuração (o financeiro) */
 export async function podeGerir(v: Viewer | null | undefined) {
   if (!v) return false;
-  if (v.isAdmin || v.papel === "head") return true;
+  if (v.isAdmin || PM.gere(v.papel, "prestadores")) return true; // diretoria, administrativo e financeiro
   return (await configPJ()).acesso.includes(v.userId);
+}
+/** consulta (head: análise dos prestadores) */
+export async function podeVer(v: Viewer | null | undefined) {
+  return !!v && (PM.veTudo(v.papel, "prestadores") || (await podeGerir(v)));
 }
 /** o prestador que é esta pessoa logada (pela pessoa do painel ou pelo e-mail) */
 export async function prestadorDoUsuario(v: Viewer): Promise<Row | null> {
@@ -88,7 +93,7 @@ export async function prestadorDoUsuario(v: Viewer): Promise<Row | null> {
 }
 export async function acessoPJ(v: Viewer) {
   if (v.papel === "cliente") return { gerir: false, prestador: false };
-  return { gerir: await podeGerir(v), prestador: !!(await prestadorDoUsuario(v)) };
+  return { gerir: await podeGerir(v), ver: await podeVer(v), prestador: !!(await prestadorDoUsuario(v)) };
 }
 
 /* ───────── ligação com o painel: pessoas e carteira ───────── */

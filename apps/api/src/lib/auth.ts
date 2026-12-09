@@ -8,8 +8,11 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { sql } from "../db.ts";
 import { env, isProd } from "../env.ts";
 import { AppError } from "./http.ts";
+import { permissoes as PM } from "@place2u/domain";
 
 export const COOKIE = "p2u_session";
+/** diretoria vendo o painel como outra pessoa (só leitura): id do usuário */
+export const COOKIE_VER_COMO = "p2u_ver_como";
 const SESSION_DAYS = 30;
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -21,8 +24,9 @@ export async function checkPassword(pw: string, hash: string | null) {
   return bcrypt.compare(pw, hash);
 }
 
-/** admin = diretor executivo · head = head operacional (agenda de todos) · especialista = consultor/analista · marketing · cliente */
-export type Papel = "admin" | "head" | "especialista" | "marketing" | "cliente" | "closer";
+/** admin = diretoria · head · especialista = consultor/analista · financeiro · administrativo · marketing · closer · prestador (PJ avulso) · cliente.
+ *  O que cada um vê: packages/domain/src/permissoes.ts */
+export type Papel = PM.Perfil;
 
 export interface Viewer {
   userId: string;
@@ -44,6 +48,8 @@ export interface Viewer {
   cargo: string | null;
   /** liderança (diretor, gerente, head, supervisor, ou quem coordena setor): convoca reuniões com outras pessoas */
   lider: boolean;
+  /** a diretoria está vendo o painel como esta pessoa (só leitura): nome de quem está olhando */
+  verComo?: { nome: string } | null;
 }
 /** a pessoa para as regras de conteúdo por setor: admin e head = gestão (veem e editam tudo) */
 export const pessoaDe = (v: Viewer) => ({ gestao: v.isAdmin || v.papel === "head", setores: v.setores ?? [], coordena: v.coordena ?? [] });
@@ -68,15 +74,25 @@ export function clientIp(c: Context): string | null {
   try { return getConnInfo(c).remote.address?.replace(/^::ffff:/, "") ?? null; } catch { return null; }
 }
 
-export async function loadViewer(token: string): Promise<Viewer | null> {
-  const [s] = await sql<{ id: string; usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; visto_em: Date; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null }[]>`
+type LinhaViewer = { usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null };
+const montar = (s: LinhaViewer, sessionId: string): Viewer => ({ userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head", setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
+  lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0 });
+
+export async function loadViewer(token: string, verComo?: string | null): Promise<Viewer | null> {
+  const [s] = await sql<(LinhaViewer & { id: string; visto_em: Date })[]>`
     SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, e.id AS especialista_id, e.cargo
     FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id
     WHERE s.id = ${hashToken(token)} AND s.expira_em > now()`;
   if (!s || !s.ativo) return null;
   if (Date.now() - new Date(s.visto_em).getTime() > 300_000) void sql`UPDATE sessoes SET visto_em = now() WHERE id = ${s.id}`.catch(() => {});
-  return { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId: s.id, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head", setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
-    lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0 };
+  const v = montar(s, s.id);
+  // diretoria vendo como outra pessoa: o painel inteiro passa a responder como ela (as escritas ficam travadas em requireAuth)
+  if (v.isAdmin && verComo && /^[0-9a-f-]{36}$/i.test(verComo) && verComo !== v.userId) {
+    const [o] = await sql<LinhaViewer[]>`SELECT u.id AS usuario_id, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, e.id AS especialista_id, e.cargo
+      FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE u.id = ${verComo} AND u.papel <> 'cliente'`;
+    if (o) return { ...montar(o, s.id), verComo: { nome: v.nome } };
+  }
+  return v;
 }
 
 declare module "hono" {
@@ -86,8 +102,13 @@ declare module "hono" {
 /** Exige login. */
 export const requireAuth: MiddlewareHandler = async (c, next) => {
   const token = getCookie(c, COOKIE);
-  const v = token ? await loadViewer(token) : null;
+  const v = token ? await loadViewer(token, getCookie(c, COOKIE_VER_COMO)) : null;
   if (!v) throw new AppError(401, "Sessão expirada. Entre novamente.");
+  // ver como: só leitura (a não ser sair do modo)
+  if (v.verComo && !["GET", "HEAD"].includes(c.req.method) && c.req.path !== "/api/ver-como" && c.req.path !== "/api/auth/logout") throw new AppError(403, `Você está vendo o painel como ${v.nome}: só leitura.`);
+  // financeiro, administrativo e prestador: a tabela de permissões decide área por área
+  const trava = PM.bloqueio(v.papel, c.req.path, c.req.method);
+  if (trava) throw new AppError(403, trava);
   // o cliente só entra na área dele: tudo que é do painel da equipe fica fechado
   if (v.papel === "cliente" && !/^\/api\/(cliente|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Esta área é da equipe da Place2u.");
   // o closer só gera e acompanha as próprias cobranças (link /cobrar)
@@ -108,4 +129,8 @@ export const sameOriginWrites: MiddlewareHandler = async (c, next) => {
 
 export function requireAdmin(v: Viewer) {
   if (!v.isAdmin) throw new AppError(403, "Apenas o gestor pode fazer isso.");
+}
+/** exige "vê e altera" na área (diretoria sempre pode) */
+export function requirePode(v: Viewer, area: PM.Area) {
+  if (!v.isAdmin && !PM.gere(v.papel, area)) throw new AppError(403, "Seu perfil não altera esta área.");
 }

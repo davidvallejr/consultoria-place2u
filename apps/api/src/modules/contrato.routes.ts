@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { clientIp, requireAdmin } from "../lib/auth.ts";
+import { clientIp, requirePode } from "../lib/auth.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { assinar, assinaturasDoContrato, configContrato, enviarCodigo, pedirAssinatura, prepararContrato, salvarConfigContrato, sessaoPublica, verificacaoPublica, verificarOtp } from "./contrato.service.ts";
 
@@ -27,9 +27,9 @@ contratoPublicRoutes.post("/assinar/:token/assinar", async (c) => {
 contratoPublicRoutes.get("/verificar/:codigo", rateLimit("verificar", 60, 60_000), async (c) => c.json(await verificacaoPublica(c.req.param("codigo"))));
 
 // ── painel
-contratoRoutes.get("/config", async (c) => { requireAdmin(c.get("viewer")); return c.json(await configContrato()); });
+contratoRoutes.get("/config", async (c) => { requirePode(c.get("viewer"), "contratos"); return c.json(await configContrato()); });
 contratoRoutes.put("/config", async (c) => {
-  requireAdmin(c.get("viewer"));
+  requirePode(c.get("viewer"), "contratos");
   const b = await body(c, z.object({ empresa: z.object({ nome: z.string().trim().min(2).max(120), documento: z.string().trim().max(30).nullable(), endereco: z.string().trim().max(200).nullable(), cidade: z.string().trim().max(80).nullable() }),
     clausulas: z.array(z.object({ titulo: z.string().trim().max(120), texto: z.string().trim().max(4000), substitui: z.string().max(40).nullable().optional() })).max(30), forma_pagamento: z.string().trim().max(200).nullable(), exigir: z.boolean() }));
   await salvarConfigContrato(b);
@@ -46,7 +46,7 @@ async function contratoDe(c: any) {
 contratoRoutes.get("/:id/assinatura", async (c) => { const k = await contratoDe(c); return c.json({ items: await assinaturasDoContrato(k.id) }); });
 contratoRoutes.post("/:id/assinatura/pedir", async (c) => { const k = await contratoDe(c); return c.json(await pedirAssinatura(k.id, c.get("viewer").userId), 201); });
 contratoRoutes.post("/:id/assinatura/nova", async (c) => {
-  const k = await contratoDe(c); requireAdmin(c.get("viewer"));
+  const k = await contratoDe(c); requirePode(c.get("viewer"), "contratos");
   const { doc } = await prepararContrato(k.id, { por: c.get("viewer").userId, forcar: true });
   return c.json({ id: doc.id, codigo: doc.dados.codigo, versao: doc.dados.versao }, 201);
 });
