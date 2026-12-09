@@ -31,7 +31,7 @@ export interface LeituraViva extends LeituraAoVivo {
 }
 
 // ── chave e gasto
-async function chaveOpenAI(): Promise<string | null> {
+export async function chaveOpenAI(): Promise<string | null> {
   const [r] = await sql<{ valor: { chave?: string } }[]>`SELECT valor FROM config WHERE chave = 'ia_openai'`;
   return r?.valor?.chave || env.OPENAI_API_KEY || null;
 }
@@ -41,7 +41,7 @@ export async function gastoIAHoje(): Promise<{ dia: string; usd: number; chamada
   const dia = hojeSP(), v = r?.valor?.dia === dia ? r.valor : { usd: 0, chamadas: 0 };
   return { dia, usd: Number(v.usd ?? 0), chamadas: Number(v.chamadas ?? 0), teto: env.IA_VIVO_TETO_USD_DIA };
 }
-async function somarGasto(usd: number) {
+export async function somarGasto(usd: number) {
   const g = await gastoIAHoje();
   await sql`INSERT INTO config (chave, valor) VALUES ('ia_vivo_gasto', ${sql.json({ dia: g.dia, usd: +(g.usd + usd).toFixed(5), chamadas: g.chamadas + 1 })})
     ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`;

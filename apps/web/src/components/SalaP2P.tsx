@@ -3,9 +3,9 @@
  * Câmera, microfone, compartilhar tela, sair; para a equipe, gravar o áudio de todos → gravação do evento.
  *  ponytail: malha P2P — ótima até ~4 pessoas; sem TURN configurado, redes corporativas muito fechadas podem não conectar.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
-import { Circle, ClipboardList, MessageCircle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, VideoOff } from "lucide-react";
+import { Circle, ClipboardList, MessageCircle, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Video, VideoOff, ListChecks } from "lucide-react";
 import { chave, enviarPendentes, finalizar, guardarParte, novaSessao, partesDoEvento, type Parte } from "@/components/sala/gravacao-segura";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -15,6 +15,9 @@ import { CheckoutPlacePay } from "@/components/placepay/Checkout";
 import { CameraMelhorada } from "@/components/sala/CameraMelhorada";
 import { ChatSala, type Mensagem } from "@/components/sala/ChatSala";
 import { ChecklistEntregaveis, type ItemChecklist } from "@/components/sala/ChecklistEntregaveis";
+import { PlanoLateral } from "@/components/sala/PlanoLateral";
+import { AntiCaptura } from "@/components/sala/AntiCaptura";
+import { planoVivo as PV } from "@place2u/domain";
 
 interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream; instavel?: boolean }
 /** id fixo desta aba nesta sala: ao recarregar ou reconectar, o servidor devolve o mesmo lugar (ninguém vê "saiu/entrou") */
@@ -52,6 +55,11 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const [itens, setItens] = useState<ItemChecklist[]>([]);
   const [painel, setPainel] = useState<"chat" | "check" | null>(null);
   const [naoLidas, setNaoLidas] = useState(0);
+  // plano ao vivo (lateral): montado durante a conversa, visível dos dois lados
+  const [plano, setPlano] = useState<PV.PlanoVivo>(PV.planoVazio());
+  const [lado, setLado] = useState<PV.Lado>(equipe ? "equipe" : "convidado");
+  const [planoErro, setPlanoErro] = useState<{ erro: string; perguntas: { id: string; texto: string }[] } | null>(null);
+  const [planoAberto, setPlanoAberto] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
   const painelRef = useRef(painel); painelRef.current = painel;
 
   useEffect(() => {
@@ -101,7 +109,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
           else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
           else if (m.t === "placepay") { if (!equipe) { setCheckout(m.token ?? null); setMinimizado(false); } }
           else if (m.t === "placepay-status") { if (equipe) toast[m.status === "em_analise" ? "message" : "success"](m.msg, { duration: 10_000 }); else if (m.status === "pago" || m.status === "parcial") setMinimizado(false); }
-          else if (m.t === "sala-estado") { setMensagens(m.chat ?? []); setItens(m.checklist ?? []); }
+          else if (m.t === "sala-estado") { setMensagens(m.chat ?? []); setItens(m.checklist ?? []); if (m.plano) setPlano(PV.planoDe(m.plano)); if (m.lado) setLado(m.lado); }
+          else if (m.t === "plano") { const novo = PV.planoDe(m.plano); setPlano((x) => (novo.versao >= x.versao ? novo : x)); setPlanoErro(null); if (novo.itens.length || novo.fase !== "construindo") setPlanoAberto(true); }
+          else if (m.t === "plano-erro") { setPlanoErro({ erro: m.erro, perguntas: m.perguntas ?? [] }); setPlanoAberto(true); }
           else if (m.t === "chat") { setMensagens((xs) => (xs.some((x) => x.id === m.msg.id) ? xs : [...xs, m.msg].slice(-200))); if (m.msg.de !== meuId.current && painelRef.current !== "chat") setNaoLidas((n) => n + 1); }
           else if (m.t === "checklist") setItens(m.itens ?? []);
           else if (m.t === "consente") { const p = paresRef.current[m.id]; if (p) { p.consente = !!m.valor; atualizar(); } }
@@ -209,6 +219,7 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
     try { r.start(); } catch { /* sem permissão */ }
     return () => { ativo = false; try { r.stop(); } catch { /* parado */ } };
   }, [equipe, leituraLigada, conectado]);
+  const avisarCaptura = useCallback(() => { const w = ws.current; if (w?.readyState === WebSocket.OPEN) w.send(JSON.stringify({ t: "chat", texto: "⚠️ Tentativa de captura de tela detectada." })); }, []);
   function desligarLeitura() { setLeituraLigada(false); mandar({ t: "consente", valor: false }); }
   const n = lista.length + 1;
   const cols = n <= 1 ? "grid-cols-1" : n <= 4 ? "grid-cols-2" : "grid-cols-3";
@@ -217,12 +228,20 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
     <div className="relative flex h-full flex-col">
       {checkout && !equipe && !minimizado && <div className="pointer-events-none absolute inset-0 z-40"><CheckoutPlacePay token={checkout} naCall onFechar={() => setMinimizado(true)} /></div>}
       {checkout && !equipe && minimizado && <button type="button" onClick={() => setMinimizado(false)} className="absolute left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-full bg-white px-5 py-2 text-sm font-bold text-ink shadow-xl">💳 Seu pagamento está aberto · tocar para ver</button>}
+      {!equipe && <AntiCaptura nome={nome ?? "Convidado"} onCaptura={avisarCaptura} />}
       {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}
       {!erro && rede === "caiu" && <p className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-amber-500 px-4 py-1.5 text-xs font-semibold text-ink shadow-lg">Internet oscilou · reconectando sozinho… a gravação continua</p>}
+      <div className="flex min-h-0 flex-1">
       <div className={cn("grid flex-1 gap-2 p-2", cols)}>
         <CameraMelhorada stream={tela ? telaRef.current : local} nome={`Você${tela ? " (tela)" : ""}`} mudo espelho={!tela} semCam={!cam && !tela} />
         {lista.map((p) => <CameraMelhorada key={p.id} stream={p.stream} nome={p.nome + (p.equipe ? " · Place2u" : "") + (p.instavel || quebrado(p.pc) ? " · reconectando…" : "")} />)}
         {!lista.length && <div className="flex items-center justify-center rounded-2xl border border-dashed border-surface/20 text-sm text-white/60">Aguardando os outros participantes… Mande o link da sala.</div>}
+      </div>
+      {planoAberto && (
+        <div className="absolute inset-y-2 right-2 z-30 w-[min(380px,calc(100%-1rem))] lg:static lg:z-auto lg:w-[360px] lg:shrink-0 lg:py-2 lg:pr-2">
+          <PlanoLateral plano={plano} lado={lado} eventoId={eventoId} enviar={(acao) => mandar({ t: "plano", acao })} erro={planoErro} limparErro={() => setPlanoErro(null)} onFechar={() => setPlanoAberto(false)} />
+        </div>
+      )}
       </div>
       {painel && (
         <div className="absolute bottom-20 right-3 z-30 w-[min(360px,calc(100%-1.5rem))]">
@@ -238,6 +257,7 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         <Botao on={mic} onClick={alternarMic} Icon={Mic} IconOff={MicOff} label="Microfone" />
         <Botao on={cam} onClick={alternarCam} Icon={Video} IconOff={VideoOff} label="Câmera" />
         <Botao on={!tela} onClick={alternarTela} Icon={Monitor} IconOff={MonitorOff} label={tela ? "Parar tela" : "Compartilhar tela"} />
+        <BotaoPainel ativo={planoAberto} onClick={() => setPlanoAberto((x) => !x)} Icon={ListChecks} label="Plano ao vivo" badge={plano.itens.length} discreto />
         <BotaoPainel ativo={painel === "chat"} onClick={() => abrirPainel("chat")} Icon={MessageCircle} label="Mensagens" badge={naoLidas} />
         <BotaoPainel ativo={painel === "check"} onClick={() => abrirPainel("check")} Icon={ClipboardList} label="Entregáveis" badge={itens.filter((i) => !i.feito).length} discreto />
         {equipe && <GravadorAudio eventoId={eventoId} faixas={faixasAudio} />}
@@ -253,7 +273,7 @@ function Botao({ on, onClick, Icon, IconOff, label }: { on: boolean; onClick: ()
 
 function BotaoPainel({ ativo, onClick, Icon, label, badge = 0, discreto }: { ativo: boolean; onClick: () => void; Icon: typeof Mic; label: string; badge?: number; discreto?: boolean }) {
   return (
-    <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("relative flex h-10 w-10 items-center justify-center rounded-full transition", ativo ? "bg-white text-ink" : "bg-white/15 hover:bg-surface/25")}>
+    <button type="button" onClick={onClick} title={label} aria-label={label} className={cn("relative flex h-10 w-10 items-center justify-center rounded-full transition", ativo ? "bg-white text-black" : "bg-white/15 hover:bg-surface/25")}>
       <Icon className="h-4 w-4" />
       {badge > 0 && <span className={cn("absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white", discreto ? "bg-emerald-600" : "bg-coral-600")}>{badge > 9 ? "9+" : badge}</span>}
     </button>

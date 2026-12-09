@@ -34,12 +34,12 @@ async function cofre(): Promise<Buffer> {
   chaveCofre = Buffer.from(readFileSync(arq, "utf8").trim(), "base64");
   return chaveCofre;
 }
-async function cifrar(texto: string) {
+export async function cifrar(texto: string) {
   const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", await cofre(), iv);
   const dados = Buffer.concat([c.update(texto, "utf8"), c.final()]);
   return `v1:${iv.toString("base64")}:${c.getAuthTag().toString("base64")}:${dados.toString("base64")}`;
 }
-async function decifrar(s: string): Promise<string | null> {
+export async function decifrar(s: string): Promise<string | null> {
   try {
     const [, iv, tag, dados] = s.split(":");
     const d = createDecipheriv("aes-256-gcm", await cofre(), Buffer.from(iv, "base64")); d.setAuthTag(Buffer.from(tag, "base64"));

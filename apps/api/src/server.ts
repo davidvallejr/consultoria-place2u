@@ -36,6 +36,7 @@ import { garantirTreinosPadrao, tarefaParaTreinoRoutes, treinosRoutes } from "./
 import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fichaClientesRoutes } from "./modules/ficha.routes.ts";
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { entregaRoutes } from "./modules/entrega.routes.ts";
+import { planoVivoRoutes } from "./modules/plano-vivo.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
 import { placepayRoutes, placepayPublicRoutes } from "./modules/placepay.routes.ts";
 import { integracaoRoutes } from "./modules/integracao.routes.ts";
@@ -100,7 +101,8 @@ panel.route("/eventos", eventosRoutes);
 panel.route("/planos", planosRoutes);
 panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
-panel.route("/entrega", entregaRoutes); // central de entrega: prestadores, buracos na agenda e clientes (consumo × estímulo)
+panel.route("/entrega", entregaRoutes);
+panel.route("/plano-vivo", planoVivoRoutes); // plano construído ao vivo na sala + sugestões da IA // central de entrega: prestadores, buracos na agenda e clientes (consumo × estímulo)
 panel.route("/whatsapp", whatsappRoutes);
 panel.route("/rituais", rituaisRoutes);
 panel.route("/automacoes", automacoesRoutes);

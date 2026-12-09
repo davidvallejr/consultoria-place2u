@@ -21,6 +21,7 @@ import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.servi
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
 import { pagamentosDoCliente } from "./cobrancas.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
+import { lerPlano } from "./plano-vivo.service.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -89,7 +90,7 @@ app.get(p || "/", async (c) => {
     reunioes: [], planos: [], tarefas: [], diagnosticos: [], progresso: null, hoje: todaySP(), processo: null });
   const mes = todaySP().slice(0, 7);
   const [{ feitas }] = await sql<{ feitas: number }[]>`SELECT count(*)::int AS feitas FROM eventos WHERE contrato_id = ${k.id} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND status = 'realizado'`;
-  const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
+  const reunioes = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.meet_link, ev.sala, ev.status, ev.confirmacao, g.drive_link, (ev.plano_vivo IS NOT NULL OR EXISTS (SELECT 1 FROM planos pl WHERE pl.evento_id = ev.id AND pl.aprovado_em IS NOT NULL)) AS tem_plano FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id
     WHERE ev.contrato_id = ${k.id} AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado' ORDER BY ev.inicio DESC LIMIT 20`;
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
   const tarefas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.andamento, t.passos, t.frente, t.prioridade, t.concluida_em, jsonb_array_length(t.blocos) AS n_blocos, tr.fase FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id WHERE t.contrato_id = ${k.id} AND t.status <> 'cancelada' ORDER BY t.status = 'aberta' DESC, t.prioridade, t.prazo NULLS LAST`;
@@ -145,6 +146,24 @@ app.get(`${p}/tarefa/:id`, async (c) => {
   const [t] = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status, andamento, passos, blocos, frente, prioridade, concluida_em FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND status <> 'cancelada'`;
   if (!t) throw notFound("Tarefa não encontrada.");
   return c.json({ ...t, midias: await midiasDe([t.id]) });
+});
+/** Uma reunião por página: assistir (gravação), o plano construído ao vivo (decifrado só aqui), o resumo aprovado e os deveres. */
+app.get(`${p}/reuniao/:id`, async (c) => {
+  const { cliente } = await resolver(c);
+  const [ev] = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.status, ev.plano_vivo, e.nome AS consultor, g.drive_file_id, g.drive_link, g.status AS gravacao_status
+    FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id JOIN especialistas e ON e.id = ev.especialista_id LEFT JOIN gravacoes g ON g.evento_id = ev.id
+    WHERE ev.id = ${c.req.param("id")} AND k.cliente_id = ${cliente.id} AND ev.status <> 'cancelado'`;
+  if (!ev) throw notFound("Reunião não encontrada.");
+  const [plano] = await sql<Row[]>`SELECT resumo, decisoes, proximos_passos, aprovado_em FROM planos WHERE evento_id = ${ev.id} AND aprovado_em IS NOT NULL ORDER BY aprovado_em DESC LIMIT 1`;
+  const tarefas = await sql<Row[]>`SELECT id, titulo, responsavel, prazo, status FROM tarefas WHERE evento_id = ${ev.id} AND status <> 'cancelada' ORDER BY prazo NULLS LAST, criado_em`;
+  const vivo = await lerPlano(ev.plano_vivo);
+  return c.json({
+    id: ev.id, titulo: ev.titulo, inicio: ev.inicio, fim: ev.fim, status: ev.status, consultor: ev.consultor,
+    // o Drive embute pelo /preview; sem Drive ainda, a página diz que a gravação está sendo preparada
+    gravacao: ev.drive_file_id ? { embed: `https://drive.google.com/file/d/${ev.drive_file_id}/preview`, link: ev.drive_link } : ev.drive_link ? { embed: null, link: ev.drive_link } : null,
+    gravacao_status: ev.gravacao_status ?? null,
+    plano_vivo: vivo.itens.length ? vivo : null, resumo: plano ?? null, tarefas,
+  });
 });
 /** O cliente abriu a página da tarefa (prova de que viu a orientação) — um registro por tarefa por dia. */
 app.post(`${p}/tarefa/:id/vista`, async (c) => {

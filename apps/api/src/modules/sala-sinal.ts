@@ -17,10 +17,13 @@
  */
 import type { Server as HttpServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
+import { planoVivo as PV } from "@place2u/domain";
+import { guardarPlano, lerPlano } from "./plano-vivo.service.ts";
+let gravando: Promise<unknown> = Promise.resolve();
 import { sql } from "../db.ts";
 import { loadViewer, COOKIE } from "../lib/auth.ts";
 
-interface Par { id: string; nome: string; equipe: boolean; consente: boolean; ws: WebSocket; adeus?: ReturnType<typeof setTimeout> | null; vivo?: number }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; /** conduz a reunião (dono da agenda, quem marcou ou a gestão): constrói o plano */ conduz?: boolean; ws: WebSocket; adeus?: ReturnType<typeof setTimeout> | null; vivo?: number }
 const ESPERA_VOLTA_MS = 60_000;
 /** salas com gente agora (para não publicar versão nova no meio de uma reunião) */
 export const salasAtivas = () => [...salas.entries()].map(([codigo, s]) => ({ codigo, pessoas: s.size }));
@@ -32,7 +35,7 @@ const checkoutAberto = new Map<string, string>();
 /** chat e checklist de entregáveis por sala (memória; sobrevivem a quem sai e volta enquanto o servidor estiver de pé) */
 interface Msg { id: string; de: string; nome: string; texto: string; hora: string; equipe: boolean }
 interface Item { id: string; texto: string; feito: boolean; criadoPor: string; nomeAutor: string }
-const estado = new Map<string, { chat: Msg[]; checklist: Item[]; toque: number }>();
+const estado = new Map<string, { chat: Msg[]; checklist: Item[]; toque: number; plano?: PV.PlanoVivo }>();
 const estadoDa = (codigo: string) => { let e = estado.get(codigo); if (!e) { e = { chat: [], checklist: [], toque: Date.now() }; estado.set(codigo, e); } e.toque = Date.now(); return e; };
 const novoId = () => Math.random().toString(36).slice(2, 10);
 const horaSP = () => new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -68,11 +71,12 @@ export function ligarSinalizacao(server: HttpServer) {
     const m = /^\/api\/public\/sala\/([A-Za-z0-9]+)\/sinal$/.exec(url.pathname);
     if (!m) return; // não é nosso (o Vite dev não passa por aqui)
     const codigo = m[1];
-    const [ev] = await sql<{ entregaveis: Item[] | null }[]>`SELECT entregaveis FROM eventos WHERE sala = ${codigo} AND status <> 'cancelado'`.catch(() => []);
+    const [ev] = await sql<{ entregaveis: Item[] | null; plano_vivo: unknown; especialista_id: string; criado_por: string | null }[]>`SELECT entregaveis, plano_vivo, especialista_id, criado_por FROM eventos WHERE sala = ${codigo} AND status <> 'cancelado'`.catch(() => []);
     if (!ev) { socket.write("HTTP/1.1 404 Not Found\r\n\r\n"); socket.destroy(); return; }
     const cookie = /(?:^|;\s*)p2u_session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
     const v = cookie ? await loadViewer(decodeURIComponent(cookie)).catch(() => null) : null;
     const nome = (v?.nome ?? url.searchParams.get("nome") ?? "Convidado").slice(0, 80);
+    const planoSalvo = await lerPlano(ev.plano_vivo).catch(() => PV.planoVazio());
     wss.handleUpgrade(req, socket, head, (ws) => {
       const sala = salas.get(codigo) ?? new Map<string, Par>(); salas.set(codigo, sala);
       const pid = /^[a-z0-9]{6,24}$/.test(url.searchParams.get("pid") ?? "") ? url.searchParams.get("pid")! : Math.random().toString(36).slice(2, 10);
@@ -87,6 +91,8 @@ export function ligarSinalizacao(server: HttpServer) {
         eu = { id: pid, nome, equipe: !!v, consente: url.searchParams.get("consente") === "1", ws };
         sala.set(eu.id, eu);
       }
+      // quem conduz: o dono da agenda, quem marcou a reunião ou a gestão (admin/head). Cliente e parceiro convidado = o outro lado.
+      eu.conduz = !!v && (v.especialistaId === ev.especialista_id || v.userId === ev.criado_por || v.agendaDeTodos);
       eu.vivo = Date.now();
       const outros = [...sala.values()].filter((p) => p !== eu);
       envia(ws, { t: "bem-vindo", eu: info(eu), pares: outros.map(info), retomada: !!antigo });
@@ -97,7 +103,10 @@ export function ligarSinalizacao(server: HttpServer) {
       const salvarChecklist = () => { void sql`UPDATE eventos SET entregaveis = ${sql.json(est.checklist as never)} WHERE sala = ${codigo}`.catch((e) => console.error("[sala] entregáveis:", (e as Error).message)); };
       // limpa salas paradas há mais de 2 dias
       for (const [c, e] of estado) if (Date.now() - e.toque > 2 * 86_400_000 && !salas.has(c)) estado.delete(c);
-      envia(ws, { t: "sala-estado", chat: est.chat, checklist: est.checklist });
+      if (!est.plano) est.plano = planoSalvo;
+      // grava em fila (uma por vez, sempre a versão mais nova), cifrado
+      const salvarPlano = () => { const alvo = est.plano!; gravando = gravando.then(() => (est.plano === alvo ? guardarPlano(codigo, alvo) : undefined)).catch((e) => console.error("[sala] plano:", (e as Error).message)); };
+      envia(ws, { t: "sala-estado", chat: est.chat, checklist: est.checklist, plano: est.plano, lado: eu.conduz ? "equipe" : "convidado" });
       const todos = (m: unknown) => { for (const p of sala.values()) envia(p.ws, m); };
       ws.on("message", (raw) => {
         let msg: any; try { msg = JSON.parse(String(raw)); } catch { return; }
@@ -117,6 +126,11 @@ export function ligarSinalizacao(server: HttpServer) {
         }
         else if (msg?.t === "check-del" && typeof msg.id === "string") {
           const i = est.checklist.findIndex((x) => x.id === msg.id && (x.criadoPor === eu.id || eu.equipe)); if (i >= 0) { est.checklist.splice(i, 1); todos({ t: "checklist", itens: est.checklist }); salvarChecklist(); }
+        }
+        else if (msg?.t === "plano" && msg.acao && typeof msg.acao.a === "string") {
+          const r = PV.aplicar(est.plano ?? PV.planoVazio(), msg.acao, { id: eu.id, nome: eu.nome, lado: eu.conduz ? "equipe" : "convidado" }, novoId);
+          if (!r.ok) envia(ws, { t: "plano-erro", erro: r.erro, perguntas: r.perguntas ?? [] });
+          else { est.plano = r.plano; est.toque = Date.now(); todos({ t: "plano", plano: est.plano }); salvarPlano(); }
         }
         else if (msg?.t === "tchau") { (ws as any).tchau = true; ws.close(); }
         else if (msg?.t === "consente" && typeof msg.valor === "boolean") { eu.consente = msg.valor; for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "consente", id: eu.id, valor: eu.consente }); }

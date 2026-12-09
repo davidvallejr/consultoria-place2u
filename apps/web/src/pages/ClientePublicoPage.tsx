@@ -28,7 +28,7 @@ interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
   contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string }; produtos?: string[]; reunioes?: { por_mes: number; meses: number; total: number; feitas: number } } | null;
   mes: string; usadas_no_mes: number; hoje: string;
-  reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
+  reunioes: { id: string; titulo: string; inicio: string; fim: string; meet_link: string | null; link_sala: string | null; drive_link: string | null; tem_plano?: boolean; status: string; confirmacao: "pendente" | "confirmado" | "recusado"; pode_remarcar: boolean }[];
   planos: { id: string; resumo: string; decisoes: string[]; proximos_passos: { titulo: string; responsavel: string; prazo_dias?: number }[]; aprovado_em: string; reuniao_em: string }[];
   tarefas: Tarefa[];
   diagnosticos: Diag[]; progresso: number | null;
@@ -164,8 +164,18 @@ export default function ClientePublicoPage() {
                 ))}
               </ul>
             )}
-            {passadas.length > 0 && <p className="mt-3 text-xs text-ink-soft">{passadas.length} reunião(ões) anterior(es).
-              {passadas.filter((r) => r.drive_link).map((r) => <a key={r.id} href={r.drive_link!} target="_blank" rel="noreferrer" className="ml-2 underline">Gravação de {dayMonth(diaDe(r.inicio))}: abrir no Drive</a>)}</p>}
+            {passadas.length > 0 && (<>
+              <h3 className="mt-6 text-lg font-semibold">Reuniões anteriores</h3>
+              <p className="text-sm text-ink-muted">Entre em cada uma para assistir, ver o plano e o que ficou definido.</p>
+              <ul className="mt-2 divide-y divide-line">
+                {passadas.map((r) => (
+                  <li key={r.id}><Link to={`${token ? `/c/${token}` : "/meu"}/r/${r.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-brand-700">
+                    <span><span className="font-medium">{cap(fullDate(diaDe(r.inicio)))}</span><span className="block text-sm text-ink-muted">{r.titulo}</span></span>
+                    <span className="flex shrink-0 gap-1.5 text-xs text-ink-muted">{r.drive_link && <span className="rounded-full bg-ink/5 px-2 py-0.5">▶ gravação</span>}{r.tem_plano && <span className="rounded-full bg-ink/5 px-2 py-0.5">plano</span>}</span>
+                  </Link></li>
+                ))}
+              </ul>
+            </>)}
           </section>
         )}
 

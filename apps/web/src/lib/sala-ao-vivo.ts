@@ -18,11 +18,14 @@ const vozes: Record<Quem, AmostraVoz[]> = { consultor: [], cliente: [] };
 const rosto: AmostraRosto[] = [];
 const momentos: { t: number; sinal: string; trecho: string }[] = [];
 let ultimoTrecho = "";
+let recente = "";
 const falasCliente: ((nome: string, texto: string) => void)[] = [];
 
 export const salaAoVivo = {
   /** o copiloto mantém aqui o fim da transcrição, para marcar "o que se falava" quando um sinal muda */
-  trecho(t: string) { ultimoTrecho = t.slice(-160); },
+  trecho(t: string) { ultimoTrecho = t.slice(-160); recente = t.slice(-8000); },
+  /** os últimos minutos da conversa (para a IA sugerir itens do plano ao vivo) */
+  recente: () => recente,
   marcarMomento(sinal: string) { const agora = Date.now(); if (momentos.some((m) => m.sinal === sinal && agora - m.t < 30_000)) return; momentos.push({ t: agora, sinal, trecho: ultimoTrecho }); if (momentos.length > 20) momentos.shift(); },
   rosto(a: AmostraRosto) { rosto.push(a); podar(rosto); },
   ouvirFalaCliente(fn: (nome: string, texto: string) => void) { falasCliente.push(fn); return () => { const i = falasCliente.indexOf(fn); if (i >= 0) falasCliente.splice(i, 1); }; },
