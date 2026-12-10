@@ -76,7 +76,7 @@ export default function PanelLayout() {
               </MenuTrigger>
               <MenuContent className="w-72">
                 <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.email} · {PAPEL_TXT[me.data.papel]}</div></div>
-                {me.data.especialistaId && <><MenuSeparator /><Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda e Google</MenuItem></Link></>}
+                {me.data.especialistaId && <><MenuSeparator /><Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda, Google e iCal</MenuItem></Link></>}
                 {conta.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}
                 {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
                 <MenuSeparator />

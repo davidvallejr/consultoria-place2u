@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { PAPEL_TXT, useMe } from "@/lib/session";
 import { CANAIS, CARGOS, funcaoDoCargo, DIAS, TIPOS, type Canal, type Especialista, type Faixa, type Funcao, type Janelas, type TipoEvento } from "@/lib/agenda";
@@ -67,6 +67,7 @@ export default function EspecialistaPage() {
         </section>
       )}
       <AgendaGoogleCard especialistaId={id} souEu={me.data?.especialistaId === id} conectado={!!q.data.google_conectado} email={q.data.email_google} />
+      {(me.data?.especialistaId === id || admin) && <AgendaIcalCard especialistaId={id} souEu={me.data?.especialistaId === id} />}
       <section className="card p-5">
         <h2 className="text-lg font-semibold tracking-tight">Janelas de disponibilidade</h2>
         <p className="mt-0.5 text-sm text-ink-muted">Os horários livres são gerados dentro destas faixas. Cada faixa diz que tipo de compromisso aceita (consultor: reunião de cliente; especialista: escalação e treinamento; gravação só em faixa de gravação).</p>
@@ -138,6 +139,89 @@ function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especia
         {conectado && euAdmin && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desconectar esta agenda Google?")) desconectar.mutate(); }}>Desconectar</Button>}
       </div>
       {st.data && !st.data.disponivel && <p className="mt-2 text-xs text-ink-soft">Conexão por pessoa desligada no servidor: faltam GOOGLE_OAUTH_CLIENT_ID e GOOGLE_OAUTH_CLIENT_SECRET no .env.</p>}
+    </section>
+  );
+}
+
+interface AgendaExterna { id: string; nome: string; url_mascara: string; ativo: boolean; lida_em: string | null; erro: string | null; ocupados: number }
+const quando = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "ainda não lida");
+
+/**
+ * iCal individual: (1) o link secreto da agenda desta pessoa para assinar no Google/Apple/Outlook;
+ * (2) links iCal de OUTRAS agendas dela — o que estiver ocupado lá bloqueia o agendador aqui (link do cliente, painel, fila).
+ */
+function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; souEu: boolean }) {
+  const qc = useQueryClient();
+  const chave = ["ical", especialistaId];
+  const q = useQuery({ queryKey: chave, queryFn: () => api.get<{ link: string; agendas: AgendaExterna[]; max: number }>(`/api/especialistas/${especialistaId}/ical`) });
+  const [nova, setNova] = useState({ nome: "", url: "" });
+  const [ver, setVer] = useState(false);
+  const ok = () => { qc.invalidateQueries({ queryKey: chave }); qc.invalidateQueries({ queryKey: ["agenda"] }); };
+  const erro = (e: unknown) => toast.error((e as Error).message);
+  const copiar = (t: string) => navigator.clipboard.writeText(t).then(() => toast.success("Link copiado."), () => toast.error("Não deu para copiar: selecione e copie à mão."));
+  const novoLink = useMutation({ mutationFn: () => api.post<{ link: string }>(`/api/especialistas/${especialistaId}/ical/novo-link`), onSuccess: () => { toast.success("Link novo gerado. O antigo parou de funcionar: assine de novo onde usava."); ok(); }, onError: erro });
+  const adicionar = useMutation({
+    mutationFn: () => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas`, nova),
+    onSuccess: (r) => { r.ok ? toast.success(`Agenda conectada: ${r.ocupados ?? 0} compromisso(s) já bloqueiam o horário.`) : toast.error(r.erro ?? "Agenda salva, mas a leitura falhou."); setNova({ nome: "", url: "" }); ok(); },
+    onError: erro,
+  });
+  const sincronizar = useMutation({ mutationFn: (aid: string) => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas/${aid}/sincronizar`), onSuccess: (r) => { r.ok ? toast.success(`Atualizada: ${r.ocupados} compromisso(s).`) : toast.error(r.erro ?? "Falhou."); ok(); }, onError: erro });
+  const alternar = useMutation({ mutationFn: (a: AgendaExterna) => api.patch(`/api/especialistas/${especialistaId}/ical/agendas/${a.id}`, { ativo: !a.ativo }), onSuccess: ok, onError: erro });
+  const remover = useMutation({ mutationFn: (aid: string) => api.del(`/api/especialistas/${especialistaId}/ical/agendas/${aid}`), onSuccess: () => { toast.success("Agenda removida."); ok(); }, onError: erro });
+  if (q.error) return <section className="card mb-6 p-5"><LoadError error={q.error} retry={() => q.refetch()} /></section>;
+  if (!q.data) return <section className="card mb-6 flex justify-center p-5"><Spinner /></section>;
+  const d = q.data;
+  return (
+    <section className="card mb-6 p-5">
+      <h2 className="text-lg font-semibold tracking-tight">Agenda iCal {souEu ? "(a sua)" : ""}</h2>
+      <p className="mt-0.5 text-sm text-ink-muted">Individual: o link e as agendas abaixo são só desta pessoa.</p>
+
+      <div className="mt-4 rounded-2xl bg-canvas p-4">
+        <div className="font-semibold">1. Link da minha agenda (para assinar)</div>
+        <p className="mt-0.5 text-sm text-ink-muted">Cole no Google Agenda (Outras agendas › + › Do URL), no Apple Calendário (Nova assinatura) ou no Outlook (Adicionar calendário › Da Internet). Atualiza sozinho. Não compartilhe: quem tiver o link vê os compromissos.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Input readOnly value={ver ? d.link : d.link.replace(/[a-f0-9]{64}/, "••••••••••••")} className="h-10 min-w-0 flex-1 font-mono text-xs" onFocus={(e) => ver && e.target.select()} />
+          <Button size="sm" variant="ghost" onClick={() => setVer(!ver)}>{ver ? "Esconder" : "Mostrar"}</Button>
+          <Button size="sm" onClick={() => copiar(d.link)}><Copy className="mr-1 h-4 w-4" />Copiar</Button>
+          <Button size="sm" variant="ghost" loading={novoLink.isPending} onClick={() => { if (confirm("Gerar um link novo? O atual para de funcionar na hora (use se o link vazou).")) novoLink.mutate(); }}>Gerar link novo</Button>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-2xl bg-canvas p-4">
+        <div className="font-semibold">2. Agendas de fora (bloqueiam o agendador)</div>
+        <p className="mt-0.5 text-sm text-ink-muted">Cole o link iCal de outra agenda sua. O que estiver ocupado lá vira “Ocupado” aqui e ninguém marca em cima (nem o cliente pelo link). Só os horários são lidos; títulos e participantes não entram. Lida a cada 10 minutos.</p>
+        <details className="mt-2 text-xs text-ink-soft">
+          <summary className="cursor-pointer font-semibold text-brand-700">Onde acho o link?</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li><b>Google Agenda</b>: Configurações › clique na agenda › “Endereço secreto no formato iCal”.</li>
+            <li><b>Outlook / Microsoft 365</b>: Configurações › Calendário › Calendários compartilhados › Publicar um calendário › link ICS.</li>
+            <li><b>Apple iCloud</b>: Calendário › compartilhar › “Calendário público” › copiar link (webcal://).</li>
+            <li><b>Calendly, Cal.com, Notion, outros</b>: procure “exportar” ou “assinar” agenda (iCal / ICS).</li>
+          </ul>
+        </details>
+        <div className="mt-3 divide-y divide-line">
+          {d.agendas.length === 0 && <p className="py-2 text-sm text-ink-soft">Nenhuma agenda de fora ainda.</p>}
+          {d.agendas.map((a) => (
+            <div key={a.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+              <div className="min-w-0 flex-1">
+                <div className="font-medium">{a.nome} <span className="font-mono text-xs text-ink-soft">{a.url_mascara}</span></div>
+                <div className={cn("text-xs", a.erro ? "text-coral-600" : "text-ink-muted")}>{a.erro ? `Falhou: ${a.erro} (os horários da última leitura boa continuam bloqueando)` : `${a.ocupados} compromisso(s) · lida ${quando(a.lida_em)}`}</div>
+              </div>
+              {a.ativo ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">ativa</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">pausada</Badge>}
+              <Button size="sm" variant="ghost" loading={sincronizar.isPending && sincronizar.variables === a.id} onClick={() => sincronizar.mutate(a.id)} aria-label="Ler agora"><RefreshCw className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => alternar.mutate(a)}>{a.ativo ? "Pausar" : "Ativar"}</Button>
+              <button type="button" className="rounded-full p-1.5 text-ink-muted hover:bg-surface hover:text-coral-600" aria-label="Remover" onClick={() => { if (confirm(`Remover a agenda “${a.nome}”? Os horários dela deixam de bloquear.`)) remover.mutate(a.id); }}><Trash2 className="h-4 w-4" /></button>
+            </div>
+          ))}
+        </div>
+        {d.agendas.length < d.max && (
+          <form className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto]" onSubmit={(e) => { e.preventDefault(); adicionar.mutate(); }}>
+            <Input placeholder="Nome (ex.: Pessoal)" value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} required maxLength={80} />
+            <Input placeholder="https://… ou webcal://… (.ics)" value={nova.url} onChange={(e) => setNova({ ...nova, url: e.target.value })} required autoComplete="off" spellCheck={false} />
+            <Button type="submit" loading={adicionar.isPending}>Conectar</Button>
+          </form>
+        )}
+      </div>
     </section>
   );
 }

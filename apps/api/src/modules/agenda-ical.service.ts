@@ -1,0 +1,170 @@
+/**
+ * Agenda individual por iCal (cada profissional, só a dele):
+ *  - feedDaPessoa: o link secreto /api/public/agenda/<token>.ics com os compromissos da pessoa (assinar no Google/Apple/Outlook).
+ *  - agendas externas: a pessoa cola o link iCal de outras agendas (Google, Outlook, Apple, Calendly…); o job lê a cada 10 min
+ *    e guarda só os intervalos ocupados. ocupadosExternos() entra no freeBusy → o agendador (painel, link do cliente, pré-agenda,
+ *    fila das consultorias, central de entrega) não marca em cima.
+ * Segurança: a URL de fora é segredo (cifrada, a tela mostra só a máscara); só https; recusa endereço interno (SSRF);
+ * no máximo 5 MB e 20 s; redirecionamento conferido de novo.
+ */
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { ical as ICS } from "@place2u/domain";
+import { sql } from "../db.ts";
+import { AppError, notFound } from "../lib/http.ts";
+import { cifrar, decifrar } from "./integracoes.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
+import { linkSala } from "./sala.service.ts";
+
+type Row = Record<string, any>;
+export const MAX_AGENDAS = 10;
+const JANELA_PASSADO_D = 7, JANELA_FUTURO_D = 180;
+
+// ═══════════════ link da própria agenda ═══════════════
+
+export const urlFeed = (token: string) => `${urlBase()}/api/public/agenda/${token}.ics`;
+
+export async function feedDaPessoa(token: string): Promise<string | null> {
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const [p] = await sql<Row[]>`SELECT id, nome FROM especialistas WHERE ical_token = ${token} AND ativo`;
+  if (!p) return null;
+  // os do próprio Google (origem google_sync) ficam de fora: já estão na agenda Google dele e duplicariam
+  const evs = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.status, ev.sala, ev.meet_link, ev.atualizado_em, cl.nome AS cliente, cl.empresa
+    FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id
+    WHERE (ev.especialista_id = ${p.id} OR ${p.id} = ANY(ev.participantes)) AND ev.origem <> 'google_sync'
+      AND ev.inicio > now() - interval '60 days' AND ev.inicio < now() + interval '365 days'
+      AND (ev.status <> 'cancelado' OR ev.atualizado_em > now() - interval '30 days')
+    ORDER BY ev.inicio LIMIT 3000`;
+  return ICS.gerarIcs({
+    nome: `Place Prime · ${p.nome}`,
+    eventos: evs.map((e) => {
+      const sala = linkSala(e.sala);
+      return {
+        uid: `${e.id}@placeprime`, inicio: e.inicio, fim: e.fim, titulo: e.titulo, atualizado: e.atualizado_em, cancelado: e.status === "cancelado",
+        descricao: [e.empresa || e.cliente ? `Cliente: ${e.empresa || e.cliente}` : null, sala ? `Sala PlaceMeet: ${sala}` : null, e.meet_link ? `Meet: ${e.meet_link}` : null].filter(Boolean).join("\n") || null,
+        local: sala ?? e.meet_link ?? null, url: sala,
+      };
+    }),
+  });
+}
+
+// ═══════════════ leitura segura de URL de fora ═══════════════
+
+export function ipInterno(ip: string): boolean {
+  if (isIP(ip) === 6) {
+    const v = ip.toLowerCase();
+    if (v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80")) return true;
+    const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+    return m ? ipInterno(m[1]!) : false;
+  }
+  const [a, b] = ip.split(".").map(Number) as [number, number];
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+}
+async function conferirDestino(url: string) {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+  const ips = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => { throw new AppError(422, "Não encontrei o endereço dessa agenda."); })).map((r) => r.address);
+  if (!ips.length || ips.some(ipInterno)) throw new AppError(422, "Endereço de agenda não permitido.");
+}
+
+let fetchFn: typeof fetch = (...a) => fetch(...a);
+/** testes: troca o fetch e desliga a checagem de DNS */
+let conferir = conferirDestino;
+export function __usarFetchIcal(f: typeof fetch | null) { fetchFn = f ?? ((...a) => fetch(...a)); conferir = f ? async () => undefined : conferirDestino; }
+
+export async function baixarIcs(urlBruta: string): Promise<string> {
+  let url = ICS.normalizarUrlIcs(urlBruta);
+  if (!url) throw new AppError(422, "Cole o link iCal completo (começa com https:// ou webcal://).");
+  for (let salto = 0; salto < 4; salto++) {
+    await conferir(url);
+    const r = await fetchFn(url, { redirect: "manual", headers: { accept: "text/calendar, text/plain;q=0.9, */*;q=0.5", "user-agent": "PlacePrime-Agenda/1.0" }, signal: AbortSignal.timeout(20_000) });
+    if (r.status >= 300 && r.status < 400 && r.headers.get("location")) {
+      const prox = ICS.normalizarUrlIcs(new URL(r.headers.get("location")!, url).toString());
+      if (!prox) throw new AppError(422, "A agenda redirecionou para um endereço sem https.");
+      url = prox; continue;
+    }
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new AppError(422, `A agenda recusou o link (HTTP ${r.status}). Confira se é o endereço SECRETO/privado em formato iCal.`);
+    if (!r.ok) throw new AppError(422, `A agenda respondeu HTTP ${r.status}.`);
+    const corpo = r.body?.getReader();
+    if (!corpo) return "";
+    const partes: Uint8Array[] = []; let total = 0;
+    for (;;) {
+      const { done, value } = await corpo.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 5 * 1024 * 1024) { await corpo.cancel().catch(() => undefined); throw new AppError(422, "Agenda grande demais (mais de 5 MB)."); }
+      partes.push(value);
+    }
+    return new TextDecoder().decode(Buffer.concat(partes));
+  }
+  throw new AppError(422, "Redirecionamentos demais.");
+}
+
+// ═══════════════ agendas de fora ═══════════════
+
+export async function listarAgendas(especialistaId: string) {
+  return sql<Row[]>`SELECT id, nome, url_mascara, ativo, lida_em, erro, ocupados, criado_em FROM agendas_externas WHERE especialista_id = ${especialistaId} ORDER BY criado_em`;
+}
+
+/** lê uma agenda e troca os ocupados guardados (transação: o agendador nunca vê a lista pela metade) */
+export async function sincronizarAgenda(id: string, agora = new Date()) {
+  const [a] = await sql<Row[]>`SELECT * FROM agendas_externas WHERE id = ${id}`;
+  if (!a) throw notFound("Agenda não encontrada.");
+  try {
+    const url = await decifrar(a.url_cifrada);
+    if (!url) throw new AppError(422, "Não consegui abrir o link guardado: cole de novo.");
+    const de = new Date(agora.getTime() - JANELA_PASSADO_D * 86_400_000), ate = new Date(agora.getTime() + JANELA_FUTURO_D * 86_400_000);
+    let ocupados: ICS.OcupadoIcs[];
+    try { ocupados = ICS.lerOcupados(await baixarIcs(url), de, ate); } catch (e) { throw e instanceof AppError ? e : new AppError(422, (e as Error).message); }
+    // uid único por agenda (feeds às vezes repetem): o último vence
+    const porUid = new Map(ocupados.slice(0, 5000).map((o) => [o.uid.slice(0, 300), o]));
+    await sql.begin(async (tx) => {
+      await tx`DELETE FROM agendas_externas_ocupados WHERE agenda_id = ${id}`;
+      const linhas = [...porUid.entries()].map(([uid, o]) => ({ agenda_id: id, especialista_id: a.especialista_id, uid, inicio: o.inicio, fim: o.fim }));
+      for (let i = 0; i < linhas.length; i += 500) await tx`INSERT INTO agendas_externas_ocupados ${tx(linhas.slice(i, i + 500))}`;
+      await tx`UPDATE agendas_externas SET lida_em = now(), erro = NULL, erros_seguidos = 0, ocupados = ${linhas.length} WHERE id = ${id}`;
+    });
+    return { ok: true as const, ocupados: porUid.size };
+  } catch (e) {
+    const msg = (e as Error).message.slice(0, 300);
+    // falhou: mantém os ocupados da última leitura boa (melhor bloquear a mais que marcar em cima)
+    await sql`UPDATE agendas_externas SET erro = ${msg}, erros_seguidos = erros_seguidos + 1 WHERE id = ${id}`;
+    return { ok: false as const, erro: msg };
+  }
+}
+
+export async function adicionarAgenda(especialistaId: string, b: { nome: string; url: string }, userId: string | null) {
+  const url = ICS.normalizarUrlIcs(b.url);
+  if (!url) throw new AppError(422, "Cole o link iCal completo (começa com https:// ou webcal://).");
+  const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM agendas_externas WHERE especialista_id = ${especialistaId}`;
+  if (n >= MAX_AGENDAS) throw new AppError(409, `No máximo ${MAX_AGENDAS} agendas por pessoa.`);
+  // confere antes de guardar: link errado nem entra
+  const texto = await baixarIcs(url);
+  try { ICS.lerOcupados(texto, new Date(), new Date(Date.now() + 86_400_000)); } catch (e) { throw new AppError(422, (e as Error).message); }
+  const [a] = await sql<Row[]>`INSERT INTO agendas_externas (especialista_id, nome, url_cifrada, url_mascara, criado_por)
+    VALUES (${especialistaId}, ${b.nome.trim().slice(0, 80)}, ${await cifrar(url)}, ${ICS.mascararUrlIcs(url)}, ${userId}) RETURNING id`;
+  const r = await sincronizarAgenda(a!.id);
+  return { id: a!.id as string, ...r };
+}
+
+/** job (10 min, por consultoria): lê as agendas ativas; com muitas falhas seguidas, espaça as tentativas */
+export async function rodadaAgendasExternas() {
+  const l = await sql<Row[]>`SELECT id FROM agendas_externas WHERE ativo AND (erros_seguidos < 6 OR lida_em IS NULL OR extract(minute FROM now())::int < 10) ORDER BY lida_em NULLS FIRST LIMIT 200`;
+  let ok = 0, falhas = 0;
+  for (const a of l) ((await sincronizarAgenda(a.id)).ok ? ok++ : falhas++);
+  return { ok, falhas };
+}
+
+/** ocupados das agendas de fora por e-mail do Google do profissional (a chave que o freeBusy usa) */
+export async function ocupadosExternos(emails: string[], de: string, ate: string): Promise<Record<string, { inicio: string; fim: string }[]>> {
+  const out: Record<string, { inicio: string; fim: string }[]> = {};
+  if (!emails.length) return out;
+  const porMinusculo = new Map(emails.map((e) => [e.toLowerCase(), e]));
+  const rows = await sql<Row[]>`SELECT lower(e.email_google) AS email, o.inicio, o.fim FROM agendas_externas_ocupados o
+    JOIN agendas_externas a ON a.id = o.agenda_id AND a.ativo JOIN especialistas e ON e.id = o.especialista_id
+    WHERE lower(e.email_google) = ANY(${[...porMinusculo.keys()]}) AND o.inicio < ${ate} AND o.fim > ${de} ORDER BY o.inicio`;
+  for (const r of rows) {
+    const k = porMinusculo.get(r.email)!;
+    (out[k] ??= []).push({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() });
+  }
+  return out;
+}

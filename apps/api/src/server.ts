@@ -18,6 +18,7 @@ import { requireAuth, sameOriginWrites } from "./lib/auth.ts";
 import { startScheduler } from "./jobs/scheduler.ts";
 import { authRoutes } from "./modules/auth.routes.ts";
 import { especialistasRoutes } from "./modules/especialistas.routes.ts";
+import { agendaIcalPublicRoutes } from "./modules/agenda-ical.routes.ts";
 import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.routes.ts";
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { clienteRoutes, publicoRoutes } from "./modules/publico.routes.ts";
@@ -165,6 +166,7 @@ app.route("/api/public", prestadoresPjPublicRoutes); // Prestadores PJ: portal d
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria
 app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
+app.route("/api/public", agendaIcalPublicRoutes); // link iCal (secreto) da agenda individual de cada profissional
 app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, agendaDeTodos: v.agendaDeTodos, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
 app.route("/api", panel);
 

@@ -79,8 +79,23 @@ export async function calendarioDaPessoa(email: string): Promise<calendar_v3.Cal
 
 // ── free/busy com cache em memória de 60 s por (email, de, ate)
 const cache = new Map<string, { em: number; v: Intervalo[] }>();
-/** Ocupados de cada e-mail (agendas pessoais + hub) entre `de` e `ate` (ISO). Falha de rede = lista vazia + log (não trava a agenda). */
+/**
+ * Ocupados de cada e-mail entre `de` e `ate` (ISO): agenda Google (pessoal/OAuth + hub) + agendas iCal de fora que a pessoa colou
+ * (Configurações da pessoa › Agendas de fora). Falha de rede/banco = só o que deu para ler + log (não trava a agenda).
+ */
 export async function freeBusy(emails: string[], de: string, ate: string): Promise<Record<string, Intervalo[]>> {
+  const out = await freeBusyGoogle(emails, de, ate);
+  if (!emails.length) return out;
+  try {
+    const { ocupadosExternos } = await import("./agenda-ical.service.ts");
+    const ext = await ocupadosExternos(emails, de, ate);
+    for (const [e, l] of Object.entries(ext)) out[e] = [...(out[e] ?? []), ...l];
+  } catch (err) { if (!process.env.VITEST) console.error("[agenda-ical] ocupados de fora:", (err as Error).message); }
+  return out;
+}
+
+/** Só Google: agendas pessoais (OAuth) + hub, com cache de 60 s */
+async function freeBusyGoogle(emails: string[], de: string, ate: string): Promise<Record<string, Intervalo[]>> {
   const out: Record<string, Intervalo[]> = Object.fromEntries(emails.map((e) => [e, []]));
   if (!emails.length) return out;
   let faltam = emails.filter((e) => { const k = `${e}|${de}|${ate}`, c = cache.get(k); if (c && Date.now() - c.em < 60_000) { out[e] = c.v; return false; } return true; });

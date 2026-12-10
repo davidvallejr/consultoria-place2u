@@ -14,6 +14,7 @@ import { processarFila } from "../modules/automacao.service.ts";
 import { apagarVencidas } from "../modules/duvidas.service.ts";
 import { rodadaPlacePay } from "../modules/placepay.service.ts";
 import { rodadaIntegracoes } from "../modules/fechamento.service.ts";
+import { rodadaAgendasExternas } from "../modules/agenda-ical.service.ts";
 import { rodadaAprovacoes } from "../modules/cobrancas.service.ts";
 import { finalizarAbandonadas } from "../modules/gravacao-partes.service.ts";
 import { rodadaPrestadoresPJ } from "../modules/prestadores-pj.service.ts";
@@ -25,6 +26,7 @@ interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
 
 const JOBS: Job[] = [
   { name: "sync-google", everyMs: 5 * 60_000, run: () => syncGoogle() }, // o que foi criado/movido direto no hub do Google vira evento aqui
+  { name: "agendas-ical", everyMs: 10 * 60_000, run: () => rodadaAgendasExternas() }, // agendas de fora (iCal) de cada pessoa → ocupado no agendador
   { name: "gravacoes", everyMs: 15 * 60_000, run: () => buscarGravacoes() }, // reunião passada → gravação/transcrição do Meet, ou "aguardando" (upload manual)
   { name: "automacoes", everyMs: 30_000, run: () => processarFila(30) }, // fila de envios (WhatsApp/Discord) das automações
   { name: "avisos", everyMs: 5 * 60_000, run: () => rodadaAvisos() }, // WhatsApp/Discord: lembretes 24 h e 1 h, gravação pendente, atrasos (9h), cota parada, job com erro
