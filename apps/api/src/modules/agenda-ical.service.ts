@@ -119,11 +119,12 @@ export async function sincronizarAgenda(id: string, agora = new Date()) {
     const porUid = new Map(ocupados.slice(0, 5000).map((o) => [o.uid.slice(0, 300), o]));
     await sql.begin(async (tx) => {
       await tx`DELETE FROM agendas_externas_ocupados WHERE agenda_id = ${id}`;
-      const linhas = [...porUid.entries()].map(([uid, o]) => ({ agenda_id: id, especialista_id: a.especialista_id, uid, inicio: o.inicio, fim: o.fim }));
+      const linhas = [...porUid.entries()].map(([uid, o]) => ({ agenda_id: id, especialista_id: a.especialista_id, uid, inicio: o.inicio, fim: o.fim, titulo: o.titulo ?? null, descricao: o.descricao ?? null, local: o.local ?? null }));
       for (let i = 0; i < linhas.length; i += 500) await tx`INSERT INTO agendas_externas_ocupados ${tx(linhas.slice(i, i + 500))}`;
       await tx`UPDATE agendas_externas SET lida_em = now(), erro = NULL, erros_seguidos = 0, ocupados = ${linhas.length} WHERE id = ${id}`;
     });
-    return { ok: true as const, ocupados: porUid.size };
+    const eventos = await materializar(a.especialista_id, id, [...porUid.values()], agora, ate).catch((e) => { console.error("[agenda-ical] eventos:", (e as Error).message); return 0; });
+    return { ok: true as const, ocupados: porUid.size, eventos };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
     // falhou: mantém os ocupados da última leitura boa (melhor bloquear a mais que marcar em cima)
@@ -167,4 +168,51 @@ export async function ocupadosExternos(emails: string[], de: string, ate: string
     (out[k] ??= []).push({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() });
   }
   return out;
+}
+
+/**
+ * Cada compromisso de fora (com título) vira evento do sistema, com sala PlaceMeet própria (link gerado na hora):
+ *  - reunião (tem convidado, link de vídeo ou título de reunião) → tipo pelo título (comercial, growth, consultoria…), com a
+ *    descrição que o SDR escreveu e o contato (cliente da base pelo e-mail do convidado, ou o e-mail do lead);
+ *  - o resto (médico, academia) → "pessoal" (para os outros aparece só "Ocupado").
+ * Origem google_sync: não se edita aqui (altera no Google) e não volta no feed .ics (não duplica no Google).
+ * Mudou lá → atualiza aqui; sumiu ou foi cancelado lá → cancela aqui (só os futuros). Choque com outro compromisso do
+ * sistema: fica só como ocupado.
+ */
+async function materializar(especialistaId: string, agendaId: string, ocupados: ICS.OcupadoIcs[], agora: Date, ate: Date): Promise<number> {
+  const [p] = await sql<Row[]>`SELECT email_google, cargo FROM especialistas WHERE id = ${especialistaId}`;
+  if (!p) return 0;
+  const dono = (p.email_google ?? "").toLowerCase();
+  const comercial = /comercial|closer|sdr|vendas/i.test(p.cargo ?? "");
+  const desde = agora.getTime() - 86_400_000;
+  const prefixo = `${agendaId}:`;
+  const vistos: string[] = [];
+  let n = 0;
+  for (const o of ocupados) {
+    if (!o.titulo || ICS.veioDoSistema(o) || new Date(o.fim).getTime() < desde) continue;
+    if (vistos.length >= 800) break;
+    const chave = prefixo + o.uid.slice(0, 300);
+    vistos.push(chave);
+    const reuniao = ICS.ehReuniao(o, dono);
+    const tipo = ICS.tipoDoCompromisso(o.titulo, reuniao, comercial);
+    const externos = [...(o.convidados ?? []), o.organizador ?? ""].filter((e) => e && e !== dono && !/@place2u\.com\.br$/i.test(e));
+    const [cli] = reuniao && externos.length ? await sql<Row[]>`SELECT id, nome, empresa, email, telefone FROM clientes WHERE lower(email) = ANY(${externos}) LIMIT 1` : [];
+    const contato = !reuniao ? null : cli ? Object.fromEntries(Object.entries({ nome: cli.nome, empresa: cli.empresa, email: cli.email, telefone: cli.telefone, cliente: "sim" }).filter(([, x]) => !!x))
+      : externos[0] ? { email: externos[0] } : null;
+    const descricao = [o.descricao, o.local && !/^https?:/i.test(o.local) ? `Local: ${o.local}` : null].filter(Boolean).join("\n\n") || null;
+    try {
+      await sql`INSERT INTO eventos (especialista_id, tipo, titulo, inicio, fim, cliente_id, origem, status, confirmacao, descricao, contato, ical_uid, meet_link)
+        VALUES (${especialistaId}, ${tipo}, ${o.titulo}, ${o.inicio}, ${o.fim}, ${cli?.id ?? null}, 'google_sync', 'marcado', 'confirmado', ${descricao},
+          ${contato ? sql.json(contato) : null}, ${chave}, ${/meet\.google\.com/i.test(o.local ?? "") ? o.local : null})
+        ON CONFLICT (especialista_id, ical_uid) WHERE ical_uid IS NOT NULL DO UPDATE SET titulo = EXCLUDED.titulo, inicio = EXCLUDED.inicio, fim = EXCLUDED.fim,
+          tipo = EXCLUDED.tipo, descricao = EXCLUDED.descricao, contato = coalesce(EXCLUDED.contato, eventos.contato), cliente_id = coalesce(eventos.cliente_id, EXCLUDED.cliente_id),
+          status = CASE WHEN eventos.status = 'cancelado' THEN 'marcado' ELSE eventos.status END, atualizado_em = now()
+        WHERE (eventos.titulo, eventos.inicio, eventos.fim, eventos.tipo, coalesce(eventos.descricao, ''), eventos.status) IS DISTINCT FROM (EXCLUDED.titulo, EXCLUDED.inicio, EXCLUDED.fim, EXCLUDED.tipo, coalesce(EXCLUDED.descricao, ''), CASE WHEN eventos.status = 'cancelado' THEN 'marcado' ELSE eventos.status END)`;
+      n++;
+    } catch { /* choque com outro compromisso do sistema no mesmo horário: fica só como ocupado */ }
+  }
+  // sumiu do Google (apagado/cancelado): cancela aqui — só os que ainda não aconteceram e estão dentro da janela lida
+  await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE especialista_id = ${especialistaId} AND origem = 'google_sync'
+    AND ical_uid LIKE ${prefixo + "%"} AND status = 'marcado' AND inicio > now() AND inicio < ${ate.toISOString()} AND NOT (ical_uid = ANY(${vistos}))`;
+  return n;
 }

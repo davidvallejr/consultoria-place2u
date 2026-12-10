@@ -177,6 +177,7 @@ especialistasRoutes.patch("/:id/ical/agendas/:aid", async (c) => {
 especialistasRoutes.delete("/:id/ical/agendas/:aid", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id"); podeAgendaDe(v, id);
   const [a] = await sql`DELETE FROM agendas_externas WHERE id = ${c.req.param("aid")} AND especialista_id = ${id} RETURNING id`;
+  if (a) await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE especialista_id = ${id} AND origem = 'google_sync' AND ical_uid LIKE ${`${a.id}:%`} AND status = 'marcado' AND inicio > now()`;
   if (!a) throw notFound("Agenda não encontrada.");
   await audit(sql, { userId: v.userId, acao: "ical_agenda_removida", entidade: "especialista", entidadeId: id, depois: { agenda: a.id } });
   return c.json({ ok: true });

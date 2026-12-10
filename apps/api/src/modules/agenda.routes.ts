@@ -24,7 +24,7 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.objetivo, ev.leitura_ao_vivo, ev.leitura_em, ev.crm`;
+  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.objetivo, ev.leitura_ao_vivo, ev.leitura_em, ev.crm, ev.descricao, ev.contato`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** todo mundo enxerga todas as linhas (o painel é único); o que muda é o que cada um edita e quanto detalhe vê */
@@ -35,7 +35,7 @@ function mascarar(v: Viewer, ev: Row) {
   if (v.agendaDeTodos) return ev;
   if (v.papel === "marketing" && (ev.tipo === "gravacao" || ev.tipo === "interno")) return ev;
   if (v.papel === "especialista" && (ev.especialista_id === v.especialistaId || (ev.participantes ?? []).includes(v.especialistaId))) return ev;
-  return { ...ev, titulo: "Ocupado", cliente_nome: null, cliente_empresa: null, meet_link: null, contrato_id: null, cliente_id: null, tipo: "pessoal", contrato_tipo: null };
+  return { ...ev, titulo: "Ocupado", cliente_nome: null, cliente_empresa: null, meet_link: null, contrato_id: null, cliente_id: null, tipo: "pessoal", contrato_tipo: null, descricao: null, contato: null, crm: null };
 }
 
 /** Ocupados do especialista no período: eventos marcados do sistema + free/busy do Google (agenda pessoal). */
@@ -94,6 +94,13 @@ const criar = z.object({
   /** fechamento: link do negócio (/deal/:id) ou do lead (/lead/:id) no CRM, e o e-mail do lead para o convite */
   crm_link: z.string().trim().max(300).optional(),
   crm_email: z.string().trim().email("E-mail do lead inválido.").max(200).optional().or(z.literal("")),
+  /** Comercial/Growth: o que vai ser tratado (vai no convite) e os dados do lead — ou do cliente, puxados da base */
+  descricao: z.string().trim().max(4000).optional(),
+  contato: z.object({
+    nome: z.string().trim().max(160).optional(), email: z.string().trim().toLowerCase().email("E-mail do contato inválido.").max(200).optional().or(z.literal("")),
+    telefone: z.string().trim().max(40).optional(), empresa: z.string().trim().max(160).optional(), site: z.string().trim().max(300).optional(),
+    origem: z.string().trim().max(120).optional(),
+  }).optional(),
   /** objetivo da reunião (o termômetro ao vivo já entra sabendo); vazio = deduzido do tipo/contrato */
   objetivo: z.enum(["assessoria", "consultoria", "venda", "sucesso"]).nullable().optional(),
   /** agendamento manual: o gestor pode passar por cima do "ocupado" do Google; compromisso do sistema no mesmo horário
@@ -110,6 +117,8 @@ function crmDoLink(link: string | undefined, email?: string) {
 
 /** reunião com o cliente do contrato (conta na cota, pede confirmação e convida o cliente) */
 const COM_CLIENTE = new Set<string>(["reuniao_cliente", "encontro_consultoria", "assessoria"]);
+/** reuniões que podem ser com lead (quem ainda não é cliente): dados do contato + descrição */
+const COM_LEAD = new Set<string>(["comercial", "growth"]);
 
 function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
   if (v.agendaDeTodos) return;
@@ -165,6 +174,14 @@ eventosRoutes.post("/", async (c) => {
   if (b.contrato_id && !k) throw notFound("Contrato não encontrado.");
   const [cli] = (k?.cliente_id ?? b.cliente_id) ? await sql<Row[]>`SELECT id, nome, empresa, email FROM clientes WHERE id = ${k?.cliente_id ?? b.cliente_id}` : [];
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString();
+  // Comercial/Growth: com cliente da base (dados puxados de lá) ou com lead (nome obrigatório)
+  let contato: Record<string, string> | null = null;
+  if (COM_LEAD.has(b.tipo)) {
+    const c0 = Object.fromEntries(Object.entries(b.contato ?? {}).filter(([, x]) => !!x)) as Record<string, string>;
+    if (cli) { const [x] = await sql<Row[]>`SELECT nome, empresa, email, telefone FROM clientes WHERE id = ${cli.id}`; contato = { ...Object.fromEntries(Object.entries(x ?? {}).filter(([, y]) => !!y)), ...c0, cliente: "sim" }; }
+    else if (c0.nome || c0.empresa) contato = c0;
+    else throw new AppError(422, "Escolha um cliente da base ou preencha o nome do lead.");
+  }
   if (!forcar) await semConflito(esp, inicio, fim);
   if (k && COM_CLIENTE.has(b.tipo)) {
     const mes = new Date(new Date(inicio).getTime() - 3 * 3600_000).toISOString().slice(0, 7);
@@ -174,15 +191,16 @@ eventosRoutes.post("/", async (c) => {
   const quemMais = nomesParts.map((x) => x.nome.split(" ")[0]).join(", ");
   const titulo = b.titulo || (b.tipo === "escalacao" ? `${prefixoTitulo()}Escalação — ${cli ? `${cli.empresa || cli.nome} · ` : ""}${quemMais || "consultor"} com ${esp.nome}`
     : b.tipo === "treinamento" ? `${prefixoTitulo()}Capacitação — ${esp.nome}${quemMais ? ` para ${quemMais}` : ""}`
+    : COM_LEAD.has(b.tipo) && contato ? `${prefixoTitulo()}${TIPO_TXT[b.tipo]} — ${contato.empresa || contato.nome} × ${esp.nome}`
     : `${prefixoTitulo()}${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
   const crm = b.tipo === "fechamento" ? crmDoLink(b.crm_link, b.crm_email || undefined) : null;
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && COM_CLIENTE.has(b.tipo) ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null, anotacoes: b.pauta ? `Pauta:\n${b.pauta}` : null })} RETURNING id, sala`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && COM_CLIENTE.has(b.tipo) ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null, anotacoes: b.pauta ? `Pauta:\n${b.pauta}` : null, descricao: b.descricao || null, contato: contato ? sql.json(contato) : null })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso: string | null = null, google = false;
   try {
-    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}${b.pauta ? `\n\nPauta:\n${b.pauta}` : ""}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), COM_CLIENTE.has(b.tipo) || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null, ...b.convidados].filter(Boolean) as string[] });
+    const g = await criarEventoHub({ titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}${b.descricao ? `\n\n${b.descricao}` : ""}${b.pauta ? `\n\nPauta:\n${b.pauta}` : ""}`, inicio, fim, convidados: [esp.email_google, ...nomesParts.map((x) => x.email_google), COM_CLIENTE.has(b.tipo) || b.tipo === "escalacao" ? cli?.email : null, b.tipo === "fechamento" ? crm?.email : null, COM_LEAD.has(b.tipo) ? contato?.email : null, ...b.convidados].filter(Boolean) as string[] });
     if (g) google = true;
     if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }

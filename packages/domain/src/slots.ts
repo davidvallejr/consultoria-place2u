@@ -5,9 +5,11 @@
  */
 import { addDaysIso } from "./dates.ts";
 
-export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento";
-export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento", "fechamento"];
-export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro de consultoria", assessoria: "Assessoria", interno: "Reunião interna", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Capacitação", fechamento: "Fechamento" };
+export type TipoEvento = "reuniao_cliente" | "gravacao" | "encontro_consultoria" | "assessoria" | "interno" | "pessoal" | "escalacao" | "treinamento" | "fechamento" | "comercial" | "growth";
+export const TIPOS_EVENTO: TipoEvento[] = ["reuniao_cliente", "gravacao", "encontro_consultoria", "assessoria", "interno", "pessoal", "escalacao", "treinamento", "fechamento", "comercial", "growth"];
+/** tipos que usam a mesma janela da reunião com cliente (não precisam de faixa própria) */
+export const COMO_REUNIAO: TipoEvento[] = ["fechamento", "comercial", "growth"];
+export const TIPO_TXT: Record<TipoEvento, string> = { reuniao_cliente: "Reunião", gravacao: "Gravação", encontro_consultoria: "Encontro de consultoria", assessoria: "Assessoria", interno: "Reunião interna", pessoal: "Pessoal", escalacao: "Escalação", treinamento: "Capacitação", fechamento: "Fechamento", comercial: "Comercial", growth: "Growth" };
 /** Equipe: consultor atende o cliente (reunião, cota, link); especialista resolve problemas (escalação) e treina consultores. */
 export type Funcao = "consultor" | "especialista";
 export const FUNCAO_TXT: Record<Funcao, string> = { consultor: "Consultor", especialista: "Especialista" };
@@ -56,13 +58,13 @@ export function slotsLivres(p: {
   const passo = p.passoMin ?? 30, antecedencia = p.antecedenciaMinH ?? 24;
   const minimo = new Date(p.agora).getTime() + antecedencia * 3600_000;
   // ponytail: buffer só DEPOIS do ocupado (sair de uma reunião e entrar em outra); o teste da spec exige 09:00–10:00 livre com ocupado às 10:00.
-  const buffer = p.tipo === "reuniao_cliente" || p.tipo === "fechamento" ? BUFFER_REUNIAO_MIN * 60_000 : 0;
+  const buffer = p.tipo === "reuniao_cliente" || p.tipo === "fechamento" || p.tipo === "comercial" || p.tipo === "growth" ? BUFFER_REUNIAO_MIN * 60_000 : 0;
   const ocupados = p.ocupados.map((o) => ({ a: new Date(o.inicio).getTime(), b: new Date(o.fim).getTime() + buffer }));
   const out: Intervalo[] = [];
   for (let dia = p.de; dia <= p.ate; dia = addDaysIso(dia, 1)) {
     for (const f of p.janelas[diaSemanaDe(dia)] ?? []) {
       // ponytail: fechamento usa as janelas de reunião com cliente (closer não tem janela própria)
-      if (!f.tipos.includes(p.tipo) && !(p.tipo === "fechamento" && f.tipos.includes("reuniao_cliente"))) continue;
+      if (!f.tipos.includes(p.tipo) && !(COMO_REUNIAO.includes(p.tipo) && f.tipos.includes("reuniao_cliente"))) continue;
       const fimJanela = new Date(horaSP(dia, f.fim)).getTime();
       for (let ini = new Date(horaSP(dia, f.ini)).getTime(); ini + p.duracaoMin * 60_000 <= fimJanela; ini += passo * 60_000) {
         const fim = ini + p.duracaoMin * 60_000;

@@ -11,7 +11,7 @@ describe("iCal da agenda individual", () => {
     expect(t).toContain(String.raw`SUMMARY:Reunião\, Loja\; Teste`);
     expect(t.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true);
     // o próprio leitor entende o que gera
-    expect(I.lerOcupados(t, "2026-12-01", "2026-12-31")).toEqual([{ uid: "e1@placeprime", inicio: "2026-12-11T13:00:00.000Z", fim: "2026-12-11T14:00:00.000Z" }]);
+    expect(I.lerOcupados(t, "2026-12-01", "2026-12-31").map(({ uid, inicio, fim }) => ({ uid, inicio, fim }))).toEqual([{ uid: "e1@placeprime", inicio: "2026-12-11T13:00:00.000Z", fim: "2026-12-11T14:00:00.000Z" }]);
   });
 
   it("TZID de São Paulo, UTC, Outlook (nome do Windows) e DURATION", () => {
@@ -68,5 +68,36 @@ describe("iCal da agenda individual", () => {
     expect(I.normalizarUrlIcs("http://x.com/a.ics")).toBeNull();
     expect(I.normalizarUrlIcs("https://u:p@x.com/a.ics")).toBeNull();
     expect(I.mascararUrlIcs("https://calendar.google.com/calendar/ical/ana%40x.com/private-abc123/basic.ics")).toBe("calendar.google.com/…ic.ics");
+  });
+});
+
+import { lerOcupados as lerOcupados2 } from "./ical.ts";
+describe("detalhe do compromisso", () => {
+  it("traz título, descrição (com quebras e vírgulas), local, organizador e convidados", () => {
+    const ics = ["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:abc@google.com", "DTSTART:20261215T130000Z", "DTEND:20261215T140000Z",
+      "SUMMARY:Reunião Place2u & Loja da Maria", "DESCRIPTION:Lead quer vender no Meli\\, fatura 50k.\\nSDR: Julia", "LOCATION:Online",
+      "ORGANIZER;CN=Julia:mailto:Julia@x.com", "ATTENDEE;CN=Maria:mailto:maria@loja.com", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    const [o] = lerOcupados2(ics, "2026-12-01T00:00:00Z", "2026-12-31T00:00:00Z");
+    expect(o!.titulo).toBe("Reunião Place2u & Loja da Maria");
+    expect(o!.descricao).toBe("Lead quer vender no Meli, fatura 50k.\nSDR: Julia");
+    expect(o!.local).toBe("Online");
+    expect(o!.organizador).toBe("julia@x.com");
+    expect(o!.convidados).toEqual(["maria@loja.com"]);
+  });
+});
+
+import { ehReuniao, tipoDoCompromisso, veioDoSistema } from "./ical.ts";
+describe("compromisso de fora → evento", () => {
+  it("reunião x pessoal e tipo pelo título", () => {
+    expect(ehReuniao({ titulo: "Dentista", convidados: [], organizador: "eu@x.com" }, "eu@x.com")).toBe(false);
+    expect(ehReuniao({ titulo: "Papo", convidados: ["lead@y.com"], organizador: "eu@x.com" }, "eu@x.com")).toBe(true);
+    expect(ehReuniao({ titulo: "Call", local: "https://meet.google.com/abc" })).toBe(true);
+    expect(tipoDoCompromisso("Reunião Place2u & Loja", true, false)).toBe("comercial");
+    expect(tipoDoCompromisso("Growth — Loja X", true, false)).toBe("growth");
+    expect(tipoDoCompromisso("Conversa com Maria", true, true)).toBe("comercial");
+    expect(tipoDoCompromisso("Conversa com Maria", true, false)).toBe("reuniao_cliente");
+    expect(tipoDoCompromisso("Dentista", false, true)).toBe("pessoal");
+    expect(veioDoSistema({ uid: "e1@placeprime" })).toBe(true);
+    expect(veioDoSistema({ uid: "x@google.com", descricao: "Sala PlaceMeet: https://a/sala/abcde" })).toBe(true);
   });
 });

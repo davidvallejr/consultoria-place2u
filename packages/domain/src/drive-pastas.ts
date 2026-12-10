@@ -14,7 +14,8 @@ export function categoriaDrive(tipo: string): string {
   switch (tipo) {
     case "encontro_consultoria": return "Consultorias";
     case "assessoria": case "reuniao_cliente": return "Assessorias";
-    case "fechamento": return "Comercial";
+    case "fechamento": case "comercial": return "Comercial";
+    case "growth": return "Growth";
     case "treinamento": return "Capacitações";
     default: return "Internas";
   }

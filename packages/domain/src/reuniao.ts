@@ -103,7 +103,7 @@ export interface LeituraObjetivo {
 /** Qual é o objetivo desta reunião (antes de começar). Ordem: escolhido no evento › fechamento › escalação/título de CS › contrato. */
 export function objetivoDaReuniao(p: { objetivo?: string | null; evento_tipo?: string | null; contrato_tipo?: string | null; titulo?: string | null }): Objetivo {
   if (p.objetivo && (OBJETIVOS_LISTA as string[]).includes(p.objetivo)) return p.objetivo as Objetivo;
-  if (p.evento_tipo === "fechamento") return "venda";
+  if (p.evento_tipo === "fechamento" || p.evento_tipo === "comercial") return "venda";
   if (p.evento_tipo === "escalacao" || /\b(cs|sucesso|suporte|onboarding|boas[- ]vindas|alinhamento|reclama|problema|urgente|crise)\b/i.test(p.titulo ?? "")) return "sucesso";
   if (p.evento_tipo === "assessoria" || p.contrato_tipo === "assessoria") return "assessoria";
   return "consultoria";

@@ -13,6 +13,7 @@ import { TIPO, TIPOS, corDe, diaDe, hora, isoSP, type Especialista, type Evento,
 import { fullDate } from "@/lib/format";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { ContatoReuniao, type Contato } from "@/components/agenda/ContatoReuniao";
 import { PosReuniao } from "@/components/PosReuniao";
 import { GuiaReuniao } from "@/components/GuiaReuniao";
 import { liberado } from "@/components/panel/menu";
@@ -80,6 +81,15 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
           {(e.tipo === "escalacao" || e.tipo === "treinamento") && <p className="text-ink-muted">{e.tipo === "escalacao" ? "Escalação: o consultor leva um problema do cliente para o especialista." : "Treinamento do especialista para consultores."}</p>}
           {e.tipo === "fechamento" && <p className="text-ink-muted">Fechamento com lead: o coach acompanha a conversa na sala e, ao encerrar, o resultado vai para o negócio no CRM.{e.crm?.link ? <> <a href={e.crm.link} target="_blank" rel="noreferrer" className="font-semibold text-brand-700 underline">Abrir no CRM</a></> : " Sem negócio do CRM ligado ainda: cole o link ao encerrar."}{e.crm?.fechamento ? ` · Encerrada: ${e.crm.fechamento.resultado}` : ""}</p>}
+          {!ehOcupado(e) && e.contato && (e.contato.nome || e.contato.email || e.contato.empresa) && (
+            <div className="rounded-2xl bg-canvas p-3" data-contato>
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{e.contato.cliente ? "Cliente" : "Lead"}</p>
+              <p className="font-semibold">{[e.contato.empresa, e.contato.nome].filter(Boolean).join(" · ") || e.contato.email}</p>
+              <p className="text-xs text-ink-muted">{[e.contato.email, e.contato.telefone, e.contato.origem ? `origem: ${e.contato.origem}` : null].filter(Boolean).join(" · ")}</p>
+              {e.contato.site && <a href={/^https?:/.test(e.contato.site) ? e.contato.site : `https://${e.contato.site}`} target="_blank" rel="noreferrer" className="text-xs text-brand-700 underline">{e.contato.site}</a>}
+            </div>
+          )}
+          {!ehOcupado(e) && e.descricao && <div data-descricao><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Descrição</p><p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{e.descricao}</p></div>}
           {e.cliente_nome && <p><span className="text-ink-muted">Cliente: </span><b>{e.cliente_empresa ?? e.cliente_nome}</b>{e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>}
           {!ehOcupado(e) && e.sala && e.status === "marcado" && (
             <div className="flex flex-wrap items-center gap-2">
@@ -130,7 +140,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
   const me = useMe();
   const qc = useQueryClient();
   const marketing = me.data?.papel === "marketing";
-  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[]; crm_link?: string; crm_email?: string; objetivo: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [], objetivo: "" });
+  const [f, setF] = useState<{ especialista_id: string; dia: string; tipo: TipoEvento; duracao: number; titulo: string; hora: string | null; contrato_id: string; participantes: string[]; crm_link?: string; crm_email?: string; objetivo: string; cliente_id?: string; contato?: Contato; descricao?: string }>({ especialista_id: "", dia: "", tipo: "reuniao_cliente", duracao: 60, titulo: "", hora: null, contrato_id: "", participantes: [], objetivo: "" });
   const [modo, setModo] = useState<"livres" | "manual">("livres");
   const [horaManual, setHoraManual] = useState("");
   const [forcar, setForcar] = useState(false);
@@ -157,7 +167,8 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
   });
   const inicioEscolhido = modo === "manual" ? (f.dia && /^\d{2}:\d{2}$/.test(horaManual) ? isoSP(f.dia, horaManual) : null) : f.hora;
   const criar = useMutation({
-    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: inicioEscolhido, objetivo: f.objetivo || null, forcar: modo === "manual" && gestor && forcar ? true : undefined, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (COM_CLIENTE.includes(f.tipo) || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes, ...(f.tipo === "fechamento" ? { crm_link: f.crm_link?.trim() || undefined, crm_email: f.crm_email?.trim() || undefined } : {}) }),
+    mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: inicioEscolhido, objetivo: f.objetivo || null, forcar: modo === "manual" && gestor && forcar ? true : undefined, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (COM_CLIENTE.includes(f.tipo) || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes, ...(f.tipo === "fechamento" ? { crm_link: f.crm_link?.trim() || undefined, crm_email: f.crm_email?.trim() || undefined } : {}),
+      ...(f.tipo === "comercial" || f.tipo === "growth" ? { cliente_id: f.cliente_id || undefined, contato: f.cliente_id ? undefined : f.contato, descricao: f.descricao?.trim() || undefined } : {}) }),
     onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -167,7 +178,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!inicioEscolhido} onClick={() => criar.mutate()}>Marcar{inicioEscolhido ? ` · ${hora(inicioEscolhido)}` : ""}</Button></>}>
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Tipo"><Select value={f.tipo} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal" && (t.value !== "encontro_consultoria" || gestor) && (t.value !== "fechamento" || (!!me.data && liberado(me.data, "fechamento"))) && (marketing ? ["gravacao", "interno"].includes(t.value) : true) && (ehEsp ? ["escalacao", "treinamento", "gravacao", "interno"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value))).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
+          <Field label="Tipo"><Select value={f.tipo} onChange={(e) => set({ tipo: e.target.value as TipoEvento })}>{TIPOS.filter((t) => t.value !== "pessoal" && (t.value !== "encontro_consultoria" || gestor) && (t.value !== "fechamento" || (!!me.data && liberado(me.data, "fechamento"))) && (marketing ? ["gravacao", "interno"].includes(t.value) : true) && (ehEsp ? ["escalacao", "treinamento", "gravacao", "interno", "comercial", "growth"].includes(t.value) : !["escalacao", "treinamento"].includes(t.value))).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
           <Field label="Na agenda de"><Select value={f.especialista_id} disabled={me.data?.papel === "especialista" && !inicial.especialista_id} onChange={(e) => { const esp = especialistas.find((x) => x.id === e.target.value)?.funcao === "especialista"; set({ especialista_id: e.target.value, participantes: [], contrato_id: "", tipo: marketing ? "gravacao" : esp ? "escalacao" : "reuniao_cliente", duracao: esp ? 30 : 60 }); }}>{especialistas.map((x) => <option key={x.id} value={x.id}>{x.nome} · {x.funcao === "especialista" ? "especialista" : "consultor"}</option>)}</Select></Field>
           <Field label="Dia"><Input type="date" value={f.dia} onChange={(e) => set({ dia: e.target.value })} /></Field>
           <Field label="Duração"><Select value={f.duracao} onChange={(e) => set({ duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120, 180, 240, 360, 480].map((d) => <option key={d} value={d}>{d < 60 ? `${d} min` : d === 480 ? "8 h (dia todo)" : `${d / 60} h`}</option>)}</Select></Field>
@@ -184,6 +195,10 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
               {contratosDoEsp.map((k) => <option key={k.id} value={k.id}>{k.cliente_empresa || k.cliente_nome} · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</option>)}
             </Select>
           </Field>
+        )}
+        {(f.tipo === "comercial" || f.tipo === "growth") && (
+          <ContatoReuniao clienteId={f.cliente_id ?? ""} contato={f.contato ?? {}} descricao={f.descricao ?? ""}
+            onCliente={(id) => setF({ ...f, cliente_id: id })} onContato={(c) => setF({ ...f, contato: c })} onDescricao={(d) => setF({ ...f, descricao: d })} />
         )}
         {f.tipo === "fechamento" && (
           <div className="grid gap-3 sm:grid-cols-2">

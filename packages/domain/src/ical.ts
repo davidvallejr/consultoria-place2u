@@ -6,7 +6,10 @@
  * Puro: sem node, sem rede (o site também importa o domínio).
  */
 
-export interface OcupadoIcs { uid: string; inicio: string; fim: string }
+export interface OcupadoIcs { uid: string; inicio: string; fim: string; titulo?: string | null; descricao?: string | null; local?: string | null; organizador?: string | null; convidados?: string[] }
+/** texto de propriedade iCal (RFC 5545 §3.3.11): \n, \, \; \\ */
+export const textoIcs = (v: string | undefined | null) => v == null ? null : v.replace(/\\([nN])/g, "\n").replace(/\\([,;\\])/g, "$1").trim() || null;
+const emailDe = (v: string | undefined) => { const m = /mailto:([^\s;]+)/i.exec(v ?? ""); return m ? m[1]!.toLowerCase() : null; };
 export interface EventoParaIcs { uid: string; inicio: string | Date; fim: string | Date; titulo: string; descricao?: string | null; local?: string | null; url?: string | null; cancelado?: boolean; atualizado?: string | Date | null }
 
 const FUSO_PADRAO = "America/Sao_Paulo";
@@ -228,7 +231,10 @@ export function lerOcupados(texto: string, de: Date | string, ate: Date | string
       inicios = [...expandir(rrule, ini, ateMs).map((w) => (ini.tz ? paredeParaUtc(w, ini.tz) : Date.UTC(w.y, w.m - 1, w.d, w.h, w.mi, w.s))), ...extras].filter((ms) => !fora.has(ms));
     } else inicios = [ini.ms];
     for (const ms of inicios) {
-      if (ms < ateMs && ms + dur > deMs) out.push({ uid: rrule && !ehExcecao ? `${uid}#${ms}` : ehExcecao ? `${uid}@${ms}` : uid, inicio: new Date(ms).toISOString(), fim: new Date(ms + dur).toISOString() });
+      if (ms < ateMs && ms + dur > deMs) out.push({ uid: rrule && !ehExcecao ? `${uid}#${ms}` : ehExcecao ? `${uid}@${ms}` : uid, inicio: new Date(ms).toISOString(), fim: new Date(ms + dur).toISOString(),
+        titulo: textoIcs(pega(ev, "SUMMARY")?.valor)?.slice(0, 300) ?? null, descricao: textoIcs(pega(ev, "DESCRIPTION")?.valor)?.slice(0, 8000) ?? null,
+        local: textoIcs(pega(ev, "LOCATION")?.valor)?.slice(0, 500) ?? null, organizador: emailDe(pega(ev, "ORGANIZER")?.valor),
+        convidados: ev.filter((p) => p.nome === "ATTENDEE").map((p) => emailDe(p.valor)).filter((x): x is string => !!x).slice(0, 30) });
     }
   }
   return out.sort((a, b) => a.inicio.localeCompare(b.inicio));
@@ -247,3 +253,29 @@ export function normalizarUrlIcs(url: string): string | null {
 export function mascararUrlIcs(url: string): string {
   try { const p = new URL(url); return `${p.hostname}/…${p.pathname.slice(-6)}`; } catch { return "…"; }
 }
+
+// ═══════════════ compromisso de fora → evento do sistema ═══════════════
+const LINK_VIDEO = /meet\.google\.com|zoom\.us|teams\.microsoft|whereby\.com|\/sala\//i;
+/** é reunião (com alguém) — ganha sala PlaceMeet — ou compromisso pessoal (médico, academia)? */
+export function ehReuniao(o: Pick<OcupadoIcs, "titulo" | "descricao" | "local" | "convidados" | "organizador">, emailDono?: string | null): boolean {
+  const dono = (emailDono ?? "").toLowerCase();
+  const outros = [...(o.convidados ?? []), o.organizador ?? ""].filter((e) => e && e !== dono);
+  if (outros.length) return true;
+  if (LINK_VIDEO.test(`${o.local ?? ""} ${o.descricao ?? ""}`)) return true;
+  return /\b(reuni[aã]o|call|meet|consultoria|assessoria|growth|comercial|diagn[oó]stico|apresenta[çc][aã]o|proposta|fechamento|lead|cliente|onboarding)\b/i.test(o.titulo ?? "");
+}
+/** tipo do evento pelo título; o padrão depende de quem é (comercial → "comercial", resto → reunião com cliente) */
+export function tipoDoCompromisso(titulo: string | null | undefined, reuniao: boolean, pessoaComercial: boolean):
+  "pessoal" | "encontro_consultoria" | "assessoria" | "growth" | "comercial" | "interno" | "treinamento" | "reuniao_cliente" {
+  if (!reuniao) return "pessoal";
+  const t = (titulo ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  if (/growth/.test(t)) return "growth";
+  if (/consultoria/.test(t)) return "encontro_consultoria";
+  if (/assessoria/.test(t)) return "assessoria";
+  if (/comercial|diagnostico|proposta|fechamento|apresentacao|lead|reuniao place2u/.test(t)) return "comercial";
+  if (/treinamento|capacitacao/.test(t)) return "treinamento";
+  if (/radar|daily|alinhamento|interna|diretoria|check.?in|1:1|planejamento/.test(t)) return "interno";
+  return pessoaComercial ? "comercial" : "reuniao_cliente";
+}
+/** o que não reimportar: o próprio feed do sistema assinado no Google e convites que o sistema mandou (já existem aqui) */
+export const veioDoSistema = (o: Pick<OcupadoIcs, "uid" | "descricao" | "local">) => /@placeprime/i.test(o.uid) || /Sala PlaceMeet:/i.test(o.descricao ?? "") || /\/sala\/[A-Za-z0-9_-]{4,}/.test(o.local ?? "");
