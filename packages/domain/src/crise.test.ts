@@ -7,7 +7,12 @@ describe("roteiros de crise", () => {
     expect(escolherRoteiro("derrubaram 3 anúncios por denúncia de marca")?.id).toBe("anuncio_marca");
     expect(escolherRoteiro("o full está parado desde segunda")?.id).toBe("full");
     expect(escolherRoteiro("deu rejeição na nota fiscal, acho que é o certificado")?.id).toBe("nf_certificado");
-    expect(escolherRoteiro("vou entrar de férias dia 20")?.id).toBe("ferias");
+    expect(escolherRoteiro("quero ativar o modo férias da loja dia 20")?.id).toBe("ferias");
+    expect(escolherRoteiro("dezembro e férias, quero pausar a assessoria")?.id).toBe("pausa");
+    expect(escolherRoteiro("conseguimos assessoria gratuita do ML")?.id).toBe("saida");
+    expect(escolherRoteiro("não vamos renovar")?.id).toBe("saida");
+    expect(escolherRoteiro("não vejo resultado nenhum, gastei muito")?.id).toBe("risco");
+    expect(escolherRoteiro("minha conta foi suspensa, vou cancelar a assessoria")?.id).toBe("suspensao");
     expect(escolherRoteiro("vamos trocar de CNPJ mês que vem")?.id).toBe("cnpj");
     expect(escolherRoteiro("perdemos o acesso do colaborador")?.id).toBe("acesso_perdido");
     expect(escolherRoteiro("estamos sem caixa, volto em março")?.id).toBe("pausa");

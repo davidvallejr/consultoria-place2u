@@ -7,10 +7,12 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Link2, Plus, Trash2, Undo2 } from "lucide-react";
+import { entregaveis as Ed } from "@place2u/domain";
 import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
 import { Button, Input, Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui";
 
-interface Entrega { id: string; feito_em: string; quantidade: number; por: string | null; nota: string | null; link: string | null }
+interface Entrega { id: string; feito_em: string; quantidade: number; por: string | null; por_id: string | null; nota: string | null; link: string | null; publicacao: boolean; validado_por: string | null }
 interface Item { id: string | null; titulo: string; quantidade: number; periodo: "mes" | "contrato"; auto: boolean; feito_mes: number; feito_total: number; devido: number; ultimas: Entrega[] }
 interface Checklist { itens: Item[]; pendencias: { titulo: string; faltam: number }[]; contrato: { status: string; pendencias_acordadas: string | null } }
 
@@ -23,10 +25,12 @@ export function EntregaveisContrato({ contratoId, podeEditar }: { contratoId: st
   const inval = () => { void qc.invalidateQueries({ queryKey: chave }); void qc.invalidateQueries({ queryKey: ["ficha-cliente"] }); };
   const erro = (e: unknown) => toast.error((e as Error).message);
   const [linha, setLinha] = useState("");
-  const [nota, setNota] = useState(""), [link, setLink] = useState(""), [qtd, setQtd] = useState(1);
+  const [nota, setNota] = useState(""), [link, setLink] = useState(""), [qtd, setQtd] = useState(1), [marcados, setMarcados] = useState<string[]>([]);
+  const me = useMe();
   const add = useMutation({ mutationFn: () => api.post(`/api/contratos/${contratoId}/entregaveis`, { linha }), onSuccess: () => { setLinha(""); inval(); }, onError: erro });
   const del = useMutation({ mutationFn: (id: string) => api.del(`/api/contratos/${contratoId}/entregaveis/${id}`), onSuccess: inval, onError: erro });
-  const entregar = useMutation({ mutationFn: (id: string) => api.post(`/api/contratos/${contratoId}/entregaveis/${id}/entregas`, { quantidade: qtd, nota, link }), onSuccess: () => { setNota(""); setLink(""); setQtd(1); toast.success("Entrega registrada. O cliente já vê no portal."); inval(); }, onError: erro });
+  const entregar = useMutation({ mutationFn: (id: string) => api.post(`/api/contratos/${contratoId}/entregaveis/${id}/entregas`, { quantidade: qtd, nota, link, checklist: marcados }), onSuccess: () => { setNota(""); setLink(""); setQtd(1); setMarcados([]); toast.success("Entrega registrada. O cliente já vê no portal."); inval(); }, onError: erro });
+  const validar = useMutation({ mutationFn: (id: string) => api.post(`/api/contratos/${contratoId}/entregas/${id}/validar`, {}), onSuccess: () => { toast.success("Conferido."); inval(); }, onError: erro });
   const desfazer = useMutation({ mutationFn: (id: string) => api.del(`/api/contratos/${contratoId}/entregas/${id}`), onSuccess: inval, onError: erro });
 
   if (!q.data) return null;
@@ -55,7 +59,15 @@ export function EntregaveisContrato({ contratoId, podeEditar }: { contratoId: st
                       {i.quantidade > 1 && <label className="flex items-center gap-2 text-sm">Quantos <Input type="number" min={1} value={qtd} onChange={(e) => setQtd(Math.max(1, Number(e.target.value) || 1))} className="h-8 w-20" /></label>}
                       <Input placeholder="Link da entrega (Drive, anúncio, planilha)" value={link} onChange={(e) => setLink(e.target.value)} />
                       <Input placeholder="O que foi feito (opcional)" value={nota} onChange={(e) => setNota(e.target.value)} />
-                      <PopoverClose asChild><Button size="sm" className="w-full" loading={entregar.isPending} onClick={() => entregar.mutate(i.id!)}>Registrar entrega</Button></PopoverClose>
+                      {Ed.ehPublicacao(i.titulo) && (
+                        <fieldset className="space-y-1 rounded-lg bg-canvas p-2 text-xs">
+                          <legend className="px-1 font-semibold">Antes de publicar (outra pessoa confere depois)</legend>
+                          {Ed.CHECK_PUBLICACAO.map((x) => (
+                            <label key={x} className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" checked={marcados.includes(x)} onChange={(e) => setMarcados(e.target.checked ? [...marcados, x] : marcados.filter((m) => m !== x))} />{x}</label>
+                          ))}
+                        </fieldset>
+                      )}
+                      <PopoverClose asChild><Button size="sm" className="w-full" loading={entregar.isPending} disabled={Ed.ehPublicacao(i.titulo) && marcados.length < Ed.CHECK_PUBLICACAO.length} onClick={() => entregar.mutate(i.id!)}>Registrar entrega</Button></PopoverClose>
                     </PopoverContent>
                   </Popover>
                 )}
@@ -67,6 +79,9 @@ export function EntregaveisContrato({ contratoId, podeEditar }: { contratoId: st
                     <li key={e.id} className="flex items-center gap-1.5">
                       <span>{data(e.feito_em)}{e.quantidade > 1 ? ` · ${e.quantidade}` : ""}{e.por ? ` · ${e.por.split(" ")[0]}` : ""}{e.nota ? ` · ${e.nota}` : ""}</span>
                       {e.link && <a href={e.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline"><Link2 className="h-3 w-3" />abrir</a>}
+                      {e.publicacao && (e.validado_por ? <span className="text-emerald-300">✓ conferido por {e.validado_por.split(" ")[0]}</span>
+                        : me.data?.id !== e.por_id ? <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" loading={validar.isPending} onClick={() => validar.mutate(e.id)}>Conferir</Button>
+                        : <span className="text-amber-300">aguardando 2ª checagem</span>)}
                       <button type="button" aria-label="Desfazer entrega" className="hover:text-ink" onClick={() => desfazer.mutate(e.id)}><Undo2 className="h-3 w-3" /></button>
                     </li>
                   ))}

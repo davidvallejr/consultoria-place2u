@@ -119,7 +119,8 @@ contratosRoutes.post("/", async (c) => {
 
 contratosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"); requirePode(v, "contratos");
-  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), retorno_em: date.nullable().optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional() }));
+  const b = await body(c, z.object({ status: z.enum(["pendente", "ativo", "pausado", "encerrado", "cancelado"]).optional(), retorno_em: date.nullable().optional(), fim: date.optional(), reunioes_por_mes: z.number().int().min(0).max(31).optional(), duracao_min: z.number().int().min(15).max(480).optional(), especialista_id: z.string().uuid().optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(20).optional(), reunioes_total: z.number().int().min(0).max(1000).nullable().optional(),
+    meta_texto: z.string().trim().max(500).nullable().optional(), meta_vendas: z.number().min(0).max(1e9).nullable().optional(), meta_ressalvas: z.string().trim().max(1000).nullable().optional() })); // PR-07
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   // PR-08/C2: pausa sempre com data de retorno (dezembro, férias, caixa: pausa programada, não churn)
   if (b.status === "pausado" && !b.retorno_em) throw new AppError(422, "Pausa precisa da data de retorno.", "retorno");
@@ -173,11 +174,38 @@ contratosRoutes.delete("/:id/entregaveis/:eid", async (c) => {
 /** Registrar uma entrega (o consultor do contrato ou quem gere contratos). O link vira a prova no portal do cliente. */
 contratosRoutes.post("/:id/entregaveis/:eid/entregas", async (c) => {
   await contratoVisivel(c, c.req.param("id"), true);
-  const b = await body(c, z.object({ quantidade: z.number().int().min(1).max(1000).default(1), nota: z.string().trim().max(500).optional(), link: z.string().trim().url().max(500).optional().or(z.literal("")) }));
-  const [r] = await sql<Row[]>`INSERT INTO entregas (entregavel_id, quantidade, por, nota, link)
-    SELECT id, ${b.quantidade}, ${c.get("viewer").nome}, ${b.nota || null}, ${b.link || null} FROM contrato_entregaveis WHERE id = ${c.req.param("eid")} AND contrato_id = ${c.req.param("id")} RETURNING id`;
-  if (!r) throw notFound("Entregável não encontrado.");
+  const b = await body(c, z.object({ quantidade: z.number().int().min(1).max(1000).default(1), nota: z.string().trim().max(500).optional(), link: z.string().trim().url().max(500).optional().or(z.literal("")), checklist: z.array(z.string().max(120)).max(20).optional() }));
+  const [ce] = await sql<Row[]>`SELECT id, titulo FROM contrato_entregaveis WHERE id = ${c.req.param("eid")} AND contrato_id = ${c.req.param("id")}`;
+  if (!ce) throw notFound("Entregável não encontrado.");
+  // PR-03: publicação só entra com o checklist inteiro marcado por quem fez
+  const pub = E.ehPublicacao(ce.titulo);
+  if (pub && !E.CHECK_PUBLICACAO.every((x) => b.checklist?.includes(x))) throw new AppError(422, "Antes de publicar, marque o checklist inteiro.", "checklist");
+  const [r] = await sql<Row[]>`INSERT INTO entregas (entregavel_id, quantidade, por, por_id, nota, link, checklist)
+    VALUES (${ce.id}, ${b.quantidade}, ${c.get("viewer").nome}, ${c.get("viewer").userId}, ${b.nota || null}, ${b.link || null}, ${pub ? sql.array([...E.CHECK_PUBLICACAO]) : null}) RETURNING id`;
   return c.json({ id: r.id }, 201);
+});
+/** PR-03: outra pessoa confere a publicação (quem fez não valida a própria). */
+contratosRoutes.post("/:id/entregas/:enid/validar", async (c) => {
+  await contratoVisivel(c, c.req.param("id"), true);
+  const v = c.get("viewer");
+  const [en] = await sql<Row[]>`SELECT en.id, en.por_id FROM entregas en JOIN contrato_entregaveis ce ON ce.id = en.entregavel_id WHERE en.id = ${c.req.param("enid")} AND ce.contrato_id = ${c.req.param("id")}`;
+  if (!en) throw notFound("Entrega não encontrada.");
+  if (en.por_id === v.userId) throw new AppError(409, "A dupla checagem é de outra pessoa: peça para alguém da equipe validar.");
+  await sql`UPDATE entregas SET validado_por = ${v.nome}, validado_em = now() WHERE id = ${en.id}`;
+  await audit(sql, { userId: v.userId, entidade: "entrega", entidadeId: en.id, acao: "validar" });
+  return c.json({ ok: true });
+});
+/** PR-07: meta combinada × realizado (último diagnóstico de cada canal). PR-11: relatório do ciclo para a renovação. */
+contratosRoutes.get("/:id/meta", async (c) => {
+  await contratoVisivel(c, c.req.param("id"), false);
+  const [k] = await sql<Row[]>`SELECT meta_texto, meta_vendas, meta_ressalvas FROM contratos WHERE id = ${c.req.param("id")}`;
+  const realizado = await sql<Row[]>`SELECT DISTINCT ON (canal) canal, vendas, registrado_em::text FROM diagnosticos WHERE contrato_id = ${c.req.param("id")} ORDER BY canal, registrado_em DESC, criado_em DESC`;
+  return c.json({ ...k, realizado });
+});
+contratosRoutes.get("/:id/ciclo", async (c) => {
+  await contratoVisivel(c, c.req.param("id"), false);
+  const { relatorioCiclo } = await import("./relatorio.service.ts");
+  return c.json({ texto: await relatorioCiclo(c.req.param("id")) });
 });
 contratosRoutes.delete("/:id/entregas/:enid", async (c) => {
   await contratoVisivel(c, c.req.param("id"), true);

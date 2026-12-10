@@ -15,6 +15,9 @@ export type Evento =
   | "contrato.pendente" | "contrato.assinado" // assinatura eletrônica do contrato (portada do fork)
   | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao" // deveres de casa do plano no WhatsApp do cliente
   | "implantacao.cobrar_cliente" | "implantacao.atrasada"
+  | "cliente.sinal" // PR-07/PR-11/C2: risco, saída ou pausa detectados na mensagem
+  | "cliente.aguardando" | "cliente.aguardando_decisor" // PR-09: pendência do cliente parada (3 e 5 dias úteis; 7 = decisor)
+  | "contrato.renovacao" // PR-11: D-30 do fim do contrato
   | "contrato.retomado" // PR-08: pausa programada chegou na data de retorno
   | "acesso.senha_no_grupo" // PR-10: cliente mandou senha na conversa (aviso só para quem conduz, sem repetir a senha) // PR-01: pré-requisitos em D2/D4 e D7 sem a primeira entrega
   | "video.incompleto"; // vídeo aberto e não assistido até o fim (ou "concluí" sem ter visto 85%)
@@ -39,6 +42,10 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "video.incompleto": { nome: "Vídeo não assistido até o fim", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "pessoa", "video", "percentual", "assistido", "duracao", "parou_em", "motivo", "link_cliente"] },
   "implantacao.cobrar_cliente": { nome: "Implantação: pré-requisitos faltando (D2 e D4)", grupo: "Implantação", variaveis: ["cliente", "empresa", "consultor", "dia", "lista", "link_cliente"] },
   "implantacao.atrasada": { nome: "Implantação: D7 vencido sem a primeira entrega", grupo: "Implantação", variaveis: ["consultor", "empresa", "dia", "lista"] },
+  "cliente.sinal": { nome: "Sinal de risco, saída ou pausa na conversa", grupo: "Atendimento", variaveis: ["consultor", "empresa", "sinal", "trecho"] },
+  "cliente.aguardando": { nome: "Pendência do cliente parada (3 e 5 dias úteis)", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "dias", "lista", "link_cliente"] },
+  "cliente.aguardando_decisor": { nome: "Pendência do cliente parada 7 dias úteis", grupo: "Plano do cliente", variaveis: ["empresa", "consultor", "dias", "lista", "decisor"] },
+  "contrato.renovacao": { nome: "Renovação: 30 dias para o fim do contrato", grupo: "Contrato", variaveis: ["consultor", "empresa", "fim"] },
   "contrato.retomado": { nome: "Pausa terminou: contrato voltou a ativo", grupo: "Contrato", variaveis: ["consultor", "empresa", "data"] },
   "acesso.senha_no_grupo": { nome: "Cliente mandou senha na conversa", grupo: "Atendimento", variaveis: ["consultor", "empresa"] },
   "licao.antes_reuniao": { nome: "Antes da próxima reunião: concluir os deveres", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "quantidade", "lista", "link_cliente"] },
@@ -127,6 +134,12 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
     mensagem: "{{cliente}}, para começarmos a operar a sua conta ainda falta:\n{{lista}}\n\nPreencha aqui em 2 minutos: {{link_cliente}}\nQualquer dúvida, fale com {{consultor}}." },
   { id: "implantacao_atrasada_consultor", nome: "Implantação: D7 vencido (quem conduz)", ativo: true, evento: "implantacao.atrasada", para: "consultor", mensagem: "⏰ Implantação de {{empresa}} no {{dia}} sem a primeira entrega: {{lista}}." },
   { id: "implantacao_atrasada_gestor", nome: "Implantação: D7 vencido (gestores)", ativo: true, evento: "implantacao.atrasada", para: "gestor", mensagem: "⏰ {{empresa}} ({{consultor}}): implantação no {{dia}} sem a primeira entrega. Falta: {{lista}}." },
+  { id: "sinal_consultor", nome: "Sinal de risco/saída/pausa (quem conduz)", ativo: true, evento: "cliente.sinal", para: "consultor", mensagem: "🚨 {{empresa}}: {{sinal}}. \"{{trecho}}\" Abra a Fila: o roteiro está lá. Ligue hoje." },
+  { id: "sinal_gestor", nome: "Sinal de risco/saída/pausa (gestores)", ativo: true, evento: "cliente.sinal", para: "gestor", mensagem: "🚨 {{empresa}} ({{consultor}}): {{sinal}}. \"{{trecho}}\"" },
+  { id: "aguardando_cliente", nome: "Pendência parada: lembrete ao cliente (3 e 5 dias úteis)", ativo: false, evento: "cliente.aguardando", para: "cliente", mensagem: "Oi, {{cliente}}! Para seguirmos, falta do seu lado: {{lista}}. Consegue ver isso hoje? Qualquer dúvida, me chame. {{link_cliente}}" },
+  { id: "aguardando_decisor", nome: "Pendência parada 7 dias úteis: acionar o decisor (quem conduz)", ativo: true, evento: "cliente.aguardando_decisor", para: "consultor", mensagem: "⏳ {{empresa}}: {{dias}} dias úteis sem retorno em {{lista}}. Hora de falar com quem decide: {{decisor}}." },
+  { id: "renovacao_consultor", nome: "Renovação D-30 (quem conduz)", ativo: true, evento: "contrato.renovacao", para: "consultor", mensagem: "📅 O contrato de {{empresa}} termina em {{fim}}. Gere o relatório do ciclo na ficha e marque a conversa de renovação." },
+  { id: "renovacao_gestor", nome: "Renovação D-30 (gestores)", ativo: true, evento: "contrato.renovacao", para: "gestor", mensagem: "📅 {{empresa}} ({{consultor}}) termina em {{fim}}: renovação em andamento." },
   { id: "contrato_retomado_consultor", nome: "Pausa terminou (quem conduz)", ativo: true, evento: "contrato.retomado", para: "consultor", mensagem: "▶️ {{empresa}} voltou da pausa hoje ({{data}}). Marque a reunião de retomada e confira as cobranças no PlacePay." },
   { id: "senha_no_grupo_consultor", nome: "Senha mandada na conversa (quem conduz, em privado)", ativo: true, evento: "acesso.senha_no_grupo", para: "consultor",
     mensagem: "🔐 {{empresa}} mandou uma senha na conversa. Peça para apagar a mensagem e trocar a senha; se precisar do login, guarde no cofre da ficha (aba Acesso). No sistema ela já ficou mascarada." },

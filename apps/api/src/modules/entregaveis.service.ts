@@ -33,7 +33,7 @@ export async function checklistDoContrato(contratoId: string, hoje = todaySP()) 
       (SELECT coalesce(sum(en.quantidade), 0)::int FROM entregas en WHERE en.entregavel_id = ce.id) + (SELECT count(*)::int FROM tarefas t WHERE t.contrato_id = ce.contrato_id AND t.status = 'feita' AND lower(t.titulo) = lower(ce.titulo)) AS feito_total,
       (SELECT coalesce(sum(en.quantidade), 0)::int FROM entregas en WHERE en.entregavel_id = ce.id AND to_char(en.feito_em AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes})
         + (SELECT count(*)::int FROM tarefas t WHERE t.contrato_id = ce.contrato_id AND t.status = 'feita' AND lower(t.titulo) = lower(ce.titulo) AND to_char(t.concluida_em AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes}) AS feito_mes,
-      coalesce((SELECT json_agg(x ORDER BY x.feito_em DESC) FROM (SELECT id, feito_em, quantidade, por, nota, link FROM entregas WHERE entregavel_id = ce.id ORDER BY feito_em DESC LIMIT 5) x), '[]') AS ultimas
+      coalesce((SELECT json_agg(x ORDER BY x.feito_em DESC) FROM (SELECT id, feito_em, quantidade, por, por_id, nota, link, checklist IS NOT NULL AS publicacao, validado_por FROM entregas WHERE entregavel_id = ce.id ORDER BY feito_em DESC LIMIT 5) x), '[]') AS ultimas
     FROM contrato_entregaveis ce WHERE ce.contrato_id = ${contratoId} ORDER BY ce.ordem, ce.criado_em`;
   const [r] = await sql<{ total: number; mes: number }[]>`SELECT count(*)::int AS total, count(*) FILTER (WHERE to_char(inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes})::int AS mes
     FROM eventos WHERE contrato_id = ${contratoId} AND tipo IN ${TIPOS_REUNIAO} AND status = 'realizado'`;

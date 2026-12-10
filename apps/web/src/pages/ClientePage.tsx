@@ -6,6 +6,7 @@
 import { EntregaveisContrato } from "@/components/EntregaveisContrato";
 import { RelatorioSemanal } from "@/components/RelatorioSemanal";
 import { ImplantacaoContrato } from "@/components/ImplantacaoContrato";
+import { MetaCiclo } from "@/components/MetaCiclo";
 import { CofreAcessos } from "@/components/CofreAcessos";
 import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
@@ -187,6 +188,7 @@ export default function ClientePage() {
                 <ContratoAssinatura contratoId={k.id} />
                 <EntregaveisContrato contratoId={k.id} podeEditar={!!me.data?.isAdmin || me.data?.papel === "administrativo"} />
                 {k.status === "ativo" && <ImplantacaoContrato contratoId={k.id} />}
+                {k.status === "ativo" && <MetaCiclo contratoId={k.id} />}
                 {k.status === "ativo" && <RelatorioSemanal contratoId={k.id} />}
               </div>
             ))}
