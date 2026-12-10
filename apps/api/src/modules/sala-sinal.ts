@@ -7,6 +7,8 @@
  *   {t:"fala", texto} → só para a equipe, e só de quem consentiu · {t:"consente", valor} → muda e avisa a sala
  *  PlacePay: o servidor empurra {t:"placepay", token|null} aos convidados (abre/fecha o checkout por cima do vídeo) e
  *   {t:"placepay-status", token, status, msg} a todos (pago, "já paguei"). Quem entra depois recebe o checkout aberto.
+ *  Proposta (reunião comercial): o servidor empurra {t:"proposta", dados|null} aos convidados — a proposta montada pelo closer
+ *   (produto + condição + forma de pagamento) aparece por cima do vídeo e se atualiza a cada ajuste. Quem entra depois recebe a aberta.
  *  Chat e entregáveis: {t:"chat", texto} → {t:"chat", msg} a todos · {t:"check-add", texto} | {t:"check-feito", id} | {t:"check-del", id}
  *   → {t:"checklist", itens} a todos. Quem entra recebe {t:"sala-estado", chat, checklist}. Guardados em memória por sala.
  *  Queda e volta (reunião longa sem cair): o navegador manda ?pid= (fixo por aba/sala) e, depois de reconectar, ?retomada=1.
@@ -47,6 +49,15 @@ export function mostrarCheckoutNaSala(codigo: string, token: string | null): num
   if (token) checkoutAberto.set(codigo, token); else checkoutAberto.delete(codigo);
   let n = 0;
   for (const p of salas.get(codigo)?.values() ?? []) { envia(p.ws, { t: "placepay", token }); if (!p.equipe) n++; }
+  return n;
+}
+/** proposta comercial aberta na tela do cliente, por sala (os DADOS; o navegador do cliente monta o HTML) */
+const propostaAberta = new Map<string, unknown>();
+/** Proposta → sala: abre/atualiza (dados) ou fecha (null) na tela dos convidados. Devolve quantos convidados receberam. */
+export function mostrarPropostaNaSala(codigo: string, dados: unknown | null): number {
+  if (dados) propostaAberta.set(codigo, dados); else propostaAberta.delete(codigo);
+  let n = 0;
+  for (const p of salas.get(codigo)?.values() ?? []) if (!p.equipe) { envia(p.ws, { t: "proposta", dados }); n++; }
   return n;
 }
 /** PlacePay → sala: avisa todos (equipe e cliente) de uma mudança de status do pagamento. */
@@ -98,6 +109,7 @@ export function ligarSinalizacao(server: HttpServer) {
       envia(ws, { t: "bem-vindo", eu: info(eu), pares: outros.map(info), retomada: !!antigo });
       for (const p of outros) envia(p.ws, { t: antigo ? "voltou" : "entrou", par: info(eu), recarregou: !!antigo && url.searchParams.get("retomada") !== "1" });
       const aberto = checkoutAberto.get(codigo); if (aberto) envia(ws, { t: "placepay", token: aberto });
+      const prop = propostaAberta.get(codigo); if (prop && !eu.equipe) envia(ws, { t: "proposta", dados: prop });
       const est = estadoDa(codigo);
       if (!est.checklist.length && Array.isArray(ev.entregaveis)) est.checklist = ev.entregaveis;
       const salvarChecklist = () => { void sql`UPDATE eventos SET entregaveis = ${sql.json(est.checklist as never)} WHERE sala = ${codigo}`.catch((e) => console.error("[sala] entregáveis:", (e as Error).message)); };
@@ -138,7 +150,7 @@ export function ligarSinalizacao(server: HttpServer) {
       ws.on("pong", () => { eu.vivo = Date.now(); });
       ws.on("close", () => {
         if (eu.ws !== ws) return; // já voltou por outra conexão
-        const sair = () => { if (sala.get(eu.id) !== eu || eu.ws !== ws) return; sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (!sala.size) { salas.delete(codigo); checkoutAberto.delete(codigo); } };
+        const sair = () => { if (sala.get(eu.id) !== eu || eu.ws !== ws) return; sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (!sala.size) { salas.delete(codigo); checkoutAberto.delete(codigo); propostaAberta.delete(codigo); } };
         // {t:"tchau"} = saiu de verdade (botão Sair): libera na hora; senão segura o lugar para a volta
         if ((ws as any).tchau) sair(); else { for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "instavel", id: eu.id }); eu.adeus = setTimeout(sair, ESPERA_VOLTA_MS); }
       });

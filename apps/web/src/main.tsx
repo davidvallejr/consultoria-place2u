@@ -21,6 +21,7 @@ const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
 const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
 const ReunioesRealizadasPage = lazy(() => import("@/pages/ReunioesRealizadasPage"));
+const PropostaGeradorPage = lazy(() => import("@/pages/PropostaGeradorPage"));
 const CobrarPage = lazy(() => import("@/pages/CobrarPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
@@ -138,6 +139,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="integracoes" element={<IntegracoesPage />} />
               <Route path="placepay" element={<PlacePayPage />} />
               <Route path="reunioes-realizadas" element={<ReunioesRealizadasPage />} />
+              <Route path="propostas" element={<PropostaGeradorPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />

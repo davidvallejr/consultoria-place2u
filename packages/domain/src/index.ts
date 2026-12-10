@@ -31,3 +31,4 @@ export * as implantacao from "./implantacao.ts";
 export * as crise from "./crise.ts";
 export * as ical from "./ical.ts";
 export * as fichaNegocio from "./ficha-negocio.ts";
+export * as proposta from "./proposta.ts";
