@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { Gauge, ShieldCheck, Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks } from "lucide-react";
+import { ClipboardCheck, Gauge, ShieldCheck, Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks } from "lucide-react";
 import { plataforma as P, permissoes as PM } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -32,6 +32,7 @@ export const GRUPOS: Grupo[] = [
   { id: "agenda", label: "Agenda", icon: CalendarDays, abas: [
     { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: todos, end: true, dica: "A equipe toda, dia a dia", busca: "equipe horas livre ocupado squad canal" },
     { to: "/agenda/mes", label: "Grade mensal", icon: LayoutGrid, ve: todos, dica: "O mês de uma pessoa", busca: "mês de uma pessoa" },
+    { to: "/reunioes-realizadas", label: "Reuniões realizadas", icon: ClipboardCheck, ve: todos, dica: "Calls de venda: ficha do CRM, resultado e plano", busca: "reuniões realizadas closer fechamento comercial growth ficha crm resultado anotações dor objetivos" },
     { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: operacao, dica: "Horário com um especialista para um cliente", busca: "escalação especialista problema do cliente" },
     { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, dica: "Gravação sem bater em reunião", busca: "gravação marketing reels pauta" },
   ] },

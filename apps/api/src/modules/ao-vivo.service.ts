@@ -11,19 +11,22 @@
  * Sem chave da OpenAI usa a Anthropic (mesma cadência); sem nenhuma, só regras.
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { crm as CRM, reuniao as R, temas as T } from "@place2u/domain";
+import { crm as CRM, fichaNegocio as F, reuniao as R, temas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { avisar } from "./avisos.service.ts";
+import { enviarFichaCRM } from "./crm-ficha.service.ts";
 import { guiaDaReuniao, guiaEmTexto } from "./guia.service.ts";
 import { chaveIA, type LeituraAoVivo } from "./plano.service.ts";
 import { adaptar } from "../plataforma/consultorias.service.ts";
 
 type Row = Record<string, any>;
 export const MAX_IA_POR_REUNIAO = 8;
+/** reuniões em que o copiloto responde as perguntas do CRM (ficha do negócio) */
+export const COM_FICHA = new Set(["fechamento", "comercial", "growth"]);
 const MIN_PRIMEIRA = 7, MIN_ENTRE = 10, MIN_GATILHO = 4, VALIDADE_IA_MIN = 12;
 
-interface LeituraIA { nota: number; sugestao: string; proximo_passo: string; sinais: string[]; riscos: string[]; objecoes: string[]; falta: string[]; percepcao: string[]; pilares: { k: string; nota: number; evidencia: string | null; dica: string }[]; gatilhos_usados: string[] }
+interface LeituraIA { ficha?: Record<string, unknown> | null; nota: number; sugestao: string; proximo_passo: string; sinais: string[]; riscos: string[]; objecoes: string[]; falta: string[]; percepcao: string[]; pilares: { k: string; nota: number; evidencia: string | null; dica: string }[]; gatilhos_usados: string[] }
 export interface LeituraViva extends LeituraAoVivo {
   objetivo: R.Objetivo; rotulo_objetivo: string; formula: string; pilares: R.PilarLido[]; gatilhos?: R.LeituraObjetivo["gatilhos"]; percepcao: string[];
   /** estado da cadência (fica salvo no evento) */
@@ -61,29 +64,38 @@ function normalizar(j: any): LeituraIA {
     gatilhos_usados: lista(j?.gatilhos_usados, 8),
   };
 }
-async function chamarIA(p: { tipo: "openai" | "anthropic"; chave: string }, system: string, user: string): Promise<LeituraIA> {
+/** Chama a IA e devolve o JSON da resposta. gpt-5-mini gasta parte do limite pensando: com pouco limite a resposta vinha
+ * VAZIA ("Unexpected end of JSON input" em todas as chamadas de 10/12) — por isso o limite maior e o erro claro. */
+export async function chamarJSON(p: { tipo: "openai" | "anthropic"; chave: string }, system: string, user: string, max = 1800): Promise<any> {
   if (p.tipo === "openai") {
     const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
-      method: "POST", headers: { authorization: `Bearer ${p.chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(30_000),
-      body: JSON.stringify({ model: env.OPENAI_MODEL, reasoning_effort: "minimal", max_completion_tokens: 700, response_format: { type: "json_object" },
+      method: "POST", headers: { authorization: `Bearer ${p.chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify({ model: env.OPENAI_MODEL, reasoning_effort: "minimal", max_completion_tokens: max, response_format: { type: "json_object" },
         messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
     });
     if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text()).slice(0, 160)}`);
     const j = await r.json() as any;
     const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);
     await somarGasto(((Number(u.prompt_tokens ?? 0) - cache) * env.OPENAI_PRECO_ENTRADA + cache * env.OPENAI_PRECO_CACHE + Number(u.completion_tokens ?? 0) * env.OPENAI_PRECO_SAIDA) / 1e6);
-    return normalizar(JSON.parse(j.choices?.[0]?.message?.content ?? "{}"));
+    const txt = String(j.choices?.[0]?.message?.content ?? "").trim();
+    if (!txt) throw new Error(`resposta vazia da OpenAI (fim: ${j.choices?.[0]?.finish_reason ?? "?"}, saída ${u.completion_tokens ?? "?"} tokens)`);
+    try { return JSON.parse(txt); } catch { const m = txt.match(/\{[\s\S]*\}/); if (m) return JSON.parse(m[0]); throw new Error("a IA não devolveu JSON"); }
   }
-  const r = await new Anthropic({ apiKey: p.chave }).messages.create({ model: process.env.ANTHROPIC_MODEL_VIVO || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: 900, system, messages: [{ role: "user", content: user }] });
+  const r = await new Anthropic({ apiKey: p.chave }).messages.create({ model: process.env.ANTHROPIC_MODEL_VIVO || process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5", max_tokens: Math.max(900, max), system, messages: [{ role: "user", content: user }] });
   await somarGasto(0); // conta a chamada; o valor da Anthropic não é estimado aqui
   const t = r.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n");
-  return normalizar(JSON.parse(t.match(/\{[\s\S]*\}/)?.[0] ?? "{}"));
+  return JSON.parse(t.match(/\{[\s\S]*\}/)?.[0] ?? "{}");
+}
+async function chamarIA(p: { tipo: "openai" | "anthropic"; chave: string }, system: string, user: string): Promise<LeituraIA> {
+  const j = await chamarJSON(p, system, user);
+  return { ...normalizar(j), ficha: j?.ficha && typeof j.ficha === "object" ? j.ficha : null };
 }
 /** prefixo fixo por objetivo (igual entre chamadas → cache de prompt da OpenAI barateia a entrada) */
-const sistema = (o: R.Objetivo) => adaptar([
+const sistema = (o: R.Objetivo, comFicha = false) => adaptar([
   `Você é o coach que acompanha AO VIVO uma reunião da Place2u (consultoria e assessoria de marketplaces: Mercado Livre, Shopee, Amazon, TikTok Shop). Recebe o contexto, os sinais não verbais medidos (números) e o trecho mais recente da transcrição (feita pelo navegador, pode ter erros; linhas "Consultor:"/"Cliente:"). Não invente preço, prazo ou garantia de resultado.`,
   R.instrucoesParaIA(o),
-  `Devolva SOMENTE JSON: {"nota":0-100,"sugestao":"1 frase: o que falar/fazer AGORA","proximo_passo":"1 frase: como sair com compromisso","sinais":[],"riscos":[],"objecoes":[],"falta":[],"pilares":[...],"percepcao":[]${o === "venda" ? ',"gatilhos_usados":[]' : ""}}. Português do Brasil, direto, no máximo 4 itens por lista, sem markdown.`,
+  ...(comFicha ? [F.INSTRUCAO_FICHA] : []),
+  `Devolva SOMENTE JSON: {"nota":0-100,"sugestao":"1 frase: o que falar/fazer AGORA","proximo_passo":"1 frase: como sair com compromisso","sinais":[],"riscos":[],"objecoes":[],"falta":[],"pilares":[...],"percepcao":[]${o === "venda" ? ',"gatilhos_usados":[]' : ""}${comFicha ? ',"ficha":{}' : ""}}. Português do Brasil, direto, no máximo 4 itens por lista, sem markdown.`,
 ].join("\n\n"));
 
 // ── a leitura
@@ -92,6 +104,7 @@ export async function lerAoVivoPorObjetivo(eventoId: string, texto: string, nv?:
     FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE ev.id = ${eventoId}`;
   const objetivo = R.objetivoDaReuniao({ objetivo: ev?.objetivo, evento_tipo: ev?.evento_tipo, contrato_tipo: ev?.contrato_tipo, titulo: ev?.titulo });
   const venda = objetivo === "venda";
+  const comFicha = venda || COM_FICHA.has(ev?.evento_tipo);
   const guia = venda ? null : await guiaDaReuniao(eventoId);
   const textoRegras = texto.replace(/^(\s*(?:Cliente|Consultor|Closer|Lead))\s*\([^)]*\)\s*:/gim, "$1:"); // "Cliente (Ana):" → "Cliente:" para as regras antigas
   const heur = venda ? CRM.lerFechamentoHeuristico(textoRegras) : T.lerAoVivoHeuristico(textoRegras, guia ? { temas: guia.temas_sugeridos.map((t) => ({ id: t.id, titulo: t.tema!.titulo })), licoes: guia.tarefas.filter((t) => t.responsavel === "cliente" && t.status === "aberta").map((t) => t.titulo), nivel: guia.cliente?.nivel, canais: guia.cliente?.canais ?? [] } : {});
@@ -114,8 +127,13 @@ export async function lerAoVivoPorObjetivo(eventoId: string, texto: string, nv?:
       ? `Reunião: ${String(ev?.titulo ?? "").replace(/^\[[^\]]*\]\s*/, "")}\nRoteiro do fechamento:\n${CRM.ROTEIRO_FECHAMENTO.map((e) => `- ${e.titulo}`).join("\n")}`
       : `Cliente: ${ev?.empresa || ev?.cliente_nome || "?"}\nEntregáveis: ${JSON.stringify(ev?.entregaveis_padrao ?? []).slice(0, 400)}\nGuia:\n${guiaEmTexto(guia!).slice(0, 1500)}`;
     try {
-      ia = await chamarIA(p!, sistema(objetivo), `${contexto}\n\nSinais não verbais (últimos minutos): ${JSON.stringify(nv ?? {})}\nLeitura por regras: nota ${notaRegras}, pilar mais fraco ${lo.pior?.rotulo ?? "-"}.\n\nTranscrição recente:\n${texto.slice(-6000)}`);
+      ia = await chamarIA(p!, sistema(objetivo, comFicha), `${contexto}\n\nSinais não verbais (últimos minutos): ${JSON.stringify(nv ?? {})}\nLeitura por regras: nota ${notaRegras}, pilar mais fraco ${lo.pior?.rotulo ?? "-"}.\n\nTranscrição recente:\n${texto.slice(-6000)}`);
       ia_em = new Date().toISOString(); chamadas++;
+      if (comFicha && ia.ficha) {
+        const daIA = ia.ficha, em = ia_em; // relê na hora de gravar: quem conduz pode ter digitado durante a chamada da IA
+        const mudou = await sql.begin(async (tx) => { const [r] = await tx<Row[]>`SELECT ficha FROM eventos WHERE id = ${eventoId} FOR UPDATE`; const m = F.mesclarIA((r?.ficha ?? {}) as F.Ficha, daIA, em); if (m.mudou.length) await tx`UPDATE eventos SET ficha = ${tx.json(m.ficha as never)} WHERE id = ${eventoId}`; return m.mudou.length; });
+        if (mudou) void enviarFichaCRM(eventoId).catch(() => undefined);
+      }
     } catch (e) { console.warn("[ao-vivo] IA:", (e as Error).message); }
   }
 

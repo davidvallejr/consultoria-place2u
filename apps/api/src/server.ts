@@ -38,6 +38,7 @@ import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fi
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { entregaRoutes } from "./modules/entrega.routes.ts";
 import { planoVivoRoutes } from "./modules/plano-vivo.routes.ts";
+import { reunioesRoutes } from "./modules/reunioes.routes.ts";
 import { distribuicaoRoutes } from "./modules/distribuicao.routes.ts";
 import { termosPublicoRoutes, termosRoutes } from "./modules/termos.routes.ts";
 import { whatsappRoutes } from "./modules/whatsapp.routes.ts";
@@ -108,6 +109,7 @@ panel.route("/planos", planosRoutes);
 panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
 panel.route("/entrega", entregaRoutes);
+panel.route("/reunioes", reunioesRoutes); // reuniões realizadas: ficha do negócio (perguntas do CRM), anotações, resultado
 panel.route("/plano-vivo", planoVivoRoutes); // plano construído ao vivo na sala + sugestões da IA // central de entrega: prestadores, buracos na agenda e clientes (consumo × estímulo)
 panel.route("/distribuicao", distribuicaoRoutes);
 panel.route("/avisos-internos", avisosInternosRoutes); // sininho de avisos da pessoa

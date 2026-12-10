@@ -19,6 +19,7 @@ import { Button, Field, Input, Spinner } from "@/components/ui";
 import { Copiloto } from "@/pages/CopilotoPage";
 import { SalaP2P, GravadorAudio as GravadorSeguro } from "@/components/SalaP2P";
 import { VenderPlacePay } from "@/components/placepay/VenderPlacePay";
+import { COM_FICHA, FichaReuniao } from "@/components/reunioes/FichaReuniao";
 
 interface Info { ativa: boolean; modo: "livekit" | "p2p"; ice: RTCIceServer[]; url: string | null; evento: { id: string; titulo: string; tipo: string; inicio: string; fim: string; especialista: string; cliente: string | null }; eu: { nome: string; equipe: boolean; podeCopiloto: boolean } | null }
 
@@ -65,26 +66,28 @@ export default function SalaPage() {
       </div>
       {equipe && (
         <aside className="max-h-[45dvh] w-full overflow-y-auto border-t border-surface/10 bg-surface p-4 text-ink lg:max-h-none lg:w-[400px] lg:border-l lg:border-t-0">
-          <AbasEquipe eventoId={e.id} p2p={p2p} />
+          <AbasEquipe eventoId={e.id} p2p={p2p} tipo={d.evento.tipo} />
         </aside>
       )}
     </div>
   );
 }
 
-/** Lateral da equipe: o copiloto (termômetro) e o PlacePay (fechar e cobrar na hora). As duas ficam montadas. */
-function AbasEquipe({ eventoId, p2p }: { eventoId: string; p2p: boolean }) {
-  const [aba, setAba] = useState<"copiloto" | "placepay">("copiloto");
+/** Lateral da equipe: o copiloto (termômetro), a ficha (anotações + perguntas do CRM) e o PlacePay. As três ficam montadas. */
+function AbasEquipe({ eventoId, p2p, tipo }: { eventoId: string; p2p: boolean; tipo?: string }) {
+  const [aba, setAba] = useState<"copiloto" | "ficha" | "placepay">("copiloto");
+  const venda = COM_FICHA.has(tipo ?? "");
   return (
     <>
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-4 grid grid-cols-2 gap-1 border-b border-line bg-surface p-2">
-        {(["copiloto", "placepay"] as const).map((a) => (
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-4 grid grid-cols-3 gap-1 border-b border-line bg-surface p-2">
+        {(["copiloto", "ficha", "placepay"] as const).map((a) => (
           <button key={a} type="button" onClick={() => setAba(a)} className={`rounded-lg py-2 text-sm font-semibold transition ${aba === a ? "bg-ink text-canvas" : "text-ink-muted hover:text-ink"}`}>
-            {a === "copiloto" ? "Copiloto" : <>Place<b>Pay</b> · fechar</>}
+            {a === "copiloto" ? "Copiloto" : a === "ficha" ? (venda ? "Ficha" : "Anotações") : <>Place<b>Pay</b></>}
           </button>
         ))}
       </div>
       <div className={aba === "copiloto" ? "" : "hidden"}><Copiloto id={eventoId} compacto /></div>
+      <div className={aba === "ficha" ? "" : "hidden"}><FichaReuniao eventoId={eventoId} aoVivo comFicha={venda} /></div>
       <div className={aba === "placepay" ? "" : "hidden"}>{p2p ? <VenderPlacePay eventoId={eventoId} naSala /> : <p className="text-sm text-ink-muted">Mostrar na tela do cliente funciona na sala nativa (P2P). Aqui você pode gerar o link e mandar pelo WhatsApp em PlacePay › Nova venda.</p>}</div>
     </>
   );
