@@ -219,6 +219,8 @@ placepayRoutes.post("/proposta/sala", async (c) => {
     const erros = PR.validar(b.dados as unknown as PR.DadosProposta);
     if (erros.length) throw new AppError(422, erros[0]);
   }
+  // o que foi mostrado ao cliente fica guardado na reunião (card de Reuniões realizadas)
+  if (b.dados) await sql`UPDATE eventos SET proposta = ${sql.json(b.dados as never)}, proposta_em = now() WHERE id = ${b.evento_id}`;
   return c.json({ convidados: mostrarPropostaNaSala(ev.sala, b.dados) });
 });
 placepayRoutes.post("/pedidos/:id/whatsapp", async (c) => { await podeMexer(c.get("viewer"), c.req.param("id")); return c.json(await enviarLinkWhats(c.req.param("id"))); });

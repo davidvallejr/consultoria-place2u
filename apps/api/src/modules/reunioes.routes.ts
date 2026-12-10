@@ -6,16 +6,19 @@
  *  PATCH /:id                             ficha (manual), anotações, resultado, link do negócio no CRM
  *  POST /:id/ficha/ia                     a IA lê a transcrição inteira e preenche o que falta (não sobrescreve o digitado)
  *  POST /:id/crm                          manda a ficha ao negócio do CRM agora (só campos vazios lá)
+ *  GET  /:id/proposta[?montar=1]          a proposta desta reunião (salva; ou montada com a ficha + plano do copiloto)
+ *  PUT  /:id/proposta                     salva a proposta ajustada
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { crm as CRM, fichaNegocio as F } from "@place2u/domain";
+import { crm as CRM, fichaNegocio as F, proposta as PR, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { AppError, body, notFound } from "../lib/http.ts";
 import { chamarJSON, gastoIAHoje, provedorVivo } from "./ao-vivo.service.ts";
 import { crmUsuarioConfigurado, enviarFichaCRM } from "./crm-ficha.service.ts";
 import { lerPlano } from "./plano-vivo.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 
 export const reunioesRoutes = new Hono();
 type Row = Record<string, any>;
@@ -32,7 +35,7 @@ reunioesRoutes.get("/realizadas", async (c) => {
   const q = c.req.query("q")?.trim() ? `%${c.req.query("q")!.trim()}%` : null;
   const res = c.req.query("resultado") || null;
   const linhas = await sql<Row[]>`
-    SELECT ev.id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.status, ev.resultado, ev.resultado_obs, ev.ficha, ev.contato, ev.cliente_id, ev.crm, ev.ficha_crm, ev.plano_vivo, ev.sala,
+    SELECT ev.id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.status, ev.resultado, ev.resultado_obs, ev.ficha, ev.contato, ev.cliente_id, ev.crm, ev.ficha_crm, ev.plano_vivo, ev.sala, ev.proposta IS NOT NULL AS tem_proposta,
       (ev.leitura_ao_vivo->>'nota')::int AS nota, length(coalesce(ev.anotacoes, '')) > 0 AS tem_anotacoes,
       cl.nome AS cliente_nome, cl.empresa, e.nome AS closer,
       (SELECT coalesce(sum(p.total_centavos), 0)::int FROM pp_pedidos p WHERE p.evento_id = ev.id AND p.status <> 'cancelado') AS vendido,
@@ -67,9 +70,10 @@ reunioesRoutes.get("/:id", async (c) => {
   return c.json({
     id: ev.id, tipo: ev.tipo, titulo: ev.titulo, inicio: ev.inicio, fim: ev.fim, status: ev.status, sala: ev.sala, closer: ev.closer, nome: nomeDe(ev),
     tipo_cliente: ev.cliente_id ? "Cliente da base" : "Lead", cliente_id: ev.cliente_id,
-    contato: ev.cliente_id ? { nome: ev.cliente_nome, empresa: ev.empresa, email: ev.cliente_email, telefone: ev.cliente_telefone } : ev.contato ?? null,
+    contato: ev.cliente_id ? { nome: ev.cliente_nome, empresa: ev.empresa, email: ev.cliente_email, telefone: ev.cliente_telefone, ...Object.fromEntries(Object.entries(ev.contato ?? {}).filter(([, x]) => x)) } : ev.contato ?? null,
     descricao: ev.descricao, anotacoes: ev.anotacoes ?? "", ficha: ev.ficha ?? {}, campos: F.CAMPOS_FICHA, resultados: F.RESULTADOS,
     resultado: ev.resultado, resultado_obs: ev.resultado_obs, leitura: ev.leitura_ao_vivo ? { nota: ev.leitura_ao_vivo.nota, objecoes: ev.leitura_ao_vivo.objecoes, proximo_passo: ev.leitura_ao_vivo.proximo_passo, sugestao: ev.leitura_ao_vivo.sugestao } : null,
+    proposta: ev.proposta ? { dados: ev.proposta, em: ev.proposta_em, link: await linkDa(ev.id) } : null,
     plano, pedidos, transcricao: g?.len ? { tamanho: g.len, drive_link: g.drive_link } : null,
     crm: { link: ev.crm?.link ?? null, deal_id: ev.crm?.deal_id ?? null, usuario_configurado: crmUsuarioConfigurado(), envio: ev.ficha_crm ?? null },
   });
@@ -81,6 +85,8 @@ const patch = z.object({
   resultado: z.enum(["fechou", "proposta", "follow_up", "remarcar", "nao_fechou", "no_show"]).nullable().optional(),
   resultado_obs: z.string().trim().max(1000).nullable().optional(),
   crm_link: z.string().trim().max(300).nullable().optional(),
+  /** dados do negócio pelo "+" da sala: quem é o cliente (lead) */
+  contato: z.object({ nome: z.string().trim().max(160), empresa: z.string().trim().max(160), telefone: z.string().trim().max(40), email: z.string().trim().max(160) }).partial().optional(),
 });
 reunioesRoutes.patch("/:id", async (c) => {
   const ev = await carregar(c, c.req.param("id"));
@@ -91,6 +97,10 @@ reunioesRoutes.patch("/:id", async (c) => {
     const [{ ficha }] = await tx<Row[]>`SELECT ficha FROM eventos WHERE id = ${ev.id} FOR UPDATE`;
     await tx`UPDATE eventos SET ficha = ${tx.json(F.mesclarManual((ficha ?? {}) as F.Ficha, b.ficha!, agora) as never)} WHERE id = ${ev.id}`;
   });
+  if (b.contato) {
+    const limpo = Object.fromEntries(Object.entries(b.contato).filter(([, x]) => x !== undefined));
+    await sql`UPDATE eventos SET contato = coalesce(contato, '{}'::jsonb) || ${sql.json(limpo as never)} WHERE id = ${ev.id}`;
+  }
   if (b.anotacoes !== undefined) await sql`UPDATE eventos SET anotacoes = ${b.anotacoes || null} WHERE id = ${ev.id}`;
   if (b.resultado !== undefined) await sql`UPDATE eventos SET resultado = ${b.resultado}, resultado_em = ${b.resultado ? sql`now()` : null}, status = CASE WHEN ${b.resultado}::text = 'no_show' THEN 'faltou' WHEN ${b.resultado}::text IS NOT NULL AND status = 'marcado' THEN 'realizado' ELSE status END WHERE id = ${ev.id}`;
   if (b.resultado_obs !== undefined) await sql`UPDATE eventos SET resultado_obs = ${b.resultado_obs || null} WHERE id = ${ev.id}`;
@@ -129,4 +139,33 @@ reunioesRoutes.post("/:id/ficha/ia", async (c) => {
 reunioesRoutes.post("/:id/crm", async (c) => {
   const ev = await carregar(c, c.req.param("id"));
   return c.json(await enviarFichaCRM(ev.id, { forcar: true }));
+});
+
+/** o link público da proposta desta reunião (se já foi gerado) */
+async function linkDa(eventoId: string) {
+  const [l] = await sql<Row[]>`SELECT token, vistas, visto_em FROM propostas_links WHERE evento_id = ${eventoId} AND NOT desativado`;
+  return l ? { url: `${urlBase()}/proposta/${l.token}`, vistas: l.vistas, visto_em: l.visto_em } : null;
+}
+/** a proposta montada com o que a reunião sabe do cliente (ficha + plano do copiloto) */
+async function montarProposta(ev: Row): Promise<PR.DadosProposta> {
+  const plano = await lerPlano(ev.plano_vivo).catch(() => null);
+  const ficha = Object.fromEntries(Object.entries((ev.ficha ?? {}) as F.Ficha).map(([k, v]) => [k, v?.valor ?? ""]));
+  const contato = ev.cliente_id ? { nome: ev.contato?.nome || ev.cliente_nome, empresa: ev.contato?.empresa || ev.empresa } : (ev.contato ?? {});
+  return PR.propostaDaReuniao({
+    nome: contato.nome || nomeDe(ev), empresa: contato.empresa ?? null, closer: ev.closer ?? "",
+    ficha, plano: plano?.itens.map((i: Row) => i.o_que) ?? [], hoje: todaySP(),
+  });
+}
+reunioesRoutes.get("/:id/proposta", async (c) => {
+  const ev = await carregar(c, c.req.param("id"));
+  const link = await linkDa(ev.id);
+  if (ev.proposta && !c.req.query("montar")) return c.json({ dados: ev.proposta, salva: true, em: ev.proposta_em, link });
+  return c.json({ dados: await montarProposta(ev), salva: false, em: null, link });
+});
+reunioesRoutes.put("/:id/proposta", async (c) => {
+  const ev = await carregar(c, c.req.param("id"));
+  const b = await body(c, z.object({ dados: z.record(z.string(), z.unknown()).nullable() }));
+  if (b.dados && JSON.stringify(b.dados).length > 60_000) throw new AppError(400, "Proposta grande demais.");
+  await sql`UPDATE eventos SET proposta = ${b.dados ? sql.json(b.dados as never) : null}, proposta_em = ${b.dados ? sql`now()` : null} WHERE id = ${ev.id}`;
+  return c.json({ ok: true });
 });

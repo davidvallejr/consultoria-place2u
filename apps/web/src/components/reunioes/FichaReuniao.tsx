@@ -20,6 +20,7 @@ export interface DetalheReuniao {
   leitura: { nota: number; objecoes: string[]; proximo_passo: string; sugestao: string } | null;
   plano: { itens: { id: string; o_que: string; quem: string; quando: string; natureza: string }[]; fase: string } | null;
   pedidos: { id: string; codigo: string; produto: string; total_centavos: number; status: string }[];
+  proposta: { dados: import("@place2u/domain").proposta.DadosProposta; em: string | null; link: { url: string; vistas: number; visto_em: string | null } | null } | null;
   transcricao: { tamanho: number; drive_link: string | null } | null;
   crm: { link: string | null; deal_id: string | null; usuario_configurado: boolean; envio: { em?: string; escritos?: string[]; fora?: { campo: string; motivo: string }[]; erro?: string | null } | null };
 }
@@ -126,6 +127,11 @@ export function ResumoReuniao({ d }: { d: DetalheReuniao }) {
   const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   return (
     <div className="space-y-3 text-sm">
+      {(d.resultado || d.resultado_obs) && (
+        <p className={cn("rounded-xl px-3 py-2 text-sm font-semibold", d.resultado === "fechou" ? "bg-emerald-500/10 text-emerald-600" : d.resultado === "nao_fechou" || d.resultado === "no_show" ? "bg-coral-500/10 text-coral-600" : "bg-brand-500/10 text-brand-600")}>
+          Resultado: {d.resultados.find((r) => r.k === d.resultado)?.rotulo ?? "a marcar"}{d.resultado_obs ? <span className="font-normal text-ink"> · {d.resultado_obs}</span> : null}
+        </p>
+      )}
       {d.contato && <p className="text-ink-muted">{[d.contato.nome, d.contato.empresa, d.contato.email, d.contato.telefone].filter(Boolean).join(" · ")}</p>}
       {d.descricao && <p className="rounded-xl bg-canvas p-3 text-xs"><b>Descrição do SDR:</b> {d.descricao}</p>}
       {d.leitura && <p className="text-xs text-ink-muted">Copiloto: nota <b className="text-ink">{d.leitura.nota}</b>{d.leitura.objecoes?.length ? ` · objeções: ${d.leitura.objecoes.join(", ")}` : ""}{d.leitura.proximo_passo ? ` · próximo passo: ${d.leitura.proximo_passo}` : ""}</p>}

@@ -113,3 +113,29 @@ describe("tela da reunião comercial", () => {
     expect(P.aplicarProduto(P.aplicarProduto(d, P.PRODUTOS_INICIAIS[1]), p).valores).toEqual(d.valores);
   });
 });
+
+describe("propostaDaReuniao", () => {
+  const info = { nome: "Tania Souza", empresa: "Moda Teste", closer: "Gabriela", hoje: "2026-12-10", plano: ["Refazer as fotos dos 10 anúncios", "Ads no campeão"],
+    ficha: { dor: "Não vende online. Fotos ruins", objetivos: "chegar a 30 mil em seis meses", nicho: "moda feminina", faturamento: "R$ 7 mil", marketplace_escolhido: "Mercado Livre", produto_ideal: "Assessoria", prazo_contrato: "6 meses", valor: "R$ 9.000", forma_pagamento: "12x no cartão" } };
+  it("usa os dados do cliente e o plano, sem herdar a história de outro", () => {
+    const d = P.propostaDaReuniao(info);
+    expect(d.cliente.nome).toBe("Tania Souza");
+    expect(d.historia.titulo).toContain("Tania");
+    expect(JSON.stringify(d)).not.toContain("Carla");
+    expect(d.produto).toMatchObject({ tipo: "assessoria", canal: "Mercado Livre", meses: 6 });
+    expect(d.valores.final_centavos).toBe(900000);
+    expect(d.valores.parcelas).toBe(12);
+    expect(d.historia.diagnostico.depois).toEqual(info.plano);
+    expect(d.historia.diagnostico.hoje).toEqual(["Não vende online", "Fotos ruins"]);
+    expect(d.historia.ouvimos.map((o) => o.titulo)).toEqual(["Quem é você", "Onde está", "O que quer"]);
+    expect(P.validar(d)).toEqual([]);
+  });
+  it("sem ficha: blocos vazios (somem da página) e valores da base", () => {
+    const d = P.propostaDaReuniao({ nome: "João", closer: "Gabriela", hoje: "2026-12-10", ficha: {} });
+    expect(d.historia.ouvimos).toEqual([]);
+    expect(d.historia.diagnostico.titulo).toBe("");
+    expect(d.valores.final_centavos).toBe(P.exemploCarla().valores.final_centavos);
+    expect(P.validar(d)).toEqual([]);
+    expect(P.renderPropostaHTML(d)).not.toContain("Carla");
+  });
+});

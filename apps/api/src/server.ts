@@ -38,6 +38,7 @@ import { carteiraRoutes, diagnosticoEventoRoutes, diagnosticosContratoRoutes, fi
 import { dinamicaRoutes } from "./modules/dinamica.routes.ts";
 import { entregaRoutes } from "./modules/entrega.routes.ts";
 import { planoVivoRoutes } from "./modules/plano-vivo.routes.ts";
+import { paginaProposta, propostasRoutes } from "./modules/propostas-link.routes.ts";
 import { reunioesRoutes } from "./modules/reunioes.routes.ts";
 import { distribuicaoRoutes } from "./modules/distribuicao.routes.ts";
 import { termosPublicoRoutes, termosRoutes } from "./modules/termos.routes.ts";
@@ -109,6 +110,7 @@ panel.route("/planos", planosRoutes);
 panel.route("/tarefas", tarefasRoutes);
 panel.route("/dinamica", dinamicaRoutes);
 panel.route("/entrega", entregaRoutes);
+panel.route("/propostas", propostasRoutes); // link da proposta para o cliente (da reunião ou avulso)
 panel.route("/reunioes", reunioesRoutes); // reuniões realizadas: ficha do negócio (perguntas do CRM), anotações, resultado
 panel.route("/plano-vivo", planoVivoRoutes); // plano construído ao vivo na sala + sugestões da IA // central de entrega: prestadores, buracos na agenda e clientes (consumo × estímulo)
 panel.route("/distribuicao", distribuicaoRoutes);
@@ -171,6 +173,7 @@ app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth d
 app.route("/api/public", agendaIcalPublicRoutes); // link iCal (secreto) da agenda individual de cada profissional
 app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, agendaDeTodos: v.agendaDeTodos, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
 app.route("/api", panel);
+app.get("/proposta/:token", paginaProposta); // página pública da proposta (link mandado ao cliente)
 
 // arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>
 const arquivos = serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || ".", rewriteRequestPath: (p) => p.replace(/^\/files/, prefixoArquivos()) });

@@ -2,11 +2,14 @@
  * /propostas — gerador de proposta comercial. O closer mexe só na história (capa, "o que ouvimos", diagnóstico) e nos
  * valores; o resto (Método P.L.A.C.E, CCR, jornada, entregáveis, cases, aceite pelo WhatsApp) vem de
  * packages/domain/src/proposta.ts. Sai um HTML único: baixar, abrir, copiar o resumo de WhatsApp.
- * O rascunho fica no navegador (localStorage), um por pessoa.
+ * O rascunho fica no navegador (localStorage), um por pessoa. "Gerar link" publica a proposta em
+ * <sistema>/proposta/<código> (mesmo cliente = mesmo link, atualizado); "Links gerados" lista os já enviados.
  */
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { BookmarkPlus, Copy, Download, ExternalLink, RotateCcw, X } from "lucide-react";
+import { BookmarkPlus, Copy, Download, ExternalLink, Link2, RotateCcw, X } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import { proposta as P } from "@place2u/domain";
 import { Button, Card, Field, Input, PageHeader, SectionTitle, Select, Switch, Textarea } from "@/components/ui";
 import { Dinheiro } from "@/components/proposta/Dinheiro";
@@ -47,6 +50,21 @@ export default function PropostaGeradorPage() {
   };
   const abrir = () => abrirHTML(html);
   const copiar = async (t: string, ok: string) => { try { await navigator.clipboard.writeText(t); toast.success(ok); } catch { toast.error("Não consegui copiar."); } };
+  const qc = useQueryClient();
+  const [link, setLink] = useState<{ token: string; url: string; cliente: string } | null>(() => { try { return JSON.parse(localStorage.getItem("p2u_proposta_link_v1") || "null"); } catch { return null; } });
+  const [gerando, setGerando] = useState(false);
+  const gerarLink = async () => {
+    setGerando(true);
+    try {
+      const mesmo = link && link.cliente.trim().toLowerCase() === d.cliente.nome.trim().toLowerCase();
+      const r = await api.post<{ token: string; url: string }>("/api/propostas/link", { dados: d, token: mesmo ? link!.token : undefined });
+      const novo = { ...r, cliente: d.cliente.nome };
+      setLink(novo); try { localStorage.setItem("p2u_proposta_link_v1", JSON.stringify(novo)); } catch { /* sem storage */ }
+      await navigator.clipboard.writeText(r.url).catch(() => undefined);
+      toast.success(mesmo ? "Link atualizado e copiado." : "Link criado e copiado.");
+      void qc.invalidateQueries({ queryKey: ["propostas-links"] });
+    } catch (e) { toast.error((e as Error).message); } finally { setGerando(false); }
+  };
   const recomecar = () => { if (confirm("Voltar ao modelo da Carla? O rascunho atual é substituído.")) setD({ ...P.exemploCarla(), data: hojeISO(), validade: emDias(3) }); };
 
   return (
@@ -56,7 +74,8 @@ export default function PropostaGeradorPage() {
           <Button variant="ghost" size="sm" onClick={recomecar}><RotateCcw className="h-4 w-4" />Modelo</Button>
           <Button variant="outline" size="sm" onClick={() => copiar(P.resumoWhatsApp(d), "Resumo copiado.")}><Copy className="h-4 w-4" />Resumo WhatsApp</Button>
           <Button variant="outline" size="sm" onClick={abrir}><ExternalLink className="h-4 w-4" />Abrir</Button>
-          <Button size="sm" onClick={baixar} disabled={erros.length > 0}><Download className="h-4 w-4" />Baixar HTML</Button>
+          <Button variant="outline" size="sm" onClick={baixar} disabled={erros.length > 0}><Download className="h-4 w-4" />Baixar HTML</Button>
+          <Button size="sm" onClick={gerarLink} loading={gerando} disabled={erros.length > 0}><Link2 className="h-4 w-4" />{link && link.cliente.trim().toLowerCase() === d.cliente.nome.trim().toLowerCase() ? "Atualizar link" : "Gerar link"}</Button>
         </div>} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -140,12 +159,41 @@ export default function PropostaGeradorPage() {
               {erros.map((e) => <p key={e}>⚠️ {e}</p>)}
             </div>
           )}
+          {link && link.cliente.trim().toLowerCase() === d.cliente.nome.trim().toLowerCase() && (
+            <div className="mb-3 flex items-center gap-2 rounded-2xl bg-canvas p-2.5" data-link-gerador>
+              <Input readOnly value={link.url} className="h-9 flex-1 text-xs" onFocus={(e) => e.currentTarget.select()} />
+              <Button size="sm" variant="outline" onClick={() => copiar(link.url, "Link copiado.")}><Copy className="h-4 w-4" />Copiar</Button>
+            </div>
+          )}
           <div className="overflow-hidden rounded-3xl border border-line bg-[#0B1020]">
             <iframe title="Prévia da proposta" srcDoc={html} className="h-[78vh] w-full" sandbox="allow-scripts allow-popups" />
           </div>
           <p className="hint mt-2">Prévia do celular do cliente. O botão de aceite abre o WhatsApp com a mensagem pronta.</p>
+          <LinksGerados />
         </div>
       </div>
     </div>
+  );
+}
+
+interface LinhaLink { token: string; url: string; cliente: string; evento_id: string | null; atualizado_em: string; vistas: number; visto_em: string | null; por: string | null; desativado: boolean }
+/** os links de proposta já gerados (do gerador e das reuniões), com quantas vezes o cliente abriu */
+function LinksGerados() {
+  const q = useQuery({ queryKey: ["propostas-links"], queryFn: () => api.get<{ itens: LinhaLink[] }>("/api/propostas/links") });
+  const it = (q.data?.itens ?? []).filter((l) => !l.desativado);
+  if (!it.length) return null;
+  const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
+  return (
+    <Card className="mt-4 p-4">
+      <SectionTitle title="Links gerados" subtitle="Cada cliente com o seu link. Os das reuniões mostram sempre a proposta atual da reunião." />
+      <ul className="mt-2 divide-y divide-line text-sm">{it.map((l) => (
+        <li key={l.token} className="flex items-center gap-2 py-2">
+          <div className="min-w-0 flex-1"><b className="block truncate">{l.cliente || "—"}</b>
+            <span className="text-xs text-ink-muted">{l.evento_id ? "da reunião" : "avulso"} · {quando(l.atualizado_em)}{l.por ? ` · ${l.por}` : ""} · {l.vistas ? `aberto ${l.vistas}×` : "ainda não aberto"}</span></div>
+          <Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(l.url).then(() => toast.success("Link copiado."))}><Copy className="h-4 w-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={() => window.open(l.url, "_blank", "noopener")}><ExternalLink className="h-4 w-4" /></Button>
+        </li>
+      ))}</ul>
+    </Card>
   );
 }

@@ -394,3 +394,76 @@ export function comoProduto(d: DadosProposta, rotulo: string): ProdutoConfig {
   const id = `${rotulo}`.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "produto";
   return { id, rotulo: rotulo.trim() || nomeProduto(d), produto: { ...d.produto }, valores, mostrar: d.mostrar ?? undefined };
 }
+
+// ─── Proposta da reunião (card da reunião + aba Proposta da sala) ───────
+/** o que a reunião sabe do cliente: ficha do CRM (valores já em texto), plano do copiloto e quem conduziu */
+export interface InfoReuniao {
+  nome: string;
+  empresa?: string | null;
+  closer: string;
+  /** chave da ficha (dor, objetivos, nicho…) → texto */
+  ficha: Record<string, string | null | undefined>;
+  /** itens do plano montado na reunião (o_que) */
+  plano?: string[];
+  /** hoje (ISO) */
+  hoje: string;
+}
+
+const CANAIS: [RegExp, string][] = [[/mercado\s*livre|\bml\b|meli/i, "Mercado Livre"], [/shopee/i, "Shopee"], [/amazon/i, "Amazon"], [/magalu|magazine/i, "Magalu"], [/tiktok/i, "TikTok Shop"]];
+const somaDias = (iso: string, n: number) => { const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/** quebra um texto em até `n` frases curtas (para "como está hoje") */
+const frases = (s: string, n: number) => s.split(/(?<=[.;!?])\s+|\n+/).map((x) => x.replace(/[.;]+$/, "").trim()).filter((x) => x.length > 2).slice(0, n).map((x) => cap(x));
+
+/**
+ * Monta a proposta de UM cliente com o que a reunião levantou: nome, ficha (dor, objetivos, nicho, faturamento, objeção,
+ * produto, prazo, valor, forma de pagamento) e o plano do copiloto ("como fica"). Sem dado, o bloco fica vazio (some da página)
+ * — nunca reaproveita a história de outro cliente. Valores: os da ficha quando dá para ler; senão, os de `base`.
+ */
+export function propostaDaReuniao(info: InfoReuniao, base: Pick<DadosProposta, "produto" | "valores"> = exemploCarla()): DadosProposta {
+  const f = (k: string) => String(info.ficha[k] ?? "").trim();
+  const nome = info.nome.trim() || "Cliente";
+  const primeiro = nome.split(/\s+/)[0];
+  const produtoTxt = `${f("produto_ideal")} ${f("prazo_contrato")}`;
+  const canal = CANAIS.find(([r]) => r.test(`${f("marketplace_escolhido")} ${f("produto_ideal")}`))?.[1] ?? base.produto.canal;
+  const meses = Number(f("prazo_contrato").match(/(\d{1,2})\s*(m|$)/i)?.[1]) || base.produto.meses;
+  const tipo: DadosProposta["produto"]["tipo"] = /assessoria/i.test(produtoTxt) ? "assessoria" : /consultoria|prime/i.test(produtoTxt) ? "consultoria" : base.produto.tipo;
+  const valor = reais(f("valor"));
+  const parcelas = Number(f("forma_pagamento").match(/(\d{1,2})\s*x/i)?.[1]) || base.valores.parcelas;
+  const final = valor > 0 ? valor : base.valores.final_centavos;
+  const valores: DadosProposta["valores"] = {
+    ...base.valores,
+    final_centavos: final,
+    tabela_centavos: Math.max(final, base.valores.tabela_centavos),
+    entrada_centavos: Math.min(base.valores.entrada_centavos, final),
+    parcelas: Math.min(24, Math.max(1, parcelas)),
+    entrada_meio: /cart/i.test(f("forma_pagamento")) && !/pix/i.test(f("forma_pagamento")) ? "cartão" : base.valores.entrada_meio,
+    primeira_parcela: somaDias(info.hoje, 15),
+  };
+
+  const quem = [f("nicho") && `Atua com ${f("nicho")}`, f("faturamento") && `faturamento de ${f("faturamento")} por mês`, f("funcionarios") && `${f("funcionarios")} na equipe`, f("ja_vende") && `nos marketplaces: ${f("ja_vende")}`].filter(Boolean).join(", ");
+  const ouvimos: CardTexto[] = [
+    quem && { titulo: "Quem é você", texto: `${cap(quem)}.` },
+    f("dor") && { titulo: "Onde está", texto: f("dor") },
+    f("objetivos") && { titulo: "O que quer", texto: f("objetivos") },
+    (f("data_inicio") || f("proximos_passos")) && { titulo: "Quando", texto: [f("data_inicio") && `Começo: ${f("data_inicio")}.`, f("proximos_passos")].filter(Boolean).join(" ") },
+  ].filter(Boolean) as CardTexto[];
+
+  const plano = (info.plano ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 5);
+  const hoje = frases(f("dor"), 4);
+  const objetivoCurto = f("objetivos").split(/[.;\n]/)[0].trim();
+  return {
+    data: info.hoje, validade: somaDias(info.hoje, 3),
+    cliente: { nome, empresa: info.empresa || null },
+    closer: { nome: info.closer, whatsapp: null },
+    produto: { ...base.produto, tipo, canal, meses },
+    historia: {
+      titulo: objetivoCurto && objetivoCurto.length <= 70 ? `${primeiro}, o caminho para *${objetivoCurto.replace(/^./, (c) => c.toLowerCase())}*.` : `${primeiro}, este é o *plano da sua operação* no ${canal}.`,
+      abertura: f("justificativa_produto") || [f("dor") && `Você nos contou: ${f("dor").replace(/[.\s]+$/, "")}.`, f("objetivos") && `Onde quer chegar: ${f("objetivos").replace(/[.\s]+$/, "")}.`, `Esta proposta parte da nossa conversa e do plano que montamos juntos para ${meses} ${meses === 1 ? "mês" : "meses"} de ${tipo}.`].filter(Boolean).join(" "),
+      ouvimos,
+      diagnostico: hoje.length || plano.length
+        ? { titulo: "O que trava hoje e *o que muda* com o plano.", texto: f("objecao") ? `O ponto de atenção que você levantou: ${f("objecao").replace(/[.\s]+$/, "")}. O plano abaixo já conta com isso.` : "Combinamos na reunião os primeiros passos. É por eles que a consultoria começa.", hoje, depois: plano.length ? plano : ["Anúncios padronizados para busca e conversão", "Decisão de estoque e preço com dados", "Rotina semanal com mentor ao lado"] }
+        : { titulo: "", texto: "", hoje: [], depois: [] },
+    },
+    valores,
+  };
+}

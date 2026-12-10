@@ -1,18 +1,23 @@
 /**
  * Reuniões realizadas (/reunioes-realizadas): as calls de venda que já aconteceram (fechamento, comercial, growth),
  * uma linha cada: data, cliente ou lead (tipo e nicho), tipo da reunião, closer, resultado, nota do copiloto,
- * quanto da ficha do CRM está respondido, plano e o que foi vendido. Clique = ficha completa para revisar e completar.
+ * quanto da ficha do CRM está respondido, plano, proposta e o que foi vendido. Clique = card da reunião: resultado, plano do
+ * copiloto, a proposta deste cliente (montada com a ficha + plano, editável) e a ficha completa.
  */
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Copy, Download, ExternalLink, FileText, PenLine, Search } from "lucide-react";
+import { proposta as PR } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { Badge, Dialog, Input, PageHeader, Select, Spinner } from "@/components/ui";
+import { Badge, Button, Dialog, Input, PageHeader, Select, Spinner } from "@/components/ui";
 import { FichaReuniao, ResumoReuniao, type DetalheReuniao } from "@/components/reunioes/FichaReuniao";
+import { LinkProposta, PropostaNaSala, baixarProposta, copiarResumo } from "@/components/proposta/PropostaNaSala";
+import { abrirHTML } from "@/lib/proposta";
 
 interface Linha { id: string; tipo: string; inicio: string; nome: string; tipo_cliente: string; nicho: string | null; faturamento: string | null; produto_ideal: string | null; closer: string; resultado: string | null; resultado_obs: string | null;
-  nota: number | null; ficha_preenchida: number; ficha_total: number; plano_itens: number; vendido: number; crm_link: string | null; tem_anotacoes: boolean }
+  nota: number | null; ficha_preenchida: number; ficha_total: number; plano_itens: number; vendido: number; crm_link: string | null; tem_anotacoes: boolean; tem_proposta: boolean }
 const TIPO: Record<string, string> = { fechamento: "Fechamento", comercial: "Comercial", growth: "Growth" };
 const RES_TOM: Record<string, string> = { fechou: "bg-emerald-50 text-emerald-800 ring-emerald-200", proposta: "bg-sky-50 text-sky-800 ring-sky-200", follow_up: "bg-sky-50 text-sky-800 ring-sky-200", remarcar: "bg-amber-50 text-amber-800 ring-amber-200", nao_fechou: "bg-coral-50 text-coral-700 ring-coral-200", no_show: "bg-canvas text-ink-muted ring-line" };
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
@@ -58,7 +63,7 @@ export default function ReunioesRealizadasPage() {
                 <td className="hidden px-2 py-2.5 md:table-cell">{TIPO[r.tipo] ?? r.tipo}{r.nota != null && <span className="block text-xs text-ink-muted">copiloto {r.nota}/100</span>}</td>
                 <td className="hidden px-2 py-2.5 lg:table-cell">{r.closer}</td>
                 <td className="px-2 py-2.5">{r.resultado ? <Badge tone={RES_TOM[r.resultado]}>{rot[r.resultado] ?? r.resultado}</Badge> : <span className="text-xs text-amber-600">marcar</span>}{r.resultado_obs && <span className="block max-w-[200px] truncate text-[11px] text-ink-muted">{r.resultado_obs}</span>}</td>
-                <td className="hidden px-2 py-2.5 sm:table-cell"><div className="h-1.5 w-20 overflow-hidden rounded-full bg-canvas"><div className={cn("h-full rounded-full", r.ficha_preenchida >= 8 ? "bg-emerald-500" : "bg-amber-500")} style={{ width: `${(r.ficha_preenchida * 100) / r.ficha_total}%` }} /></div><span className="text-[11px] text-ink-muted">{r.ficha_preenchida}/{r.ficha_total}{r.plano_itens ? ` · plano ${r.plano_itens}` : ""}{r.tem_anotacoes ? " · notas" : ""}</span></td>
+                <td className="hidden px-2 py-2.5 sm:table-cell"><div className="h-1.5 w-20 overflow-hidden rounded-full bg-canvas"><div className={cn("h-full rounded-full", r.ficha_preenchida >= 8 ? "bg-emerald-500" : "bg-amber-500")} style={{ width: `${(r.ficha_preenchida * 100) / r.ficha_total}%` }} /></div><span className="text-[11px] text-ink-muted">{r.ficha_preenchida}/{r.ficha_total}{r.plano_itens ? ` · plano ${r.plano_itens}` : ""}{r.tem_anotacoes ? " · notas" : ""}{r.tem_proposta ? " · proposta" : ""}</span></td>
                 <td className="hidden whitespace-nowrap px-2 py-2.5 text-right font-semibold lg:table-cell">{r.vendido ? brl(r.vendido) : "—"}</td>
               </tr>
             ))}</tbody>
@@ -79,7 +84,51 @@ function Detalhe({ id, onFechar }: { id: string | null; onFechar: () => void }) 
   const d = q.data;
   return (
     <Dialog open={!!id} onOpenChange={(v) => !v && onFechar()} side size="lg" title={d ? d.nome : "Reunião"} description={d ? `${TIPO[d.tipo] ?? d.tipo} · ${quando(d.inicio)} · ${d.closer} · ${d.tipo_cliente}` : undefined}>
-      {!d || !id ? <Spinner /> : <div className="space-y-5"><ResumoReuniao d={d} /><div className="border-t border-line pt-4"><FichaReuniao eventoId={id} comFicha /></div></div>}
+      {!d || !id ? <Spinner /> : <div className="space-y-5"><ResumoReuniao d={d} /><PropostaReuniao d={d} /><div className="border-t border-line pt-4"><FichaReuniao eventoId={id} comFicha /></div></div>}
     </Dialog>
+  );
+}
+
+/** a proposta deste cliente: resumo + abrir/copiar/baixar; "Editar" abre o mesmo editor da sala (salva sozinho na reunião) */
+function PropostaReuniao({ d }: { d: DetalheReuniao }) {
+  const qc = useQueryClient();
+  const [editar, setEditar] = useState(false);
+  const [montando, setMontando] = useState(false);
+  const p = d.proposta?.dados;
+  const atualizar = () => { void qc.invalidateQueries({ queryKey: ["reuniao", d.id] }); void qc.invalidateQueries({ queryKey: ["reunioes-realizadas"] }); };
+  const montar = async () => {
+    setMontando(true);
+    try { const r = await api.get<{ dados: PR.DadosProposta }>(`/api/reunioes/${d.id}/proposta?montar=1`); await api.put(`/api/reunioes/${d.id}/proposta`, { dados: r.dados }); atualizar(); setEditar(true); toast.success("Proposta montada com a ficha e o plano deste cliente."); }
+    catch (e) { toast.error((e as Error).message); } finally { setMontando(false); }
+  };
+  const conta = p ? PR.calcular(p.valores) : null;
+  return (
+    <div className="border-t border-line pt-4">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Proposta</p>
+        {p && <Button variant="ghost" size="sm" onClick={() => setEditar((x) => !x)}><PenLine className="h-4 w-4" />{editar ? "Fechar edição" : "Editar"}</Button>}
+      </div>
+      {!p ? (
+        <div className="rounded-xl bg-canvas p-3 text-sm">
+          <p className="text-ink-muted">Ainda não há proposta para este cliente. Ela sai montada com a ficha (dor, objetivos, nicho, faturamento, produto, prazo, valor) e o plano do copiloto; depois é só ajustar.</p>
+          <Button size="sm" className="mt-2" loading={montando} onClick={montar}><FileText className="h-4 w-4" />Montar proposta deste cliente</Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="rounded-xl bg-canvas p-3 text-sm">
+            <p className="font-semibold">{PR.nomeProduto(p)} · {p.produto.meses} {p.produto.meses === 1 ? "mês" : "meses"} · {p.cliente.nome}</p>
+            {conta && <p className="mt-0.5">{p.valores.entrada_centavos ? `${PR.moeda(p.valores.entrada_centavos)} no aceite + ` : ""}{conta.cronograma.length}x de {PR.moeda(conta.parcela_centavos)} · total <b>{PR.moeda(p.valores.final_centavos)}</b></p>}
+            <p className="text-xs text-ink-muted">Vale até {PR.dataBR(p.validade)}{d.proposta?.em ? ` · salva ${new Date(d.proposta.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })}` : ""}</p>
+          </div>
+          {!editar && <LinkProposta eventoId={d.id} d={p} inicial={d.proposta?.link ?? null} telefone={d.contato?.telefone} />}
+          {!editar && <div className="flex flex-wrap gap-1">
+            <Button variant="ghost" size="sm" onClick={() => abrirHTML(PR.renderPropostaHTML(p))}><ExternalLink className="h-4 w-4" />Abrir</Button>
+            <Button variant="ghost" size="sm" onClick={() => void copiarResumo(p)}><Copy className="h-4 w-4" />Resumo WhatsApp</Button>
+            <Button variant="ghost" size="sm" onClick={() => baixarProposta(p)}><Download className="h-4 w-4" />Baixar</Button>
+          </div>}
+        </div>
+      )}
+      {editar && p && <div className="mt-3"><PropostaNaSala eventoId={d.id} p2p={false} naSala={false} onSalvou={atualizar} telefone={d.contato?.telefone} /></div>}
+    </div>
   );
 }

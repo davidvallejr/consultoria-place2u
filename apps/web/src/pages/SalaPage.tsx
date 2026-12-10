@@ -21,6 +21,7 @@ import { SalaP2P, GravadorAudio as GravadorSeguro } from "@/components/SalaP2P";
 import { VenderPlacePay } from "@/components/placepay/VenderPlacePay";
 import { COM_FICHA, FichaReuniao } from "@/components/reunioes/FichaReuniao";
 import { PropostaNaSala } from "@/components/proposta/PropostaNaSala";
+import { BotaoNegocioMais } from "@/components/reunioes/NegocioMais";
 
 interface Info { ativa: boolean; modo: "livekit" | "p2p"; ice: RTCIceServer[]; url: string | null; evento: { id: string; titulo: string; tipo: string; inicio: string; fim: string; especialista: string; cliente: string | null }; eu: { nome: string; equipe: boolean; podeCopiloto: boolean } | null }
 
@@ -78,18 +79,20 @@ export default function SalaPage() {
 function AbasEquipe({ eventoId, p2p, tipo, cliente }: { eventoId: string; p2p: boolean; tipo?: string; cliente: string | null }) {
   const [aba, setAba] = useState<"copiloto" | "ficha" | "proposta" | "placepay">("copiloto");
   const venda = COM_FICHA.has(tipo ?? "");
+  const [sinal, setSinal] = useState(0);
   return (
     <>
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-4 grid grid-cols-4 gap-1 border-b border-line bg-surface p-2">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-4 grid grid-cols-[1fr_1fr_1fr_1fr_auto] items-center gap-1 border-b border-line bg-surface p-2">
         {(["copiloto", "ficha", "proposta", "placepay"] as const).map((a) => (
           <button key={a} type="button" onClick={() => setAba(a)} className={`rounded-lg px-1 py-2 text-sm font-semibold transition ${aba === a ? "bg-ink text-canvas" : "text-ink-muted hover:text-ink"}`}>
             {a === "copiloto" ? "Copiloto" : a === "ficha" ? (venda ? "Ficha" : "Anotações") : a === "proposta" ? "Proposta" : <>Place<b>Pay</b></>}
           </button>
         ))}
+        <BotaoNegocioMais eventoId={eventoId} onSalvou={() => { setAba("proposta"); setSinal((n) => n + 1); }} />
       </div>
       <div className={aba === "copiloto" ? "" : "hidden"}><Copiloto id={eventoId} compacto /></div>
       <div className={aba === "ficha" ? "" : "hidden"}><FichaReuniao eventoId={eventoId} aoVivo comFicha={venda} /></div>
-      <div className={aba === "proposta" ? "" : "hidden"}><PropostaNaSala eventoId={eventoId} cliente={cliente} p2p={p2p} /></div>
+      <div className={aba === "proposta" ? "" : "hidden"}><PropostaNaSala eventoId={eventoId} cliente={cliente} p2p={p2p} refazerSinal={sinal} /></div>
       <div className={aba === "placepay" ? "" : "hidden"}>{p2p ? <VenderPlacePay eventoId={eventoId} naSala /> : <p className="text-sm text-ink-muted">Mostrar na tela do cliente funciona na sala nativa (P2P). Aqui você pode gerar o link e mandar pelo WhatsApp em PlacePay › Nova venda.</p>}</div>
     </>
   );
