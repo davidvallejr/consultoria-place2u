@@ -16,6 +16,7 @@ import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 import {
   cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, pixMPPronto, planoDe,
   salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, planoDosBlocos, type NovoPedido,
+  telefoneE164,
 } from "./placepay.service.ts";
 import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
 import { contratoAssinado, contratoGerado, liberarAssinatura, pedirAjuste } from "./contrato-fluxo.service.ts";
@@ -271,10 +272,27 @@ async function cobDoVendedor(c: any) {
 placepayRoutes.post("/cobrancas/:id/lembrar", async (c) => { await cobDoVendedor(c); return c.json(await lembrarAgora(c.req.param("id"))); });
 placepayRoutes.patch("/cobrancas/:id", async (c) => {
   naoCloser(c.get("viewer")); await cobDoVendedor(c);
-  const b = await body(c, z.object({ vencimento: dia.nullable().optional(), centavos: z.number().int().min(100).max(100_000_000).nullable().optional() }));
-  const r = await editarCobranca(c.req.param("id"), b);
+  const b = await body(c, z.object({ vencimento: dia.nullable().optional(), centavos: z.number().int().min(100).max(100_000_000).nullable().optional(), descricao: z.string().trim().max(80).nullable().optional() }));
+  // descrição (o que aparece para o cliente nesta parcela) muda a qualquer momento; valor e vencimento só em cobrança pendente
+  if (b.descricao !== undefined) await sql`UPDATE pp_cobrancas SET descricao = ${b.descricao || null} WHERE id = ${c.req.param("id")}`;
+  const r = b.vencimento != null || b.centavos != null ? await editarCobranca(c.req.param("id"), { vencimento: b.vencimento, centavos: b.centavos }) : { ok: true };
   await audit(sql, { userId: c.get("viewer").userId, entidade: "pp_cobranca", entidadeId: c.req.param("id"), acao: "editar", depois: b });
   return c.json(r);
+});
+/** Edita os dados da venda: cliente (nome, WhatsApp, e-mail, CPF/CNPJ), produto e descrição. Valores e datas = em cada cobrança. */
+placepayRoutes.patch("/pedidos/:id", async (c) => {
+  const v = c.get("viewer"); naoCloser(v); const antes = await podeMexer(v, c.req.param("id"));
+  const b = await body(c, z.object({
+    nome: z.string().trim().min(2, "Nome do cliente.").max(120).optional(), telefone: z.string().trim().max(30).nullable().optional(),
+    email: z.string().trim().email("E-mail inválido.").nullable().optional().or(z.literal("").transform(() => null)), documento: z.string().trim().max(20).nullable().optional(),
+    produto: z.string().trim().min(1).max(80).optional(), descricao: z.string().trim().max(300).nullable().optional(),
+  }));
+  const so = (x: string | null | undefined) => (x == null ? x : x.replace(/\D/g, "") || null);
+  const novo = { nome: b.nome ?? antes.nome, telefone: b.telefone !== undefined ? (b.telefone ? telefoneE164(b.telefone) ?? so(b.telefone) : null) : antes.telefone, email: b.email !== undefined ? b.email : antes.email,
+    documento: b.documento !== undefined ? so(b.documento) : antes.documento, produto: b.produto ?? antes.produto, descricao: b.descricao !== undefined ? b.descricao || null : antes.descricao };
+  await sql`UPDATE pp_pedidos SET nome = ${novo.nome}, telefone = ${novo.telefone}, email = ${novo.email}, documento = ${novo.documento}, produto = ${novo.produto}, descricao = ${novo.descricao}, atualizado_em = now() WHERE id = ${antes.id}`;
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: antes.id, acao: "editar", antes: { nome: antes.nome, telefone: antes.telefone, email: antes.email, documento: antes.documento, produto: antes.produto, descricao: antes.descricao }, depois: novo });
+  return c.json({ ok: true });
 });
 /** PR-08: link da NF da cobrança; vai junto no lembrete e no "vence hoje". */
 placepayRoutes.post("/cobrancas/:id/nf", async (c) => {

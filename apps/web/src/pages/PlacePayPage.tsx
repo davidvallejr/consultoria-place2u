@@ -1,55 +1,63 @@
 /**
- * PlacePay (/placepay): pedidos e cobranças, nova venda fora da reunião, configuração (gestor) e banco de imagens dos losangos.
+ * PlacePay (/placepay): visão geral (o que fazer hoje), cobranças e vendas em listas editáveis, link de pagamento rápido,
+ * venda parcelada e configuração em seções (gestor).
  */
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Trash2, Upload } from "lucide-react";
+import { Link2, Trash2, Upload } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Badge, Button, Field, Input, PageHeader, Select, Spinner, Switch, Tabs } from "@/components/ui";
-import { CartaoPedido, VenderPlacePay, type PedidoPP } from "@/components/placepay/VenderPlacePay";
-import { brl } from "@/components/placepay/Checkout";
-import { ClientesCobranca, ConfigClosers, ConfigCobranca, ConfigContrato, ExtratoCobrancas, type CfgCobranca, type CfgContrato } from "@/components/placepay/Extrato";
+import { VenderPlacePay } from "@/components/placepay/VenderPlacePay";
+import { LinkRapido, PainelCobranca, PainelVenda, TabelaCobrancas, TabelaVendas, VisaoGeral } from "@/components/placepay/Gestao";
+import { ClientesCobranca, ConfigClosers, ConfigCobranca, ConfigContrato, type CfgCobranca, type CfgContrato } from "@/components/placepay/Extrato";
 
-type Aba = "cobrancas" | "clientes" | "pedidos" | "vender" | "config" | "imagens";
+type Aba = "inicio" | "cobrancas" | "vendas" | "clientes" | "vender" | "config";
+const VELHAS: Record<string, Aba> = { pedidos: "vendas", imagens: "config" };
 
 export default function PlacePayPage() {
   const me = useMe().data;
   const [sp, setSp] = useSearchParams();
-  const aba = (sp.get("aba") as Aba) || "cobrancas";
-  const itens: { value: Aba; label: string }[] = [{ value: "cobrancas", label: "Cobranças" }, { value: "clientes", label: "Clientes" }, { value: "pedidos", label: "Pedidos" }, { value: "vender", label: "Nova cobrança" }, ...(me?.isAdmin ? [{ value: "config" as const, label: "Configurações" }, { value: "imagens" as const, label: "Banco de imagens" }] : [])];
+  const bruta = sp.get("aba") ?? "inicio";
+  const aba = (VELHAS[bruta] ?? bruta) as Aba;
+  const [cob, setCob] = useState<string | null>(null);
+  const [venda, setVenda] = useState<string | null>(null);
+  const [link, setLink] = useState(false);
+  const ir = (a: string, filtro?: string) => setSp(filtro ? { aba: a, filtro } : { aba: a });
+  const itens: { value: Aba; label: string }[] = [{ value: "inicio", label: "Visão geral" }, { value: "cobrancas", label: "Cobranças" }, { value: "vendas", label: "Vendas" }, { value: "clientes", label: "Clientes" }, ...(me?.isAdmin ? [{ value: "config" as const, label: "Configurações" }] : [])];
   return (
     <div className="page py-6">
-      <PageHeader title={<>Place<span className="text-brand-600">Pay</span></>} subtitle="Pix na chave CNPJ ou automático, cartão com juros sob controle, PlayParcela e mensal — com cobrança automática pelo WhatsApp." />
-      <Tabs value={aba} onChange={(v) => setSp({ aba: v })} items={itens} className="mb-5" />
-      {aba === "pedidos" && <Pedidos />}
-      {aba === "cobrancas" && <ExtratoCobrancas onNovaCobranca={(id) => setSp({ aba: "vender", de: id })} />}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader title={<>Place<span className="text-brand-600">Pay</span></>} subtitle="Cobranças, vendas e links de pagamento: Pix, cartão e parcelas, com lembrete automático no WhatsApp." />
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setSp({ aba: "vender" })}>Venda parcelada</Button>
+          <Button onClick={() => setLink(true)}><Link2 className="h-4 w-4" />Novo link de pagamento</Button>
+        </div>
+      </div>
+      {aba !== "vender" && <Tabs value={aba} onChange={(v) => setSp({ aba: v })} items={itens} className="mb-5" />}
+      {aba === "inicio" && <VisaoGeral onAbrir={setCob} onVenda={setVenda} onIr={ir} />}
+      {aba === "cobrancas" && <TabelaCobrancas filtroInicial={sp.get("filtro") ?? undefined} onAbrir={setCob} />}
+      {aba === "vendas" && <TabelaVendas onAbrir={setVenda} />}
       {aba === "clientes" && <ClientesCobranca />}
-      {aba === "vender" && <div className="card max-w-2xl p-5"><VenderPlacePay key={sp.get("de") ?? "nova"} basePedidoId={sp.get("de")} /></div>}
-      {aba === "config" && <Config />}
-      {aba === "imagens" && <Imagens />}
+      {aba === "vender" && <div className="max-w-2xl space-y-3"><Button variant="ghost" onClick={() => setSp({ aba: "vendas" })}>← Voltar</Button><div className="card p-5"><h2 className="mb-3 text-lg font-semibold">Venda parcelada</h2><VenderPlacePay key={sp.get("de") ?? "nova"} basePedidoId={sp.get("de")} /></div></div>}
+      {aba === "config" && <ConfigAbas inicial={bruta === "imagens" ? "imagens" : undefined} />}
+      <PainelCobranca id={cob} onFechar={() => setCob(null)} onVenda={setVenda} />
+      <PainelVenda id={venda} onFechar={() => setVenda(null)} onCobranca={(id) => { setVenda(null); setCob(id); }} onNovaCobranca={(id) => setSp({ aba: "vender", de: id })} />
+      <LinkRapido aberto={link} onFechar={() => setLink(false)} />
     </div>
   );
 }
 
-function Pedidos() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["pp-pedidos"], queryFn: () => api.get<{ itens: PedidoPP[] }>("/api/placepay/pedidos"), refetchInterval: 10_000 });
-  if (!q.data) return <Spinner />;
-  const it = q.data.itens;
-  const soma = (s: string[]) => it.filter((p) => s.includes(p.status)).flatMap((p) => p.cobrancas).filter((c) => c.status === "pago").reduce((t, c) => t + c.centavos, 0);
-  const aReceber = it.filter((p) => p.status !== "cancelado").flatMap((p) => p.cobrancas).filter((c) => c.status === "pendente" || c.status === "em_analise").reduce((t, c) => t + c.centavos, 0);
+type SecCfg = "recebimento" | "cobranca" | "produtos" | "contrato" | "pos" | "closers" | "imagens";
+function ConfigAbas({ inicial }: { inicial?: SecCfg }) {
+  const [sec, setSec] = useState<SecCfg>(inicial ?? "recebimento");
+  const itens: { value: SecCfg; label: string }[] = [{ value: "recebimento", label: "Recebimento" }, { value: "cobranca", label: "Cobrança e régua" }, { value: "produtos", label: "Produtos" }, { value: "contrato", label: "Contrato" }, { value: "pos", label: "Pós-pagamento" }, { value: "closers", label: "Closers" }, { value: "imagens", label: "Banco de imagens" }];
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="card p-4"><p className="text-xs text-ink-muted">Recebido</p><p className="text-2xl font-bold">{brl(soma(["pago", "parcial"]))}</p></div>
-        <div className="card p-4"><p className="text-xs text-ink-muted">A receber</p><p className="text-2xl font-bold">{brl(aReceber)}</p></div>
-        <div className="card p-4"><p className="text-xs text-ink-muted">Pedidos</p><p className="text-2xl font-bold">{it.length}</p></div>
-      </div>
-      {!it.length ? <p className="text-sm text-ink-muted">Nenhum pedido ainda. Crie na reunião (lateral da sala) ou em “Nova venda”.</p>
-        : <div className="grid gap-3 lg:grid-cols-2">{it.map((p) => <CartaoPedido key={p.id} p={p} onMudou={() => qc.invalidateQueries({ queryKey: ["pp-pedidos"] })} />)}</div>}
+      <Tabs value={sec} onChange={setSec} items={itens} />
+      {sec === "imagens" ? <Imagens /> : <Config sec={sec} />}
     </div>
   );
 }
@@ -62,7 +70,7 @@ interface CfgAdmin extends CfgCobranca, CfgContrato {
   cs: { whatsapp: string | null; nome: string | null }; whatsapp_conectado: string | null;
 }
 
-function Config() {
+function Config({ sec }: { sec: Exclude<SecCfg, "imagens"> }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["pp-config"], queryFn: () => api.get<{ admin: CfgAdmin }>("/api/placepay/config") });
   const inval = () => { qc.invalidateQueries({ queryKey: ["pp-config"] }); };
@@ -95,8 +103,9 @@ function Config() {
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
+      {sec === "recebimento" && <>
       <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-semibold">1 · Pix na chave da Place2u</h2>
+        <h2 className="text-lg font-semibold">Pix na chave da Place2u</h2>
         <p className="text-sm text-ink-muted">O QR Code sai com o valor e o código da cobrança (aparece no seu extrato). Quando o Pix cair, o vendedor clica em <b>Recebi</b> e a tela do cliente vira “aprovado”.</p>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Tipo"><Select value={pix.tipo} onChange={(e) => setPix({ ...pix, tipo: e.target.value })}><option value="cnpj">CNPJ</option><option value="email">E-mail</option><option value="telefone">Telefone</option><option value="aleatoria">Aleatória</option><option value="cpf">CPF</option></Select></Field>
@@ -108,7 +117,7 @@ function Config() {
       </section>
 
       <section className="card space-y-4 p-5">
-        <div className="flex items-center gap-2"><h2 className="text-lg font-semibold">2 · Mercado Pago</h2>{c.mp ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">conectado …{c.mp.final}{c.mp.teste ? " · teste" : ""}</Badge> : <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">não conectado</Badge>}</div>
+        <div className="flex items-center gap-2"><h2 className="text-lg font-semibold">Mercado Pago</h2>{c.mp ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">conectado …{c.mp.final}{c.mp.teste ? " · teste" : ""}</Badge> : <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">não conectado</Badge>}</div>
         <p className="text-sm text-ink-muted">Para o <b>cartão</b> e para o <b>Pix automático</b> (confirma sozinho). Pegue em mercadopago.com.br/developers › Suas integrações › Credenciais de produção.</p>
         <div className="grid gap-3">
           <Field label="Access Token"><Input type="password" autoComplete="off" value={mp.access_token} onChange={(e) => setMp({ ...mp, access_token: e.target.value })} placeholder="APP_USR-…" /></Field>
@@ -131,7 +140,7 @@ function Config() {
       </section>
 
       <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-semibold">3 · Cartão: juros que a Place2u assume</h2>
+        <h2 className="text-lg font-semibold">Cartão: juros que a Place2u assume</h2>
         <p className="text-sm text-ink-muted">Marque as opções que o vendedor pode oferecer na reunião (“a Place2u assume os juros até N×”). Acima do escolhido, o cliente paga os juros abaixo.</p>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Parcelas no máximo"><Select value={cartao.max_parcelas} onChange={(e) => setCartao({ ...cartao, max_parcelas: Number(e.target.value) })}>{Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}×</option>)}</Select></Field>
@@ -149,8 +158,9 @@ function Config() {
         <Button loading={sCartao.isPending} onClick={() => sCartao.mutate({ max_parcelas: cartao.max_parcelas, juros_mes_pct: Number(cartao.juros_mes_pct.replace(",", ".")) || 0, opcoes_sem_juros: cartao.opcoes, padrao_sem_juros: cartao.padrao })}>Salvar regras do cartão</Button>
       </section>
 
-      <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-semibold">4 · Tela de obrigado: CS no WhatsApp</h2>
+      </>}
+      {sec === "pos" && <section className="card space-y-4 p-5">
+        <h2 className="text-lg font-semibold">Tela de obrigado: CS no WhatsApp</h2>
         <p className="text-sm text-ink-muted">Pagou → a tela vira “Obrigado” com o botão <b>Falar com o CS no WhatsApp</b> (mensagem pronta com nome, produto e pedido). O link também vai na confirmação do WhatsApp.
           {!c.cs.whatsapp && <> Sem número aqui, usa o WhatsApp conectado ao sistema{c.whatsapp_conectado ? ` (${c.whatsapp_conectado})` : " (nenhum conectado ainda — o botão não aparece)"}.</>}</p>
         <div className="grid grid-cols-2 gap-3">
@@ -158,14 +168,14 @@ function Config() {
           <Field label="Nome no botão (opcional)"><Input value={cs.nome} onChange={(e) => setCs({ ...cs, nome: e.target.value })} placeholder="time de Sucesso do Cliente" /></Field>
         </div>
         <Button loading={sCS.isPending} onClick={() => sCS.mutate({ whatsapp: cs.whatsapp || null, nome: cs.nome || null })}>Salvar</Button>
-      </section>
-      <ConfigCobranca key={JSON.stringify([c.tarifas, c.regua, c.aprovacao])} c={c} onSalvo={inval} />
-      <ConfigContrato key={JSON.stringify([c.juridico, c.integracao])} c={c} onSalvo={inval} />
-      <ConfigClosers />
+      </section>}
+      {sec === "cobranca" && <ConfigCobranca key={JSON.stringify([c.tarifas, c.regua, c.aprovacao])} c={c} onSalvo={inval} />}
+      {sec === "contrato" && <ConfigContrato key={JSON.stringify([c.juridico, c.integracao])} c={c} onSalvo={inval} />}
+      {sec === "closers" && <ConfigClosers />}
 
-      <section className="card space-y-4 p-5">
-        <h2 className="text-lg font-semibold">5 · Produtos e preços mínimos</h2>
-        <p className="text-sm text-ink-muted">Atalhos do vendedor e a tabela do gestor: abaixo do <b>preço mínimo</b> ou da <b>entrada mínima</b>, a oferta pede aprovação (item 6). Encontros = liberação progressiva; % = recebível do consultor (vazio = o padrão do item 7).</p>
+      {sec === "produtos" && <section className="card space-y-4 p-5 lg:col-span-2">
+        <h2 className="text-lg font-semibold">Produtos e preços mínimos</h2>
+        <p className="text-sm text-ink-muted">Atalhos do vendedor e a tabela do gestor: abaixo do <b>preço mínimo</b> ou da <b>entrada mínima</b>, a oferta pede aprovação (em Cobrança e régua). Encontros = liberação progressiva; % = recebível do consultor (vazio = o padrão de Cobrança e régua).</p>
         {produtos.map((p, i) => {
           const set = (k: string, v: string) => setProdutos(produtos.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
           return (
@@ -185,7 +195,7 @@ function Config() {
           <Button variant="outline" onClick={() => setProdutos([...produtos, { id: `p${Date.now()}`, nome: "", preco: "", minimo: "", entrada: "", encontros: "", pct: "" }])}>+ Produto</Button>
           <Button loading={sGeral.isPending} onClick={() => { const cent = (s: string) => (s ? Math.round(Number(s.replace(/\./g, "").replace(",", ".")) * 100) || null : null); sGeral.mutate({ confirmacao_padrao: c.confirmacao_padrao, produtos: produtos.filter((p) => p.nome.trim()).map((p) => ({ id: p.id, nome: p.nome.trim(), preco_centavos: cent(p.preco), preco_minimo_centavos: cent(p.minimo), entrada_minima_centavos: cent(p.entrada), encontros: Number(p.encontros) || null, consultor_pct: p.pct ? Number(p.pct.replace(",", ".")) : null })) }); }}>Salvar produtos</Button>
         </div>
-      </section>
+      </section>}
     </div>
   );
 }
