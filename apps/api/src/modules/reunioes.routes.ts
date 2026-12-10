@@ -72,7 +72,10 @@ reunioesRoutes.get("/:id", async (c) => {
     tipo_cliente: ev.cliente_id ? "Cliente da base" : "Lead", cliente_id: ev.cliente_id,
     contato: ev.cliente_id ? { nome: ev.cliente_nome, empresa: ev.empresa, email: ev.cliente_email, telefone: ev.cliente_telefone, ...Object.fromEntries(Object.entries(ev.contato ?? {}).filter(([, x]) => x)) } : ev.contato ?? null,
     descricao: ev.descricao, anotacoes: ev.anotacoes ?? "", ficha: ev.ficha ?? {}, campos: F.CAMPOS_FICHA, resultados: F.RESULTADOS,
-    resultado: ev.resultado, resultado_obs: ev.resultado_obs, leitura: ev.leitura_ao_vivo ? { nota: ev.leitura_ao_vivo.nota, objecoes: ev.leitura_ao_vivo.objecoes, proximo_passo: ev.leitura_ao_vivo.proximo_passo, sugestao: ev.leitura_ao_vivo.sugestao } : null,
+    resultado: ev.resultado, resultado_obs: ev.resultado_obs, leitura: ev.leitura_ao_vivo ? (({ nota, objecoes, proximo_passo, sugestao, rotulo_objetivo, pilares, ia, leitura }: Row) => ({
+      nota, objecoes: objecoes ?? ia?.objecoes ?? [], proximo_passo, sugestao, objetivo: rotulo_objetivo ?? null, estado: leitura ?? null,
+      pilares: (pilares ?? []).map((x: Row) => ({ rotulo: x.rotulo ?? x.k, nota: x.nota, dica: x.dica ?? "" })),
+      riscos: ia?.riscos ?? [], falta: ia?.falta ?? [], sinais: ia?.sinais ?? [], leitura_em: ev.leitura_em ?? null }))(ev.leitura_ao_vivo) : null,
     proposta: ev.proposta ? { dados: ev.proposta, em: ev.proposta_em, link: await linkDa(ev.id) } : null,
     plano, pedidos, transcricao: g?.len ? { tamanho: g.len, drive_link: g.drive_link } : null,
     crm: { link: ev.crm?.link ?? null, deal_id: ev.crm?.deal_id ?? null, usuario_configurado: crmUsuarioConfigurado(), envio: ev.ficha_crm ?? null },

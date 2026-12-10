@@ -1,6 +1,6 @@
 /**
  * Peças compartilhadas pelo multicalendário e pela visão mensal: o chip do evento, o painel lateral de detalhes
- * (Meet, status, mover, cancelar) e o diálogo "Marcar" que usa o motor de slots (/api/slots) para oferecer as horas livres.
+ * (Meet, status, mover, cancelar; nas reuniões de venda: avaliação do copiloto, plano, proposta com link e o "+") e o diálogo "Marcar" que usa o motor de slots (/api/slots) para oferecer as horas livres.
  */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -17,6 +17,8 @@ import { ContatoReuniao, type Contato } from "@/components/agenda/ContatoReuniao
 import { PosReuniao } from "@/components/PosReuniao";
 import { GuiaReuniao } from "@/components/GuiaReuniao";
 import { liberado } from "@/components/panel/menu";
+import { PainelVendaEvento } from "@/components/reunioes/PainelVenda";
+import { COM_FICHA } from "@/components/reunioes/FichaReuniao";
 
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
 export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
@@ -60,8 +62,9 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
   const podeEditar = !!e && !ehOcupado(e) && e.origem !== "google_sync" && e.status === "marcado" &&
     (agendaDeTodos(me.data) || me.data?.especialistaId === e.especialista_id || (me.data?.papel === "marketing" && (e.tipo === "gravacao" || e.tipo === "interno")));
   const t = e ? TIPO[e.tipo] ?? TIPO.interno : null;
+  const venda = !!e && !ehOcupado(e) && COM_FICHA.has(e.tipo) && e.status !== "cancelado" && me.data?.papel !== "marketing";
   return (
-    <Dialog open={!!e} onOpenChange={(v) => !v && onClose()} side size="sm" title={e ? (ehOcupado(e) ? "Ocupado" : e.titulo.replace(/^\[Place2u\]\s*/, "")) : ""}
+    <Dialog open={!!e} onOpenChange={(v) => !v && onClose()} side size={venda ? "lg" : "sm"} title={e ? (ehOcupado(e) ? "Ocupado" : e.titulo.replace(/^\[Place2u\]\s*/, "")) : ""}
       description={e ? `${fullDate(diaDe(e.inicio))} · ${hora(e.inicio)}–${hora(e.fim)}` : undefined}
       footer={podeEditar ? (
         <>
@@ -93,10 +96,11 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           {e.cliente_nome && <p><span className="text-ink-muted">Cliente: </span><b>{e.cliente_empresa ?? e.cliente_nome}</b>{e.cliente_empresa ? ` · ${e.cliente_nome}` : ""}</p>}
           {!ehOcupado(e) && e.sala && e.status === "marcado" && (
             <div className="flex flex-wrap items-center gap-2">
-              <a href={`/sala/${e.sala}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Entrar na sala PlaceMeet</a>
+              <a href={`/sala/${e.sala}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2 font-semibold text-canvas"><Video className="h-4 w-4" />Entrar na sala PlaceMeet</a>
               <button type="button" className="text-xs underline" onClick={() => navigator.clipboard.writeText(`${location.origin}/sala/${e.sala}`).then(() => toast.success("Link da sala copiado."))}>copiar link</button>
             </div>
           )}
+          {venda && <PainelVendaEvento eventoId={e.id} />}
           {!ehOcupado(e) && e.cliente_id && ["reuniao_cliente", "encontro_consultoria", "assessoria"].includes(e.tipo) && me.data?.papel !== "marketing" && (
             <details open={e.status === "marcado"} className="rounded-2xl border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">📋 Guia da reunião</summary><div className="mt-3"><GuiaReuniao eventoId={e.id} compacto podeEditar={!!(me.data?.isAdmin || me.data?.especialistaId === e.especialista_id)} /></div></details>
           )}

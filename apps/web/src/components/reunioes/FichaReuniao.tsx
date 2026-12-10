@@ -10,6 +10,7 @@ import { Bot, ExternalLink, Send, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Button, Field, Input, Spinner, Textarea } from "@/components/ui";
+import { AvaliacaoCopiloto } from "./PainelVenda";
 
 interface Campo { k: string; rotulo: string; dica: string; longo?: boolean }
 interface Valor { valor: string; origem: "ia" | "manual"; em: string }
@@ -17,7 +18,7 @@ export interface DetalheReuniao {
   id: string; tipo: string; titulo: string; inicio: string; nome: string; tipo_cliente: string; closer: string; sala: string | null;
   contato: { nome?: string; empresa?: string; email?: string; telefone?: string } | null; descricao: string | null;
   anotacoes: string; ficha: Record<string, Valor>; campos: Campo[]; resultados: { k: string; rotulo: string }[]; resultado: string | null; resultado_obs: string | null;
-  leitura: { nota: number; objecoes: string[]; proximo_passo: string; sugestao: string } | null;
+  leitura: { nota: number; objecoes: string[]; proximo_passo: string; sugestao: string; objetivo: string | null; pilares: { rotulo: string; nota: number; dica: string }[]; riscos: string[]; falta: string[]; sinais: string[] } | null;
   plano: { itens: { id: string; o_que: string; quem: string; quando: string; natureza: string }[]; fase: string } | null;
   pedidos: { id: string; codigo: string; produto: string; total_centavos: number; status: string }[];
   proposta: { dados: import("@place2u/domain").proposta.DadosProposta; em: string | null; link: { url: string; vistas: number; visto_em: string | null } | null } | null;
@@ -123,7 +124,7 @@ function ObsResultado({ valor, onSalvar }: { valor: string; onSalvar: (v: string
 }
 
 /** resumo para Reuniões realizadas (plano e PlacePay ao lado da ficha) */
-export function ResumoReuniao({ d }: { d: DetalheReuniao }) {
+export function ResumoReuniao({ d, semContato = false }: { d: DetalheReuniao; semContato?: boolean }) {
   const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   return (
     <div className="space-y-3 text-sm">
@@ -132,9 +133,9 @@ export function ResumoReuniao({ d }: { d: DetalheReuniao }) {
           Resultado: {d.resultados.find((r) => r.k === d.resultado)?.rotulo ?? "a marcar"}{d.resultado_obs ? <span className="font-normal text-ink"> · {d.resultado_obs}</span> : null}
         </p>
       )}
-      {d.contato && <p className="text-ink-muted">{[d.contato.nome, d.contato.empresa, d.contato.email, d.contato.telefone].filter(Boolean).join(" · ")}</p>}
-      {d.descricao && <p className="rounded-xl bg-canvas p-3 text-xs"><b>Descrição do SDR:</b> {d.descricao}</p>}
-      {d.leitura && <p className="text-xs text-ink-muted">Copiloto: nota <b className="text-ink">{d.leitura.nota}</b>{d.leitura.objecoes?.length ? ` · objeções: ${d.leitura.objecoes.join(", ")}` : ""}{d.leitura.proximo_passo ? ` · próximo passo: ${d.leitura.proximo_passo}` : ""}</p>}
+      {!semContato && d.contato && <p className="text-ink-muted">{[d.contato.nome, d.contato.empresa, d.contato.email, d.contato.telefone].filter(Boolean).join(" · ")}</p>}
+      {!semContato && d.descricao && <p className="rounded-xl bg-canvas p-3 text-xs"><b>Descrição do SDR:</b> {d.descricao}</p>}
+      <AvaliacaoCopiloto d={d} />
       {!!d.plano?.itens.length && (
         <div><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted">Plano montado na reunião</p>
           <ul className="space-y-1">{d.plano.itens.map((i) => <li key={i.id} className="rounded-lg bg-canvas px-2.5 py-1.5 text-xs"><b>{i.o_que}</b>{i.quem ? ` · ${i.quem}` : ""}{i.quando ? ` · ${i.quando.split("-").reverse().join("/")}` : ""}</li>)}</ul></div>

@@ -5,16 +5,13 @@
  * copiloto, a proposta deste cliente (montada com a ficha + plano, editável) e a ficha completa.
  */
 import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { Copy, Download, ExternalLink, FileText, PenLine, Search } from "lucide-react";
-import { proposta as PR } from "@place2u/domain";
+import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { Badge, Button, Dialog, Input, PageHeader, Select, Spinner } from "@/components/ui";
+import { Badge, Dialog, Input, PageHeader, Select, Spinner } from "@/components/ui";
 import { FichaReuniao, ResumoReuniao, type DetalheReuniao } from "@/components/reunioes/FichaReuniao";
-import { LinkProposta, PropostaNaSala, baixarProposta, copiarResumo } from "@/components/proposta/PropostaNaSala";
-import { abrirHTML } from "@/lib/proposta";
+import { PropostaReuniao } from "@/components/reunioes/PainelVenda";
 
 interface Linha { id: string; tipo: string; inicio: string; nome: string; tipo_cliente: string; nicho: string | null; faturamento: string | null; produto_ideal: string | null; closer: string; resultado: string | null; resultado_obs: string | null;
   nota: number | null; ficha_preenchida: number; ficha_total: number; plano_itens: number; vendido: number; crm_link: string | null; tem_anotacoes: boolean; tem_proposta: boolean }
@@ -89,46 +86,3 @@ function Detalhe({ id, onFechar }: { id: string | null; onFechar: () => void }) 
   );
 }
 
-/** a proposta deste cliente: resumo + abrir/copiar/baixar; "Editar" abre o mesmo editor da sala (salva sozinho na reunião) */
-function PropostaReuniao({ d }: { d: DetalheReuniao }) {
-  const qc = useQueryClient();
-  const [editar, setEditar] = useState(false);
-  const [montando, setMontando] = useState(false);
-  const p = d.proposta?.dados;
-  const atualizar = () => { void qc.invalidateQueries({ queryKey: ["reuniao", d.id] }); void qc.invalidateQueries({ queryKey: ["reunioes-realizadas"] }); };
-  const montar = async () => {
-    setMontando(true);
-    try { const r = await api.get<{ dados: PR.DadosProposta }>(`/api/reunioes/${d.id}/proposta?montar=1`); await api.put(`/api/reunioes/${d.id}/proposta`, { dados: r.dados }); atualizar(); setEditar(true); toast.success("Proposta montada com a ficha e o plano deste cliente."); }
-    catch (e) { toast.error((e as Error).message); } finally { setMontando(false); }
-  };
-  const conta = p ? PR.calcular(p.valores) : null;
-  return (
-    <div className="border-t border-line pt-4">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Proposta</p>
-        {p && <Button variant="ghost" size="sm" onClick={() => setEditar((x) => !x)}><PenLine className="h-4 w-4" />{editar ? "Fechar edição" : "Editar"}</Button>}
-      </div>
-      {!p ? (
-        <div className="rounded-xl bg-canvas p-3 text-sm">
-          <p className="text-ink-muted">Ainda não há proposta para este cliente. Ela sai montada com a ficha (dor, objetivos, nicho, faturamento, produto, prazo, valor) e o plano do copiloto; depois é só ajustar.</p>
-          <Button size="sm" className="mt-2" loading={montando} onClick={montar}><FileText className="h-4 w-4" />Montar proposta deste cliente</Button>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <div className="rounded-xl bg-canvas p-3 text-sm">
-            <p className="font-semibold">{PR.nomeProduto(p)} · {p.produto.meses} {p.produto.meses === 1 ? "mês" : "meses"} · {p.cliente.nome}</p>
-            {conta && <p className="mt-0.5">{p.valores.entrada_centavos ? `${PR.moeda(p.valores.entrada_centavos)} no aceite + ` : ""}{conta.cronograma.length}x de {PR.moeda(conta.parcela_centavos)} · total <b>{PR.moeda(p.valores.final_centavos)}</b></p>}
-            <p className="text-xs text-ink-muted">Vale até {PR.dataBR(p.validade)}{d.proposta?.em ? ` · salva ${new Date(d.proposta.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })}` : ""}</p>
-          </div>
-          {!editar && <LinkProposta eventoId={d.id} d={p} inicial={d.proposta?.link ?? null} telefone={d.contato?.telefone} />}
-          {!editar && <div className="flex flex-wrap gap-1">
-            <Button variant="ghost" size="sm" onClick={() => abrirHTML(PR.renderPropostaHTML(p))}><ExternalLink className="h-4 w-4" />Abrir</Button>
-            <Button variant="ghost" size="sm" onClick={() => void copiarResumo(p)}><Copy className="h-4 w-4" />Resumo WhatsApp</Button>
-            <Button variant="ghost" size="sm" onClick={() => baixarProposta(p)}><Download className="h-4 w-4" />Baixar</Button>
-          </div>}
-        </div>
-      )}
-      {editar && p && <div className="mt-3"><PropostaNaSala eventoId={d.id} p2p={false} naSala={false} onSalvou={atualizar} telefone={d.contato?.telefone} /></div>}
-    </div>
-  );
-}
