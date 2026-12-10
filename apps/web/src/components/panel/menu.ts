@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { ShieldCheck, Briefcase, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, ListChecks, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
+import { ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, ListChecks, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon } from "lucide-react";
 import { plataforma as P, permissoes as PM } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -38,6 +38,7 @@ export const GRUPOS: Grupo[] = [
   { id: "carteira", label: "Carteira", icon: FileSignature, abas: [
     { to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
     { to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
+    { to: "/propostas", label: "Gerador de proposta", icon: FileText, ve: todos, dica: "História + valores → página com aceite", busca: "proposta comercial orçamento closer fechamento natal condição especial parcelas aceite método place ccr html" },
   ] },
   { id: "clientes", label: "Clientes", icon: Users, abas: [
     { to: "/clientes", label: "Clientes", icon: Users, ve: areaToda("clientes"), busca: "cadastro empresa telefone notion ficha" },

@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
-import { cobranca as C, placepay as PP, todaySP } from "@place2u/domain";
+import { cobranca as C, placepay as PP, proposta as PR, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
 import { hashPassword, requirePode, type Viewer } from "../lib/auth.ts";
@@ -18,6 +18,7 @@ import {
   salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, planoDosBlocos, type NovoPedido,
 } from "./placepay.service.ts";
 import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
+import { mostrarPropostaNaSala } from "./sala-sinal.ts";
 import { contratoAssinado, contratoGerado, liberarAssinatura, pedirAjuste } from "./contrato-fluxo.service.ts";
 import { hashChave } from "./integracao.routes.ts";
 import { cancelarCobranca, clientesComCobranca, pagamentosDoCliente, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
@@ -203,6 +204,21 @@ placepayRoutes.post("/pedidos/:id/mostrar", async (c) => {
   await podeMexer(c.get("viewer"), c.req.param("id"));
   const b = await body(c, z.object({ abrir: z.boolean() }));
   return c.json(await mostrarNaSala(c.req.param("id"), b.abrir));
+});
+/** Reunião comercial: o closer mostra (e vai ajustando) a proposta na tela do cliente; `dados: null` fecha. */
+placepayRoutes.post("/proposta/sala", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ evento_id: z.string().min(1), dados: z.record(z.string(), z.unknown()).nullable() }));
+  const [ev] = await sql<Row[]>`SELECT sala, especialista_id FROM eventos WHERE id = ${b.evento_id} AND status <> 'cancelado'`;
+  if (!ev) throw notFound("Reunião não encontrada.");
+  if (!ev.sala) throw new AppError(409, "Esta reunião não tem sala.");
+  if (!(v.agendaDeTodos || v.papel === "closer" || v.especialistaId === ev.especialista_id)) throw forbidden("Só quem conduz a reunião, o closer ou a gestão.");
+  if (b.dados) {
+    if (JSON.stringify(b.dados).length > 60_000) throw new AppError(400, "Proposta grande demais.");
+    const erros = PR.validar(b.dados as unknown as PR.DadosProposta);
+    if (erros.length) throw new AppError(422, erros[0]);
+  }
+  return c.json({ convidados: mostrarPropostaNaSala(ev.sala, b.dados) });
 });
 placepayRoutes.post("/pedidos/:id/whatsapp", async (c) => { await podeMexer(c.get("viewer"), c.req.param("id")); return c.json(await enviarLinkWhats(c.req.param("id"))); });
 placepayRoutes.post("/pedidos/:id/cancelar", async (c) => {

@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { LeituraExpressao } from "@/components/LeituraExpressao";
 import { medirVoz, salaAoVivo } from "@/lib/sala-ao-vivo";
 import { CheckoutPlacePay } from "@/components/placepay/Checkout";
+import { proposta as P } from "@place2u/domain";
 import { CameraMelhorada } from "@/components/sala/CameraMelhorada";
 import { ChatSala, type Mensagem } from "@/components/sala/ChatSala";
 import { ChecklistEntregaveis, type ItemChecklist } from "@/components/sala/ChecklistEntregaveis";
@@ -47,6 +48,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   // PlacePay: o vendedor abre o checkout na tela do cliente (por cima do vídeo); o cliente pode minimizar e voltar
   const [checkout, setCheckout] = useState<string | null>(null);
   const [minimizado, setMinimizado] = useState(false);
+  // Proposta (reunião comercial): o closer monta produto + condição e ela aparece aqui, atualizando a cada ajuste
+  const [proposta, setProposta] = useState<P.DadosProposta | null>(null);
+  const [propMin, setPropMin] = useState(false);
   // chat e entregáveis (sincronizados pela sala); painel aberto por cima do vídeo
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const [itens, setItens] = useState<ItemChecklist[]>([]);
@@ -99,6 +103,7 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
           else if (m.t === "saiu") fecharPar(m.id);
           else if (m.t === "sinal") await aoSinal(m.de, m.dados);
           else if (m.t === "fala") salaAoVivo.falaCliente(m.nome, m.texto);
+          else if (m.t === "proposta") { if (!equipe) { setProposta(m.dados ?? null); if (m.dados) setPropMin(false); } }
           else if (m.t === "placepay") { if (!equipe) { setCheckout(m.token ?? null); setMinimizado(false); } }
           else if (m.t === "placepay-status") { if (equipe) toast[m.status === "em_analise" ? "message" : "success"](m.msg, { duration: 10_000 }); else if (m.status === "pago" || m.status === "parcial") setMinimizado(false); }
           else if (m.t === "sala-estado") { setMensagens(m.chat ?? []); setItens(m.checklist ?? []); }
@@ -215,6 +220,16 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
   return (
     <div className="relative flex h-full flex-col">
+      {proposta && !equipe && !propMin && (
+        <div className="absolute inset-0 z-30 flex flex-col bg-[#0B1020]">
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-sm text-white">
+            <span className="font-semibold">📄 Sua proposta</span>
+            <button type="button" onClick={() => setPropMin(true)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold hover:bg-white/20">Ver o vídeo</button>
+          </div>
+          <iframe title="Proposta" srcDoc={P.renderPropostaHTML(proposta, { pagamentoPrimeiro: true })} className="w-full flex-1" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" />
+        </div>
+      )}
+      {proposta && !equipe && propMin && <button type="button" onClick={() => setPropMin(false)} className={cn("absolute left-1/2 z-30 -translate-x-1/2 rounded-full bg-[#FF6A00] px-5 py-2 text-sm font-bold text-white shadow-xl", checkout && minimizado ? "top-14" : "top-3")}>📄 Sua proposta · tocar para ver</button>}
       {checkout && !equipe && !minimizado && <div className="pointer-events-none absolute inset-0 z-40"><CheckoutPlacePay token={checkout} naCall onFechar={() => setMinimizado(true)} /></div>}
       {checkout && !equipe && minimizado && <button type="button" onClick={() => setMinimizado(false)} className="absolute left-1/2 top-3 z-40 -translate-x-1/2 animate-pulse rounded-full bg-white px-5 py-2 text-sm font-bold text-ink shadow-xl">💳 Seu pagamento está aberto · tocar para ver</button>}
       {erro && <p className="m-3 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">{erro}</p>}

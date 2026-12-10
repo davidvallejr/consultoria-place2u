@@ -16,6 +16,7 @@ const qc = new QueryClient({
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
 const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
+const PropostaGeradorPage = lazy(() => import("@/pages/PropostaGeradorPage"));
 const CobrarPage = lazy(() => import("@/pages/CobrarPage"));
 const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
@@ -106,6 +107,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="ia" element={<IaPage />} />
               <Route path="integracoes" element={<IntegracoesPage />} />
               <Route path="placepay" element={<PlacePayPage />} />
+              <Route path="propostas" element={<PropostaGeradorPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />
