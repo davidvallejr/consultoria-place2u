@@ -19,7 +19,7 @@ import { PlanoLateral } from "@/components/sala/PlanoLateral";
 import { AntiCaptura } from "@/components/sala/AntiCaptura";
 import { planoVivo as PV } from "@place2u/domain";
 
-interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream; instavel?: boolean }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; pc: RTCPeerConnection; stream: MediaStream; instavel?: boolean; /** candidatos ICE que chegaram antes da oferta/resposta */ pendentes?: RTCIceCandidateInit[] }
 /** id fixo desta aba nesta sala: ao recarregar ou reconectar, o servidor devolve o mesmo lugar (ninguém vê "saiu/entrou") */
 function meuPid(codigo: string) {
   const k = `placemeet-pid-${codigo}`;
@@ -79,7 +79,11 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         const sock = new WebSocket(`${proto}://${location.host}/api/public/sala/${codigo}/sinal?${qs}`);
         ws.current = sock; ultimaMsg = Date.now();
         sock.onopen = () => { if (sock !== ws.current) return; setConectado(true); setRede("ok"); tentativas = 0; };
-        sock.onmessage = async (ev) => {
+        // uma mensagem por vez: oferta, resposta e candidatos ICE precisam ser aplicados na ordem em que chegaram
+        // (em paralelo, o candidato chegava antes da oferta terminar de ser aplicada e era descartado → vídeo não conectava)
+        let fila: Promise<void> = Promise.resolve();
+        sock.onmessage = (ev) => { fila = fila.then(() => tratar(ev)).catch((e) => console.warn("[sala] mensagem:", (e as Error).message)); };
+        const tratar = async (ev: MessageEvent) => {
           if (sock !== ws.current) return; // mensagem atrasada da conexão velha
           ultimaMsg = Date.now();
           const m = JSON.parse(ev.data);
@@ -179,9 +183,14 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         if (colisao) await par.pc.setLocalDescription({ type: "rollback" });
         if (dados.sdp.type === "answer" && par.pc.signalingState !== "have-local-offer") return; // resposta atrasada
         await par.pc.setRemoteDescription(dados.sdp);
+        for (const c of par.pendentes?.splice(0) ?? []) { try { await par.pc.addIceCandidate(c); } catch { /* antigo */ } }
         if (dados.sdp.type === "offer") { const resp = await par.pc.createAnswer(); await par.pc.setLocalDescription(resp); enviar(de, { sdp: par.pc.localDescription }); }
       } catch (e) { console.warn("[sala] sinal:", (e as Error).message); }
-    } else if (dados.candidate) { try { await par.pc.addIceCandidate(dados.candidate); } catch { /* candidato atrasado */ } }
+    } else if (dados.candidate) {
+      // ainda sem a oferta/resposta do outro lado: guarda e aplica logo depois (antes eram descartados)
+      if (!par.pc.remoteDescription) { (par.pendentes ??= []).push(dados.candidate); return; }
+      try { await par.pc.addIceCandidate(dados.candidate); } catch { /* candidato de uma negociação antiga */ }
+    }
   }
   function fecharPar(id: string) { const p = paresRef.current[id]; if (!p) return; p.pc.close(); delete paresRef.current[id]; atualizar(); }
 
