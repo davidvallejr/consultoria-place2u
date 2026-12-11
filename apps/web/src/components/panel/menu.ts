@@ -5,9 +5,9 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks } from "lucide-react";
+import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star } from "lucide-react";
 import { plataforma as P, permissoes as PM } from "@place2u/domain";
-import type { Me } from "@/lib/session";
+import { visaoEquipe, type Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** uma linha: o que se resolve nesta tela (aparece no submenu) */ dica?: string; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string; /** título da seção dentro do submenu (aparece quando muda) */ secao?: string; /** Finanças: só aparece quando a jornada da pessoa libera (ex.: "orcamento") */ trava?: string }
 export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
@@ -59,7 +59,10 @@ export const GRUPOS: Grupo[] = [
     { to: "/hoje", label: "Início", icon: Home, ve: todos, end: true, busca: "início resumo do dia reuniões de hoje" },
   ] },
   { id: "agenda", label: "Agenda", icon: CalendarDays, abas: [
-    { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: todos, end: true, dica: "A equipe toda, dia a dia", busca: "equipe horas livre ocupado squad canal" },
+    { to: "/agenda", label: "Multicalendário", icon: CalendarDays, ve: (me) => todos(me) && visaoEquipe(me), end: true, dica: "A equipe toda, dia a dia", busca: "equipe horas livre ocupado squad canal" },
+    { to: "/agenda", label: "Sua agenda", icon: CalendarDays, ve: (me) => todos(me) && !visaoEquipe(me), end: true, dica: "Suas reuniões: próximas, hoje, 7 dias e anteriores", busca: "minha agenda reuniões hoje próximas atrasadas realizadas" },
+    { to: "/agenda/minha", label: "Sua agenda", icon: ListChecks, ve: (me) => todos(me) && visaoEquipe(me), dica: "A sua lista: próximas, hoje, atrasadas", busca: "minha agenda reuniões hoje próximas atrasadas realizadas" },
+    { to: "/datas-importantes", label: "Datas importantes", icon: Star, ve: todos, dica: "Black Friday, Dia das Mães, SPN, Shopee Trends", busca: "datas importantes black friday dia das mães natal ano novo amazon spn shopee trends campanha calendário varejo ical discord aviso" },
     { to: "/agenda/mes", label: "Grade mensal", icon: LayoutGrid, ve: todos, dica: "O mês de uma pessoa", busca: "mês de uma pessoa" },
     { to: "/reunioes-realizadas", label: "Reuniões realizadas", icon: ClipboardCheck, ve: todos, dica: "Calls de venda: ficha do CRM, resultado e plano", busca: "reuniões realizadas closer fechamento comercial growth ficha crm resultado anotações dor objetivos" },
     { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: operacao, dica: "Horário com um especialista para um cliente", busca: "escalação especialista problema do cliente" },

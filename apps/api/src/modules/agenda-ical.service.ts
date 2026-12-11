@@ -35,16 +35,18 @@ export async function feedDaPessoa(token: string): Promise<string | null> {
       AND ev.inicio > now() - interval '60 days' AND ev.inicio < now() + interval '365 days'
       AND (ev.status <> 'cancelado' OR ev.atualizado_em > now() - interval '30 days')
     ORDER BY ev.inicio LIMIT 3000`;
+  // datas importantes em que a pessoa está ligada (Black Friday, Dia das Mães…): dia inteiro, não ocupam horário
+  const datas = await import("./datas-importantes.service.ts").then((m) => m.eventosIcsDatas(p.id)).catch((e) => { console.error("[agenda-ical] datas:", (e as Error).message); return []; });
   return ICS.gerarIcs({
     nome: `Place Prime · ${p.nome}`,
-    eventos: evs.map((e) => {
+    eventos: [...datas, ...evs.map((e) => {
       const sala = linkSala(e.sala);
       return {
         uid: `${e.id}@placeprime`, inicio: e.inicio, fim: e.fim, titulo: e.titulo, atualizado: e.atualizado_em, cancelado: e.status === "cancelado",
         descricao: [e.empresa || e.cliente ? `Cliente: ${e.empresa || e.cliente}` : null, sala ? `Sala PlaceMeet: ${sala}` : null, e.meet_link ? `Meet: ${e.meet_link}` : null].filter(Boolean).join("\n") || null,
         local: sala ?? e.meet_link ?? null, url: sala,
       };
-    }),
+    })],
   });
 }
 

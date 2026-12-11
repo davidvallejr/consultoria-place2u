@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
+import { CalendarioDatasImportantes } from "@/components/CalendarioDatasImportantes";
 
 const WD = ["D", "S", "T", "Q", "Q", "S", "S"];
 const SEM_LONGO = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -198,6 +199,7 @@ export default function AgendaPage() {
       {carregando && <Spinner className="h-4 w-4" />}
       {livres != null && <span className="hidden rounded-full bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">{livres} livre(s) às {livreAs}</span>}
       <div className="ml-auto flex items-center gap-2">
+        {me.data?.especialistaId && <Link to="/agenda/minha" className="hidden h-9 items-center rounded-full border border-line px-3 text-sm font-semibold hover:shadow-card md:flex">Sua agenda</Link>}
         {me.data?.lider && <Button size="sm" variant="outline" className="h-9" onClick={() => setNovaReuniao(true)}><Video className="h-4 w-4" />Nova reunião</Button>}
         {me.data?.especialistaId && <Button size="sm" variant="outline" className="h-9" onClick={() => setBloquear(true)}><Lock className="h-4 w-4" />Bloquear horário</Button>}
         {agendaDeTodos(me.data) && <Button size="sm" variant="outline" className="h-9" onClick={() => setConsultoria(true)}><Plus className="h-4 w-4" />Marcar consultoria</Button>}
@@ -390,6 +392,8 @@ export default function AgendaPage() {
 
   return (
     <div className="flex h-[calc(100dvh-112px)] flex-col">
+      {/* datas importantes da empresa (Black Friday, Dia das Mães, SPN…) acima do multicalendário, no mês em foco */}
+      <div className="shrink-0 border-b border-line bg-surface px-3 py-1.5 sm:px-5"><CalendarioDatasImportantes foco={visao === "dia" ? dia : `${mesVisivel}-01`} /></div>
       {barra}
       {erro && !pronto ? <div className="p-6"><LoadError error={erro} retry={() => cal.forEach((x) => x.refetch())} /></div> : !pronto ? <div className="flex flex-1 items-center justify-center"><Spinner className="h-7 w-7" /></div> : visao === "dia" ? visaoDia : visaoColunas}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />

@@ -79,8 +79,18 @@ const PrestadoresConfigPage = lazy(() => import("@/pages/PrestadoresConfigPage")
 const PortalPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage"));
 const MinhasFinancasPage = lazy(() => import("@/pages/MinhasFinancasPage"));
 const FinanceiroPage = lazy(() => import("@/pages/FinanceiroPage"));
+const DatasImportantesPage = lazy(() => import("@/pages/DatasImportantesPage"));
+const MinhaAgendaPage = lazy(() => import("@/pages/MinhaAgendaPage"));
+import { useMe, visaoEquipe } from "@/lib/session";
 const MinhasNotasPJPage = lazy(() => import("@/pages/PortalPrestadorPage").then((m) => ({ default: m.MinhasNotasPJPage })));
 const AutocadastroPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage").then((m) => ({ default: m.AutocadastroPrestadorPage })));
+
+/** /agenda: diretoria, heads e líderes veem o multicalendário (a equipe toda); consultor, vendedor e CS, a agenda simples (a própria). */
+function AgendaPorCargo() {
+  const me = useMe();
+  if (!me.data) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
+  return visaoEquipe(me.data) ? <AgendaPage /> : <MinhaAgendaPage />;
+}
 
 /** A proteção reinicia a cada troca de página (o aviso de erro não "gruda" nas outras telas). */
 function ProtecaoPorRota({ children }: { children: React.ReactNode }) {
@@ -124,7 +134,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route element={<PanelLayout />}>
               <Route index element={<Navigate to="/hoje" replace />} />
               <Route path="hoje" element={<HojePage />} />
-              <Route path="agenda" element={<AgendaPage />} />
+              <Route path="agenda" element={<AgendaPorCargo />} />
+              <Route path="agenda/minha" element={<MinhaAgendaPage />} />
+              <Route path="agenda/equipe" element={<AgendaPage />} />
               <Route path="agenda/pessoa/:id" element={<AgendaPessoaPage />} />
               <Route path="agenda/mes" element={<MesPage />} />
               <Route path="gravar" element={<GravarPage />} />
@@ -169,6 +181,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="financeiro/:pagina" element={<FinanceiroPage />} />
               <Route path="prestadores/notas" element={<PrestadoresNotasPage />} />
               <Route path="prestadores/config" element={<PrestadoresConfigPage />} />
+              <Route path="datas-importantes" element={<DatasImportantesPage />} />
             </Route>
             <Route path="*" element={<NaoEncontrado />} />
           </Routes>

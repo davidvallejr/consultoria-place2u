@@ -10,7 +10,8 @@ export interface OcupadoIcs { uid: string; inicio: string; fim: string; titulo?:
 /** texto de propriedade iCal (RFC 5545 §3.3.11): \n, \, \; \\ */
 export const textoIcs = (v: string | undefined | null) => v == null ? null : v.replace(/\\([nN])/g, "\n").replace(/\\([,;\\])/g, "$1").trim() || null;
 const emailDe = (v: string | undefined) => { const m = /mailto:([^\s;]+)/i.exec(v ?? ""); return m ? m[1]!.toLowerCase() : null; };
-export interface EventoParaIcs { uid: string; inicio: string | Date; fim: string | Date; titulo: string; descricao?: string | null; local?: string | null; url?: string | null; cancelado?: boolean; atualizado?: string | Date | null }
+export interface EventoParaIcs { uid: string; inicio: string | Date; fim: string | Date; titulo: string; descricao?: string | null; local?: string | null; url?: string | null; cancelado?: boolean; atualizado?: string | Date | null;
+  /** dia inteiro: inicio/fim como AAAA-MM-DD (fim exclusivo, o dia seguinte ao último); não bloqueia horário */ diaInteiro?: boolean }
 
 const FUSO_PADRAO = "America/Sao_Paulo";
 /** nomes de fuso do Windows/Outlook mais comuns por aqui → IANA */
@@ -43,12 +44,14 @@ export function gerarIcs(o: { nome: string; eventos: EventoParaIcs[]; agora?: Da
   const l: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Place Prime//Agenda individual//PT-BR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     `X-WR-CALNAME:${esc(o.nome)}`, `X-WR-TIMEZONE:${FUSO_PADRAO}`, "REFRESH-INTERVAL;VALUE=DURATION:PT15M", "X-PUBLISHED-TTL:PT15M"];
   for (const e of o.eventos) {
-    l.push("BEGIN:VEVENT", `UID:${e.uid}`, `DTSTAMP:${agora}`, `DTSTART:${utc(e.inicio)}`, `DTEND:${utc(e.fim)}`, `SUMMARY:${esc(e.titulo)}`);
+    const dataIcs = (d: string | Date) => (typeof d === "string" ? d : d.toISOString()).slice(0, 10).replace(/-/g, "");
+    l.push("BEGIN:VEVENT", `UID:${e.uid}`, `DTSTAMP:${agora}`,
+      ...(e.diaInteiro ? [`DTSTART;VALUE=DATE:${dataIcs(e.inicio)}`, `DTEND;VALUE=DATE:${dataIcs(e.fim)}`] : [`DTSTART:${utc(e.inicio)}`, `DTEND:${utc(e.fim)}`]), `SUMMARY:${esc(e.titulo)}`);
     if (e.descricao) l.push(`DESCRIPTION:${esc(e.descricao)}`);
     if (e.local) l.push(`LOCATION:${esc(e.local)}`);
     if (e.url) l.push(`URL:${e.url}`);
     if (e.atualizado) l.push(`LAST-MODIFIED:${utc(e.atualizado)}`);
-    l.push(`STATUS:${e.cancelado ? "CANCELLED" : "CONFIRMED"}`, "TRANSP:OPAQUE", "END:VEVENT");
+    l.push(`STATUS:${e.cancelado ? "CANCELLED" : "CONFIRMED"}`, e.diaInteiro ? "TRANSP:TRANSPARENT" : "TRANSP:OPAQUE", "END:VEVENT");
   }
   l.push("END:VCALENDAR");
   return l.map(dobrar).join("\r\n") + "\r\n";
@@ -189,7 +192,7 @@ function expandir(rrule: string, ini: Quando, ateMs: number, limite = 3000): Wal
  * Intervalos OCUPADOS entre `de` e `ate`. Ignora: cancelados, "livre" (TRANSP:TRANSPARENT), dia inteiro (como o Google faz por padrão)
  * e eventos sem duração. Recorrentes são expandidos; exceções (RECURRENCE-ID) e EXDATE respeitados.
  */
-export function lerOcupados(texto: string, de: Date | string, ate: Date | string, o: { incluirDiaInteiro?: boolean } = {}): OcupadoIcs[] {
+export function lerOcupados(texto: string, de: Date | string, ate: Date | string, o: { incluirDiaInteiro?: boolean; /** datas importantes: feriados vêm como "livre" */ incluirLivres?: boolean } = {}): OcupadoIcs[] {
   const deMs = new Date(de).getTime(), ateMs = new Date(ate).getTime();
   if (!/BEGIN:VCALENDAR/i.test(texto)) throw new Error("O link não devolveu uma agenda iCal (.ics).");
   const props = propriedades(texto);
@@ -215,7 +218,7 @@ export function lerOcupados(texto: string, de: Date | string, ate: Date | string
   for (const ev of eventos) {
     const uid = pega(ev, "UID")?.valor ?? `sem-uid-${out.length}`;
     if ((pega(ev, "STATUS")?.valor ?? "").toUpperCase() === "CANCELLED") continue;
-    if ((pega(ev, "TRANSP")?.valor ?? "").toUpperCase() === "TRANSPARENT") continue;
+    if (!o.incluirLivres && (pega(ev, "TRANSP")?.valor ?? "").toUpperCase() === "TRANSPARENT") continue;
     const ini = lerQuando(pega(ev, "DTSTART"));
     if (!ini) continue;
     if (ini.diaInteiro && !o.incluirDiaInteiro) continue;

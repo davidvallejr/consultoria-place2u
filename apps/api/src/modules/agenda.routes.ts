@@ -65,6 +65,26 @@ agendaRoutes.get("/", async (c) => {
   return c.json({ de: q.de, ate, especialistas, contratos, eventos: [...eventos, ...busy].map((e) => mascarar(v, e)) });
 });
 
+// ── GET /api/agenda/minha → a agenda simples de quem atende (consultor, vendedor, CS): os compromissos dele
+// (45 dias para trás, 60 para frente), carteira, lições de casa em aberto e a última reunião feita com cada cliente.
+agendaRoutes.get("/minha", async (c) => {
+  const v = c.get("viewer");
+  const id = c.req.query("pessoa") && v.agendaDeTodos ? c.req.query("pessoa")! : v.especialistaId;
+  if (!id) return c.json({ eventos: [], carteira: 0, licoes: 0, licoes_por_cliente: {}, ultima_por_cliente: {} });
+  const de = new Date(Date.now() - 45 * 86_400_000).toISOString(), ate = new Date(Date.now() + 60 * 86_400_000).toISOString();
+  const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE (ev.especialista_id = ${id} OR ${id} = ANY(ev.participantes)) AND ev.status <> 'cancelado' AND ev.inicio < ${ate} AND ev.fim > ${de} ORDER BY ev.inicio LIMIT 2000`;
+  const [k] = await sql<{ n: number }[]>`SELECT count(DISTINCT cliente_id)::int AS n FROM contratos WHERE especialista_id = ${id} AND status = 'ativo'`;
+  const licoes = await sql<{ cliente_id: string; n: number }[]>`SELECT k.cliente_id, count(*)::int AS n FROM tarefas t JOIN contratos k ON k.id = t.contrato_id
+    WHERE k.especialista_id = ${id} AND k.status = 'ativo' AND t.status = 'aberta' AND t.responsavel = 'cliente' GROUP BY k.cliente_id`;
+  const ultimas = await sql<{ cliente_id: string; inicio: Date }[]>`SELECT DISTINCT ON (cliente_id) cliente_id, inicio FROM eventos
+    WHERE especialista_id = ${id} AND cliente_id IS NOT NULL AND status = 'realizado' AND inicio < now() ORDER BY cliente_id, inicio DESC`;
+  return c.json({
+    eventos, carteira: k?.n ?? 0, // os próprios (ou, para a diretoria, os da pessoa escolhida): sem máscara
+    licoes: licoes.reduce((s, l) => s + l.n, 0), licoes_por_cliente: Object.fromEntries(licoes.map((l) => [l.cliente_id, l.n])),
+    ultima_por_cliente: Object.fromEntries(ultimas.map((u) => [u.cliente_id, new Date(u.inicio).toISOString()])),
+  });
+});
+
 // ── GET /api/slots?especialista=&tipo=&duracao=&de=&ate=
 slotsRoutes.get("/", async (c) => {
   const q = query(c, z.object({ especialista: z.string().uuid(), tipo, duracao: z.coerce.number().int().min(15).max(480).default(60), de: date, ate: date.optional(), ignorar: z.string().uuid().optional() }));
