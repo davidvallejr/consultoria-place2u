@@ -117,7 +117,7 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   // o cliente só entra na área dele: tudo que é do painel da equipe fica fechado
   if (v.papel === "cliente" && !/^\/api\/(cliente|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Esta área é da equipe da Place2u.");
   // o closer só gera e acompanha as próprias cobranças (link /cobrar)
-  if (v.papel === "closer" && !/^\/api\/(placepay|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Seu acesso é só ao gerador de cobranças.");
+  if (v.papel === "closer" && !/^\/api\/(placepay|auth|financas)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Seu acesso é só ao gerador de cobranças.");
   c.set("viewer", v);
   await next();
 };

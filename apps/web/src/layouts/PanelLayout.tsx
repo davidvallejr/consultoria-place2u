@@ -38,8 +38,10 @@ export default function PanelLayout() {
   if (me.isLoading) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.data.papel === "cliente") return <Navigate to="/meu" replace />;
-  if (me.data.papel === "closer") return <Navigate to="/cobrar" replace />;
-  if (me.data.papel === "prestador" && loc.pathname !== "/minhas-notas-pj") return <Navigate to="/minhas-notas-pj" replace />;
+  // closer e prestador têm área própria; "Minhas finanças" vale para todo mundo da equipe
+  const financas = loc.pathname === "/minhas-financas";
+  if (me.data.papel === "closer" && !financas) return <Navigate to="/cobrar" replace />;
+  if (me.data.papel === "prestador" && loc.pathname !== "/minhas-notas-pj" && !financas) return <Navigate to="/minhas-notas-pj" replace />;
   const grupos = gruposDo(me.data);
   const aqui = ondeEstou(loc.pathname);
   const grupoAtivo = aqui?.grupo.id ?? (loc.pathname.startsWith("/copiloto") ? "agenda" : undefined);

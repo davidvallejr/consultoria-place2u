@@ -75,7 +75,7 @@ const ROTAS: [RegExp, Area][] = [
 ];
 export const PERFIS_NOVOS: Perfil[] = ["financeiro", "administrativo", "prestador"];
 /** o prestador avulso só usa a própria área de notas */
-const SO_PRESTADOR = /^\/api\/(minha-pj|auth|me|ver-como)(\/|$)/;
+const SO_PRESTADOR = /^\/api\/(minha-pj|auth|me|ver-como|financas)(\/|$)/;
 
 export function bloqueio(perfil: string, caminho: string, metodo: string): string | null {
   if (!PERFIS_NOVOS.includes(perfil as Perfil)) return null;

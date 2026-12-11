@@ -52,6 +52,10 @@ const schema = z.object({
   PLATAFORMA_DOMINIO: z.string().optional().or(z.literal("")),
   /** segredo do webhook da VallePay (HMAC-SHA256 do corpo, cabeçalho X-Litoral-Signature) */
   VALLEPAY_WEBHOOK_SECRET: z.string().optional().or(z.literal("")),
+  /** Minhas finanças: o Financeiro (stack "financeiro") na rede do docker, ex.: http://financeiro-app:3200. Vazio = desligado. */
+  FINANCEIRO_URL: z.string().url().optional().or(z.literal("")),
+  /** segredo compartilhado com o Financeiro (SSO_PLACE_PRIME_SEGREDO lá), mínimo 32 caracteres */
+  FINANCEIRO_SSO_SEGREDO: z.string().optional().or(z.literal("")),
   RAD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")), // plano aprovado → RAD (Health Score)
 });
 

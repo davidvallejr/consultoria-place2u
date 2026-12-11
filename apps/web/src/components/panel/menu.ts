@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks } from "lucide-react";
+import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks } from "lucide-react";
 import { plataforma as P, permissoes as PM } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
@@ -81,6 +81,7 @@ export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configuraçõ
 
 /** Menu da conta → o que é da própria pessoa (não é tela do time). */
 export const CONTA: Grupo = { id: "conta", label: "Minha conta", icon: UserRound, abas: [
+  { to: "/minhas-financas", label: "Minhas finanças", icon: PiggyBank, ve: (me) => me.papel !== "cliente" && (!me.modulos || me.modulos.includes("*")), busca: "financeiro pessoal cnpj mei contas a pagar receber extrato gastos orçamento dinheiro privado" },
   { to: "/minhas-notas-pj", label: "Minhas notas PJ", icon: Receipt, ve: (me) => !!me.pj?.prestador && !me.pj?.gerir, busca: "nota fiscal nfs-e xml enviar nota pix portal prestador" },
 ] };
 

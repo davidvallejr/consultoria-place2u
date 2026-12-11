@@ -63,6 +63,7 @@ import { ligarSinalizacao, salasAtivas } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
 import { presencaPublicRoutes, presencaRoutes } from "./modules/presenca.routes.ts";
 import { avisosInternosRoutes } from "./modules/avisos-internos.routes.ts";
+import { financasRoutes, proxyFinanceiro } from "./modules/financas.routes.ts";
 
 export const app = new Hono();
 
@@ -76,6 +77,9 @@ app.use("*", async (c, next) => {
     return c.json({ error: "A assinatura desta consultoria está pendente. Regularize para voltar a usar.", code: "assinatura_pendente" }, 402);
   return comTenant(t, () => next());
 });
+// Minhas finanças: o site do Financeiro em /financas (proxy; ele manda os próprios cabeçalhos de segurança e compressão)
+app.all("/financas", proxyFinanceiro);
+app.all("/financas/*", proxyFinanceiro);
 app.use("*", secureHeaders({ crossOriginResourcePolicy: "same-site", contentSecurityPolicy: undefined }));
 app.use("*", compress());
 if (!isProd) app.use("/api/*", logger());
@@ -153,6 +157,7 @@ panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobra
 panel.route("/prestadores-pj", prestadoresPjRoutes); // Prestadores PJ: cadastro, sugestão de nota, NFS-e (XML ou gateway), aprovação e pagamento
 panel.route("/permissoes", permissoesRoutes); // Configurações › Permissões: usuários por perfil e logins que faltam
 panel.route("/ver-como", verComoRoutes); // diretoria vendo o painel como outra pessoa (só leitura)
+panel.route("/financas", financasRoutes); // Minhas finanças: entrar no Financeiro (pessoal + CNPJ, privado)
 panel.route("/minha-pj", minhaPjRoutes); // a área do próprio prestador logado (mesmo portal do link)
 panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 

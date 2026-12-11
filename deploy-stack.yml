@@ -24,6 +24,9 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       RAD_WEBHOOK_URL: ${RAD_WEBHOOK_URL}
+      # Minhas finanças: Financeiro na rede nginx-proxy-manager_default + segredo compartilhado (SSO_PLACE_PRIME_SEGREDO na stack financeiro)
+      FINANCEIRO_URL: ${FINANCEIRO_URL:-http://financeiro-app:3200}
+      FINANCEIRO_SSO_SEGREDO: ${FINANCEIRO_SSO_SEGREDO:-}
     volumes:
       - consultoria-data:/app/data
     ports:
