@@ -34,6 +34,7 @@ export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Walle
   { to: "/financeiro/receber", label: "Contas a receber", icon: TrendingUp, ve: fin, modulo: FIN, dica: "O que entra e quem está devendo", busca: "receber receita cliente inadimplência" },
   { to: "/financeiro/extrato", label: "Movimentações", icon: Repeat, ve: fin, modulo: FIN, dica: "Extrato importado e conciliação", busca: "extrato ofx conciliação movimentações banco" },
   { to: "/financeiro/relatorios", label: "Resultados", icon: Gauge, ve: fin, modulo: FIN, dica: "DRE, categorias, lucro e fluxo de caixa", busca: "dre resultado lucro fluxo de caixa relatório categoria" },
+  { to: "/financeiro/clt-pj", label: "CLT × PJ", icon: Gauge, ve: fin, modulo: FIN, dica: "Quanto o PJ precisa faturar para valer a pena", busca: "clt pj comparar salário 13º férias fgts pró-labore fator r" },
   { to: "/financeiro/imoveis", label: "Meus imóveis", icon: Home, ve: fin, modulo: "financas_imoveis", dica: "Resultado por imóvel, financiamento, rentabilidade", busca: "imóvel aluguel iptu condomínio financiamento rentabilidade" },
   { to: "/financeiro/impostos", label: "Fiscal e tributos", icon: ClipboardCheck, ve: fin, modulo: "financas_tributos", dica: "Vencimentos, carnê-leão e provisões", busca: "imposto tributo das iptu carnê-leão darf irpf vencimento" },
   { to: "/financeiro/nota-fiscal", label: "Notas fiscais", icon: FileText, ve: fin, modulo: "financas_nfse", dica: "Emitir NFS-e pelo seu CNPJ", busca: "nota fiscal nfs-e emitir" },
