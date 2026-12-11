@@ -49,6 +49,7 @@ export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Walle
   { secao: "Patrimônio e fiscal", to: "/financeiro/documentos", label: "Documentos", icon: Briefcase, ve: fin, modulo: "financas_documentos", dica: "Guias, comprovantes, escrituras", busca: "documento comprovante guia escritura contador" },
   // Ajustes
   { secao: "Ajustes", to: "/financeiro/bancos", label: "Contas e cartões", icon: Store, ve: fin, modulo: FIN, dica: "Bancos, cartões e saldos", busca: "banco conta cartão saldo" },
+  { secao: "Ajustes", to: "/financeiro/whatsapp", label: "WhatsApp de contas", icon: MessageCircle, ve: fin, modulo: FIN, dica: "Mande boleto, comprovante ou \"paguei X\" num grupo e vira lançamento", busca: "whatsapp grupo contas boleto comprovante lançamento automático" },
   { secao: "Ajustes", to: "/financeiro/cadastros", label: "Configurações", icon: Settings2, ve: fin, modulo: FIN, dica: "CPF e CNPJ, categorias e centros", busca: "categorias centros de custo cnpj cpf cadastro" },
   { secao: "Ajustes", to: "/minhas-financas", label: "Login e senha", icon: PiggyBank, ve: fin, modulo: FIN, dica: "Entrar direto em /financas e no celular", busca: "senha login acesso finanças" },
 ] };

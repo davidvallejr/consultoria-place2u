@@ -186,6 +186,46 @@ export async function lerBoletoImagemInterno(c: Context) {
     beneficiario: typeof o.beneficiario === "string" ? o.beneficiario.slice(0, 120) : null,
   });
 }
+/**
+ * Financeiro → aqui: uma mensagem do grupo de contas no WhatsApp da pessoa (texto, foto ou texto do PDF) → um lançamento.
+ * A IA barata escolhe o espaço e a categoria SÓ entre as opções enviadas; o Financeiro confere tudo antes de lançar.
+ */
+export async function lerLancamentoInterno(c: Context) {
+  if (!segredoOk(c)) return c.json({ error: "Não autorizado." }, 401);
+  const op = z.object({ id: z.string().uuid(), nome: z.string().max(120) });
+  const b = await body(c, z.object({
+    texto: z.string().max(6000).default(""), imagem: z.string().max(4_000_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
+    hoje: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    espacos: z.array(op.extend({ tipo: z.string().max(20), categorias: z.array(op.extend({ tipo: z.string().max(20) })).max(300) })).min(1).max(20),
+  }));
+  const { chaveOpenAI, gastoIAHoje, somarGasto } = await import("./ao-vivo.service.ts");
+  const chave = await chaveOpenAI();
+  if (!chave) return c.json({ error: "Falta a chave da OpenAI em Integrações." }, 503);
+  const g = await gastoIAHoje();
+  if (g.usd >= g.teto) return c.json({ error: "Limite diário de IA atingido; tente amanhã ou lance à mão." }, 429);
+  const opcoes = b.espacos.map((e) => `ESPAÇO ${e.id} = "${e.nome}" (${e.tipo})\n` + e.categorias.map((k) => `  categoria ${k.id} = ${k.nome} [${k.tipo}]`).join("\n")).join("\n");
+  const sistema = `Você lança contas no sistema financeiro de uma pessoa a partir de mensagens que ELA manda num grupo de WhatsApp só de contas (boletos, comprovantes, compras, notas, "paguei X"). Hoje é ${b.hoje}.
+Regras: valores em centavos inteiros; nunca invente valor — se não houver valor legível, valor_centavos=null. "paguei", comprovante, recibo, Pix feito, compra no cartão/débito = pago:true (data = data do pagamento). Boleto/fatura/conta a vencer = pago:false com vencimento. Dinheiro que ENTROU (recebi, venda, pix recebido) = tipo "receber".
+Espaço: use o que a mensagem disser (nome da empresa, "pessoal", "casa") ou o CNPJ/nome do pagador no documento; se não der para saber, espaco_id=null. Categoria: escolha a mais adequada SÓ entre as do espaço escolhido e do tipo certo (despesa para pagar, receita para receber); se nenhuma servir, null.
+Se a mensagem não for um lançamento (conversa, pergunta, "ok"), acao="ignorar".
+Linha digitável: se aparecer o código do boleto (47/48 dígitos), transcreva só os dígitos; senão null.
+Devolva SOMENTE JSON: {"acao":"lancar"|"ignorar","tipo":"pagar"|"receber","pago":bool,"valor_centavos":int|null,"data":"AAAA-MM-DD"|null,"vencimento":"AAAA-MM-DD"|null,"descricao":"curta, ex.: Conta de luz Enel","fornecedor":"quem recebe/paga"|null,"espaco_id":"uuid"|null,"categoria_id":"uuid"|null,"linha":"digitos"|null,"motivo":"1 frase se ignorar ou se faltou algo"}
+OPÇÕES:
+${opcoes}`;
+  const conteudo: any[] = [{ type: "text", text: b.texto ? `Mensagem: ${b.texto}` : "Sem texto; veja a imagem." }];
+  if (b.imagem) conteudo.push({ type: "image_url", image_url: { url: b.imagem, detail: "high" } });
+  const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
+    method: "POST", headers: { authorization: `Bearer ${chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(70_000),
+    body: JSON.stringify({ model: env.OPENAI_MODEL, reasoning_effort: "low", max_completion_tokens: 2500, response_format: { type: "json_object" }, messages: [{ role: "system", content: sistema }, { role: "user", content: conteudo }] }),
+  }).catch(() => null);
+  if (!r?.ok) return c.json({ error: "A leitura falhou. Tente de novo." }, 502);
+  const j = await r.json() as any;
+  const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);
+  await somarGasto(((Number(u.prompt_tokens ?? 0) - cache) * env.OPENAI_PRECO_ENTRADA + cache * env.OPENAI_PRECO_CACHE + Number(u.completion_tokens ?? 0) * env.OPENAI_PRECO_SAIDA) / 1e6);
+  let o: any = {};
+  try { o = JSON.parse(String(j.choices?.[0]?.message?.content ?? "").match(/\{[\s\S]*\}/)?.[0] ?? "{}"); } catch { o = {}; }
+  return c.json(o);
+}
 export async function conferirSenhaInterno(c: Context) {
   const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
   const enviado = c.req.header("x-sso-segredo") ?? "";

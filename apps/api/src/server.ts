@@ -63,7 +63,7 @@ import { ligarSinalizacao, salasAtivas } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
 import { presencaPublicRoutes, presencaRoutes } from "./modules/presenca.routes.ts";
 import { avisosInternosRoutes } from "./modules/avisos-internos.routes.ts";
-import { financasRoutes, proxyFinanceiro, conferirSenhaInterno, focusInterno, recebiveisInterno, lerBoletoImagemInterno } from "./modules/financas.routes.ts";
+import { financasRoutes, proxyFinanceiro, conferirSenhaInterno, focusInterno, recebiveisInterno, lerBoletoImagemInterno, lerLancamentoInterno } from "./modules/financas.routes.ts";
 import { rateLimit } from "./lib/ratelimit.ts";
 
 export const app = new Hono();
@@ -166,6 +166,7 @@ app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, ca
 app.route("/api/auth", authRoutes);
 app.post("/api/financas-interno/recebiveis", rateLimit("fin-recebiveis", 300, 10 * 60_000), recebiveisInterno); // Financeiro → aqui: o que a empresa deve ao prestador
 app.post("/api/financas-interno/ler-boleto-imagem", rateLimit("fin-boleto-img", 60, 10 * 60_000), lerBoletoImagemInterno); // Financeiro → aqui: foto do boleto (IA barata)
+app.post("/api/financas-interno/ler-lancamento", rateLimit("fin-lancamento", 200, 10 * 60_000), lerLancamentoInterno); // Financeiro → aqui: mensagem do grupo de contas (IA barata)
 app.post("/api/financas-interno/focus", rateLimit("fin-focus", 120, 10 * 60_000), focusInterno); // Financeiro → aqui: token da Focus NFe (Integrações)
 app.post("/api/financas-interno/conferir-senha", rateLimit("fin-conferir-senha", 60, 10 * 60_000), conferirSenhaInterno); // Financeiro → aqui: "mesma senha"
 app.route("/api/public", presencaPublicRoutes); // ping de presença das abas abertas
