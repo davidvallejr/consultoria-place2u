@@ -3,7 +3,9 @@
  * Contas pessoais + as do próprio CNPJ, privadas: a Place2u não vê. Abre em /financas (mesmo endereço do sistema),
  * com a entrada automática pelo login daqui.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { AcessoFinancas } from "@/components/AcessoFinancas";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Building2, Lock, Wallet, LineChart, Landmark } from "lucide-react";
@@ -22,6 +24,12 @@ export default function MinhasFinancasPage() {
       if (r.conta_existente) setJaTem(r.login ?? "/financas/login");
     },
   });
+  // vindo do botão "Entrar com minha conta Place Prime" da tela de login das finanças: abre direto
+  const [params] = useSearchParams();
+  const auto = useRef(false);
+  useEffect(() => {
+    if (params.get("abrir") === "1" && st.data?.ligado && st.data.pode && !auto.current) { auto.current = true; entrar.mutate(); }
+  }, [params, st.data, entrar]);
   const areaPropria = me.data?.papel === "closer" ? "/cobrar" : me.data?.papel === "prestador" ? "/minhas-notas-pj" : null;
 
   return (
@@ -66,6 +74,7 @@ export default function MinhasFinancasPage() {
               </div>
             )}
           </Card>
+          {st.data?.ligado && st.data.pode && !jaTem && <Card className="p-4"><AcessoFinancas /></Card>}
           <p className="text-xs text-ink-muted">Lá dentro: o seletor no topo troca entre Pessoal e o seu CNPJ. Para cadastrar o CNPJ, abra o seletor e clique em "Cadastrar meu CNPJ".</p>
         </>
       )}

@@ -39,7 +39,7 @@ export default function PanelLayout() {
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.data.papel === "cliente") return <Navigate to="/meu" replace />;
   // closer e prestador têm área própria; "Minhas finanças" vale para todo mundo da equipe
-  const financas = loc.pathname === "/minhas-financas";
+  const financas = loc.pathname === "/minhas-financas" || loc.pathname === "/financeiro" || loc.pathname.startsWith("/financeiro/");
   if (me.data.papel === "closer" && !financas) return <Navigate to="/cobrar" replace />;
   if (me.data.papel === "prestador" && loc.pathname !== "/minhas-notas-pj" && !financas) return <Navigate to="/minhas-notas-pj" replace />;
   const grupos = gruposDo(me.data);

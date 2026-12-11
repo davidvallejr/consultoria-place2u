@@ -8,47 +8,116 @@
  *   uso único para quem está logado; o navegador abre /financas/api/v1/sso/entrar?c=… e já cai no financeiro dele.
  * - Privacidade: o espaço pessoal e o do CNPJ são só da pessoa. A Place2u (nem a diretoria) não vê pelo sistema.
  *   "Ver como" (diretoria olhando o painel de outra pessoa) NUNCA abre as finanças dela.
- * - Só na Place2u (as consultorias white label não usam o Financeiro da casa) e nunca para login de cliente.
+ * - Vendido à parte: a Place2u tem tudo; numa consultoria white label só abre se o plano libera "financas", e os extras
+ *   (imóveis, impostos, documentos, patrimônio, nota fiscal) vão no SSO conforme o plano. Nunca para login de cliente.
  */
 import http from "node:http";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { env } from "../env.ts";
-import { ehCasa } from "../db.ts";
+import { plataforma as P } from "@place2u/domain";
+import { ehCasa, tenantAtual } from "../db.ts";
 import { AppError } from "../lib/http.ts";
-import { clientIp } from "../lib/auth.ts";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { clientIp, checkPassword } from "../lib/auth.ts";
+import { body } from "../lib/http.ts";
+import { sql } from "../db.ts";
 
 export const financasLigado = () => !!env.FINANCEIRO_URL && (env.FINANCEIRO_SSO_SEGREDO ?? "").length >= 32;
+
+/** a consultoria comprou Minhas finanças? (a Place2u tem tudo) */
+const liberado = () => P.temModulo(tenantAtual().modulos, "financas");
 
 export const financasRoutes = new Hono();
 
 financasRoutes.get("/status", (c) => {
   const v = c.get("viewer");
-  return c.json({ ligado: financasLigado() && ehCasa(), pode: v.papel !== "cliente" && !v.verComo });
+  return c.json({ ligado: financasLigado() && liberado(), pode: v.papel !== "cliente" && !v.verComo, modulos: P.modulosFinanceiro(tenantAtual().modulos) });
 });
 
-financasRoutes.post("/entrar", async (c) => {
-  const v = c.get("viewer");
-  if (!ehCasa()) throw new AppError(404, "Minhas finanças não está disponível nesta consultoria.");
-  if (v.papel === "cliente") throw new AppError(403, "Minhas finanças é para a equipe.");
-  if (v.verComo) throw new AppError(403, "As finanças são pessoais: não abrem no modo \"ver como\".");
+/** id da pessoa no Financeiro: na Place2u o próprio id; nas consultorias, com o slug na frente */
+const idFin = (userId: string) => (ehCasa() ? userId : `${tenantAtual().slug}:${userId}`);
+/** chamada servidor → servidor ao Financeiro (segredo compartilhado) */
+async function financeiro(caminho: string, corpo: unknown): Promise<{ status: number; j: Record<string, any> | null }> {
   if (!financasLigado()) throw new AppError(503, "Minhas finanças ainda não foi ligado no servidor.");
-  let r: Response;
   try {
-    r = await fetch(new URL("/api/v1/sso/place-prime/emitir", env.FINANCEIRO_URL), {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-sso-segredo": env.FINANCEIRO_SSO_SEGREDO! },
-      body: JSON.stringify({ id: v.userId, nome: v.nome, email: v.email, papel: v.papel }),
-      signal: AbortSignal.timeout(10_000),
-    });
+    const r = await fetch(new URL(caminho, env.FINANCEIRO_URL), { method: "POST", headers: { "content-type": "application/json", "x-sso-segredo": env.FINANCEIRO_SSO_SEGREDO! }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(10_000) });
+    return { status: r.status, j: (await r.json().catch(() => null)) as Record<string, any> | null };
   } catch {
     throw new AppError(503, "O Financeiro não respondeu. Tente de novo em instantes.");
   }
-  const j = (await r.json().catch(() => null)) as { entrar?: string; codigo?: string; error?: string } | null;
+}
+function podeAbrir(v: { papel: string; verComo?: unknown }) {
+  if (!liberado()) throw new AppError(403, "Minhas finanças não faz parte do plano desta consultoria.", "modulo_bloqueado");
+  if (v.papel === "cliente") throw new AppError(403, "Minhas finanças é para a equipe.");
+  if (v.verComo) throw new AppError(403, "As finanças são pessoais: não abrem no modo \"ver como\".");
+}
+/** cria (1ª vez) ou atualiza a conta no Financeiro e devolve o código de entrada */
+const emitir = (v: { userId: string; nome: string; email: string; papel: string }) =>
+  financeiro("/api/v1/sso/place-prime/emitir", { id: idFin(v.userId), nome: v.nome, email: v.email, papel: v.papel, modulos: P.modulosFinanceiro(tenantAtual().modulos) });
+
+financasRoutes.post("/entrar", async (c) => {
+  const v = c.get("viewer");
+  podeAbrir(v);
+  const r = await emitir(v);
   if (r.status === 409) return c.json({ conta_existente: true, login: "/financas/login" });
-  if (!r.ok || !j?.entrar) throw new AppError(503, j?.error ?? "O Financeiro não liberou a entrada agora.");
-  return c.json({ url: j.entrar });
+  if (r.status >= 300 || !r.j?.entrar) throw new AppError(503, r.j?.error ?? "O Financeiro não liberou a entrada agora.");
+  return c.json({ url: r.j.entrar });
 });
+
+/**
+ * Acesso direto (tela de login /financas/login, celular): a pessoa escolhe aqui no painel
+ *  - "mesma": entra lá com o e-mail e a senha daqui (o Financeiro confere aqui a cada login)
+ *  - "propria": uma senha só das finanças
+ *  - "nenhum": só pelo botão Minhas finanças
+ */
+financasRoutes.get("/acesso", async (c) => {
+  const v = c.get("viewer");
+  podeAbrir(v);
+  const r = await financeiro("/api/v1/sso/place-prime/acesso", { id: idFin(v.userId), modo: "consultar" });
+  const [u] = await sql<{ tem: boolean }[]>`SELECT senha_hash IS NOT NULL AS tem FROM usuarios WHERE id = ${v.userId}`;
+  return c.json({ modo: r.j?.modo ?? "sem_conta", email: r.j?.email ?? v.email, tem_senha_aqui: !!u?.tem, mesma_disponivel: ehCasa() });
+});
+financasRoutes.post("/acesso", async (c) => {
+  const v = c.get("viewer");
+  podeAbrir(v);
+  const b = await body(c, z.object({ modo: z.enum(["mesma", "propria", "nenhum"]), senha: z.string().max(200).nullish() }));
+  if (b.modo === "mesma") {
+    if (!ehCasa()) throw new AppError(400, "Nesta consultoria, crie uma senha só para as finanças.");
+    const [u] = await sql<{ tem: boolean }[]>`SELECT senha_hash IS NOT NULL AS tem FROM usuarios WHERE id = ${v.userId}`;
+    if (!u?.tem) throw new AppError(400, "Você entra aqui sem senha (Google ou código). Crie uma senha em Trocar senha, ou uma senha só para as finanças.");
+  }
+  let r = await financeiro("/api/v1/sso/place-prime/acesso", { id: idFin(v.userId), modo: b.modo, senha: b.senha ?? null });
+  if (r.j?.modo === "sem_conta") {
+    // nunca abriu as finanças: cria a conta agora e aplica a escolha
+    const e = await emitir(v);
+    if (e.status === 409) throw new AppError(409, "Já existe um login do Financeiro com o seu e-mail. Entre por /financas/login com a senha de lá.");
+    if (e.status >= 300) throw new AppError(503, e.j?.error ?? "O Financeiro não respondeu.");
+    r = await financeiro("/api/v1/sso/place-prime/acesso", { id: idFin(v.userId), modo: b.modo, senha: b.senha ?? null });
+  }
+  if (r.status >= 300) throw new AppError(r.status === 400 ? 400 : 503, r.j?.error ?? "Não foi possível salvar o acesso.");
+  return c.json({ modo: r.j?.modo, email: r.j?.email });
+});
+
+/**
+ * Servidor → servidor: o Financeiro pergunta se a senha confere ("mesma senha do Place Prime").
+ * Fora do login do painel; protegido pelo segredo e pelo mesmo bloqueio de tentativas erradas do login daqui.
+ */
+export async function conferirSenhaInterno(c: Context) {
+  const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
+  const enviado = c.req.header("x-sso-segredo") ?? "";
+  const h = (x: string) => createHash("sha256").update(x).digest();
+  if (seg.length < 32 || !ehCasa() || !timingSafeEqual(h(enviado), h(seg))) return c.json({ error: "Não autorizado." }, 401);
+  const b = await body(c, z.object({ id: z.string().uuid(), senha: z.string().min(1).max(200) }));
+  const [u] = await sql<{ id: string; senha_hash: string | null; ativo: boolean; papel: string; bloqueado_ate: Date | null }[]>`SELECT id, senha_hash, ativo, papel, bloqueado_ate FROM usuarios WHERE id = ${b.id}`;
+  if (!u || !u.ativo || u.papel === "cliente") return c.json({ ok: false });
+  if (u.bloqueado_ate && u.bloqueado_ate > new Date()) return c.json({ ok: false, error: "bloqueado" }, 429);
+  const ok = await checkPassword(b.senha, u.senha_hash);
+  if (!ok) await sql`UPDATE usuarios SET tentativas_erradas = tentativas_erradas + 1, bloqueado_ate = CASE WHEN tentativas_erradas + 1 >= 8 THEN now() + interval '15 minutes' ELSE bloqueado_ate END WHERE id = ${u.id}`;
+  else await sql`UPDATE usuarios SET tentativas_erradas = 0, bloqueado_ate = NULL WHERE id = ${u.id}`;
+  return c.json({ ok });
+}
 
 /** cabeçalhos que não atravessam o proxy */
 const SALTO = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer", "host", "x-forwarded-host", "x-forwarded-for", "x-forwarded-proto", "x-real-ip", "x-sso-segredo"]);
@@ -56,7 +125,7 @@ const MAX_CORPO = 12 * 1024 * 1024; // NF em PDF/XML até 5 MB + folga
 
 /** /financas/* → Financeiro (mesmo caminho; ele tira o prefixo). Passa o corpo e a resposta como vieram (gzip incluso). */
 export async function proxyFinanceiro(c: Context): Promise<Response> {
-  if (!ehCasa() || !env.FINANCEIRO_URL) return c.text("Não encontrado.", 404);
+  if (!liberado() || !env.FINANCEIRO_URL) return c.text("Não encontrado.", 404);
   const alvo = new URL(env.FINANCEIRO_URL);
   const req = c.req.raw;
   const headers: Record<string, string> = {};

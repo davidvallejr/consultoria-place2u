@@ -28,9 +28,22 @@ export const MODULOS = {
   integracoes: "Integrações (CRM, webhooks)",
   trilhas: "Trilhas de integração da equipe e certificado por curso",
   dominio: "Domínio próprio (ex.: treinamentos.suaempresa.com.br)",
+  // Minhas finanças (Financeiro): a base e cada extra são vendidos à parte
+  financas: "Minhas finanças da equipe: contas pessoais e do CNPJ, a pagar/receber, extrato e resultado",
+  financas_imoveis: "Minhas finanças › Imóveis: portfólio, resultado por imóvel e financiamentos",
+  financas_tributos: "Minhas finanças › Impostos e obrigações: IPTU, DAS, carnê-leão e agenda fiscal",
+  financas_documentos: "Minhas finanças › Documentos: guias, comprovantes, escrituras e notas",
+  financas_patrimonio: "Minhas finanças › Patrimônio: bens, dívidas e patrimônio líquido",
+  financas_nfse: "Minhas finanças › Nota fiscal de serviço (NFS-e) emitida pelo sistema",
 } as const;
 export type Modulo = keyof typeof MODULOS;
 export const temModulo = (liberados: readonly string[], m: Modulo) => liberados.includes("*") || liberados.includes(m);
+/** extras do Financeiro que o plano liberou → lista que vai no SSO (null = tudo, como na Place2u) */
+export const EXTRAS_FINANCAS = ["imoveis", "tributos", "documentos", "patrimonio", "nfse"] as const;
+export function modulosFinanceiro(liberados: readonly string[]): string[] | null {
+  if (liberados.includes("*")) return null;
+  return EXTRAS_FINANCAS.filter((m) => liberados.includes(`financas_${m}`));
+}
 /** primeiro plano (pela ordem) que libera o módulo — para o cartão "disponível no plano X" */
 export const planoQueLibera = (planos: { id: string; nome: string; modulos: string[]; ordem: number }[], m: Modulo) =>
   [...planos].sort((a, b) => a.ordem - b.ordem).find((p) => temModulo(p.modulos, m)) ?? null;

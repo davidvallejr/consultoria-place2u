@@ -63,7 +63,8 @@ import { ligarSinalizacao, salasAtivas } from "./modules/sala-sinal.ts";
 import type { Server as HttpServer } from "node:http";
 import { presencaPublicRoutes, presencaRoutes } from "./modules/presenca.routes.ts";
 import { avisosInternosRoutes } from "./modules/avisos-internos.routes.ts";
-import { financasRoutes, proxyFinanceiro } from "./modules/financas.routes.ts";
+import { financasRoutes, proxyFinanceiro, conferirSenhaInterno } from "./modules/financas.routes.ts";
+import { rateLimit } from "./lib/ratelimit.ts";
 
 export const app = new Hono();
 
@@ -163,6 +164,7 @@ panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google 
 
 app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay
 app.route("/api/auth", authRoutes);
+app.post("/api/financas-interno/conferir-senha", rateLimit("fin-conferir-senha", 60, 10 * 60_000), conferirSenhaInterno); // Financeiro → aqui: "mesma senha"
 app.route("/api/public", presencaPublicRoutes); // ping de presença das abas abertas
 app.route("/api/public", errosFrontRoutes); // o navegador avisa quando uma tela quebra
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)

@@ -25,6 +25,25 @@ const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "head" || me.papel ===
 /** diretor e head: gestão da operação */
 const gestao = (me: Me) => me.isAdmin || me.papel === "head";
 
+/** Finanças (Financeiro dentro do painel): o dia a dia, os resultados e os módulos que o plano liberar */
+const fin = (me: Me) => me.papel !== "cliente";
+const FIN = "financas";
+export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Wallet, soDesktop: true, abas: [
+  { to: "/financeiro", label: "Visão geral", icon: LayoutGrid, ve: fin, modulo: FIN, end: true, dica: "Resultado do mês, saldo, vencimentos e destinação", busca: "dashboard financeiro saldo resultado destinação reserva" },
+  { to: "/financeiro/pagar", label: "Contas a pagar", icon: Receipt, ve: fin, modulo: FIN, dica: "Boletos, parcelas e cartões", busca: "pagar boleto despesa vencimento" },
+  { to: "/financeiro/receber", label: "Contas a receber", icon: TrendingUp, ve: fin, modulo: FIN, dica: "O que entra e quem está devendo", busca: "receber receita cliente inadimplência" },
+  { to: "/financeiro/extrato", label: "Movimentações", icon: Repeat, ve: fin, modulo: FIN, dica: "Extrato importado e conciliação", busca: "extrato ofx conciliação movimentações banco" },
+  { to: "/financeiro/relatorios", label: "Resultados", icon: Gauge, ve: fin, modulo: FIN, dica: "DRE, categorias, lucro e fluxo de caixa", busca: "dre resultado lucro fluxo de caixa relatório categoria" },
+  { to: "/financeiro/imoveis", label: "Meus imóveis", icon: Home, ve: fin, modulo: "financas_imoveis", dica: "Resultado por imóvel, financiamento, rentabilidade", busca: "imóvel aluguel iptu condomínio financiamento rentabilidade" },
+  { to: "/financeiro/impostos", label: "Fiscal e tributos", icon: ClipboardCheck, ve: fin, modulo: "financas_tributos", dica: "Vencimentos, carnê-leão e provisões", busca: "imposto tributo das iptu carnê-leão darf irpf vencimento" },
+  { to: "/financeiro/nota-fiscal", label: "Notas fiscais", icon: FileText, ve: fin, modulo: "financas_nfse", dica: "Emitir NFS-e pelo seu CNPJ", busca: "nota fiscal nfs-e emitir" },
+  { to: "/financeiro/documentos", label: "Documentos", icon: Briefcase, ve: fin, modulo: "financas_documentos", dica: "Guias, comprovantes, escrituras", busca: "documento comprovante guia escritura contador" },
+  { to: "/financeiro/patrimonio", label: "Patrimônio", icon: ShieldCheck, ve: fin, modulo: "financas_patrimonio", dica: "Bens, dívidas, reservas e investimentos", busca: "patrimônio investimentos reserva dívida ativos passivos" },
+  { to: "/financeiro/bancos", label: "Contas e cartões", icon: Store, ve: fin, modulo: FIN, dica: "Bancos, cartões e saldos", busca: "banco conta cartão saldo" },
+  { to: "/financeiro/cadastros", label: "Configurações", icon: Settings2, ve: fin, modulo: FIN, dica: "CPF e CNPJ, categorias e centros", busca: "categorias centros de custo cnpj cpf cadastro" },
+  { to: "/minhas-financas", label: "Login e senha", icon: PiggyBank, ve: fin, modulo: FIN, dica: "Entrar direto em /financas e no celular", busca: "senha login acesso finanças" },
+] };
+
 export const GRUPOS: Grupo[] = [
   { id: "hoje", label: "Início", icon: Home, abas: [
     { to: "/hoje", label: "Início", icon: Home, ve: todos, end: true, busca: "início resumo do dia reuniões de hoje" },
@@ -65,6 +84,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novos parceiros integração capacitação treinamento assistir aula onboarding aprender trilhas" },
     { to: "/duvidas", label: "Dúvidas dos clientes", icon: MessageCircleQuestion, ve: naoMkt, dica: "O que mais perguntam nos grupos", busca: "grupos whatsapp atendimento perguntas frequentes ranking o que criar de aula", modulo: "duvidas" },
   ] },
+  FINANCAS,
 ];
 
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
@@ -81,7 +101,6 @@ export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configuraçõ
 
 /** Menu da conta → o que é da própria pessoa (não é tela do time). */
 export const CONTA: Grupo = { id: "conta", label: "Minha conta", icon: UserRound, abas: [
-  { to: "/minhas-financas", label: "Minhas finanças", icon: PiggyBank, ve: (me) => me.papel !== "cliente" && (!me.modulos || me.modulos.includes("*")), busca: "financeiro pessoal cnpj mei contas a pagar receber extrato gastos orçamento dinheiro privado" },
   { to: "/minhas-notas-pj", label: "Minhas notas PJ", icon: Receipt, ve: (me) => !!me.pj?.prestador && !me.pj?.gerir, busca: "nota fiscal nfs-e xml enviar nota pix portal prestador" },
 ] };
 
