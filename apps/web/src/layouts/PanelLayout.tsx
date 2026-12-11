@@ -4,7 +4,7 @@
  * Sem segunda linha de abas. No celular: botão Menu (lateral com busca) e barra inferior com até 5 entradas.
  * A estrutura vem de `components/panel/menu.ts`.
  */
-import { Suspense, useState } from "react";
+import { Fragment, Suspense, useState } from "react";
 import { NavLink, Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CalendarDays, ChevronDown, KeyRound, LogOut } from "lucide-react";
@@ -29,6 +29,11 @@ import { Merovingio } from "@/components/Merovingio";
 export default function PanelLayout() {
   const [trocarSenha, setTrocarSenha] = useState(false);
   const me = useMe();
+  // Finanças progressivo: a jornada da pessoa no Financeiro diz quais telas já aparecem (sem sessão lá → mostra tudo)
+  const jornadaFin = useQuery({
+    queryKey: ["financas", "jornada"], staleTime: 60_000, retry: false, enabled: !!me.data && me.data.papel !== "cliente",
+    queryFn: async () => { const r = await fetch("/financas/api/v1/eu/jornada", { credentials: "same-origin" }); return r.ok ? ((await r.json()) as { libera: Record<string, boolean> }).libera : null; },
+  });
   const loc = useLocation();
   const naoLidas = useQuery({
     // sino = fila de atendimento: meus atrasados + o que subiu para o meu nível (head, diretoria)
@@ -42,7 +47,7 @@ export default function PanelLayout() {
   const financas = loc.pathname === "/minhas-financas" || loc.pathname === "/financeiro" || loc.pathname.startsWith("/financeiro/");
   if (me.data.papel === "closer" && !financas) return <Navigate to="/cobrar" replace />;
   if (me.data.papel === "prestador" && loc.pathname !== "/minhas-notas-pj" && !financas) return <Navigate to="/minhas-notas-pj" replace />;
-  const grupos = gruposDo(me.data);
+  const grupos = gruposDo(me.data, jornadaFin.data);
   const aqui = ondeEstou(loc.pathname);
   const grupoAtivo = aqui?.grupo.id ?? (loc.pathname.startsWith("/copiloto") ? "agenda" : undefined);
   const badge = naoLidas.data ?? 0;
@@ -128,12 +133,13 @@ function SubMenu({ g, ativo, classe }: { g: ReturnType<typeof gruposDo>[number];
     <Menu>
       <MenuTrigger className={classe} aria-current={ativo ? "page" : undefined}>{g.label}<ChevronDown className="h-3.5 w-3.5 opacity-60" /></MenuTrigger>
       <MenuContent align="start" className="w-80">
-        {g.abas.map((a) => {
+        {g.abas.map((a, i) => {
+          const titulo = a.secao && a.secao !== g.abas[i - 1]?.secao ? <MenuLabel key={`s-${a.secao}`}>{a.secao}</MenuLabel> : null;
           const aqui = a.end ? loc.pathname === a.to : loc.pathname === a.to || loc.pathname.startsWith(a.to + "/");
           return (
-            <MenuItem key={a.to} icon={a.icon} onSelect={() => nav(a.to)}>
+            <Fragment key={a.to}>{titulo}<MenuItem icon={a.icon} onSelect={() => nav(a.to)}>
               <span className="min-w-0"><span className={cn("block", aqui && "font-semibold text-brand-700")}>{a.label}</span>{a.dica && <span className="block text-xs text-ink-muted">{a.dica}</span>}</span>
-            </MenuItem>
+            </MenuItem></Fragment>
           );
         })}
       </MenuContent>

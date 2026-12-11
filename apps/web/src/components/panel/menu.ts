@@ -9,7 +9,7 @@ import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plu
 import { plataforma as P, permissoes as PM } from "@place2u/domain";
 import type { Me } from "@/lib/session";
 
-export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** uma linha: o que se resolve nesta tela (aparece no submenu) */ dica?: string; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string }
+export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** uma linha: o que se resolve nesta tela (aparece no submenu) */ dica?: string; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string; /** título da seção dentro do submenu (aparece quando muda) */ secao?: string; /** Finanças: só aparece quando a jornada da pessoa libera (ex.: "orcamento") */ trava?: string }
 export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
 
 /** o painel da equipe (o prestador avulso e o closer têm área própria) */
@@ -29,21 +29,28 @@ const gestao = (me: Me) => me.isAdmin || me.papel === "head";
 const fin = (me: Me) => me.papel !== "cliente";
 const FIN = "financas";
 export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Wallet, soDesktop: true, abas: [
-  { to: "/financeiro", label: "Visão geral", icon: LayoutGrid, ve: fin, modulo: FIN, end: true, dica: "Resultado do mês, saldo, vencimentos e destinação", busca: "dashboard financeiro saldo resultado destinação reserva" },
-  { to: "/financeiro/pagar", label: "Contas a pagar", icon: Receipt, ve: fin, modulo: FIN, dica: "Boletos, parcelas e cartões", busca: "pagar boleto despesa vencimento" },
-  { to: "/financeiro/receber", label: "Contas a receber", icon: TrendingUp, ve: fin, modulo: FIN, dica: "O que entra e quem está devendo", busca: "receber receita cliente inadimplência" },
-  { to: "/financeiro/extrato", label: "Movimentações", icon: Repeat, ve: fin, modulo: FIN, dica: "Extrato importado e conciliação", busca: "extrato ofx conciliação movimentações banco" },
-  { to: "/financeiro/relatorios", label: "Resultados", icon: Gauge, ve: fin, modulo: FIN, dica: "DRE, categorias, lucro e fluxo de caixa", busca: "dre resultado lucro fluxo de caixa relatório categoria" },
-  { to: "/financeiro/indicadores", label: "Indicadores", icon: Gauge, ve: fin, modulo: FIN, dica: "Custo de vida, reserva, margem, ponto de equilíbrio e patrimônio", busca: "indicadores custo de vida poupança reserva emergência renda passiva carga tributária ponto de equilíbrio patrimônio independência a receber repasse" },
-  { to: "/financeiro/clt-pj", label: "CLT × PJ", icon: Gauge, ve: fin, modulo: FIN, dica: "Quanto o PJ precisa faturar para valer a pena", busca: "clt pj comparar salário 13º férias fgts pró-labore fator r" },
-  { to: "/financeiro/imoveis", label: "Meus imóveis", icon: Home, ve: fin, modulo: "financas_imoveis", dica: "Resultado por imóvel, financiamento, rentabilidade", busca: "imóvel aluguel iptu condomínio financiamento rentabilidade" },
-  { to: "/financeiro/impostos", label: "Fiscal e tributos", icon: ClipboardCheck, ve: fin, modulo: "financas_tributos", dica: "Vencimentos, carnê-leão e provisões", busca: "imposto tributo das iptu carnê-leão darf irpf vencimento" },
-  { to: "/financeiro/nota-fiscal", label: "Notas fiscais", icon: FileText, ve: fin, modulo: "financas_nfse", dica: "Emitir NFS-e pelo seu CNPJ", busca: "nota fiscal nfs-e emitir" },
-  { to: "/financeiro/documentos", label: "Documentos", icon: Briefcase, ve: fin, modulo: "financas_documentos", dica: "Guias, comprovantes, escrituras", busca: "documento comprovante guia escritura contador" },
-  { to: "/financeiro/patrimonio", label: "Patrimônio", icon: ShieldCheck, ve: fin, modulo: "financas_patrimonio", dica: "Bens, dívidas, reservas e investimentos", busca: "patrimônio investimentos reserva dívida ativos passivos" },
-  { to: "/financeiro/bancos", label: "Contas e cartões", icon: Store, ve: fin, modulo: FIN, dica: "Bancos, cartões e saldos", busca: "banco conta cartão saldo" },
-  { to: "/financeiro/cadastros", label: "Configurações", icon: Settings2, ve: fin, modulo: FIN, dica: "CPF e CNPJ, categorias e centros", busca: "categorias centros de custo cnpj cpf cadastro" },
-  { to: "/minhas-financas", label: "Login e senha", icon: PiggyBank, ve: fin, modulo: FIN, dica: "Entrar direto em /financas e no celular", busca: "senha login acesso finanças" },
+  // Dia a dia
+  { secao: "Dia a dia", to: "/financeiro", label: "Painel", icon: LayoutGrid, ve: fin, modulo: FIN, end: true, dica: "O que fazer agora, saldo, vencimentos e próximos passos", busca: "painel visão geral saldo resultado destinação reserva próximos passos" },
+  { secao: "Dia a dia", to: "/financeiro/pagar", label: "Contas a pagar", icon: Receipt, ve: fin, modulo: FIN, dica: "Boletos por código, PDF ou foto", busca: "pagar boleto despesa vencimento foto pdf" },
+  { secao: "Dia a dia", to: "/financeiro/receber", label: "Contas a receber", icon: TrendingUp, ve: fin, modulo: FIN, dica: "O que entra e quem está devendo", busca: "receber receita cliente inadimplência" },
+  { secao: "Dia a dia", to: "/financeiro/contas-email", label: "Contas do e-mail", icon: Inbox, ve: fin, modulo: FIN, trava: "contas-email", dica: "Boletos do seu e-mail esperando aprovação", busca: "email e-mail caixa boleto aprovar imap" },
+  { secao: "Dia a dia", to: "/financeiro/extrato", label: "Movimentações", icon: Repeat, ve: fin, modulo: FIN, trava: "extrato", dica: "Extrato importado e conciliação", busca: "extrato ofx conciliação movimentações banco" },
+  // Analisar e planejar
+  { secao: "Analisar e planejar", to: "/financeiro/dashboard", label: "Dashboard", icon: Gauge, ve: fin, modulo: FIN, trava: "dashboard", dica: "12 meses, caixa das próximas semanas e para onde vai o dinheiro", busca: "dashboard gráfico entradas saídas fluxo de caixa projeção" },
+  { secao: "Analisar e planejar", to: "/financeiro/relatorios", label: "Resultados", icon: Gauge, ve: fin, modulo: FIN, trava: "relatorios", dica: "DRE, categorias, lucro e fluxo de caixa", busca: "dre resultado lucro fluxo de caixa relatório categoria" },
+  { secao: "Analisar e planejar", to: "/financeiro/orcamento", label: "Orçamento e metas", icon: PiggyBank, ve: fin, modulo: FIN, trava: "orcamento", dica: "Limite por categoria e quanto guardar por mês", busca: "orçamento limite meta reserva guardar" },
+  { secao: "Analisar e planejar", to: "/financeiro/indicadores", label: "Indicadores", icon: Gauge, ve: fin, modulo: FIN, trava: "indicadores", dica: "Custo de vida, reserva, margem, ponto de equilíbrio", busca: "indicadores custo de vida poupança reserva emergência renda passiva carga tributária ponto de equilíbrio patrimônio independência a receber repasse" },
+  { secao: "Analisar e planejar", to: "/financeiro/clt-pj", label: "CLT × PJ", icon: Gauge, ve: fin, modulo: FIN, dica: "Quanto o PJ precisa faturar para valer a pena", busca: "clt pj comparar salário 13º férias fgts pró-labore fator r" },
+  // Patrimônio e fiscal (módulos do plano)
+  { secao: "Patrimônio e fiscal", to: "/financeiro/patrimonio", label: "Patrimônio", icon: ShieldCheck, ve: fin, modulo: "financas_patrimonio", dica: "Bens, dívidas, reservas e investimentos", busca: "patrimônio investimentos reserva dívida ativos passivos" },
+  { secao: "Patrimônio e fiscal", to: "/financeiro/imoveis", label: "Meus imóveis", icon: Home, ve: fin, modulo: "financas_imoveis", dica: "Resultado por imóvel, financiamento", busca: "imóvel aluguel iptu condomínio financiamento rentabilidade" },
+  { secao: "Patrimônio e fiscal", to: "/financeiro/impostos", label: "Fiscal e tributos", icon: ClipboardCheck, ve: fin, modulo: "financas_tributos", dica: "Vencimentos, carnê-leão e provisões", busca: "imposto tributo das iptu carnê-leão darf irpf vencimento" },
+  { secao: "Patrimônio e fiscal", to: "/financeiro/nota-fiscal", label: "Notas fiscais", icon: FileText, ve: fin, modulo: "financas_nfse", dica: "Emitir NFS-e pelo seu CNPJ", busca: "nota fiscal nfs-e emitir" },
+  { secao: "Patrimônio e fiscal", to: "/financeiro/documentos", label: "Documentos", icon: Briefcase, ve: fin, modulo: "financas_documentos", dica: "Guias, comprovantes, escrituras", busca: "documento comprovante guia escritura contador" },
+  // Ajustes
+  { secao: "Ajustes", to: "/financeiro/bancos", label: "Contas e cartões", icon: Store, ve: fin, modulo: FIN, dica: "Bancos, cartões e saldos", busca: "banco conta cartão saldo" },
+  { secao: "Ajustes", to: "/financeiro/cadastros", label: "Configurações", icon: Settings2, ve: fin, modulo: FIN, dica: "CPF e CNPJ, categorias e centros", busca: "categorias centros de custo cnpj cpf cadastro" },
+  { secao: "Ajustes", to: "/minhas-financas", label: "Login e senha", icon: PiggyBank, ve: fin, modulo: FIN, dica: "Entrar direto em /financas e no celular", busca: "senha login acesso finanças" },
 ] };
 
 export const GRUPOS: Grupo[] = [
@@ -113,8 +120,8 @@ const TODOS = [...GRUPOS, CONFIGURACOES, CONTA];
 export const liberado = (me: Me, modulo?: string) => !modulo || !me.modulos || me.modulos.includes("*") || me.modulos.includes(modulo);
 export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && liberado(me, a.modulo) && P.menuDoUso(me.usos, a.to));
 /** Grupos com pelo menos uma aba visível; `to` = primeira aba visível. */
-export function gruposDo(me: Me): (Grupo & { to: string; end?: boolean })[] {
-  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me); return abas.length ? [{ ...g, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
+export function gruposDo(me: Me, travas?: Record<string, boolean> | null): (Grupo & { to: string; end?: boolean })[] {
+  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me).filter((a) => !a.trava || !travas || travas[a.trava] !== false); return abas.length ? [{ ...g, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
 }
 /** A aba e o grupo da página atual (prefixo mais longo que casa, p/ /especialistas/<id>). */
 export function ondeEstou(caminho: string): { grupo: Grupo; aba: Aba } | null {
