@@ -114,6 +114,34 @@ export async function focusInterno(c: Context) {
   const g = await gatewayDaIntegracao();
   return c.json(g ? { token: g.token, ambiente: g.ambiente } : { token: null });
 }
+/**
+ * Financeiro → aqui: o que a empresa deve a este prestador (para virar "a receber" nas finanças DELE).
+ * Só leitura, só os dados do próprio prestador ligado ao usuário. Uma linha por sugestão do mês (ou nota avulsa).
+ */
+export async function recebiveisInterno(c: Context) {
+  const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
+  const enviado = c.req.header("x-sso-segredo") ?? "";
+  const h = (x: string) => createHash("sha256").update(x).digest();
+  if (seg.length < 32 || !ehCasa() || !timingSafeEqual(h(enviado), h(seg))) return c.json({ error: "Não autorizado." }, 401);
+  const b = await body(c, z.object({ id: z.string().uuid() }));
+  const [p] = await sql<{ id: string }[]>`SELECT p.id FROM pj_prestadores p JOIN usuarios u ON u.id = ${b.id} AND u.ativo
+    LEFT JOIN especialistas e ON e.id = p.especialista_id
+    WHERE p.status <> 'inativo' AND (e.usuario_id = u.id OR lower(p.email) = lower(u.email)) ORDER BY (e.usuario_id = u.id) DESC NULLS LAST LIMIT 1`;
+  if (!p) return c.json({ prestador: false, itens: [] });
+  const { configPJ } = await import("./prestadores-pj.service.ts");
+  const pagador = (await configPJ()).tomador.razao_social || "Place2u";
+  const desde = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
+  const itens = await sql<Record<string, unknown>[]>`
+    SELECT coalesce(s.id, n.id)::text AS id, coalesce(s.competencia, n.competencia)::text AS competencia, coalesce(s.descricao, n.descricao, 'Serviços') AS descricao,
+      coalesce(n.valor_liquido_centavos, s.valor_centavos) AS valor, coalesce(n.valor_bruto_centavos, s.valor_centavos) AS bruto, s.prazo::text AS prazo, s.tipo,
+      CASE WHEN s.status = 'cancelada' OR n.status_fiscal = 'cancelada' OR n.aprovacao = 'reprovada' THEN 'cancelado'
+           WHEN n.pagamento = 'pago' THEN 'pago' WHEN n.aprovacao = 'aprovada' THEN 'aprovado' WHEN n.id IS NOT NULL THEN 'nota_enviada' ELSE 'a_faturar' END AS status,
+      n.pago_em::text AS pago_em, n.numero AS nota
+    FROM pj_sugestoes s FULL JOIN pj_notas n ON n.sugestao_id = s.id
+    WHERE coalesce(s.prestador_id, n.prestador_id) = ${p.id} AND coalesce(s.status, 'enviada') <> 'rascunho' AND coalesce(s.competencia, n.competencia) >= ${desde}
+    ORDER BY 2 DESC LIMIT 60`;
+  return c.json({ prestador: true, pagador, itens });
+}
 export async function conferirSenhaInterno(c: Context) {
   const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
   const enviado = c.req.header("x-sso-segredo") ?? "";
