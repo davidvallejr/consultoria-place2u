@@ -61,7 +61,7 @@ export const CATEGORIAS: { id: Categoria; nome: string; descricao: string }[] = 
   { id: "agenda", nome: "Agenda e reuniões", descricao: "De onde vêm os horários, onde as reuniões são criadas e por onde acontecem." },
   { id: "mensagens", nome: "Canais de mensagem", descricao: "WhatsApp, Instagram, Facebook e e-mail: por onde o sistema fala e escuta." },
   { id: "crm", nome: "CRM e vendas", descricao: "O CRM Place2u e o que entra/sai dele." },
-  { id: "pagamentos", nome: "Pagamentos, contratos e financeiro", descricao: "PlacePay, assinatura de contrato e lançamento financeiro." },
+  { id: "pagamentos", nome: "Pagamentos, contratos, nota fiscal e financeiro", descricao: "PlacePay, assinatura de contrato, emissão de NFS-e e lançamento financeiro." },
   { id: "ia", nome: "Inteligência artificial", descricao: "Copiloto, leitura ao vivo, plano de ação e transcrição." },
   { id: "avisos", nome: "Avisos e webhooks de saída", descricao: "Para onde o sistema avisa quando algo acontece." },
 ];
@@ -172,6 +172,28 @@ export const CATALOGO: Integracao[] = [
     descricao: "O contrato nasce no CRM, vai à Autentique pelo n8n e volta para cá; o jurídico valida no WhatsApp antes de liberar ao cliente.",
     pagina: { rotulo: "Jurídico e API do CRM", to: "/placepay?aba=config" },
     status: async () => { const { configPP } = await import("./placepay.service.ts"); const c = await configPP(); return c.integracao?.final ? { status: "configurado", detalhe: `Pelo CRM/n8n${c.juridico.ativo ? " · jurídico valida antes" : " · sem etapa do jurídico"}` } : { status: "desligado", detalhe: "Gere a chave da API do CRM no PlacePay" }; } },
+  { id: "focus_nfe", nome: "Nota fiscal (Focus NFe)", categoria: "pagamentos",
+    descricao: "Um token só para emitir NFS-e: das notas dos prestadores PJ (cada um com o próprio certificado A1) e das empresas da casa (Place2u, Playtodigital…) no Financeiro.",
+    envia: ["Cadastro da empresa + certificado A1 no gateway", "DPS da NFS-e Nacional", "Cancelamento"], recebe: ["Número, XML e PDF da nota autorizada"],
+    pagina: { rotulo: "Prestadores PJ", to: "/prestadores" },
+    campos: [
+      { chave: "token", rotulo: "Token da conta Focus NFe", segredo: true, ajuda: "Painel da Focus › Minha conta › Token (o de produção, para notas valendo; o de homologação, para testar)." },
+      { chave: "ambiente", rotulo: "Ambiente", ajuda: "Escreva producao (notas valendo) ou homologacao (teste, sem valor fiscal)." },
+    ],
+    status: async (cfg) => {
+      if (!cfg.campos.token) return { status: "desligado", detalhe: "Cole o token da Focus NFe para ligar a emissão" };
+      const amb = cfg.campos.ambiente === "producao" ? "produção (notas valendo)" : "homologação (teste)";
+      return testeOk(cfg, { status: cfg.teste?.ok ? "conectado" : "configurado", detalhe: `Ambiente: ${amb}. Prestadores enviam o A1 pelo portal; as empresas, em Finanças › Nota fiscal.` });
+    },
+    testar: async (cfg) => {
+      if (!cfg.campos.token) throw new Error("Cole o token primeiro.");
+      const base = cfg.campos.ambiente === "producao" ? "https://api.focusnfe.com.br" : "https://homologacao.focusnfe.com.br";
+      const r = await fetch(`${base}/v2/empresas`, { headers: { authorization: `Basic ${Buffer.from(`${cfg.campos.token}:`).toString("base64")}` }, signal: AbortSignal.timeout(15_000) });
+      if (r.status === 401 || r.status === 403) throw new Error("A Focus recusou o token (confira se é o da conta e do ambiente certo).");
+      if (!r.ok) throw new Error(`A Focus respondeu ${r.status}.`);
+      const lista = await r.json().catch(() => []);
+      return `Token aceito ✓ ${Array.isArray(lista) ? `${lista.length} empresa(s) cadastrada(s) na conta` : ""}`.trim();
+    } },
   { id: "conta_azul", nome: "Conta Azul (financeiro)", categoria: "pagamentos", emBreve: "Fase 3: cada pagamento confirmado vira conta a receber + baixa no Conta Azul.",
     descricao: "Lançamento automático do que foi recebido.", status: () => ({ status: "em_breve", detalhe: "Fase 3" }) },
   { id: "vallepay", nome: "VallePay (assinaturas da plataforma)", categoria: "pagamentos",

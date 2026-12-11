@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { Button, Card, Field, Input, LoadError, PageHeader, Select, SectionTitle, Spinner, Switch } from "@/components/ui";
+import { Button, Card, Field, Input, LoadError, PageHeader, SectionTitle, Spinner, Switch } from "@/components/ui";
 import { PJ } from "@/lib/prestadores";
 
 interface Config {
@@ -23,13 +23,12 @@ export default function PrestadoresConfigPage() {
   const q = useQuery({ queryKey: ["pj-config"], queryFn: () => api.get<Config>("/api/prestadores-pj/config") });
   const [t, setT] = useState<Config["tomador"] | null>(null);
   const [geral, setGeral] = useState({ dia_limite: 5, codigo_tributacao_padrao: "170101" });
-  const [gw, setGw] = useState({ token: "", ambiente: "homologacao" as "homologacao" | "producao" });
   const [lem, setLem] = useState({ antes: "2", atraso: "1, 3, 5", sem_nota: "30, 45, 60" });
-  useEffect(() => { if (q.data) { setT(q.data.tomador); setGeral({ dia_limite: q.data.dia_limite, codigo_tributacao_padrao: q.data.codigo_tributacao_padrao }); if (q.data.gateway) setGw((g) => ({ ...g, ambiente: q.data!.gateway!.ambiente })); const l = q.data.lembretes; setLem({ antes: l.antes_do_prazo ? String(l.antes_do_prazo) : "", atraso: l.atraso.join(", "), sem_nota: l.sem_nota.join(", ") }); } }, [q.data]);
+  useEffect(() => { if (q.data) { setT(q.data.tomador); setGeral({ dia_limite: q.data.dia_limite, codigo_tributacao_padrao: q.data.codigo_tributacao_padrao }); const l = q.data.lembretes; setLem({ antes: l.antes_do_prazo ? String(l.antes_do_prazo) : "", atraso: l.atraso.join(", "), sem_nota: l.sem_nota.join(", ") }); } }, [q.data]);
   const salvarLembretes = (parcial: Partial<Config["lembretes"]> = {}) => salvar.mutate({ lembretes: { ...q.data!.lembretes, antes_do_prazo: lem.antes ? Number(lem.antes) : null, atraso: lista(lem.atraso), sem_nota: lista(lem.sem_nota), ...parcial } });
   const salvar = useMutation({
     mutationFn: (b: Record<string, unknown>) => api.put<Config>("/api/prestadores-pj/config", b),
-    onSuccess: () => { toast.success("Configuração salva."); qc.invalidateQueries({ queryKey: ["pj-config"] }); qc.invalidateQueries({ queryKey: ["pj"] }); setGw((g) => ({ ...g, token: "" })); },
+    onSuccess: () => { toast.success("Configuração salva."); qc.invalidateQueries({ queryKey: ["pj-config"] }); qc.invalidateQueries({ queryKey: ["pj"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
   if (q.error) return <div className="page py-6"><LoadError error={q.error} /></div>;
@@ -94,15 +93,8 @@ export default function PrestadoresConfigPage() {
       <Card className="p-5">
         <SectionTitle title="Emissão automática (gateway NFS-e Nacional)" subtitle="Com o gateway ligado, o prestador envia o certificado A1 dele uma vez no portal e o sistema emite a nota do mês em nome dele. Sem gateway, o prestador emite no Emissor Nacional e anexa o XML." />
         <p className="mt-3 text-sm text-ink-muted">{q.data.gateway ? `Ligado: Focus NFe · ${q.data.gateway.ambiente === "producao" ? "produção" : "homologação"} · token ••••${q.data.gateway.final}` : "Desligado."}</p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_180px]">
-          <Field label="Token da API (Focus NFe)" hint="Token de revenda/parceiro, que permite cadastrar a empresa de cada prestador."><Input type="password" autoComplete="off" value={gw.token} onChange={(e) => setGw({ ...gw, token: e.target.value })} /></Field>
-          <Field label="Ambiente"><Select value={gw.ambiente} onChange={(e) => setGw({ ...gw, ambiente: e.target.value as "homologacao" | "producao" })}><option value="homologacao">Homologação (teste)</option><option value="producao">Produção</option></Select></Field>
-        </div>
-        <div className="mt-4 flex justify-end gap-2">
-          {q.data.gateway && <Button variant="ghost" onClick={() => salvar.mutate({ gateway: null })}>Desligar</Button>}
-          <Button loading={salvar.isPending} disabled={gw.token.trim().length < 10} onClick={() => salvar.mutate({ gateway: { provedor: "focus", token: gw.token.trim(), ambiente: gw.ambiente } })}>Ligar gateway</Button>
-        </div>
-        <p className="mt-3 text-xs text-ink-soft">CNPJ do tomador: {PJ.formatarCNPJ(q.data.tomador.cnpj)}. O certificado do prestador vai direto para o gateway; o sistema guarda só a validade.</p>
+        <p className="mt-2 text-sm">O token da Focus NFe fica num lugar só: <a href="/integracoes" className="font-semibold text-brand-700 underline">Configurações › Integrações › Nota fiscal (Focus NFe)</a>. Vale para os prestadores e para as notas das empresas no Financeiro.</p>
+        <p className="mt-3 text-xs text-ink-soft">CNPJ do tomador: {PJ.formatarCNPJ(q.data.tomador.cnpj)}. O certificado do prestador vai direto para o gateway; o sistema guarda só a validade e o token próprio da empresa dele (cifrado).</p>
       </Card>
     </div>
   );

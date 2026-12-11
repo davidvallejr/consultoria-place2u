@@ -104,6 +104,16 @@ financasRoutes.post("/acesso", async (c) => {
  * Servidor → servidor: o Financeiro pergunta se a senha confere ("mesma senha do Place Prime").
  * Fora do login do painel; protegido pelo segredo e pelo mesmo bloqueio de tentativas erradas do login daqui.
  */
+/** Financeiro → aqui: o token da Focus NFe salvo em Integrações (rede interna, segredo compartilhado). */
+export async function focusInterno(c: Context) {
+  const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
+  const enviado = c.req.header("x-sso-segredo") ?? "";
+  const h = (x: string) => createHash("sha256").update(x).digest();
+  if (seg.length < 32 || !ehCasa() || !timingSafeEqual(h(enviado), h(seg))) return c.json({ error: "Não autorizado." }, 401);
+  const { gatewayDaIntegracao } = await import("./prestadores-pj.service.ts");
+  const g = await gatewayDaIntegracao();
+  return c.json(g ? { token: g.token, ambiente: g.ambiente } : { token: null });
+}
 export async function conferirSenhaInterno(c: Context) {
   const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
   const enviado = c.req.header("x-sso-segredo") ?? "";

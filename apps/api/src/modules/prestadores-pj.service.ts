@@ -55,12 +55,19 @@ export async function configPJ(): Promise<ConfigPJ> {
     dia_limite: Number.isInteger(v.dia_limite) ? v.dia_limite : 5,
     codigo_tributacao_padrao: v.codigo_tributacao_padrao ?? "170101",
     autocadastro: { codigo: v.autocadastro?.codigo ?? null, exige_aprovacao: v.autocadastro?.exige_aprovacao ?? true },
-    gateway: v.gateway?.token ? v.gateway : null,
+    gateway: (await gatewayDaIntegracao()) ?? (v.gateway?.token ? v.gateway : null),
     aprovacao_automatica: !!v.aprovacao_automatica,
     exige_sugestao: !!v.exige_sugestao,
     lembretes: { ...PJ.LEMBRETES_PADRAO, ligado: false, ...(v.lembretes ?? {}) },
     acesso: Array.isArray(v.acesso) ? v.acesso.filter((x: unknown) => typeof x === "string") : [],
   };
+}
+/** O token da Focus agora mora em Integrações › Nota fiscal (um lugar só para prestadores e empresas). */
+export async function gatewayDaIntegracao(): Promise<ConfigPJ["gateway"]> {
+  const { salvo } = await import("./integracoes.service.ts");
+  const s = await salvo("focus_nfe").catch(() => null);
+  const token = s?.campos.token?.trim();
+  return token ? { provedor: "focus", token, ambiente: s!.campos.ambiente?.trim() === "producao" ? "producao" : "homologacao" } : null;
 }
 export async function salvarConfigPJ(parcial: Partial<ConfigPJ>) {
   const atual = await configPJ();
@@ -258,10 +265,11 @@ export async function receberXml(p: Row, xml: string, opts: { sugestaoId?: strin
 /* ───────── emissão pelo gateway (Focus NFe) ───────── */
 
 const baseFocus = (amb: "homologacao" | "producao") => (amb === "producao" ? "https://api.focusnfe.com.br" : "https://homologacao.focusnfe.com.br");
-async function focus(cfg: NonNullable<ConfigPJ["gateway"]>, metodo: string, caminho: string, corpo?: unknown): Promise<{ status: number; data: Row }> {
+/** tokenEmpresa: o token próprio da empresa no gateway (emissão/consulta); sem ele vale o da conta */
+async function focus(cfg: NonNullable<ConfigPJ["gateway"]>, metodo: string, caminho: string, corpo?: unknown, tokenEmpresa?: string | null): Promise<{ status: number; data: Row }> {
   const r = await fetch(`${baseFocus(cfg.ambiente)}${caminho}`, {
     method: metodo,
-    headers: { authorization: `Basic ${Buffer.from(`${cfg.token}:`).toString("base64")}`, ...(corpo ? { "content-type": "application/json" } : {}) },
+    headers: { authorization: `Basic ${Buffer.from(`${tokenEmpresa || cfg.token}:`).toString("base64")}`, ...(corpo ? { "content-type": "application/json" } : {}) },
     body: corpo ? JSON.stringify(corpo) : undefined,
     signal: AbortSignal.timeout(30_000),
   });
@@ -269,6 +277,11 @@ async function focus(cfg: NonNullable<ConfigPJ["gateway"]>, metodo: string, cami
   let data: Row = {};
   try { data = texto ? JSON.parse(texto) : {}; } catch { data = { mensagem: texto.slice(0, 300) }; }
   return { status: r.status, data };
+}
+async function tokenDoPrestador(p: Row): Promise<string | null> {
+  if (!p.gateway_token) return null;
+  const { decifrar } = await import("./integracoes.service.ts");
+  return decifrar(p.gateway_token);
 }
 const erroFocus = (d: Row) => d.mensagem ?? d.erros?.map((e: Row) => e.mensagem).join("; ") ?? d.mensagem_sefaz ?? "Erro no gateway de NFS-e.";
 
@@ -298,6 +311,9 @@ export async function enviarCertificado(p: Row, pfxBase64: string, senha: string
   }
   const validade = (r.data.certificado_valido_ate as string | undefined)?.slice(0, 10) ?? null;
   const vencido = validade ? validade < todaySP() : false;
+  // a Focus devolve um token por empresa: é com ele que as notas desse CNPJ saem
+  const tokEmp = String((cfg.gateway.ambiente === "producao" ? r.data.token_producao : r.data.token_homologacao) ?? "").trim();
+  if (tokEmp) { const { cifrar } = await import("./integracoes.service.ts"); await sql`UPDATE pj_prestadores SET gateway_token = ${await cifrar(tokEmp)} WHERE id = ${p.id}`; }
   await sql`UPDATE pj_prestadores SET certificado_status = ${vencido ? "vencido" : "valido"}, certificado_validade = ${validade}, certificado_erro = NULL, emissao_automatica = ${!vencido}, atualizado_em = now() WHERE id = ${p.id}`;
   await evento(p.id, "certificado", validade ? `Certificado A1 válido até ${validade.split("-").reverse().join("/")}` : "Certificado A1 enviado ao gateway", por);
 }
@@ -322,7 +338,7 @@ export async function emitirDaSugestao(sugestaoId: string, por: string) {
       servico: { codigoTributacaoNacional: p.codigo_tributacao || cfg.codigo_tributacao_padrao, descricao: s.descricao, valorCent: s.valor_centavos, codigoMunicipioPrestacao: p.codigo_municipio },
     });
   } catch (e) { throw new AppError(422, (e as Error).message); }
-  const r = await focus(cfg.gateway, "POST", `/v2/nfsen?ref=${encodeURIComponent(ref)}`, dps);
+  const r = await focus(cfg.gateway, "POST", `/v2/nfsen?ref=${encodeURIComponent(ref)}`, dps, await tokenDoPrestador(p));
   if (r.status >= 300 && r.status !== 422) throw new AppError(503, `Gateway: ${erroFocus(r.data)}`);
   const status = r.status === 422 ? "rejeitada" : PJ.statusFiscalFocus(r.data.status);
   const [nota] = await sql<Row[]>`INSERT INTO pj_notas ${sql({
@@ -338,9 +354,9 @@ export async function emitirDaSugestao(sugestaoId: string, por: string) {
 /** Busca o resultado no gateway: autorizada → guarda número, chave, XML e PDF; rejeitada → guarda o erro. */
 export async function atualizarEmissao(notaId: string) {
   const cfg = await configPJ();
-  const [n] = await sql<Row[]>`SELECT n.*, p.cnpj, p.nome FROM pj_notas n JOIN pj_prestadores p ON p.id = n.prestador_id WHERE n.id = ${notaId}`;
+  const [n] = await sql<Row[]>`SELECT n.*, p.cnpj, p.nome, p.gateway_token FROM pj_notas n JOIN pj_prestadores p ON p.id = n.prestador_id WHERE n.id = ${notaId}`;
   if (!n?.gateway_ref || !cfg.gateway) return;
-  const r = await focus(cfg.gateway, "GET", `/v2/nfsen/${encodeURIComponent(n.gateway_ref)}`);
+  const r = await focus(cfg.gateway, "GET", `/v2/nfsen/${encodeURIComponent(n.gateway_ref)}`, undefined, await tokenDoPrestador(n));
   if (r.status >= 300) return;
   const status = PJ.statusFiscalFocus(r.data.status);
   if (status === "processando") return;
