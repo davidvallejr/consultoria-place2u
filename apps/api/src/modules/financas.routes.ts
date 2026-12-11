@@ -142,6 +142,50 @@ export async function recebiveisInterno(c: Context) {
     ORDER BY 2 DESC LIMIT 60`;
   return c.json({ prestador: true, pagador, itens });
 }
+/** segredo compartilhado Financeiro ↔ Place Prime (rede interna) */
+function segredoOk(c: Context) {
+  const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
+  const enviado = c.req.header("x-sso-segredo") ?? "";
+  const h = (x: string) => createHash("sha256").update(x).digest();
+  return seg.length >= 32 && ehCasa() && timingSafeEqual(h(enviado), h(seg));
+}
+/**
+ * Financeiro → aqui: foto de um boleto → linha digitável, valor, vencimento e beneficiário lidos pela IA barata (gpt-5-mini).
+ * A chave da OpenAI fica só aqui (Integrações/config); respeita o teto diário de gasto com IA. O Financeiro CONFERE
+ * os dígitos verificadores da linha devolvida — se a IA errar um número, o boleto é recusado (nunca lança valor inventado).
+ */
+export async function lerBoletoImagemInterno(c: Context) {
+  if (!segredoOk(c)) return c.json({ error: "Não autorizado." }, 401);
+  const b = await body(c, z.object({ imagem: z.string().max(4_000_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/) }));
+  const { chaveOpenAI, gastoIAHoje, somarGasto } = await import("./ao-vivo.service.ts");
+  const chave = await chaveOpenAI();
+  if (!chave) return c.json({ error: "A leitura por foto precisa da chave da OpenAI em Integrações." }, 503);
+  const g = await gastoIAHoje();
+  if (g.usd >= g.teto) return c.json({ error: "O limite diário de uso de IA foi atingido. Cole o código do boleto à mão." }, 429);
+  const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
+    method: "POST", headers: { authorization: `Bearer ${chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({
+      model: env.OPENAI_MODEL, reasoning_effort: "low", max_completion_tokens: 2500, response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "Você lê fotos de boletos e contas brasileiras. Transcreva a LINHA DIGITÁVEL exatamente como impressa (47 dígitos em boleto bancário, 48 em conta de consumo/tributo), só dígitos, sem inventar: se algum dígito estiver ilegível, use null. Devolva SOMENTE JSON: {\"linha\": \"...\"|null, \"valor_centavos\": inteiro|null, \"vencimento\": \"AAAA-MM-DD\"|null, \"beneficiario\": \"nome de quem recebe\"|null}." },
+        { role: "user", content: [{ type: "text", text: "Leia este boleto." }, { type: "image_url", image_url: { url: b.imagem, detail: "high" } }] },
+      ],
+    }),
+  }).catch(() => null);
+  if (!r?.ok) return c.json({ error: "A leitura da foto falhou. Tente de novo ou cole o código." }, 502);
+  const j = await r.json() as any;
+  const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);
+  await somarGasto(((Number(u.prompt_tokens ?? 0) - cache) * env.OPENAI_PRECO_ENTRADA + cache * env.OPENAI_PRECO_CACHE + Number(u.completion_tokens ?? 0) * env.OPENAI_PRECO_SAIDA) / 1e6);
+  let o: any = {};
+  try { const t = String(j.choices?.[0]?.message?.content ?? ""); o = JSON.parse(t.match(/\{[\s\S]*\}/)?.[0] ?? "{}"); } catch { o = {}; }
+  const linha = typeof o.linha === "string" ? o.linha.replace(/\D/g, "") : null;
+  return c.json({
+    linha: linha && linha.length >= 44 && linha.length <= 48 ? linha : null,
+    valor_centavos: Number.isInteger(o.valor_centavos) && o.valor_centavos > 0 ? o.valor_centavos : null,
+    vencimento: typeof o.vencimento === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.vencimento) ? o.vencimento : null,
+    beneficiario: typeof o.beneficiario === "string" ? o.beneficiario.slice(0, 120) : null,
+  });
+}
 export async function conferirSenhaInterno(c: Context) {
   const seg = env.FINANCEIRO_SSO_SEGREDO ?? "";
   const enviado = c.req.header("x-sso-segredo") ?? "";
