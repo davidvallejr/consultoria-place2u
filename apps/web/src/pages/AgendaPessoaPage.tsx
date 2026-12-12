@@ -13,6 +13,7 @@ import { agendaDeTodos, useMe } from "@/lib/session";
 import { Button, LoadError, Spinner } from "@/components/ui";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
+import { semEco } from "@/components/EventoDialogs";
 import { ChipData } from "@/components/datas/IconeData";
 import { cobre, daPessoa, datasQuery } from "@/lib/datas";
 import { cn } from "@/lib/cn";
@@ -70,7 +71,7 @@ export default function AgendaPessoaPage() {
             {dias.map((d) => {
               const dw = SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()].key;
               const faixas = (dw && pessoa.data?.janelas?.[dw]) || [];
-              const doDia = evs.filter((e) => diaDe(e.inicio) === d);
+              const doDia = semEco(evs.filter((e) => diaDe(e.inicio) === d), datas.filter((x) => cobre(x, d)));
               return (
                 <div key={d} className="relative border-l border-line" style={{ height: (H1 - H0) * PX }}>
                   {Array.from({ length: H1 - H0 }, (_, i) => <div key={i} className="absolute inset-x-0 border-t border-line/60" style={{ top: i * PX }} />)}

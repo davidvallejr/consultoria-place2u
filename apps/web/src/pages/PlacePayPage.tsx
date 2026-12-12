@@ -31,7 +31,7 @@ export default function PlacePayPage() {
     <div className="page py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader title={<>Place<span className="text-brand-600">Pay</span></>} subtitle="Cobranças, vendas e links de pagamento: Pix, cartão e parcelas, com lembrete automático no WhatsApp." />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setSp({ aba: "vender" })}>Venda parcelada</Button>
           <Button onClick={() => setLink(true)}><Link2 className="h-4 w-4" />Novo link de pagamento</Button>
         </div>

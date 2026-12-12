@@ -10,7 +10,7 @@ import { useMe } from "@/lib/session";
 import { agendaQuery, corDe, diaDe, hora, mesDe, somaMes, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, parseDate, todayISO } from "@/lib/format";
 import { Button, Dialog, LoadError, Select, Spinner } from "@/components/ui";
-import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
+import { Chip, DetalheEvento, MarcarDialog, ehOcupado, semEco, type MarcarInicial } from "@/components/EventoDialogs";
 import { ChipData } from "@/components/datas/IconeData";
 import { cobre, daPessoa, datasQuery } from "@/lib/datas";
 import { cn } from "@/lib/cn";
@@ -69,7 +69,7 @@ export default function MesPage() {
           <div className="grid grid-cols-7">
             {celulas.map((d, i) => {
               const fora = d.slice(0, 7) !== mes.slice(0, 7);
-              const evs = porDia.get(d) ?? [], ds = datasEm(d), cabem = Math.max(1, 4 - Math.min(2, ds.length));
+              const ds = datasEm(d), evs = semEco(porDia.get(d) ?? [], ds), cabem = Math.max(1, 4 - Math.min(2, ds.length));
               return (
                 <div key={d} role="button" tabIndex={0} onClick={() => setDia(d)} onKeyDown={(e) => e.key === "Enter" && setDia(d)}
                   className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-surface text-ink-soft", d === today && "bg-brand-50/40")}>
@@ -93,7 +93,7 @@ export default function MesPage() {
             {Array.from({ length: H1 - H0 }, (_, i) => (
               <div key={i} className="absolute left-0 right-0 flex border-t border-line/70 text-[10px] text-ink-soft" style={{ top: i * PX_HORA, height: PX_HORA }}><span className="w-10 -translate-y-2 bg-surface pr-1 text-right tabular-nums">{String(H0 + i).padStart(2, "0")}:00</span></div>
             ))}
-            {(porDia.get(dia) ?? []).map((e) => {
+            {semEco(porDia.get(dia) ?? [], datasEm(dia)).map((e) => {
               const [h, m] = hora(e.inicio).split(":").map(Number), [h2, m2] = hora(e.fim).split(":").map(Number);
               const top = ((h - H0) * 60 + m) * (PX_HORA / 60), alt = Math.max(22, ((h2 - h) * 60 + (m2 - m)) * (PX_HORA / 60) - 2);
               const cor = corDe(e), oc = ehOcupado(e), pend = !oc && e.confirmacao === "pendente" && !!e.cliente_id && e.status === "marcado";

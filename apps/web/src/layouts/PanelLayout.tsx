@@ -1,13 +1,12 @@
 /**
- * Topo no padrão do sistema Place2u: marca, entradas diretas (as que têm mais de uma tela abrem um submenu com
- * uma linha do que se resolve em cada uma), busca de cliente ou pessoa (⌘K), sino das conversas e a conta.
+ * Topo no padrão do sistema Place2u: marca, módulos (as telas de cada um ficam na lateral contextual), busca de cliente ou pessoa (⌘K), sino das conversas e a conta.
  * Sem segunda linha de abas. No celular: botão Menu (lateral com busca) e barra inferior com até 5 entradas.
  * A estrutura vem de `components/panel/menu.ts`.
  */
-import { Fragment, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { NavLink, Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronDown, KeyRound, LogOut } from "lucide-react";
+import { Bell, CalendarDays, KeyRound, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, painelSimples, podeTela, useMe } from "@/lib/session";
@@ -21,6 +20,7 @@ import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
 import { CONFIGURACOES, CONTA, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
 import { Busca } from "@/components/panel/Busca";
+import { BarraLateral, SeletorSecao, type Contexto } from "@/components/panel/BarraLateral";
 import { MenuSimples } from "@/components/panel/MenuSimples";
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { PAPEL_TXT } from "@/lib/session";
@@ -57,20 +57,19 @@ export default function PanelLayout() {
   const badge = naoLidas.data ?? 0;
   const config = abasDo(CONFIGURACOES, me.data);
   const conta = abasDo(CONTA, me.data);
+  // lateral contextual (liderança e diretoria): só as telas do módulo aberto. Quem executa já tem a lista curta dele
+  const grupo = aqui && (grupos.find((g) => g.id === aqui.grupo.id) ?? { ...aqui.grupo, abas: abasDo(aqui.grupo, me.data) });
+  const ctx: Contexto | null = !simples && !semTela && grupo && grupo.abas.length > 1 ? { id: grupo.id, titulo: grupo.label, abas: grupo.abas, atual: aqui?.aba.to, recolhida: ["agenda", "whatsapp"].includes(grupo.id), avisos: { "/atendimento": badge } } : null;
   const item = (ativo: boolean) => cn("flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-[15px] font-medium text-ink-muted transition hover:text-ink", ativo && "font-semibold text-ink");
 
   return (
-    <div className="min-h-dvh bg-canvas">
+    <div className={cn("min-h-dvh bg-canvas [--rodape:calc(70px+env(safe-area-inset-bottom))] md:[--rodape:0px] md:[--secao:0px]", ctx ? "[--secao:49px]" : "[--secao:0px]")} style={{ ["--topo" as string]: me.data.verComo ? "97px" : "65px" }}>
       <header className="sticky top-0 z-40 border-b border-line bg-canvas/90 backdrop-blur-md">
         <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:gap-5">
           <div className="md:hidden"><MenuLateral me={me.data} naoLidas={badge} /></div>
           <Link to="/hoje" className="flex shrink-0 items-center"><Logo /></Link>
           {!simples && <nav aria-label="Menu principal" className="hidden min-w-0 items-center gap-0.5 md:flex">
-            {grupos.map((g) => g.abas.length === 1 ? (
-              <NavLink key={g.id} to={g.to} end={g.end} className={({ isActive }) => item(isActive || g.id === grupoAtivo)}>{g.label}</NavLink>
-            ) : (
-              <SubMenu key={g.id} g={g} ativo={g.id === grupoAtivo} classe={item(g.id === grupoAtivo)} />
-            ))}
+            {grupos.map((g) => <Link key={g.id} to={g.to} aria-current={g.id === grupoAtivo ? "page" : undefined} className={item(g.id === grupoAtivo)}>{g.label}</Link>)}
           </nav>}
           <div className="ml-auto flex min-w-0 flex-1 justify-end lg:justify-center"><Busca me={me.data} /></div>
           <div className="flex shrink-0 items-center gap-2">
@@ -101,7 +100,10 @@ export default function PanelLayout() {
         {me.data.verComo && <VerComoFaixa nome={me.data.nome} papel={me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]} />}
       </header>
       {simples && <MenuSimples grupos={grupos} naoLidas={badge} />}
-      <main className={cn("pb-20 md:pb-0", simples && "md:pl-60")}>
+      {ctx && <SeletorSecao ctx={ctx} />}
+      <div className="md:flex">
+      {ctx && <BarraLateral key={ctx.id} ctx={ctx} />}
+      <main className={cn("relative min-w-0 flex-1 pb-20 md:pb-0", simples && "md:pl-60", loc.pathname === "/mensagens" && "pb-0")}>
         {/* o menu continua na tela enquanto a página carrega ou se ela der erro */}
         <TermosGate base="/api/termos" equipe />
         <TrocarSenhaDialog aberto={trocarSenha} onClose={() => setTrocarSenha(false)} />
@@ -109,6 +111,7 @@ export default function PanelLayout() {
           <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>}>{semTela ? <SemTela /> : <Outlet />}</Suspense>
         </ProtecaoTela>
       </main>
+      </div>
       <Merovingio />
 
       {/* barra inferior no celular */}
@@ -127,28 +130,6 @@ export default function PanelLayout() {
         </div>
       </nav>
     </div>
-  );
-}
-
-/** Entrada do topo com mais de uma tela: abre o submenu com o nome e uma linha do que se resolve em cada tela. */
-function SubMenu({ g, ativo, classe }: { g: ReturnType<typeof gruposDo>[number]; ativo: boolean; classe: string }) {
-  const nav = useNavigate();
-  const loc = useLocation();
-  return (
-    <Menu>
-      <MenuTrigger className={classe} aria-current={ativo ? "page" : undefined}>{g.label}<ChevronDown className="h-3.5 w-3.5 opacity-60" /></MenuTrigger>
-      <MenuContent align="start" className="w-80">
-        {g.abas.map((a, i) => {
-          const titulo = a.secao && a.secao !== g.abas[i - 1]?.secao ? <MenuLabel key={`s-${a.secao}`}>{a.secao}</MenuLabel> : null;
-          const aqui = a.end ? loc.pathname === a.to : loc.pathname === a.to || loc.pathname.startsWith(a.to + "/");
-          return (
-            <Fragment key={a.to}>{titulo}<MenuItem icon={a.icon} onSelect={() => nav(a.to)}>
-              <span className="min-w-0"><span className={cn("block", aqui && "font-semibold text-brand-700")}>{a.label}</span>{a.dica && <span className="block text-xs text-ink-muted">{a.dica}</span>}</span>
-            </MenuItem></Fragment>
-          );
-        })}
-      </MenuContent>
-    </Menu>
   );
 }
 

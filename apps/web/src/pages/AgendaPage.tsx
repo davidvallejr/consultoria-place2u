@@ -15,7 +15,7 @@ import { agendaDeTodos, useMe } from "@/lib/session";
 import { AZUL, CANAIS, CATEGORIAS, LARANJA, agendaQuery, categoriaDe, corDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Canal, type Categoria, type ContratoBarra, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Input, LoadError, Menu, MenuContent, MenuItem, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
-import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
+import { Chip, DetalheEvento, MarcarDialog, ehOcupado, semEco, type MarcarInicial } from "@/components/EventoDialogs";
 import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
@@ -142,8 +142,6 @@ export default function AgendaPage() {
     return { datasEmpresa: empresa, datasDe: (pid: string, dd: string) => (m.get(pid) ?? []).filter((d) => cobre(d, dd)) };
   }, [qDatas.data, mostrarDatas]);
 
-  /** a data que fecha a agenda já está na linha: some o "Ocupado" que ela mesma gera */
-  const semEco = (evs: Evento[], ds: DataImportante[]) => evs.filter((e) => !(ehOcupado(e) && ds.some((d) => d.ocupa && (d.hora ? hora(e.inicio) === d.hora : hora(e.inicio) === "00:00" && hora(e.fim) >= "23:59"))));
 
   // ── painel lateral, lista do dia e "Marcar"
   const [aberto, setAberto] = useState<Evento | null>(null);

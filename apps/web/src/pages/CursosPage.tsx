@@ -33,7 +33,7 @@ export default function CursosPage() {
           { t: "Quem vê", v: (k) => (k.incluso_no_contrato ? "todo contrato ativo" : `${k.avulsos} avulso(s)`), ord: (k) => Number(k.incluso_no_contrato), a: "md" },
           { t: "Situação", v: (k) => (k.publicado ? "publicado" : "rascunho"), ord: (k) => Number(k.publicado), className: "text-ink-muted" },
         ]} />
-      {gestao && <div className="mt-8"><EscolaEditor /></div>}
+      {gestao && <details className="mt-8"><summary className="cursor-pointer text-sm font-semibold text-ink-muted hover:text-ink">Configurar escola e certificado</summary><div className="mt-4"><EscolaEditor /></div></details>}
     </div>
   );
 }

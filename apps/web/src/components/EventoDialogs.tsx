@@ -23,6 +23,9 @@ import { COM_FICHA } from "@/components/reunioes/FichaReuniao";
 
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
 export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
+const relogio = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+/** a data que fecha a agenda já aparece no dia: some o "Ocupado" que ela mesma gera */
+export const semEco = (evs: Evento[], ds: { ocupa: boolean; hora: string | null }[]) => evs.filter((e) => !(ehOcupado(e) && ds.some((d) => d.ocupa && (d.hora ? relogio(e.inicio) === d.hora : relogio(e.inicio) === "00:00" && relogio(e.fim) >= "23:59"))));
 
 /** Chip empilhado dentro da célula do dia: horário em destaque + cliente, na cor do contrato (consultoria azul, assessoria laranja).
  *  Cliente ainda não confirmou → chip vazado e mais claro, como no Google Agenda. Pessoal/Google = cinza "Ocupado". */

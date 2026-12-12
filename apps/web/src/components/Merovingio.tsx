@@ -136,7 +136,7 @@ export function Merovingio() {
   const dica = Object.entries(DICAS).find(([k]) => loc.pathname.startsWith(k))?.[1];
   const abas = [["agora", `Agora${tarefas.length ? ` · ${tarefas.length}` : ""}`], ["carteira", `Carteira${comJogada.length ? ` · ${comJogada.length}` : ""}`], ...(lideranca ? [["padroes", "Padrões"]] : [])] as [typeof aba, string][];
   return (
-    <div className="pointer-events-none fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2 md:bottom-5 md:right-6">
+    <div className={cn("pointer-events-none fixed right-4 z-40 flex flex-col items-end gap-2 md:right-6", loc.pathname === "/mensagens" ? "bottom-40 md:bottom-20" : "bottom-20 md:bottom-5")}>
       {lembrete && (
         <div className="pointer-events-auto w-[340px] max-w-[calc(100vw-32px)] rounded-2xl border-l-4 border-[#d9a441] bg-[#1a0d13] p-4 text-white shadow-2xl">
           <p className="text-xs text-[#d8c39a]">🔔 Lembrete de reunião</p>
