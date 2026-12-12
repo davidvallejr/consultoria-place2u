@@ -15,6 +15,7 @@ import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 import { semEco } from "@/components/EventoDialogs";
 import { ChipData } from "@/components/datas/IconeData";
+import { AvisoPrevio, ateComAvisos, avisosDe } from "@/components/datas/AvisosPrevios";
 import { Marca } from "@/components/datas/FaixaDatas";
 import { cobre, daPessoa, datasQuery } from "@/lib/datas";
 import { cn } from "@/lib/cn";
@@ -34,8 +35,9 @@ export default function AgendaPessoaPage() {
   const [bloquear, setBloquear] = useState(false), [consultoria, setConsultoria] = useState(false);
   const dias = Array.from({ length: 7 }, (_, i) => somaDias(ini, i));
   const q = useQuery({ queryKey: ["agenda", "pessoa", id, ini], queryFn: () => api.get<Agenda & { eventos: Evento[] }>(`/api/agenda?de=${ini}&dias=7`) });
-  const qDatas = useQuery(datasQuery(ini, dias[6]!));
+  const qDatas = useQuery(datasQuery(ini, ateComAvisos(dias[6]!)));
   const datas = (qDatas.data?.datas ?? []).filter((d) => d.alcance === "empresa" || daPessoa(d, id));
+  const avisos = avisosDe(datas, ini, dias[6]!);
   const pessoa = useQuery({ queryKey: ["especialista", id], queryFn: () => api.get<{ nome: string; janelas: Janelas | null; cargo: string | null; nivel_fila: string | null; google_conectado?: boolean }>(`/api/especialistas/${id}`) });
   const evs = useMemo(() => (q.data?.eventos ?? []).filter((e) => e.status !== "cancelado" && (e.especialista_id === id || (e.participantes ?? []).includes(id))), [q.data, id]);
   const souEu = me.data?.especialistaId === id, gestor = agendaDeTodos(me.data);
@@ -64,7 +66,7 @@ export default function AgendaPessoaPage() {
               <div key={d} className="border-b border-l border-line py-2 text-center">
                 <div className="text-[11px] uppercase text-ink-muted">{SEMANA[dt.getUTCDay()].label}</div>
                 <div className={cn("mx-auto mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-lg", d === hojeD && "bg-brand-700 text-white")}>{dt.getUTCDate()}</div>
-                <div className="mt-1 space-y-[3px] px-1">{datas.filter((x) => cobre(x, d)).map((x) => (x.alcance === "pessoal" ? <ChipData key={x.id} d={x} /> : <Marca key={x.id} d={x} pequeno className="min-h-9 w-full" />))}</div>
+                <div className="mt-1 space-y-[3px] px-1">{datas.filter((x) => cobre(x, d)).map((x) => (x.alcance === "pessoal" ? <ChipData key={x.id} d={x} /> : <Marca key={x.id} d={x} pequeno className="min-h-9 w-full" />))}{(avisos.get(d) ?? []).map((a) => <AvisoPrevio key={`${a.d.id}-${a.faltam}`} a={a} />)}</div>
               </div>); })}
             <div className="relative" style={{ height: (H1 - H0) * PX }}>
               {Array.from({ length: H1 - H0 }, (_, i) => <span key={i} className="absolute right-1.5 -translate-y-2 text-[10px] text-ink-soft" style={{ top: i * PX }}>{i ? `${String(H0 + i).padStart(2, "0")}:00` : ""}</span>)}

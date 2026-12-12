@@ -38,7 +38,7 @@ export function FaixaDatas({ datas, inicio, dias, cellW, celular, canto, maxLinh
     <div className="flex" data-faixa-datas>
       {canto}
       <div className="relative shrink-0" style={{ width: dias * cellW, height: linhas * alto + VAO }}>
-        {lugares.filter((x) => x.linha < linhas).map(({ d, left, largura, linha }) => <Marca key={`${d.id}-${d.data}`} d={d} passou={fimDe(d) < hoje} pequeno={celular} legenda={largura >= 180} style={{ position: "absolute", left: left + 2, width: largura - 4, top: linha * alto + VAO, height: alto - VAO }} />)}
+        {lugares.filter((x) => x.linha < linhas).map(({ d, left, largura, linha }) => <Marca key={`${d.id}-${d.data}`} d={d} passou={fimDe(d) < hoje} pequeno={celular} legenda={largura > 180} style={{ position: "absolute", left: left + 2, width: largura - 4, top: linha * alto + VAO, height: alto - VAO }} />)}
       </div>
     </div>
   );

@@ -22,6 +22,7 @@ import { useMarketplace } from "@/lib/consultoria";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 import { ChipData } from "@/components/datas/IconeData";
+import { AvisoPrevio, FaixaAvisos, ateComAvisos, avisosDe } from "@/components/datas/AvisosPrevios";
 import { FaixaDatas, Marca } from "@/components/datas/FaixaDatas";
 import { DataDialog } from "@/components/datas/DatasDialogs";
 import { cobre, daPessoa, datasQuery, type DataImportante } from "@/lib/datas";
@@ -136,12 +137,12 @@ export default function AgendaPage() {
   const [mostrarDatas, setMostrarDatasRaw] = useState(() => localStorage.getItem("agenda-datas") !== "0");
   const setMostrarDatas = (v: boolean) => { localStorage.setItem("agenda-datas", v ? "1" : "0"); setMostrarDatasRaw(v); };
   const [novaData, setNovaData] = useState(false);
-  const qDatas = useQuery({ ...datasQuery(inicio, addDays(fim, -1)), enabled: mostrarDatas });
-  const { datasEmpresa, datasDe } = useMemo(() => {
+  const qDatas = useQuery({ ...datasQuery(inicio, ateComAvisos(addDays(fim, -1))), enabled: mostrarDatas });
+  const { datasEmpresa, datasDe, avisos } = useMemo(() => {
     const ds = mostrarDatas ? qDatas.data?.datas ?? [] : [], empresa = ds.filter((d) => d.alcance === "empresa"), m = new Map<string, DataImportante[]>();
     for (const d of ds) if (d.alcance !== "empresa") for (const pid of new Set([d.dono_id, ...d.pessoas.map((p) => p.id)])) if (pid && daPessoa(d, pid)) m.set(pid, [...(m.get(pid) ?? []), d]);
-    return { datasEmpresa: empresa, datasDe: (pid: string, dd: string) => (m.get(pid) ?? []).filter((d) => cobre(d, dd)) };
-  }, [qDatas.data, mostrarDatas]);
+    return { datasEmpresa: empresa, avisos: avisosDe(empresa, inicio, addDays(fim, -1)), datasDe: (pid: string, dd: string) => (m.get(pid) ?? []).filter((d) => cobre(d, dd)) };
+  }, [qDatas.data, mostrarDatas, inicio, fim]);
 
 
   // ── painel lateral, lista do dia e "Marcar"
@@ -292,6 +293,8 @@ export default function AgendaPage() {
     </div>
   );
 
+  const cantoAvisos = <div className="sticky left-0 z-10 flex shrink-0 items-center border-r border-line bg-surface px-3 text-xs font-semibold text-ink-muted" style={{ width: colW }}><span className="truncate">{celular ? "Planejar" : "Para planejar"}</span></div>;
+
   const colunaPessoa = (p: Agenda["especialistas"][number]) => {
     const oc = ocupadoAs(p.id);
     return (
@@ -320,6 +323,10 @@ export default function AgendaPage() {
         {mostrarDatas && datasEmpresa.some((d) => cobre(d, dia)) && <div className="flex border-b border-line">
           {cantoDatas}
           <div className="flex flex-1 flex-wrap gap-1.5 p-1.5">{datasEmpresa.filter((d) => cobre(d, dia)).map((d) => <Marca key={d.id} d={d} legenda className="h-12 max-w-xs pr-4" />)}</div>
+        </div>}
+        {!!avisos.get(dia)?.length && <div className="flex border-b border-line">
+          {cantoAvisos}
+          <div className="flex flex-1 flex-wrap gap-x-4 p-1">{avisos.get(dia)!.map((a) => <AvisoPrevio key={`${a.d.id}-${a.faltam}`} a={a} className="w-auto max-w-xs" />)}</div>
         </div>}
         {pessoas.map((p) => {
           const evs = semEco(porCelula.get(`${p.id}|${dia}`) ?? [], datasDe(p.id, dia)).filter((e) => minSP(e.fim) > H0 * 60 && minSP(e.inicio) < (H1 + 1) * 60);
@@ -384,6 +391,7 @@ export default function AgendaPage() {
               </button>); })}
           </div>
           {mostrarDatas && <div className="border-t border-line/60" data-linha-datas><FaixaDatas datas={datasEmpresa} inicio={inicio} dias={days.length} cellW={cellW} celular={celular} canto={cantoDatas} /></div>}
+          {mostrarDatas && <FaixaAvisos avisos={avisos} dias={days} cellW={cellW} canto={cantoAvisos} />}
         </div>
         {pessoas.map((p) => {
           const cs = mostrarContratos ? (contratosDe.get(p.id) ?? []) : [], lanes = faixas(cs);

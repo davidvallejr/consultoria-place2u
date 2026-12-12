@@ -12,6 +12,7 @@ import { MESES_LONGOS, addDays, parseDate, todayISO } from "@/lib/format";
 import { Button, Dialog, LoadError, Select, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, semEco, type MarcarInicial } from "@/components/EventoDialogs";
 import { ChipData } from "@/components/datas/IconeData";
+import { AvisoPrevio, ateComAvisos, avisosDe } from "@/components/datas/AvisosPrevios";
 import { Marca } from "@/components/datas/FaixaDatas";
 import { cobre, daPessoa, datasQuery } from "@/lib/datas";
 import { cn } from "@/lib/cn";
@@ -43,8 +44,9 @@ export default function MesPage() {
   const primeiro = parseDate(mes).getDay();
   const celulas = Array.from({ length: 42 }, (_, i) => addDays(mes, i - primeiro));
   const dt = parseDate(mes);
-  const qDatas = useQuery(datasQuery(celulas[0]!, celulas[41]!));
+  const qDatas = useQuery(datasQuery(celulas[0]!, ateComAvisos(celulas[41]!)));
   const datasEm = (d: string) => (qDatas.data?.datas ?? []).filter((x) => cobre(x, d) && (x.alcance === "empresa" || daPessoa(x, eid)));
+  const avisos = avisosDe(qDatas.data?.datas ?? [], celulas[0]!, celulas[41]!);
 
   return (
     <div className="page py-5">
@@ -70,14 +72,15 @@ export default function MesPage() {
           <div className="grid grid-cols-7">
             {celulas.map((d, i) => {
               const fora = d.slice(0, 7) !== mes.slice(0, 7);
-              const ds = datasEm(d), evs = semEco(porDia.get(d) ?? [], ds), cabem = Math.max(1, 4 - Math.min(2, ds.length));
+              const ds = datasEm(d), av = avisos.get(d) ?? [], evs = semEco(porDia.get(d) ?? [], ds), cabem = Math.max(1, 4 - Math.min(2, ds.length) - Math.min(1, av.length));
               return (
                 <div key={d} role="button" tabIndex={0} onClick={() => setDia(d)} onKeyDown={(e) => e.key === "Enter" && setDia(d)}
                   className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-surface text-ink-soft", d === today && "bg-brand-50/40")}>
                   <span className={cn("mb-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold", d === today && "bg-ink text-canvas")}>{Number(d.slice(8, 10))}</span>
                   {ds.slice(0, 2).map((x) => (x.alcance === "pessoal" ? <ChipData key={x.id} d={x} compacto={window.innerWidth < 640} /> : <Marca key={x.id} d={x} pequeno className={cn("h-8 w-full shrink-0 max-sm:justify-center max-sm:px-0 max-sm:[&>span:last-child]:hidden", fora && "opacity-50")} />))}
+                  {av.slice(0, 1).map((a) => <AvisoPrevio key={a.d.id} a={a} linha curto={window.innerWidth < 640} className={cn("shrink-0", fora && "opacity-50")} />)}
                   {evs.slice(0, cabem).map((e) => <Chip key={e.id} e={e} compacto={window.innerWidth < 640} />)}
-                  {evs.length > cabem || ds.length > 2 ? <span className="px-1 text-[10px] font-semibold text-ink-muted">+{Math.max(0, evs.length - cabem) + Math.max(0, ds.length - 2)} mais</span> : null}
+                  {evs.length > cabem || ds.length > 2 || av.length > 1 ? <span className="px-1 text-[10px] font-semibold text-ink-muted">+{Math.max(0, evs.length - cabem) + Math.max(0, ds.length - 2) + Math.max(0, av.length - 1)} mais</span> : null}
                 </div>
               );
             })}
@@ -89,6 +92,7 @@ export default function MesPage() {
       <Dialog open={!!dia} onOpenChange={(v) => !v && setDia(null)} side size="sm" title={dia ? parseDate(dia).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" }) : ""} description={esp?.nome}
         footer={dia && dia >= today && me.data ? <Button size="sm" onClick={() => { setMarcar({ especialista_id: eid, dia }); }}><Plus className="h-4 w-4" />Marcar neste dia</Button> : undefined}>
         {dia && datasEm(dia).length > 0 && <div className="mb-5 space-y-1.5">{datasEm(dia).map((x) => <ChipData key={x.id} d={x} className="h-8 px-2 text-sm" />)}</div>}
+        {dia && !!avisos.get(dia)?.length && <div className="mb-5"><p className="mb-1 text-xs font-semibold text-ink-muted">Para planejar</p>{avisos.get(dia)!.map((a) => <AvisoPrevio key={a.d.id} a={a} linha className="-mx-1.5 text-sm" />)}</div>}
         {dia && (
           <div className="relative" style={{ height: (H1 - H0) * PX_HORA }}>
             {Array.from({ length: H1 - H0 }, (_, i) => (

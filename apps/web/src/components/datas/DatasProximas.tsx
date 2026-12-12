@@ -7,6 +7,7 @@ import { addDays, todayISO } from "@/lib/format";
 import { datasQuery, deQuem, diaGrande, ehHoje, fimDe, horaTxt, naturezaDe, rotuloFalta, type DataImportante } from "@/lib/datas";
 import { Button } from "@/components/ui";
 import { DataDetalhe, IconeGrande } from "@/components/datas/IconeData";
+import { AvisoPrevio, avisosDe } from "@/components/datas/AvisosPrevios";
 import { DataDialog } from "@/components/datas/DatasDialogs";
 import { cn } from "@/lib/cn";
 
@@ -20,6 +21,7 @@ export function DatasProximas() {
   const datas = q.data.datas.filter((d) => fimDe(d) >= hoje), cria = q.data.pode_criar || q.data.pode_gerir;
   // as próximas e, mesmo longe, os eventos presenciais: dá tempo de reservar o dia
   const mostrar = datas.filter((d, i) => i < MOSTRAR || d.tipo === "feira");
+  const avisos = avisosDe(datas, hoje, hoje).get(hoje) ?? [];
   if (!datas.length && !cria) return null;
   return (
     <section className="mt-6" data-datas-hoje>
@@ -41,6 +43,7 @@ export function DatasProximas() {
                 <span className={cn("mt-auto block w-full truncate pt-1 text-xs", agora ? cn("font-semibold", !presencial && "text-brand-800") : suave)}>{maiuscula(rotuloFalta(d, hoje))}{d.hora && `, ${horaTxt(d)}`}{d.relacao !== "empresa" && ` (${d.relacao === "eu" ? "minha" : deQuem(d)})`}</span>
               </button>
             </li>); })}</ul>)}
+      {avisos.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-x-3 px-1 text-sm"><span className="font-semibold">Hora de planejar:</span>{avisos.map((a) => <AvisoPrevio key={a.d.id} a={a} linha className="!w-auto text-sm hover:bg-surface" />)}</div>}
       <DataDetalhe d={ver} onClose={() => setVer(null)} />
       {nova && <DataDialog aberto onClose={() => setNova(false)} />}
     </section>

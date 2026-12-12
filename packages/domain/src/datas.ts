@@ -48,6 +48,27 @@ export const tipoDeData = (id: string): TipoDeData => TIPOS_DE_DATA.find((t) => 
 export const LEMBRETES: { dias: number; label: string }[] = [{ dias: 0, label: "No dia" }, { dias: 1, label: "1 dia antes" }, { dias: 3, label: "3 dias antes" }, { dias: 7, label: "1 semana antes" }, { dias: 15, label: "15 dias antes" }, { dias: 30, label: "1 mês antes" }];
 export const faltaTxt = (n: number) => (n <= 0 ? "é hoje" : n === 1 ? "é amanhã" : `faltam ${n} dias`);
 
+/**
+ * Aviso antecipado no calendário, para planejar: "faltam 30 dias: Black Friday". Só datas da empresa, calculado na hora
+ * (mudou ou apagou a data, o aviso acompanha). Feriado que não vende (Tiradentes, Finados) e aniversário avisam só uma vez.
+ */
+export const AVISOS_ANTES = [90, 60, 30, 20, 15] as const;
+interface ParaAviso { titulo: string; tipo: string; data: string; alcance: Alcance; recorrente?: string | null }
+export function avisosAntes(d: Omit<ParaAviso, "data">): readonly number[] {
+  if (d.alcance !== "empresa" || d.recorrente === "mensal") return [];
+  if (d.tipo !== "feriado" && d.tipo !== "aniversario") return AVISOS_ANTES;
+  return d.tipo === "feriado" && /\bnatal\b|crian[cç]as|p[aá]scoa/i.test(d.titulo) ? AVISOS_ANTES : [15];
+}
+/** dia → avisos daquele dia, o evento mais perto primeiro. Só dias de `de` a `ate` */
+export function avisosPorDia<T extends ParaAviso>(datas: T[], de: string, ate: string): Map<string, { d: T; faltam: number }[]> {
+  const m = new Map<string, { d: T; faltam: number }[]>();
+  for (const d of datas) for (const n of avisosAntes(d)) {
+    const dia = new Date(Date.parse(`${d.data}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+    if (dia >= de && dia <= ate) m.set(dia, [...(m.get(dia) ?? []), { d, faltam: n }].sort((a, b) => a.faltam - b.faltam));
+  }
+  return m;
+}
+
 export interface PessoaDatas { id: string; papel: string | null; cargo?: string | null; tipo_uso?: string | null; responde_a?: string | null }
 export type Relacao = "eu" | "abaixo" | "acima";
 
