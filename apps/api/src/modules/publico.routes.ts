@@ -21,6 +21,7 @@ import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
+import { feriados } from "./datas-importantes.service.ts";
 import { pagamentosDoCliente } from "./cobrancas.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 import { lerPlano } from "./plano-vivo.service.ts";
@@ -64,7 +65,7 @@ async function slotsDoContrato(k: Row, de: string, ate: string, ignorar?: string
   const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${k.especialista_id} AND status = 'marcado' AND inicio < ${ateIso} AND fim > ${deIso} ${ignorar ? sql`AND id <> ${ignorar}` : sql``}`;
   const fb = await freeBusy([k.email_google], deIso, ateIso);
   const ocupados = [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(fb[k.email_google] ?? [])];
-  let slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: ANTECEDENCIA_H });
+  let slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de, ate, ocupados, feriados: (await feriados(de, ate)).keys(), agora: new Date().toISOString(), antecedenciaMinH: ANTECEDENCIA_H });
   // cota mensal: mês com reunioes_por_mes usadas some da lista
   const meses = [...new Set(slots.map((s) => diaSP(s.inicio).slice(0, 7)))];
   const esgotados: string[] = [];

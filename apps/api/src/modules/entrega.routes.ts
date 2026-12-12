@@ -12,6 +12,7 @@ import { addDaysIso, entrega as E, todaySP, type Intervalo, type Janelas } from 
 import { sql } from "../db.ts";
 import { query, AppError } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
+import { feriados } from "./datas-importantes.service.ts";
 import { freeBusy, googleAtivo } from "./google.service.ts";
 
 export const entregaRoutes = new Hono();
@@ -49,6 +50,7 @@ entregaRoutes.get("/", async (c) => {
 
   // Google: o que está ocupado na agenda de cada um (compromissos fora do sistema)
   let fb: Record<string, Intervalo[]> = {};
+  const fechado = [...(await feriados(hoje, frente)).keys()];
   const comGoogle = pessoas.map((p) => p.email_google).filter(Boolean) as string[];
   if (googleAtivo() && comGoogle.length) fb = await freeBusy(comGoogle, agora, frenteIso).catch(() => ({}));
 
@@ -94,7 +96,7 @@ entregaRoutes.get("/", async (c) => {
     ];
     const janelas = (p.janelas ?? {}) as Janelas;
     const temJanela = Object.values(janelas).some((f) => (f ?? []).length > 0);
-    const agenda = E.buracosDaAgenda({ janelas, ocupados, de: hoje, ate: frente, agora });
+    const agenda = E.buracosDaAgenda({ janelas, ocupados, de: hoje, ate: frente, agora, feriados: fechado });
     const leitura = E.lerPrestador({ carteira: carteira.length, cota, realizadas: realizadas.length, registradas: realizadas.filter((e) => e.registrado).length, parados, tem_janela: temJanela, ocupacao: agenda.ocupacao });
     return {
       id: p.id, nome: p.nome, cor: p.cor, cargo: p.cargo, funcao: p.funcao,

@@ -5,6 +5,7 @@
  */
 import { addDaysIso, diaSemanaDe, horaSP, todaySP, DIAS_SEMANA } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { feriados } from "./datas-importantes.service.ts";
 
 type Row = Record<string, any>;
 
@@ -26,8 +27,10 @@ export async function gerarRituais(apenas?: string): Promise<number> {
   const hoje = todaySP();
   const rituais = await sql<Row[]>`SELECT r.*, e.nome AS dono FROM rituais r JOIN especialistas e ON e.id = r.dono_id WHERE r.ativo ${apenas ? sql`AND r.id = ${apenas}` : sql``}`;
   let criados = 0;
+  const fechado = await feriados(hoje, addDaysIso(hoje, 400));
   for (const r of rituais) {
     for (const dia of ocorrencias(r as { dia_semana: number; periodicidade: string; semanas_a_frente: number; criado_em: string }, hoje)) {
+      if (fechado.has(dia)) continue; // feriado: a reunião da semana não acontece
       const inicio = horaSP(dia, r.hora), fim = new Date(new Date(inicio).getTime() + r.duracao_min * 60_000).toISOString();
       if (inicio < new Date().toISOString()) continue;
       try {

@@ -10,7 +10,7 @@ import { Avatar, Button, Field, Input, LoadError, PageHeader, Select, Spinner } 
 import { cn } from "@/lib/cn";
 
 interface Horario { inicio: string; fim: string }
-interface Pessoa { id: string; nome: string; cargo: string | null; foto_url: string | null; livres: Horario[]; motivo: null | "ocupado" | "sem_horarios" | "nao_grava" }
+interface Pessoa { id: string; nome: string; cargo: string | null; foto_url: string | null; livres: Horario[]; motivo: null | "ocupado" | "sem_horarios" | "nao_grava" | "feriado" }
 const DURACOES = [30, 60, 90, 120, 180, 240, 300, 360, 480];
 const duracaoTxt = (d: number) => (d < 60 ? `${d} min` : d % 60 ? `${Math.floor(d / 60)}h${d % 60}` : d === 480 ? "8 h (dia todo)" : `${d / 60} h`);
 const somar = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -44,6 +44,7 @@ export default function GravarPage() {
   const livres = pessoas.filter((p) => p.livres.length);
   const grupos = [
     { k: "ocupado", t: "Ocupados o dia todo", l: pessoas.filter((p) => p.motivo === "ocupado") },
+    { k: "feriado", t: "Feriado: ninguém grava neste dia", l: pessoas.filter((p) => p.motivo === "feriado") },
     { k: "nao", t: "Não atendem gravação neste dia", l: pessoas.filter((p) => p.motivo === "nao_grava") },
     { k: "sem", t: "Ainda não definiram horários", l: pessoas.filter((p) => p.motivo === "sem_horarios"), nota: "Não dá para saber se estão livres. Peça para definirem em Primeiros passos › Diga em que horários você atende." },
   ].filter((g) => g.l.length);

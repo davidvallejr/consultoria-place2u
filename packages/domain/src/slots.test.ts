@@ -25,4 +25,11 @@ describe("slotsLivres", () => {
     // terça não tem janela
     expect(slotsLivres({ janelas, tipo: "reuniao_cliente", duracaoMin: 60, de: "2026-03-10", ate: "2026-03-10", agora: horaSP("2026-03-01", "08:00"), ocupados: [] })).toEqual([]);
   });
+  it("feriado fecha o dia inteiro e não mexe nos outros", () => {
+    const base = { janelas, tipo: "reuniao_cliente" as const, duracaoMin: 60, de: SEG, ate: "2026-03-16", agora: horaSP("2026-03-01", "08:00"), ocupados: [] };
+    const r = slotsLivres({ ...base, feriados: [SEG] });
+    expect(r.length).toBeGreaterThan(0);
+    expect(r.length).toBe(slotsLivres(base).length / 2);
+    expect(r.every((s) => s.inicio >= horaSP("2026-03-16", "00:00"))).toBe(true);
+  });
 });

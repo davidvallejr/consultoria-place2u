@@ -5,7 +5,8 @@
 import { titulosDosOcupados } from "./agenda-ical.service.ts";
 import { Hono } from "hono";
 import { z } from "zod";
-import { addDaysIso, crm as CRM, isIsoDate, slotsLivres, TIPOS_EVENTO, TIPO_TXT, horaSP, type Intervalo, type Janelas, type TipoEvento } from "@place2u/domain";
+import { feriados } from "./datas-importantes.service.ts";
+import { addDaysIso, diaSP, crm as CRM, isIsoDate, slotsLivres, TIPOS_EVENTO, TIPO_TXT, horaSP, type Intervalo, type Janelas, type TipoEvento } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -95,7 +96,7 @@ slotsRoutes.get("/", async (c) => {
   const ate = q.ate ? (q.ate <= addDaysIso(q.de, 60) ? q.ate : addDaysIso(q.de, 60)) : addDaysIso(q.de, 13); // sem `ate`: 14 dias (tela de escolher horário); teto de 60 dias
   const ocupados = await ocupadosDe(esp, horaSP(q.de, "00:00"), horaSP(addDaysIso(ate, 1), "00:00"), q.ignorar);
   // ponytail: antecedência de 24 h é do cliente (passo 5); no painel a equipe marca a partir de agora
-  return c.json({ de: q.de, ate, slots: slotsLivres({ janelas: esp.janelas ?? {}, tipo: q.tipo, duracaoMin: q.duracao, de: q.de, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: 0 }) });
+  return c.json({ de: q.de, ate, slots: slotsLivres({ janelas: esp.janelas ?? {}, tipo: q.tipo, duracaoMin: q.duracao, de: q.de, ate, ocupados, feriados: (await feriados(q.de, ate)).keys(), agora: new Date().toISOString(), antecedenciaMinH: 0 }) });
 });
 
 // ── GET /api/slots/gravacao?dia=&duracao= → quem pode gravar naquele dia (diretoria e Marketing; a trava de tela já barra os demais)
@@ -104,12 +105,13 @@ slotsRoutes.get("/gravacao", async (c) => {
   const de = horaSP(q.dia, "00:00"), ate = horaSP(addDaysIso(q.dia, 1), "00:00"), agora = new Date().toISOString();
   const pessoas = await sql<{ id: string; nome: string; cargo: string | null; foto_url: string | null; email_google: string | null; janelas: Janelas | null }[]>`SELECT id, nome, cargo, foto_url, email_google, janelas FROM especialistas WHERE ativo ORDER BY nome`;
   const eventos = await sql<{ especialista_id: string; participantes: string[] | null; inicio: Date; fim: Date }[]>`SELECT especialista_id, participantes, inicio, fim FROM eventos WHERE status = 'marcado' AND inicio < ${ate} AND fim > ${de}`;
+  const fechado = await feriados(q.dia, q.dia);
   const fb = await freeBusy(pessoas.map((p) => p.email_google).filter((e): e is string => !!e), de, ate);
   return c.json({ dia: q.dia, pessoas: pessoas.map(({ email_google, janelas, ...p }) => {
     const ocupados: Intervalo[] = [...eventos.filter((e) => e.especialista_id === p.id || (e.participantes ?? []).includes(p.id)).map((e) => ({ inicio: new Date(e.inicio).toISOString(), fim: new Date(e.fim).toISOString() })), ...(email_google ? fb[email_google] ?? [] : [])];
-    const com = (oc: Intervalo[]) => slotsLivres({ janelas: janelas ?? {}, tipo: "gravacao", duracaoMin: q.duracao, de: q.dia, ate: q.dia, ocupados: oc, agora, antecedenciaMinH: 0 });
+    const com = (oc: Intervalo[]) => slotsLivres({ janelas: janelas ?? {}, tipo: "gravacao", duracaoMin: q.duracao, de: q.dia, ate: q.dia, ocupados: oc, feriados: fechado.keys(), agora, antecedenciaMinH: 0 });
     const livres = com(ocupados), semJanela = !Object.values(janelas ?? {}).some((f) => f?.length);
-    return { ...p, livres, motivo: livres.length ? null : semJanela ? "sem_horarios" : com([]).length ? "ocupado" : "nao_grava" };
+    return { ...p, livres, motivo: livres.length ? null : fechado.size ? "feriado" : semJanela ? "sem_horarios" : com([]).length ? "ocupado" : "nao_grava" };
   }) });
 });
 
@@ -173,6 +175,13 @@ async function regraConsultoria(v: Viewer, especialistaId: string, inicio: strin
     throw new AppError(422, `${e.nome.split(" ")[0]} é ${Distrib.NIVEL_TXT[e.nivel_fila].toLowerCase()}: consultoria só antes das ${Distrib.RESTRITO_ATE} ou a partir das ${Distrib.RESTRITO_DESDE}.`);
 }
 
+/** feriado da empresa: ninguém marca nada com ninguém (o compromisso pessoal da própria agenda pode) */
+async function foraDeFeriado(inicio: string, tipo: string) {
+  if (tipo === "pessoal") return;
+  const d = diaSP(inicio), nome = (await feriados(d, d)).get(d);
+  if (nome) throw conflict(`${d.slice(8, 10)}/${d.slice(5, 7)} é feriado (${nome}). Escolha outro dia.`);
+}
+
 async function semConflito(esp: { id: string; email_google: string | null }, inicio: string, fim: string, ignorar?: string) {
   const oc = await ocupadosDe(esp, inicio, fim, ignorar);
   if (oc.some((o) => inicio < o.fim && fim > o.inicio)) throw conflict("Este horário já está ocupado na agenda do especialista.");
@@ -205,6 +214,7 @@ eventosRoutes.post("/", async (c) => {
   const parts = b.participantes.filter((id) => id !== esp.id);
   const nomesParts = parts.length ? await sql<{ id: string; nome: string; email_google: string | null }[]>`SELECT id, nome, email_google FROM especialistas WHERE id = ANY(${parts}) AND ativo` : [];
   // os participantes também precisam estar livres
+  await foraDeFeriado(b.inicio, b.tipo);
   const forcar = !!b.forcar && (v.agendaDeTodos || (v.lider && b.tipo === "interno")); // gestão (e a liderança na reunião que convoca) passa por cima de conflito
   for (const pp of forcar ? [] : nomesParts) await semConflito(pp, new Date(b.inicio).toISOString(), new Date(new Date(b.inicio).getTime() + b.duracao_min * 60_000).toISOString()).catch(() => { throw conflict(`${pp.nome} já tem compromisso nesse horário.`); });
   // contrato informado → cliente, duração e cota vêm dele
@@ -263,6 +273,7 @@ eventosRoutes.patch("/:id", async (c) => {
     const dur = b.duracao_min ?? Math.round((new Date(ev.fim).getTime() - new Date(ev.inicio).getTime()) / 60_000);
     const fim = new Date(new Date(inicio).getTime() + dur * 60_000).toISOString();
     if (ev.tipo === "encontro_consultoria") await regraConsultoria(v, ev.especialista_id, inicio, fim);
+    if (diaSP(inicio) !== diaSP(new Date(ev.inicio).toISOString())) await foraDeFeriado(inicio, ev.tipo);
     await semConflito({ id: ev.especialista_id, email_google: ev.email_google }, inicio, fim, ev.id);
     campos.inicio = inicio; campos.fim = fim;
     if (ev.google_event_id) await moverEventoHub(ev.google_event_id, inicio, fim);

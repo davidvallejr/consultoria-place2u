@@ -32,13 +32,15 @@ export interface Buracos {
  * Janela de atendimento (faixas que aceitam reunião com cliente) menos o que está ocupado.
  * `de`/`ate` inclusive (YYYY-MM-DD). Só conta a partir de `agora`.
  */
-export function buracosDaAgenda(p: { janelas: Janelas | null | undefined; ocupados: Intervalo[]; de: string; ate: string; agora: string; minimoMin?: number }): Buracos {
+export function buracosDaAgenda(p: { janelas: Janelas | null | undefined; ocupados: Intervalo[]; de: string; ate: string; agora: string; minimoMin?: number; /** dias sem atendimento */ feriados?: Iterable<string> }): Buracos {
+  const fechados = new Set(p.feriados ?? []);
   const minimo = (p.minimoMin ?? 60) * 60_000;
   const agora = new Date(p.agora).getTime();
   const busy = p.ocupados.map((o) => ({ a: new Date(o.inicio).getTime(), b: new Date(o.fim).getTime() })).filter((o) => o.b > o.a).sort((x, y) => x.a - y.a);
   let janela = 0, livre = 0;
   const buracos: Intervalo[] = [];
   for (let dia = p.de; dia <= p.ate; dia = addDaysIso(dia, 1)) {
+    if (fechados.has(dia)) continue;
     const faixas = (p.janelas?.[diaSemanaDe(dia)] ?? []).filter((f) => !f.tipos?.length || f.tipos.some((t) => (TIPOS_ENCONTRO as readonly string[]).includes(t)));
     for (const f of juntarFaixas(faixas.map((f) => ({ a: new Date(horaSP(dia, f.ini)).getTime(), b: new Date(horaSP(dia, f.fim)).getTime() })))) {
       const a0 = Math.max(f.a, agora);

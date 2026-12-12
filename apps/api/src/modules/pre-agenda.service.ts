@@ -4,6 +4,7 @@
  * do dia-alvo (espaçamento 30/reunioes_por_mes dias). Cada encontro é um evento reuniao_cliente normal: conta na cota, o cliente
  * pode remarcar pelo link, recebe lembretes.
  */
+import { feriados } from "./datas-importantes.service.ts";
 import { addDaysIso, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { criarEventoHub, freeBusy } from "./google.service.ts";
@@ -39,7 +40,7 @@ export async function preAgendarEncontros(contratoId: string, criadoPor: string 
     const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${k.especialista_id} AND status = 'marcado' AND inicio < ${ateIso} AND fim > ${deIso}`;
     const fb = await freeBusy([k.email_google], deIso, ateIso);
     const ocupados = [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(fb[k.email_google] ?? []), ...ocupadosExtra];
-    const slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de: alvo, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: 24 });
+    const slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de: alvo, ate, ocupados, feriados: (await feriados(alvo, ate)).keys(), agora: new Date().toISOString(), antecedenciaMinH: 24 });
     // ponytail: pega o primeiro horário livre da manhã ou da tarde mais próximo das 10h (bom para cliente) — primeiro slot já serve
     const s = slots.find((x) => x.inicio.slice(0, 7) === alvo.slice(0, 7)) ?? slots[0];
     if (!s) { sem.push(alvo); continue; }

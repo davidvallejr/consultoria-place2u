@@ -54,14 +54,17 @@ export function slotsLivres(p: {
   /** instante atual (ISO) — nada antes de agora + antecedência */
   agora: string;
   antecedenciaMinH?: number; passoMin?: number;
+  /** dias (YYYY-MM-DD) em que ninguém atende: feriados da empresa */
+  feriados?: Iterable<string>;
 }): Intervalo[] {
   const passo = p.passoMin ?? 30, antecedencia = p.antecedenciaMinH ?? 24;
   const minimo = new Date(p.agora).getTime() + antecedencia * 3600_000;
   // ponytail: buffer só DEPOIS do ocupado (sair de uma reunião e entrar em outra); o teste da spec exige 09:00–10:00 livre com ocupado às 10:00.
   const buffer = p.tipo === "reuniao_cliente" || p.tipo === "fechamento" || p.tipo === "comercial" || p.tipo === "growth" ? BUFFER_REUNIAO_MIN * 60_000 : 0;
   const ocupados = p.ocupados.map((o) => ({ a: new Date(o.inicio).getTime(), b: new Date(o.fim).getTime() + buffer }));
-  const out: Intervalo[] = [];
+  const out: Intervalo[] = [], fechados = new Set(p.feriados ?? []);
   for (let dia = p.de; dia <= p.ate; dia = addDaysIso(dia, 1)) {
+    if (fechados.has(dia)) continue;
     for (const f of p.janelas[diaSemanaDe(dia)] ?? []) {
       // ponytail: fechamento usa as janelas de reunião com cliente (closer não tem janela própria)
       if (!f.tipos.includes(p.tipo) && !(COMO_REUNIAO.includes(p.tipo) && f.tipos.includes("reuniao_cliente"))) continue;

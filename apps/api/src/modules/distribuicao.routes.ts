@@ -5,8 +5,9 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { distribuicao as D } from "@place2u/domain";
+import { diaSP, distribuicao as D } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { feriados } from "./datas-importantes.service.ts";
 import { AppError } from "../lib/http.ts";
 import { freeBusy } from "./google.service.ts";
 
@@ -29,9 +30,10 @@ distribuicaoRoutes.get("/", async (c) => {
       AND (especialista_id = ANY(${ids}) OR participantes && ${ids}::uuid[])` : [];
   const emails = pessoas.map((p) => p.email_google).filter(Boolean) as string[];
   const fb = emails.length ? await freeBusy(emails, inicio, fim).catch(() => ({} as Record<string, { inicio: string; fim: string }[]>)) : {};
+  const fechado = (await feriados(diaSP(inicio), diaSP(inicio))).size > 0; // feriado: ninguém livre
   const r = D.distribuir(pessoas.map((p) => ({
     id: p.id, nome: p.nome, nivel: p.nivel_fila, janelas: p.janelas, no_mes: p.no_mes, cota: p.capacidade_consultoria,
-    ocupados: [
+    ocupados: fechado ? [{ inicio, fim }] : [
       ...evs.filter((e) => e.especialista_id === p.id || (e.participantes ?? []).includes(p.id)).map((e) => ({ inicio: new Date(e.inicio).toISOString(), fim: new Date(e.fim).toISOString() })),
       ...(p.email_google ? fb[p.email_google] ?? [] : []),
     ],

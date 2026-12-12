@@ -196,6 +196,13 @@ export async function ocupadosPorDatas(emails: string[], de: string, ate: string
   }
   return out;
 }
+/** feriados da empresa no período: dia → nome. Ninguém marca nesses dias; apagar a data ou trocar o tipo libera o dia. */
+export async function feriados(de: string, ate: string): Promise<Map<string, string>> {
+  const rows = await sql<Row[]>`SELECT ${CAMPOS} FROM datas_importantes d WHERE d.alcance = 'empresa' AND d.tipo = 'feriado' AND d.hora IS NULL AND ${NO_PERIODO(de, ate)}`;
+  const out = new Map<string, string>();
+  for (const d of rows) for (const o of ocorrencias(d as any, de, ate)) for (let x = o.data; x <= (o.data_fim ?? o.data); x = somaDias(x, 1)) if (x >= de && x <= ate) out.set(x, d.titulo);
+  return out;
+}
 /** início e fim de um dia da data, no fuso de São Paulo */
 export function horario(dia: string, hora: string | null, horaFim: string | null) {
   if (!hora) return { inicio: horaSP(dia, "00:00"), fim: horaSP(dia, "23:59") };
@@ -472,15 +479,15 @@ export const EVENTOS_MERCADO: { titulo: string; data: string; data_fim: string; 
 export async function adicionarVarejo(userId: string) {
   const hoje = dia(new Date()), y = Number(hoje.slice(0, 4));
   const fixas: [string, string, string, string][] = [
-    ["Ano Novo", "01-01", "evento", "Virada: campanhas de começo de ano e liquidação de estoque."],
+    ["Ano Novo", "01-01", "feriado", "Virada: campanhas de começo de ano e liquidação de estoque."],
     ["Dia do Consumidor", "03-15", "campanha", "Semana do Consumidor: cupons e preço competitivo nos marketplaces."],
     ["Dia dos Namorados", "06-12", "evento", "Kits, embalagem para presente e anúncios temáticos."],
     ["9.9 (Shopee)", "09-09", "campanha", "Campanha de data dupla da Shopee: inscrição nas promoções com antecedência."],
     ["10.10 (Shopee)", "10-10", "campanha", "Campanha de data dupla da Shopee."],
-    ["Dia das Crianças", "10-12", "evento", "Brinquedos e presentes: estoque e anúncios prontos 3 semanas antes."],
+    ["Dia das Crianças", "10-12", "feriado", "Feriado nacional (Nossa Senhora Aparecida). Brinquedos e presentes: estoque e anúncios prontos 3 semanas antes."],
     ["11.11", "11-11", "campanha", "Dia dos solteiros: campanhas de Shopee, AliExpress e Mercado Livre."],
     ["12.12", "12-12", "campanha", "Última data dupla do ano: aquecimento para o Natal."],
-    ["Natal", "12-25", "evento", "Prazo de postagem para chegar antes do Natal; frete e estoque."],
+    ["Natal", "12-25", "feriado", "Prazo de postagem para chegar antes do Natal; frete e estoque."],
     ["Tiradentes", "04-21", "feriado", "Feriado nacional."],
     ["Dia do Trabalho", "05-01", "feriado", "Feriado nacional."],
     ["São João", "06-24", "evento", "Festas juninas."],
@@ -508,7 +515,7 @@ export async function adicionarVarejo(userId: string) {
   const COR: Record<string, string> = { campanha: "#f59e0b", feriado: "#16a34a" };
   let criadas = 0;
   for (const [t, md, tipo, desc] of fixas) if (!tem(t)) { await criarData({ titulo: t, data: `${y}-${md}`, tipo, descricao: desc, recorrente: "anual", cor: COR[tipo] ?? "#6366f1" }, userId, { todos: true }); criadas++; }
-  for (const ano of [y, y + 1]) for (const [t, d, tipo, desc, fim] of moveis(ano)) if (d >= hoje && !tem(t, d)) { await criarData({ titulo: t, data: d, data_fim: fim ?? null, tipo, descricao: desc, cor: COR[tipo] ?? "#ec4899" }, userId, { todos: true }); criadas++; }
+  for (const ano of [y, y + 1, y + 2, y + 3]) for (const [t, d, tipo, desc, fim] of moveis(ano)) if ((ano <= y + 1 || tipo === "feriado") && (fim ?? d) >= hoje && !tem(t, d)) { await criarData({ titulo: t, data: d, data_fim: fim ?? null, tipo, descricao: desc, cor: COR[tipo] ?? "#ec4899" }, userId, { todos: true }); criadas++; }
   for (const e of EVENTOS_MERCADO) if (e.data_fim >= hoje && !tem(e.titulo, e.data)) { await criarData({ ...e, tipo: "feira", lembretes: [30, 7] }, userId, { todos: true }); criadas++; }
   return { criadas };
 }
