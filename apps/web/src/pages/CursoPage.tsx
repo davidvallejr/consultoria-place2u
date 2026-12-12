@@ -10,7 +10,8 @@ import { toast } from "sonner";
 import { ArrowDown, ArrowLeft, ArrowUp, Film, GraduationCap, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { PUBLICOS, SETORES, conteudoServe, type FiltroConteudo } from "@place2u/domain";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { podeTela, useMe } from "@/lib/session";
+import { Dinheiro } from "@/components/proposta/Dinheiro";
 import { liberado } from "@/components/panel/menu";
 import { Badge, Button, Card, Dialog, Field, Input, LoadError, Select, Spinner, Switch, Textarea } from "@/components/ui";
 import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
@@ -20,6 +21,19 @@ import type { Treino } from "@/pages/TreinosPage";
 
 interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean }
 interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicos?: string[]; produtos?: string[]; pode_editar?: boolean; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
+
+interface AulaVenda { id: string; liberacao: "livre" | "paga" | null; preco_centavos: number | null }
+interface Portal { portal: boolean; preco_aula_centavos: number | null; preco_padrao_centavos: number; link: string | null; aulas: AulaVenda[] }
+/** na linha da aula: como ela aparece no portal de cursos. Vazio = 1º módulo aberto, o resto pago */
+function VendaDaAula({ a, aberta, preco }: { a: AulaVenda; aberta: boolean; preco: number }) {
+  const qc = useQueryClient(), [valor, setValor] = useState(a.preco_centavos ?? preco);
+  const m = useMutation({ mutationFn: (b: Partial<AulaVenda>) => api.patch(`/api/portal-cursos/aulas/${a.id}`, b), onSuccess: () => qc.invalidateQueries({ queryKey: ["portal-cursos"] }), onError: (e) => toast.error((e as Error).message) });
+  const paga = a.liberacao ? a.liberacao === "paga" : !aberta;
+  return <span className="flex items-center gap-1.5">
+    {paga && <span className="flex items-center gap-1 text-xs text-ink-muted" onBlur={() => { const v = valor && valor !== preco ? valor : null; if (v !== a.preco_centavos) m.mutate({ preco_centavos: v }); }}>R$<Dinheiro valor={valor} onChange={setValor} className="h-8 w-20 px-3 text-xs" /></span>}
+    <Select aria-label="No portal" value={paga ? "paga" : "livre"} onChange={(e) => m.mutate({ liberacao: e.target.value as "livre" | "paga" })} className="h-8 w-28 text-xs"><option value="livre">Aberta</option><option value="paga">Paga</option></Select>
+  </span>;
+}
 
 export default function CursoPage() {
   const { id = "" } = useParams();
@@ -31,6 +45,9 @@ export default function CursoPage() {
   const gestao = !!q.data?.pode_editar;
   const ehGestao = !!me.data && (me.data.isAdmin || me.data.papel === "head");
   const produtos = useQuery({ queryKey: ["produtos-clientes"], enabled: gestao, queryFn: () => api.get<{ items: string[] }>("/api/cursos/produtos") });
+  // portal: aula aberta ou paga, e o preço dela (só diretoria e heads)
+  const portal = useQuery({ queryKey: ["portal-cursos", "curso", id], enabled: ehGestao && podeTela(me.data, "/portal-cursos"), queryFn: () => api.get<Portal>(`/api/portal-cursos/cursos/${id}`) });
+  const noPortal = !!portal.data?.portal;
   const [desc, setDesc] = useState<string | null>(null);
   const [titulo, setTitulo] = useState<string | null>(null);
   const [addEm, setAddEm] = useState<string | null>(null); // módulo recebendo aula
@@ -94,11 +111,12 @@ export default function CursoPage() {
               </div>
               <ol className="space-y-1">
                 {m.aulas.map((a, ai) => (
-                  <li key={a.id} className="group flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+                  <li key={a.id} className="group flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
                     <span className="w-5 text-xs text-ink-soft">{ai + 1}</span>
-                    <button type="button" onClick={() => setAulaAberta(a.treino_id)} className="flex-1 text-left text-sm font-medium hover:text-brand-800 hover:underline">{a.titulo}</button>
+                    <button type="button" onClick={() => setAulaAberta(a.treino_id)} className="min-w-40 flex-1 text-left text-sm font-medium hover:text-brand-800 hover:underline">{a.titulo}</button>
                     {a.tem_video && <Film className="h-3.5 w-3.5 text-ink-soft" />}
-                    <span className="text-[11px] text-ink-soft">{a.n_blocos} blocos</span>
+                    {!noPortal && <span className="text-[11px] text-ink-soft">{a.n_blocos} blocos</span>}
+                    {noPortal && (() => { const v = portal.data!.aulas.find((x) => x.id === a.id); return v && <VendaDaAula a={v} aberta={m.id === k.modulos.find((x) => x.aulas.length)?.id} preco={portal.data!.preco_aula_centavos ?? portal.data!.preco_padrao_centavos} />; })()}
                     {gestao && <span className="flex opacity-40 transition group-hover:opacity-100">
                       <button type="button" aria-label="Subir aula" onClick={() => { const n = mover(m.aulas, ai, -1); if (n) ordem.mutate({ aulas: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowUp className="h-3.5 w-3.5" /></button>
                       <button type="button" aria-label="Descer aula" onClick={() => { const n = mover(m.aulas, ai, 1); if (n) ordem.mutate({ aulas: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowDown className="h-3.5 w-3.5" /></button>
@@ -120,6 +138,7 @@ export default function CursoPage() {
             <Switch checked={k.incluso_no_contrato} disabled={!gestao} onChange={(v) => patch.mutate({ incluso_no_contrato: v })} label="Incluso no contrato" description="Todo cliente com contrato ativo vê. Desligado, só quem for liberado avulso." />
             {gestao && <button type="button" onClick={() => { if (confirm(`Apagar o curso "${k.titulo}"? As aulas continuam na biblioteca.`)) apagar.mutate(); }} className="text-xs text-coral-600 underline">apagar curso</button>}
           </Card>
+          {portal.data && <Card className="space-y-2 p-5"><h2 className="font-semibold">Portal de cursos</h2><p className="text-sm text-ink-muted">{noPortal ? "Na lista, escolha quais aulas são abertas e quais são pagas." : "Este curso está fora do portal."}</p><Link to={`/portal-cursos/${id}`} className="inline-block text-sm font-semibold underline">{noPortal ? "Preço e página de divulgação" : "Colocar no portal"}</Link></Card>}
           {ehGestao && me.data && liberado(me.data, "trilhas") && <AtribuirCard curso={k} />}
           <AcessosCard curso={k} podeTirar={gestao} onMudou={inval} />
         </div>

@@ -169,7 +169,7 @@ export function planoDe(p: NovoPedido, hoje = todaySP()): (PP.Parcela & { meio_f
   return pl;
 }
 
-export async function criarPedido(p: NovoPedido & { crm_deal_id?: string | null }, quem: { userId: string | null; especialistaId: string | null }) {
+export async function criarPedido(p: NovoPedido & { crm_deal_id?: string | null; origem?: "portal" }, quem: { userId: string | null; especialistaId: string | null }) {
   const cfg = await configPP();
   const confirmacao = p.confirmacao === "mercadopago" && pixMPPronto(cfg) ? "mercadopago" : "manual";
   if (confirmacao === "manual" && !cfg.pix) throw new AppError(409, "Cadastre a chave Pix CNPJ da Place2u em Configurações › PlacePay (ou ligue o Pix do Mercado Pago).");
@@ -188,7 +188,7 @@ export async function criarPedido(p: NovoPedido & { crm_deal_id?: string | null 
   const prod = cfg.produtos.find((x) => x.nome.trim().toLowerCase() === p.produto.trim().toLowerCase()) ?? null;
   const entrada = Math.min(...(opcoes ? opcoes.map((o) => C.entradaDoPlano(o.parcelas)) : [C.entradaDoPlano(parcelas)]));
   const an = C.analisarAprovacao({ produto: prod, totalCent: Math.round(p.total_centavos), entradaCent: entrada, semMinimoPede: cfg.aprovacao.sem_minimo_pede });
-  const aprovacao = cfg.aprovacao.ativa && an.precisa
+  const aprovacao = cfg.aprovacao.ativa && an.precisa && !p.origem
     ? { status: "aguardando", motivos: an.motivos, entrada_centavos: entrada, minimo_centavos: prod?.entrada_minima_centavos ?? null, codigo: String(1000 + Math.floor(Math.random() * 9000)), enviados: [], pedido_em: new Date().toISOString() }
     : { status: "nao_precisa", entrada_centavos: entrada };
   const token = randomBytes(18).toString("base64url");
@@ -200,12 +200,12 @@ export async function criarPedido(p: NovoPedido & { crm_deal_id?: string | null 
   const pedido = await sql.begin(async (tx) => {
     const [ped] = await tx<Row[]>`INSERT INTO pp_pedidos (codigo, token, cliente_id, evento_id, vendedor_id, criado_por, produto, descricao, total_centavos, forma, confirmacao,
         aceita_cartao, cartao_sem_juros_ate, data_limite, nome, telefone, email, documento, canais, categoria,
-        entrada_centavos, ultimo_encontro, exigir_dados, crm_deal_id, opcoes, aprovacao, encontros, consultor_pct)
+        entrada_centavos, ultimo_encontro, exigir_dados, crm_deal_id, opcoes, aprovacao, encontros, consultor_pct, origem)
       VALUES (${codigo}, ${token}, ${p.cliente_id ?? null}, ${p.evento_id ?? null}, ${quem.especialistaId}, ${quem.userId}, ${p.produto}, ${p.descricao ?? null}, ${Math.round(p.total_centavos)},
         ${p.forma}, ${confirmacao}, ${aceitaCartao}, ${semJuros}, ${p.forma === "playparcela" ? p.data_limite ?? null : (p.forma === "semanal" || p.forma === "personalizado") && parcelas.length ? parcelas[parcelas.length - 1].vencimento : null}, ${p.nome}, ${telefoneE164(p.telefone)}, ${p.email || null},
         ${(p.documento ?? "").replace(/\D/g, "") || null}, ${canais}, ${p.categoria || "geral"},
         ${p.forma === "semanal" ? Math.round(p.entrada_centavos ?? 0) : null}, ${p.forma === "semanal" || p.forma === "personalizado" ? p.ultimo_encontro ?? null : null}, ${!!p.exigir_dados}, ${dealId},
-        ${opcoes ? sql.json(opcoes as never) : null}, ${sql.json(aprovacao as never)}, ${p.encontros ?? prod?.encontros ?? null}, ${p.consultor_pct ?? prod?.consultor_pct ?? cfg.tarifas.consultor_pct})
+        ${opcoes ? sql.json(opcoes as never) : null}, ${sql.json(aprovacao as never)}, ${p.encontros ?? prod?.encontros ?? null}, ${p.consultor_pct ?? prod?.consultor_pct ?? cfg.tarifas.consultor_pct}, ${p.origem ?? null})
       RETURNING *`;
     await gravarCobrancas(tx, ped, parcelas.map((x) => ({ ...x, meio_fixo: p.forma === "hibrido" ? x.forma : x.meio_fixo ?? null })), cfg);
     return ped;
@@ -219,7 +219,7 @@ export async function gravarCobrancas(tx: Tx, ped: Row, parcelas: { n: number; t
   for (const x of parcelas) {
     const [cob] = await tx<Row[]>`INSERT INTO pp_cobrancas (pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento, descricao)
       VALUES (${ped.id}, ${x.n}, ${`${ped.codigo}${x.n}`}, ${x.tipo}, ${x.meio_fixo ?? null}, ${x.centavos}, ${x.vencimento}, ${x.descricao ?? null}) RETURNING id`;
-    for (const r of PP.reguaDaCobranca({ vencimento: x.vencimento, hoje, regua: cfg.regua }))
+    if (ped.origem !== "portal") for (const r of PP.reguaDaCobranca({ vencimento: x.vencimento, hoje, regua: cfg.regua }))
       await tx`INSERT INTO pp_regua (cobranca_id, chave, toque, dia) VALUES (${cob.id}, ${r.chave}, ${r.toque}, ${r.dia}) ON CONFLICT DO NOTHING`;
   }
 }
@@ -343,7 +343,7 @@ export async function visaoPublica(token: string) {
   return {
     codigo: ped.codigo, produto: ped.produto, descricao: ped.descricao, nome: ped.nome, total_centavos: ped.total_centavos, forma: ped.forma, forma_rotulo: PP.FORMA_ROTULO[ped.forma as PP.Forma],
     status: pedAtual.status, tema: PP.temaDosCanais(ped.canais), categoria: ped.categoria, imagens: [...imagens, ...extra].map((i) => ({ url: i.arquivo, titulo: i.titulo })),
-    confirmacao: ped.confirmacao, fechamento, aguardando_gestor: aguardandoGestor, escolher, cs: cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
+    confirmacao: ped.confirmacao, fechamento, aguardando_gestor: aguardandoGestor, escolher, cs: ped.origem !== "portal" && cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
     cobrancas: cobs.map((c) => ({ codigo: c.codigo, n: c.n, tipo: c.tipo, centavos: c.centavos, vencimento: c.vencimento, status: c.status, vencida: c.status === "pendente" && c.vencimento < hoje, meio: c.meio, pago_centavos: c.pago_centavos, meio_fixo: c.meio_fixo, descricao: c.descricao })),
     atual: atual ? {
       codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: devido!.total, original_centavos: atual.centavos, encargos: devido!.total > atual.centavos ? devido : null,
@@ -401,6 +401,9 @@ export async function marcarPago(cobId: string, o: { meio: "pix_chave" | "pix_mp
   return r;
 }
 async function depoisDePago(cob: Row) {
+  // compra no portal de cursos: sem contrato, sem mensagem de boas-vindas; a tela do aluno libera sozinha
+  const [portal] = await sql<Row[]>`SELECT id FROM pp_pedidos WHERE id = ${cob.pedido_id} AND origem = 'portal'`;
+  if (portal) return (await import("./portal-cursos.service.ts")).aoPagarPortal(portal.id);
   // fechamento: a 1ª baixa abre o contrato (CRM → Autentique) e a conta a receber (Conta Azul); cada baixa vira baixa lá
   await aoPagarCobranca(cob).catch((e) => console.error("[placepay] fechamento:", (e as Error).message));
   const [ped] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${cob.pedido_id}`;

@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { pessoaDe, type Viewer } from "../lib/auth.ts";
+import { ehLideranca } from "./portal-cursos.routes.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 
 export const cursosRoutes = new Hono();
@@ -25,6 +26,8 @@ async function gerir(v: Viewer, c?: Context) {
   if (!c ? p.coordena.length > 0 : k && equipeEdita(k.publicos, p, k.criado_por === v.userId)) return;
   throw new AppError(403, "Este conteúdo é de outro setor: quem coordena o setor (ou a gestão) monta e edita.");
 }
+/** preço e página do portal são assunto da diretoria e dos heads */
+const semPortal = ({ portal, slug, preco_aula_centavos, preco_curso_centavos, pagina, ...k }: Row): Row => k;
 const toque = (id: string) => sql`UPDATE cursos SET atualizado_em = now() WHERE id = ${id}`;
 
 cursosRoutes.get("/", async (c) => {
@@ -34,7 +37,7 @@ cursosRoutes.get("/", async (c) => {
   const todos = await sql<Row[]>`SELECT k.*, (SELECT count(*)::int FROM curso_modulos m WHERE m.curso_id = k.id) AS modulos,
     (SELECT count(*)::int FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id WHERE m.curso_id = k.id) AS aulas,
     (SELECT count(*)::int FROM curso_acessos x WHERE x.curso_id = k.id) AS avulsos FROM cursos k ORDER BY k.ordem, k.criado_em`;
-  return c.json({ items: todos.filter((k) => equipeVe(k.publicos, p)).map((k) => ({ ...k, pode_editar: equipeEdita(k.publicos, p, k.criado_por === v.userId) })), pode_criar: p.gestao || p.coordena.length > 0 });
+  return c.json({ items: todos.filter((k) => equipeVe(k.publicos, p)).map((k) => ({ ...(ehLideranca(v) ? k : semPortal(k)), pode_editar: equipeEdita(k.publicos, p, k.criado_por === v.userId) })), pode_criar: p.gestao || p.coordena.length > 0 });
 });
 cursosRoutes.post("/", async (c) => {
   const v = c.get("viewer"); await gerir(v);
@@ -56,7 +59,7 @@ cursosRoutes.get("/:id", async (c) => {
       EXISTS (SELECT 1 FROM jsonb_array_elements(t.blocos) b WHERE b->>'tipo' IN ('video','link')) AS tem_video
     FROM curso_aulas a JOIN treinos t ON t.id = a.treino_id WHERE a.modulo_id = ANY(${modulos.map((m) => m.id)}) ORDER BY a.ordem` : [];
   const acessos = await sql<Row[]>`SELECT x.cliente_id, x.liberado_em, cl.nome, cl.empresa FROM curso_acessos x JOIN clientes cl ON cl.id = x.cliente_id WHERE x.curso_id = ${k.id} ORDER BY x.liberado_em DESC`;
-  return c.json({ ...k, modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id) })), acessos });
+  return c.json({ ...(ehLideranca(v) ? k : semPortal(k)), modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id) })), acessos });
 });
 cursosRoutes.patch("/:id", async (c) => {
   await gerir(c.get("viewer"), c);

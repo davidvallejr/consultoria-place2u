@@ -15,7 +15,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   const data = text ? (() => { try { return JSON.parse(text); } catch { return { error: text }; } })() : {};
   if (!res.ok) {
     // 401 do painel → login da equipe. Rotas públicas (área do hóspede/cliente, cardápio, links) tratam o 401 na própria tela.
-    if (res.status === 401 && !url.startsWith("/api/auth/login") && !url.startsWith("/api/public/") && !location.pathname.startsWith("/entrar")) {
+    if (res.status === 401 && !url.startsWith("/api/auth/login") && !url.startsWith("/api/public/") && !url.startsWith("/api/aluno") && !location.pathname.startsWith("/entrar")) {
       location.href = `/entrar?volta=${encodeURIComponent(location.pathname + location.search)}`;
     }
     if (res.status === 402 && data?.code === "assinatura_pendente" && !location.pathname.startsWith("/assinatura")) location.href = "/assinatura";

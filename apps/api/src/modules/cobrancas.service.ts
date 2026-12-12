@@ -125,7 +125,7 @@ export async function escolherModalidade(token: string, opcaoId: string) {
 
 /* ═══════════════ Extrato ═══════════════ */
 
-export interface FiltroExtrato { situacao?: string | null; de?: string | null; ate?: string | null; q?: string | null; pedido?: string | null; cliente?: string | null; campo?: "vencimento" | "pago_em"; criadoPor?: string | null }
+export interface FiltroExtrato { semPortal?: boolean; situacao?: string | null; de?: string | null; ate?: string | null; q?: string | null; pedido?: string | null; cliente?: string | null; campo?: "vencimento" | "pago_em"; criadoPor?: string | null }
 
 export async function extrato(f: FiltroExtrato) {
   const cfg = await configPP();
@@ -145,6 +145,7 @@ export async function extrato(f: FiltroExtrato) {
       AND (${f.criadoPor ?? null}::uuid IS NULL OR p.criado_por = ${f.criadoPor ?? null}::uuid)
       AND (${f.cliente ?? null}::text IS NULL OR coalesce(p.cliente_id::text, nullif(p.documento,''), p.telefone, p.nome) = ${f.cliente ?? null})
       AND (${q}::text IS NULL OR p.nome ILIKE ${q} OR p.produto ILIKE ${q} OR c.codigo ILIKE ${q} OR p.codigo ILIKE ${q} OR (${qDig}::text IS NOT NULL AND length(${qDig}) >= 4 AND (p.documento LIKE '%' || ${qDig} || '%' OR p.telefone LIKE '%' || ${qDig} || '%')))
+      AND (p.origem IS NULL OR NOT ${!!f.semPortal})
     ORDER BY ${campo} DESC NULLS LAST, c.n LIMIT 1000`;
   const itens = linhas.map(({ token, ...c }) => {
     const situacao = C.situacaoCobranca(c.status, c.vencimento, hoje);
@@ -174,7 +175,7 @@ const so = (x: unknown) => String(x ?? "").replace(/\D/g, "");
  * Carteira por CLIENTE (não por pedido): o mesmo cadastro, CPF/CNPJ ou WhatsApp = um cliente só, com todos os pedidos dentro.
  * Pedido sem cobrança ainda (esperando o gestor aprovar ou o cliente escolher a modalidade) aparece, mas fora dos totais.
  */
-export async function clientesComCobranca(criadoPor: string | null = null) {
+export async function clientesComCobranca(criadoPor: string | null = null, semPortal = false) {
   const cfg = await configPP();
   const hoje = todaySP();
   const peds = await sql<Row[]>`SELECT p.id, p.codigo, p.token, p.nome, p.produto, p.total_centavos, p.status, p.encontros, p.consultor_pct, p.cliente_id, p.documento, p.telefone, p.criado_em, p.aprovacao->>'status' AS aprovacao, cl.id AS cliente_casado,
@@ -188,7 +189,7 @@ export async function clientesComCobranca(criadoPor: string | null = null) {
       -- pedido sem cadastro: casa com o cliente pelo WhatsApp (11 últimos dígitos)
       LEFT JOIN clientes cl ON cl.id = coalesce(p.cliente_id, (SELECT x.id FROM clientes x WHERE length(regexp_replace(coalesce(p.telefone,''), '\D', '', 'g')) >= 10
         AND right(regexp_replace(coalesce(x.telefone,''), '\D', '', 'g'), 11) = right(regexp_replace(p.telefone, '\D', '', 'g'), 11) LIMIT 1))
-    WHERE p.status <> 'cancelado' AND (${criadoPor}::uuid IS NULL OR p.criado_por = ${criadoPor}::uuid)
+    WHERE p.status <> 'cancelado' AND (p.origem IS NULL OR NOT ${semPortal}) AND (${criadoPor}::uuid IS NULL OR p.criado_por = ${criadoPor}::uuid)
     GROUP BY p.id, cl.id ORDER BY p.criado_em DESC LIMIT 1000`;
   // 1ª passada: documento/WhatsApp de quem tem cadastro → o cadastro (assim o pedido avulso da mesma pessoa cai no mesmo cliente)
   const doCadastro = new Map<string, string>();

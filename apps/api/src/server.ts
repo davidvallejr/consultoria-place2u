@@ -67,6 +67,7 @@ import { presencaPublicRoutes, presencaRoutes } from "./modules/presenca.routes.
 import { avisosInternosRoutes } from "./modules/avisos-internos.routes.ts";
 import { financasRoutes, proxyFinanceiro, conferirSenhaInterno, focusInterno, recebiveisInterno, lerBoletoImagemInterno, lerLancamentoInterno } from "./modules/financas.routes.ts";
 import { datasImportantesRoutes, minhasDatasRoutes } from "./modules/datas-importantes.routes.ts";
+import { alunoRoutes, paginaCurso, paginaVitrine, portalCursosRoutes } from "./modules/portal-cursos.routes.ts";
 import { rateLimit } from "./lib/ratelimit.ts";
 
 export const app = new Hono();
@@ -167,10 +168,12 @@ panel.route("/financas", financasRoutes); // Minhas finanças: entrar no Finance
 panel.route("/minha-pj", minhaPjRoutes); // a área do próprio prestador logado (mesmo portal do link)
 panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
 panel.route("/minhas-datas", minhasDatasRoutes); // datas pessoais (médico, filhos, viagem): cada um cria as suas
+panel.route("/portal-cursos", portalCursosRoutes); // portal de cursos: leads, vendas e páginas (só diretoria e heads)
 panel.route("/datas-importantes", datasImportantesRoutes); // Calendário de datas importantes (Black Friday, Dia das Mães, Amazon SPN…)
 
 app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay
 app.route("/api/auth", authRoutes);
+app.route("/api/aluno", alunoRoutes); // portal de cursos: o aluno (login próprio, fora do painel)
 app.post("/api/financas-interno/recebiveis", rateLimit("fin-recebiveis", 300, 10 * 60_000), recebiveisInterno); // Financeiro → aqui: o que a empresa deve ao prestador
 app.post("/api/financas-interno/ler-boleto-imagem", rateLimit("fin-boleto-img", 60, 10 * 60_000), lerBoletoImagemInterno); // Financeiro → aqui: foto do boleto (IA barata)
 app.post("/api/financas-interno/ler-lancamento", rateLimit("fin-lancamento", 200, 10 * 60_000), lerLancamentoInterno); // Financeiro → aqui: mensagem do grupo de contas (IA barata)
@@ -192,6 +195,8 @@ app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth d
 app.route("/api/public", agendaIcalPublicRoutes); // link iCal (secreto) da agenda individual de cada profissional
 app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, agendaDeTodos: v.agendaDeTodos, tipo: v.tipo, telas: v.telas, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
 app.route("/api", panel);
+app.get("/aulas", paginaVitrine); // portal de cursos: divulgação e cadastro
+app.get("/aulas/:slug", paginaCurso);
 app.get("/proposta/:token", paginaProposta); // página pública da proposta (link mandado ao cliente)
 
 // arquivos enviados: a mesma URL (/files/...) para todas as consultorias; o disco é UPLOAD_DIR (Place2u) ou UPLOAD_DIR/t/<slug>

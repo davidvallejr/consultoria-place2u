@@ -5,7 +5,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { podeTela, useMe } from "@/lib/session";
+import { Link } from "react-router-dom";
 import { Tabela } from "@/components/Tabela";
 import { Button, Input, PageHeader } from "@/components/ui";
 import { EscolaEditor } from "@/components/EscolaEditor";
@@ -23,7 +24,7 @@ export default function CursosPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Aulas e cursos" subtitle="Cursos montados com os treinos da biblioteca: vídeo com capa, passo a passo e checklist. Publicado e incluso, todo cliente com contrato ativo vê; ou libere avulso (a venda)."
-        actions={podeCriar && <div className="flex gap-2"><Input value={titulo} onChange={(e) => setTitulo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && titulo.trim().length > 1 && criar.mutate()} placeholder="Nome do novo curso" className="h-10 w-56" /><Button loading={criar.isPending} disabled={titulo.trim().length < 2} onClick={() => criar.mutate()}><Plus className="h-4 w-4" />Criar curso</Button></div>} />
+        actions={podeCriar && <div className="flex flex-wrap gap-2">{gestao && podeTela(me.data, "/portal-cursos") && <Link to="/portal-cursos?aba=cursos"><Button variant="outline">Divulgar e vender</Button></Link>}<Input value={titulo} onChange={(e) => setTitulo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && titulo.trim().length > 1 && criar.mutate()} placeholder="Nome do novo curso" className="h-10 w-56" /><Button loading={criar.isPending} disabled={titulo.trim().length < 2} onClick={() => criar.mutate()}><Plus className="h-4 w-4" />Criar curso</Button></div>} />
       <Tabela nome="Aulas e cursos" itens={q.data?.items} chave={(k) => k.id} texto={(k) => `${k.titulo} ${k.descricao ?? ""}`} placeholder="Buscar curso" link={(k) => `/cursos/${k.id}`} erro={q.error} tentar={() => q.refetch()} vazio="Nenhum curso ainda."
         colunas={[
           { t: "Curso", v: (k) => k.titulo, ord: (k) => k.titulo },

@@ -3,6 +3,7 @@
  *  Painel (/api/placepay): config (gestor), simular/criar pedido (vendedor), mostrar na sala, reenviar WhatsApp, "Recebi", banco de imagens.
  *  Público (/api/public/placepay): o checkout pelo token, "já paguei", pagar no cartão e o webhook do Mercado Pago.
  */
+import { ehLideranca } from "./portal-cursos.routes.ts";
 import { randomBytes } from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -179,10 +180,12 @@ placepayRoutes.post("/pedidos", async (c) => {
   return c.json({ id: ped.id, codigo: ped.codigo, token: ped.token, link: linkPedido(ped.token), sala, whatsapp: whats });
 });
 
-async function pedidoComCobrancas(where: { id?: string; evento?: string; criadoPor?: string | null }) {
-  const peds = where.id ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${where.id} AND (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid)`
+/** vendas do portal de cursos: só diretoria, heads e financeiro enxergam */
+const semPortal = (v: Viewer) => !ehLideranca(v) && v.papel !== "financeiro";
+async function pedidoComCobrancas(where: { id?: string; evento?: string; criadoPor?: string | null; semPortal?: boolean }) {
+  const peds = where.id ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${where.id} AND (origem IS NULL OR NOT ${!!where.semPortal}) AND (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid)`
     : where.evento ? await sql<Row[]>`SELECT * FROM pp_pedidos WHERE evento_id = ${where.evento} ORDER BY criado_em DESC`
-    : await sql<Row[]>`SELECT * FROM pp_pedidos WHERE (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid) ORDER BY criado_em DESC LIMIT 200`;
+    : await sql<Row[]>`SELECT * FROM pp_pedidos WHERE (origem IS NULL OR NOT ${!!where.semPortal}) AND (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid) ORDER BY criado_em DESC LIMIT 200`;
   if (!peds.length) return [];
   const cobs = await sql<Row[]>`SELECT id, pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento, status, pago_em, pago_centavos, meio, parcelas_cartao, informado_em FROM pp_cobrancas WHERE pedido_id IN ${sql(peds.map((p) => p.id))} ORDER BY n`;
   const hoje = todaySP();
@@ -190,8 +193,8 @@ async function pedidoComCobrancas(where: { id?: string; evento?: string; criadoP
 }
 /** o closer só vê o que ele mesmo criou */
 const soMeus = (v: Viewer) => (v.papel === "closer" ? v.userId : null);
-placepayRoutes.get("/pedidos", async (c) => c.json({ itens: await pedidoComCobrancas({ evento: soMeus(c.get("viewer")) ? undefined : c.req.query("evento_id") || undefined, criadoPor: soMeus(c.get("viewer")) }) }));
-placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id"), criadoPor: soMeus(c.get("viewer")) }); if (!p) throw notFound(); return c.json({ ...p, integracoes: await filaDoPedido(c.req.param("id")) }); });
+placepayRoutes.get("/pedidos", async (c) => c.json({ itens: await pedidoComCobrancas({ evento: soMeus(c.get("viewer")) ? undefined : c.req.query("evento_id") || undefined, criadoPor: soMeus(c.get("viewer")), semPortal: semPortal(c.get("viewer")) }) }));
+placepayRoutes.get("/pedidos/:id", async (c) => { const [p] = await pedidoComCobrancas({ id: c.req.param("id"), criadoPor: soMeus(c.get("viewer")), semPortal: semPortal(c.get("viewer")) }); if (!p) throw notFound(); return c.json({ ...p, integracoes: await filaDoPedido(c.req.param("id")) }); });
 
 /** Baixa manual, cancelar e mudar cobrança são do financeiro/vendedor da casa — o closer externo só gera e acompanha. */
 function naoCloser(v: Viewer) { if (v.papel === "closer") throw forbidden("Peça ao financeiro: o closer não dá baixa nem altera cobranças."); }
@@ -257,9 +260,9 @@ placepayRoutes.post("/cobrancas/:id/consultar", async (c) => {
 placepayRoutes.get("/cobrancas", async (c) => {
   const q = c.req.query();
   const d = (x?: string) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
-  return c.json(await extrato({ situacao: q.situacao || null, de: d(q.de), ate: d(q.ate), q: q.q?.slice(0, 80) || null, pedido: q.pedido && /^[0-9a-f-]{36}$/.test(q.pedido) ? q.pedido : null, cliente: q.cliente?.slice(0, 80) || null, campo: q.campo === "pago_em" ? "pago_em" : "vencimento", criadoPor: soMeus(c.get("viewer")) }));
+  return c.json(await extrato({ semPortal: semPortal(c.get("viewer")), situacao: q.situacao || null, de: d(q.de), ate: d(q.ate), q: q.q?.slice(0, 80) || null, pedido: q.pedido && /^[0-9a-f-]{36}$/.test(q.pedido) ? q.pedido : null, cliente: q.cliente?.slice(0, 80) || null, campo: q.campo === "pago_em" ? "pago_em" : "vencimento", criadoPor: soMeus(c.get("viewer")) }));
 });
-placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca(soMeus(c.get("viewer"))) }));
+placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca(soMeus(c.get("viewer")), semPortal(c.get("viewer"))) }));
 /** Pagamentos de um cliente cadastrado (ficha do cliente na equipe). */
 placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => { naoCloser(c.get("viewer")); return c.json({ itens: await pagamentosDoCliente(c.req.param("clienteId")) }); });
 

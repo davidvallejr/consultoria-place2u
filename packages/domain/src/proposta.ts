@@ -179,9 +179,9 @@ export function resumoWhatsApp(d: DadosProposta): string {
 }
 
 // ─── HTML ───────────────────────────────────────────────────────────────
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 /** `*texto*` vira destaque laranja (o resto é escapado) */
-const destaque = (s: string) => esc(s).replace(/\*([^*]+)\*/g, "<em>$1</em>");
+export const destaque = (s: string) => esc(s).replace(/\*([^*]+)\*/g, "<em>$1</em>");
 
 export interface OpcoesRender {
   /** tela da reunião comercial: o investimento sobe para logo depois da capa e a barra fixa some */
@@ -279,7 +279,7 @@ try{var s=JSON.parse(localStorage.getItem(C.chave)||'null');if(s){ok.checked=tru
 </html>`;
 }
 
-const CSS = `*{box-sizing:border-box;margin:0;padding:0}
+export const CSS = `*{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#0B1020;--card:#141B2E;--line:#243050;--txt:#E8ECF5;--mut:#9AA6C0;--or:#FF6A00;--or2:#FFB27A;--ok:#2BD38A}
 html{scroll-behavior:smooth}body{background:var(--bg);color:var(--txt);font-family:Inter,system-ui,sans-serif;font-size:15px;line-height:1.55}
 .wrap{max-width:760px;margin:0 auto;padding:22px 18px 120px}

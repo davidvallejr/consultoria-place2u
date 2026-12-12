@@ -17,6 +17,11 @@ const qc = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 } },
 });
 
+const AlunoPage = lazy(() => import("@/pages/AlunoPage"));
+const AlunoEntrarPage = lazy(() => import("@/pages/AlunoPage").then((m) => ({ default: m.AlunoEntrarPage })));
+const AlunoCursoPage = lazy(() => import("@/pages/AlunoPage").then((m) => ({ default: m.AlunoCursoPage })));
+const PortalCursosPage = lazy(() => import("@/pages/PortalCursosPage"));
+const PortalCursoPage = lazy(() => import("@/pages/PortalCursosPage").then((m) => ({ default: m.PortalCursoPage })));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
 const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
@@ -121,6 +126,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="meu/r/:id" element={<ClienteReuniaoPage />} />
             <Route path="c/:token/curso/:id" element={<ClienteCursoPage />} />
             <Route path="meu/curso/:id" element={<ClienteCursoPage />} />
+            <Route path="aluno" element={<AlunoPage />} />
+            <Route path="aluno/entrar" element={<AlunoEntrarPage />} />
+            <Route path="aluno/curso/:id" element={<AlunoCursoPage />} />
             <Route path="sala/:codigo" element={<SalaPage />} />
             <Route path="pp/:token" element={<PlacePayCheckoutPage />} />
             <Route path="cobrar" element={<CobrarPage />} />
@@ -167,6 +175,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="tarefas/:id" element={<TarefaPage />} />
               <Route path="cursos" element={<CursosPage />} />
               <Route path="cursos/:id" element={<CursoPage />} />
+              <Route path="portal-cursos" element={<PortalCursosPage />} />
+              <Route path="portal-cursos/:id" element={<PortalCursoPage />} />
               <Route path="plano" element={<SeuPlanoPage />} />
               <Route path="aprender" element={<AprenderPage />} />
               <Route path="plataforma" element={<PlataformaPage />} />

@@ -35,3 +35,4 @@ export * as fichaNegocio from "./ficha-negocio.ts";
 export * as proposta from "./proposta.ts";
 export * from "./busca-conteudo.ts";
 export * as datas from "./datas.ts";
+export * as portalCursos from "./portal-cursos.ts";

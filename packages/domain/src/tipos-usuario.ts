@@ -108,6 +108,7 @@ export const TELAS: TelaPainel[] = [
   { id: "/prestadores/notas", label: "Notas PJ", grupo: "Gestão", api: new RegExp(`^/api/prestadores-pj/${PJ_NOTAS}(/|$)`) },
   { id: "/treinos", label: "Montar plano", grupo: "Capacitação", escrita: /^\/api\/treinos(?!\/[^/]+\/aplicar)(\/|$)/ },
   { id: "/cursos", label: "Aulas e cursos", grupo: "Capacitação", escrita: /^\/api\/cursos(\/|$)/ },
+  { id: "/portal-cursos", label: "Portal de cursos (leads e vendas)", grupo: "Capacitação", soVer: true, so: ["diretoria", "head", "head_marketing", "head_produto", "head_canais", "head_cs", "head_comercial"], api: /^\/api\/portal-cursos(\/|$)/ },
   { id: "/aprender", label: "Minhas aulas", grupo: "Capacitação", soVer: true },
   { id: "/duvidas", label: "Dúvidas dos clientes", grupo: "Capacitação", api: /^\/api\/duvidas(\/|$)/ },
   { id: "/financeiro", label: "Finanças (pessoal, de cada um)", grupo: "Finanças", soVer: true },
@@ -120,7 +121,7 @@ export type ConfigTelas = Partial<Record<TipoUsuario, MapaTelas>>;
 const E = "editar", V = "ver";
 const BASE: MapaTelas = { "/datas-importantes": V, "/aprender": E, "/financeiro": E };
 /** o que todo head de área tem: a agenda do time, datas, rituais e o acompanhamento da própria equipe */
-const HEAD: MapaTelas = { ...BASE, "/agenda": E, "/agenda/mes": E, "/datas-importantes": E, "/rituais": E, "/desenvolvimento": E };
+const HEAD: MapaTelas = { ...BASE, "/portal-cursos": E, "/agenda": E, "/agenda/mes": E, "/datas-importantes": E, "/rituais": E, "/desenvolvimento": E };
 /** o padrão da casa: cada tipo só com o que usa no dia. O que não está aqui = não vê. */
 export const PADRAO: Record<Exclude<TipoUsuario, "diretoria">, MapaTelas> = {
   head: Object.fromEntries(TELAS.map((t) => [t.id, t.id.startsWith("/prestadores") || t.id === "/contratos" ? V : E])) as MapaTelas,
@@ -178,5 +179,6 @@ export function telaDaRota(caminho: string): string | null {
   if (c === "/agenda") return null; // sem multicalendário, /agenda mostra a agenda simples
   if (c.startsWith("/financeiro/")) return "/financeiro";
   if (/^\/cursos\/[^/]+$/.test(c)) return "/cursos";
+  if (c.startsWith("/portal-cursos/")) return "/portal-cursos";
   return POR_ID.has(c) ? c : null;
 }
