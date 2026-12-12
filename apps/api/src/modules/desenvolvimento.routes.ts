@@ -6,7 +6,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { desenvolvimento as D } from "@place2u/domain";
+import { desenvolvimento as D, tiposUsuario as TU } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, forbidden, notFound } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -17,6 +17,21 @@ export const desenvolvimentoRoutes = new Hono();
 type Row = Record<string, any>;
 const gestao = (v: Viewer) => v.isAdmin || v.agendaDeTodos;
 const exigeGestao = (v: Viewer) => { if (!gestao(v)) throw forbidden("Só a gestão acompanha o desenvolvimento do time."); };
+/** head de área (Marketing, Canais, CS, Comercial) só alcança a própria equipe; head geral e diretoria, todos */
+const exigePessoa = async (v: Viewer, id: string) => {
+  exigeGestao(v);
+  if (v.isAdmin || !v.tipo || !TU.EQUIPE_DO_HEAD[v.tipo]) return;
+  const [p] = await sql<Row[]>`SELECT coalesce(u.papel, 'especialista') AS papel, u.tipo_uso, e.cargo FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.id = ${id}`;
+  if (!p || !TU.alcancaPessoa(v.tipo, p as { papel: string })) throw forbidden("Esta pessoa não é da sua equipe.");
+};
+const exigeRegistro = async (v: Viewer, id: string) => {
+  exigeGestao(v);
+  const [r] = await sql<Row[]>`SELECT especialista_id FROM registros_dev WHERE id = ${id}`;
+  if (!r) throw notFound("Registro não encontrado.");
+  await exigePessoa(v, r.especialista_id);
+};
+/** as matrizes valem para a empresa toda: head de área usa, mas não altera */
+const exigeMatrizes = (v: Viewer) => { exigeGestao(v); if (!v.isAdmin && v.tipo && TU.EQUIPE_DO_HEAD[v.tipo]) throw forbidden("As matrizes valem para todas as áreas: quem altera é a diretoria ou o head geral."); };
 const dia = (d: unknown) => (d == null ? null : d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
 const hojeSP = async () => (await sql<{ h: string }[]>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS h`)[0]!.h;
 
@@ -33,9 +48,10 @@ async function matrizes() {
 
 /** O painel: todas as pessoas ativas com carteira, saúde, competências e cadência, mais os insights do dia. */
 desenvolvimentoRoutes.get("/", async (c) => {
-  exigeGestao(c.get("viewer"));
+  const v = c.get("viewer"); exigeGestao(v);
   const hoje = await hojeSP();
-  const pessoas = await sql<Row[]>`SELECT ${PERFIL} FROM especialistas e WHERE e.ativo ORDER BY e.nome`;
+  const pessoas = (await sql<Row[]>`SELECT ${PERFIL}, coalesce(u.papel, 'especialista') AS papel, u.tipo_uso FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo ORDER BY e.nome`)
+    .filter((p) => v.isAdmin || TU.alcancaPessoa(v.tipo, p as { papel: string }));
   const ids = pessoas.map((p) => p.id as string);
   const [carteiras, notas, ultimas, registros, { leituras }, mats] = await Promise.all([
     sql<Row[]>`SELECT especialista_id, tipo, count(*)::int AS n FROM contratos WHERE status = 'ativo' AND especialista_id = ANY(${ids}) GROUP BY 1, 2`,
@@ -78,7 +94,7 @@ desenvolvimentoRoutes.get("/", async (c) => {
 /** Ficha de desenvolvimento de uma pessoa. */
 desenvolvimentoRoutes.get("/pessoas/:id", async (c) => {
   const v = c.get("viewer"), id = c.req.param("id");
-  if (!gestao(v) && v.especialistaId !== id) throw forbidden();
+  if (v.especialistaId !== id) await exigePessoa(v, id);
   const [p] = await sql<Row[]>`SELECT ${PERFIL}, m.nome AS mentor_nome FROM especialistas e LEFT JOIN especialistas m ON m.id = e.mentor_id WHERE e.id = ${id}`;
   if (!p) throw notFound("Pessoa não encontrada.");
   const hoje = await hojeSP();
@@ -115,8 +131,8 @@ const perfil = z.object({
 }).partial();
 
 desenvolvimentoRoutes.patch("/pessoas/:id", async (c) => {
-  const v = c.get("viewer"); exigeGestao(v);
-  const id = c.req.param("id"), b = await body(c, perfil);
+  const v = c.get("viewer"), id = c.req.param("id"); await exigePessoa(v, id);
+  const b = await body(c, perfil);
   if (b.mentor_id === id) throw forbidden("A pessoa não pode ser mentora de si mesma.");
   const campos: Record<string, unknown> = { ...b };
   if (b.disc !== undefined) campos.disc = b.disc ? sql.json(b.disc) : null;
@@ -129,7 +145,7 @@ desenvolvimentoRoutes.patch("/pessoas/:id", async (c) => {
 });
 
 desenvolvimentoRoutes.post("/pessoas/:id/avaliacoes", async (c) => {
-  const v = c.get("viewer"); exigeGestao(v);
+  const v = c.get("viewer"); await exigePessoa(v, c.req.param("id"));
   const b = await body(c, z.object({ em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), notas: z.array(z.object({ competencia_id: z.string().uuid(), nota: z.number().int().min(1).max(5) })).min(1).max(40) }));
   const id = c.req.param("id"), em = b.em ?? await hojeSP();
   await sql`INSERT INTO avaliacoes_competencia ${sql(b.notas.map((n) => ({ especialista_id: id, competencia_id: n.competencia_id, nota: n.nota, em, avaliado_por: v.userId })))}`;
@@ -146,7 +162,7 @@ const registro = z.object({
   reavaliar_em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 desenvolvimentoRoutes.post("/pessoas/:id/registros", async (c) => {
-  const v = c.get("viewer"); exigeGestao(v);
+  const v = c.get("viewer"); await exigePessoa(v, c.req.param("id"));
   const b = await body(c, registro);
   const [r] = await sql`INSERT INTO registros_dev ${sql({ especialista_id: c.req.param("id"), autor_id: v.userId, tipo: b.tipo, situacao: b.situacao, traco_disc: b.traco_disc ?? null,
     feedback: b.feedback ?? null, combinado: b.combinado ?? null, reavaliar_em: b.reavaliar_em ?? null, ...(b.data ? { data: b.data } : {}) })} RETURNING id`;
@@ -154,7 +170,7 @@ desenvolvimentoRoutes.post("/pessoas/:id/registros", async (c) => {
 });
 /** conferir o combinado: a evolução observada fecha o ciclo */
 desenvolvimentoRoutes.patch("/registros/:id", async (c) => {
-  exigeGestao(c.get("viewer"));
+  await exigeRegistro(c.get("viewer"), c.req.param("id"));
   const b = await body(c, registro.partial().extend({ evolucao: z.string().trim().max(4000).nullable().optional(), reavaliado_em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }));
   if (!Object.keys(b).length) return c.json({ ok: true });
   const r = await sql`UPDATE registros_dev SET ${sql(b as Record<string, unknown>)} WHERE id = ${c.req.param("id")}`;
@@ -162,7 +178,7 @@ desenvolvimentoRoutes.patch("/registros/:id", async (c) => {
   return c.json({ ok: true });
 });
 desenvolvimentoRoutes.delete("/registros/:id", async (c) => {
-  exigeGestao(c.get("viewer"));
+  await exigeRegistro(c.get("viewer"), c.req.param("id"));
   await sql`DELETE FROM registros_dev WHERE id = ${c.req.param("id")}`;
   return c.json({ ok: true });
 });
@@ -171,13 +187,13 @@ desenvolvimentoRoutes.delete("/registros/:id", async (c) => {
 desenvolvimentoRoutes.get("/competencias", async (c) => { exigeGestao(c.get("viewer")); return c.json({ items: await matrizes() }); });
 const comp = z.object({ nome: z.string().trim().min(2).max(80), matriz: z.string().trim().min(1).max(60), ordem: z.number().int().min(0).max(999).default(0) });
 desenvolvimentoRoutes.post("/competencias", async (c) => {
-  exigeGestao(c.get("viewer"));
+  exigeMatrizes(c.get("viewer"));
   const b = await body(c, comp);
   const [r] = await sql`INSERT INTO competencias ${sql(b)} RETURNING id`;
   return c.json({ id: r!.id }, 201);
 });
 desenvolvimentoRoutes.patch("/competencias/:id", async (c) => {
-  exigeGestao(c.get("viewer"));
+  exigeMatrizes(c.get("viewer"));
   const b = await body(c, comp.partial().extend({ ativa: z.boolean().optional() }));
   if (Object.keys(b).length) await sql`UPDATE competencias SET ${sql(b as Record<string, unknown>)} WHERE id = ${c.req.param("id")}`;
   return c.json({ ok: true });

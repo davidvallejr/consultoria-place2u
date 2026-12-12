@@ -11,14 +11,19 @@
 import { ehCargoLideranca } from "./slots.ts";
 import type { Perfil } from "./permissoes.ts";
 
-export type TipoUsuario = "diretoria" | "head" | "estrategista" | "consultor" | "analista" | "cs" | "growth" | "closer" | "sdr" | "financeiro" | "administrativo" | "marketing" | "apoio";
+export type TipoUsuario = "diretoria" | "head" | "head_marketing" | "head_produto" | "head_canais" | "head_cs" | "head_comercial" | "estrategista" | "consultor" | "analista" | "cs" | "growth" | "closer" | "sdr" | "financeiro" | "administrativo" | "marketing" | "apoio";
 export type NivelTela = "nao" | "ver" | "editar";
 export const NIVEL_TELA_TXT: Record<NivelTela, string> = { nao: "Não vê", ver: "Só vê", editar: "Vê e altera" };
 
 /** `papel`: o perfil de acesso usual do tipo (a tela de edição usa para mostrar o que o perfil não alcança) */
 export const TIPOS_USUARIO: { id: TipoUsuario; label: string; foco: string; papel: Perfil; lidera?: boolean }[] = [
   { id: "diretoria", label: "Diretoria", foco: "Vê e altera tudo. Não dá para restringir.", papel: "admin", lidera: true },
-  { id: "head", label: "Head / líder", foco: "A equipe toda: agenda, entrega e acompanhamento.", papel: "head", lidera: true },
+  { id: "head", label: "Head geral", foco: "Todas as áreas: agenda, entrega e acompanhamento de toda a equipe.", papel: "head", lidera: true },
+  { id: "head_marketing", label: "Head de Marketing", foco: "Gravações, datas de campanha, aulas e a equipe de Marketing.", papel: "head", lidera: true },
+  { id: "head_produto", label: "Head de Produto", foco: "Método e entrega: central de entrega, dinâmica, treinos, aulas e dúvidas dos clientes.", papel: "head", lidera: true },
+  { id: "head_canais", label: "Head de Canais", foco: "Entrega nos canais: carteiras, clientes e a equipe de consultores e analistas.", papel: "head", lidera: true },
+  { id: "head_cs", label: "Head de CS", foco: "Atendimento, saúde dos clientes, renovação e a equipe de Sucesso do Cliente.", papel: "head", lidera: true },
+  { id: "head_comercial", label: "Head Comercial", foco: "Reuniões de venda, propostas, cobranças e a equipe de closers, SDR e Growth.", papel: "head", lidera: true },
   { id: "estrategista", label: "Estrategista", foco: "Leitura da operação para direcionar o time.", papel: "head", lidera: true },
   { id: "consultor", label: "Consultor", foco: "A própria agenda, a carteira e as lições de casa.", papel: "especialista" },
   { id: "analista", label: "Analista", foco: "Execução das tarefas dos clientes.", papel: "especialista" },
@@ -35,6 +40,19 @@ export const ehTipo = (t: unknown): t is TipoUsuario => TIPOS_USUARIO.some((x) =
 export const tipoTxt = (t: TipoUsuario) => TIPOS_USUARIO.find((x) => x.id === t)!.label;
 /** lidera = menu completo no topo e multicalendário; os demais usam o menu lateral simples */
 export const tipoLidera = (t: TipoUsuario) => !!TIPOS_USUARIO.find((x) => x.id === t)!.lidera;
+
+/** a equipe de cada head de área: no Acompanhamento (avaliação, DISC, combinados) ele só alcança estas pessoas. Quem não está aqui (diretoria, head geral) alcança todas */
+export const EQUIPE_DO_HEAD: Partial<Record<TipoUsuario, TipoUsuario[]>> = {
+  head_marketing: ["marketing"],
+  head_produto: [], // cuida do método, não de pessoas
+  head_canais: ["consultor", "analista"],
+  head_cs: ["cs"],
+  head_comercial: ["closer", "sdr", "growth"],
+};
+export const alcancaPessoa = (tipo: TipoUsuario | undefined, pessoa: { papel: string; cargo?: string | null; tipo_uso?: string | null }): boolean => {
+  const equipe = tipo && EQUIPE_DO_HEAD[tipo];
+  return !equipe || equipe.includes(tipoDoUsuario(pessoa));
+};
 
 /** o tipo da pessoa: o escolhido pela diretoria ou, sem escolha, o que o perfil e o cargo dizem */
 export function tipoDoUsuario(u: { papel: string; cargo?: string | null; tipo_uso?: string | null }): TipoUsuario {
@@ -99,9 +117,16 @@ export type ConfigTelas = Partial<Record<TipoUsuario, MapaTelas>>;
 
 const E = "editar", V = "ver";
 const BASE: MapaTelas = { "/datas-importantes": V, "/aprender": E, "/financeiro": E };
+/** o que todo head de área tem: a agenda do time, datas, rituais e o acompanhamento da própria equipe */
+const HEAD: MapaTelas = { ...BASE, "/agenda": E, "/agenda/mes": E, "/datas-importantes": E, "/rituais": E, "/desenvolvimento": E };
 /** o padrão da casa: cada tipo só com o que usa no dia. O que não está aqui = não vê. */
 export const PADRAO: Record<Exclude<TipoUsuario, "diretoria">, MapaTelas> = {
   head: Object.fromEntries(TELAS.map((t) => [t.id, t.id.startsWith("/prestadores") || t.id === "/contratos" ? V : E])) as MapaTelas,
+  head_marketing: { ...HEAD, "/gravar": E, "/cursos": E, "/treinos": V, "/duvidas": V },
+  head_produto: { ...HEAD, "/desenvolvimento": "nao", "/gestao": E, "/dinamica": E, "/clientes": V, "/treinos": E, "/cursos": E, "/duvidas": E, "/gravar": E },
+  head_canais: { ...HEAD, "/carteira": E, "/clientes": E, "/contratos": V, "/escalar": E, "/atendimento": E, "/mensagens": E, "/gestao": E, "/dinamica": E, "/especialistas": V, "/treinos": E, "/duvidas": E },
+  head_cs: { ...HEAD, "/carteira": E, "/clientes": E, "/contratos": V, "/escalar": E, "/atendimento": E, "/mensagens": E, "/gestao": E, "/dinamica": E, "/treinos": V, "/duvidas": E },
+  head_comercial: { ...HEAD, "/reunioes-realizadas": E, "/propostas": E, "/placepay": E, "/contratos": V, "/clientes": V, "/mensagens": E, "/treinos": V },
   estrategista: { ...BASE, "/agenda": E, "/datas-importantes": E, "/agenda/mes": E, "/reunioes-realizadas": E, "/contratos": V, "/clientes": V, "/atendimento": V, "/mensagens": V, "/gestao": E, "/dinamica": E, "/desenvolvimento": V, "/treinos": V },
   consultor: { ...BASE, "/datas-importantes": E, "/carteira": E, "/escalar": E, "/mensagens": E, "/atendimento": E, "/treinos": E },
   analista: { ...BASE, "/carteira": E, "/escalar": E, "/mensagens": E, "/atendimento": E, "/treinos": V },

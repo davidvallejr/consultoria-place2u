@@ -42,6 +42,13 @@ export default function PermissoesPage() {
   const { usuarios, sem_login, telas } = q.data;
   const pessoas: Partial<Record<TU.TipoUsuario, number>> = {};
   for (const u of usuarios) if (u.ativo && u.papel !== "prestador" && u.papel !== "closer") pessoas[u.tipo] = (pessoas[u.tipo] ?? 0) + 1;
+  // um tipo de head só funciona com o perfil de acesso Head (é ele que abre os dados além da carteira): troca os dois juntos, avisando
+  const trocarTipo = (u: Usuario, tipo: TU.TipoUsuario | null) => {
+    const t = TU.TIPOS_USUARIO.find((x) => x.id === tipo);
+    if (t?.papel === "head" && u.papel !== "head") { if (confirm(`${u.nome} passa a ser ${t.label}, com o perfil de acesso Head: deixa de ver só a própria carteira e alcança os dados da área. Confirmar?`)) mudar.mutate({ id: u.id, papel: "head", tipo_uso: t.id }); }
+    else if (t && t.papel !== "head" && u.papel === "head") { if (confirm(`${u.nome} deixa de ser Head e passa a ${t.label}, com o alcance de dados desse perfil. Confirmar?`)) mudar.mutate({ id: u.id, papel: t.papel, tipo_uso: t.id }); }
+    else mudar.mutate({ id: u.id, tipo_uso: tipo });
+  };
   const doPerfil = (p: Papel) => usuarios.filter((u) => u.papel === p);
 
   return (
@@ -100,7 +107,7 @@ export default function PermissoesPage() {
                       {PM.PERFIS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
                     </Select>
                     {u.papel !== "admin" && u.papel !== "prestador" && u.papel !== "closer" && (
-                      <Select value={u.tipo_uso ?? ""} onChange={(e) => mudar.mutate({ id: u.id, tipo_uso: (e.target.value || null) as TU.TipoUsuario | null })} className="h-9 w-56 text-sm" aria-label={`Tipo de usuário de ${u.nome}`}>
+                      <Select value={u.tipo_uso ?? ""} onChange={(e) => trocarTipo(u, (e.target.value || null) as TU.TipoUsuario | null)} className="h-9 w-56 text-sm" aria-label={`Tipo de usuário de ${u.nome}`}>
                         <option value="">{u.tipo_uso ? "Automático, pelo cargo" : `Pelo cargo: ${TU.tipoTxt(u.tipo)}`}</option>
                         {TU.TIPOS_USUARIO.filter((t) => t.id !== "diretoria").map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                       </Select>

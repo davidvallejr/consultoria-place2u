@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PADRAO, TELAS, TIPOS_USUARIO, bloqueioTela, diferencas, telaDaRota, telasDoTipo, tipoDoUsuario } from "./tipos-usuario.ts";
+import { EQUIPE_DO_HEAD, alcancaPessoa, PADRAO, TELAS, TIPOS_USUARIO, bloqueioTela, diferencas, telaDaRota, telasDoTipo, tipoDoUsuario } from "./tipos-usuario.ts";
 
 describe("tipo de usuário", () => {
   it("sai do perfil e do cargo, e a escolha da diretoria vale mais", () => {
@@ -29,6 +29,29 @@ describe("telas por tipo", () => {
   it("grava só as diferenças e ignora tela desconhecida", () => {
     const m = { ...telasDoTipo("sdr"), "/gestao": "editar" as const, "/inventada": "editar" as const };
     expect(diferencas("sdr", m)).toEqual({ "/gestao": "editar" });
+  });
+});
+
+describe("heads de área", () => {
+  const AREAS = ["head_marketing", "head_produto", "head_canais", "head_cs", "head_comercial"] as const;
+  it("todos lideram, veem a agenda da equipe e não veem prestadores", () => {
+    for (const t of AREAS) { const m = telasDoTipo(t); expect(TIPOS_USUARIO.find((x) => x.id === t)).toMatchObject({ papel: "head", lidera: true }); expect(m["/agenda"]).toBe("editar"); expect(m["/prestadores"]).toBe("nao"); expect(m["/prestadores/notas"]).toBe("nao"); }
+  });
+  it("cada um com o que é da área", () => {
+    expect(telasDoTipo("head_marketing")).toMatchObject({ "/gravar": "editar", "/clientes": "nao", "/placepay": "nao", "/mensagens": "nao" });
+    expect(telasDoTipo("head_comercial")).toMatchObject({ "/placepay": "editar", "/propostas": "editar", "/gestao": "nao" });
+    expect(telasDoTipo("head_cs")).toMatchObject({ "/atendimento": "editar", "/placepay": "nao" });
+    expect(telasDoTipo("head_produto")["/desenvolvimento"]).toBe("nao");
+  });
+  it("no acompanhamento só alcança a própria equipe, nunca outro head nem a diretoria", () => {
+    expect(alcancaPessoa("head_marketing", { papel: "marketing" })).toBe(true);
+    expect(alcancaPessoa("head_marketing", { papel: "especialista", cargo: "Consultor" })).toBe(false);
+    expect(alcancaPessoa("head_comercial", { papel: "especialista", cargo: "Comercial", tipo_uso: "sdr" })).toBe(true);
+    expect(alcancaPessoa("head_canais", { papel: "especialista", cargo: "Analista" })).toBe(true);
+    expect(alcancaPessoa("head_cs", { papel: "especialista", cargo: "Atendimento" })).toBe(true);
+    for (const t of Object.keys(EQUIPE_DO_HEAD) as (typeof AREAS)[number][]) { expect(alcancaPessoa(t, { papel: "admin" })).toBe(false); expect(alcancaPessoa(t, { papel: "head" })).toBe(false); }
+    expect(alcancaPessoa("head", { papel: "head" })).toBe(true);
+    expect(alcancaPessoa("diretoria", { papel: "admin" })).toBe(true);
   });
 });
 
