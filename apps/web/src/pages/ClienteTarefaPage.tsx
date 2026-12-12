@@ -27,9 +27,9 @@ export default function ClienteTarefaPage() {
     <ClienteShell estreito base={base} acoes={<Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu plano</Link>}>
       <div className="space-y-5">
         {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !t ? <Spinner /> : (
-          <article className="folha abrir space-y-8 p-7 sm:p-10">
+          <article className="folha abrir space-y-8 p-5 sm:p-10">
             <div>
-              <h1 className="text-[34px] font-semibold leading-tight sm:text-[42px]">{t.titulo}</h1>
+              <h1 className="text-[28px] font-semibold leading-tight sm:text-[42px]">{t.titulo}</h1>
               <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
                 <Badge>{minha ? "sua tarefa" : RESP_TXT[t.responsavel]}</Badge>
                 <Badge tone={t.status === "feita" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : undefined}>{t.status === "feita" ? "feito" : ANDAMENTO_TXT[t.andamento ?? "a_fazer"]}</Badge>

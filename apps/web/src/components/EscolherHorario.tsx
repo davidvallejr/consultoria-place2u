@@ -20,9 +20,12 @@ export function EscolherHorario({ base, escolhido, onEscolher }: { base: string;
   const [de, setDe] = useState(hojeSP());
   const q = useQuery({ queryKey: ["escolher-horario", base, de], queryFn: () => api.get<Resp>(`${base}${base.includes("?") ? "&" : "?"}de=${de}`) });
   const g = q.data;
+  const [diaCel, setDiaCel] = useState<string | null>(null);
   const porDia = new Map<string, string[]>();
   for (const s of g?.slots ?? []) { const d = diaDe(s.inicio); porDia.set(d, [...(porDia.get(d) ?? []), s.inicio]); }
   const dias = g ? Array.from({ length: Math.max(1, Math.round((Date.parse(g.ate) - Date.parse(g.de)) / 86_400_000) + 1) }, (_, i) => addDia(g.de, i)) : [];
+  const livres = dias.filter((d) => porDia.has(d)), aberto = diaCel && porDia.has(diaCel) ? diaCel : livres[0];
+  const esg = [...(g?.meses_esgotados ?? [])].sort().at(-1), depois = esg ? new Date(Date.UTC(Number(esg.slice(0, 4)), Number(esg.slice(5, 7)), 1)).toISOString().slice(0, 10) : null;
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -34,8 +37,18 @@ export function EscolherHorario({ base, escolhido, onEscolher }: { base: string;
       </div>
       {!g ? <Spinner /> : g.encerrado ? <p className="rounded-2xl bg-canvas p-4 text-sm text-ink-muted">O contrato termina antes deste período.</p> : (
         <>
-          {g.meses_esgotados?.length ? <p className="rounded-2xl bg-amber-950/50 px-4 py-2 text-sm text-amber-300">Cota do mês usada em {g.meses_esgotados.map((m) => MES[Number(m.slice(5, 7)) - 1]).join(", ")}; o próximo mês abre dia 01.</p> : null}
-          <div className="sem-barra overflow-x-auto pb-1">
+          {g.meses_esgotados?.length ? <p className="rounded-2xl bg-amber-950/50 px-4 py-2 text-sm text-amber-300">Cota do mês usada em {g.meses_esgotados.map((m) => MES[Number(m.slice(5, 7)) - 1]).join(", ")}; o próximo mês abre dia 01.{depois && !g.slots.length && <button type="button" onClick={() => setDe(depois)} className="ml-1.5 inline-flex min-h-9 items-center font-semibold underline underline-offset-2">Ver {MES[Number(depois.slice(5, 7)) - 1]}</button>}</p> : null}
+          {/* celular: primeiro o dia, depois a hora, em botões grandes */}
+          {livres.length > 0 && (
+            <div className="space-y-4 sm:hidden">
+              <div className="sem-barra -mx-4 flex gap-2 overflow-x-auto px-4 py-1">{livres.map((d) => { const dt = new Date(`${d}T12:00:00Z`), on = d === aberto; return (
+                <button key={d} type="button" aria-pressed={on} onClick={() => setDiaCel(d)} className={cn("flex h-[68px] w-[60px] shrink-0 flex-col items-center justify-center rounded-2xl leading-none", on ? "bg-ink text-canvas" : "bg-surface ring-1 ring-line")}>
+                  <span className="text-xs opacity-70">{SEM[dt.getUTCDay()]}</span><span className="my-1 text-xl font-semibold">{dt.getUTCDate()}</span><span className="text-[11px] opacity-70">{MES[dt.getUTCMonth()]}</span>
+                </button>); })}</div>
+              <div className="grid grid-cols-4 gap-2">{porDia.get(aberto!)!.map((h) => <button key={h} type="button" aria-pressed={escolhido === h} onClick={() => onEscolher(h)} className={cn("h-12 rounded-2xl text-[15px] font-semibold tabular-nums", escolhido === h ? "bg-[var(--escola,#ea580c)] text-white" : "bg-surface ring-1 ring-line")}>{hora(h)}</button>)}</div>
+            </div>
+          )}
+          <div className={cn("sem-barra overflow-x-auto pb-1", livres.length ? "max-sm:hidden" : "hidden")}>
             <div className="flex gap-1.5">
               {dias.map((d) => {
                 const horas = porDia.get(d) ?? [];

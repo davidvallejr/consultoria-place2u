@@ -65,7 +65,7 @@ export function JornadaCliente({ j, linkItem }: { j: JornadaJ; linkItem: (i: Ite
             {e.itens.length > 0 && <span className="text-sm text-ink-soft">{e.itens.filter((x) => x.cumprido).length} de {e.itens.length} feitos</span>}
           </div>
           {!e.itens.length ? <p className="max-w-xl text-ink-muted">{e.descricao}</p> : (
-            <div className="-mx-5 flex snap-x gap-4 overflow-x-auto px-5 pb-6 pt-1 sm:-mx-1 sm:px-1">{e.itens.map((i) => <Cartao key={i.chave} i={i} href={linkItem(i)} apagado={e.estado === "futura" && !i.cumprido} />)}</div>
+            <div className="-mx-4 flex scroll-px-4 snap-x gap-4 overflow-x-auto px-4 pb-6 pt-1 sm:-mx-1 sm:px-1">{e.itens.map((i) => <Cartao key={i.chave} i={i} href={linkItem(i)} apagado={e.estado === "futura" && !i.cumprido} />)}</div>
           )}
         </section>
       ))}

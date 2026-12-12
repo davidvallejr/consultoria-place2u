@@ -17,8 +17,8 @@ export function usePersonalizar(pagina: string, secoes: Secao[]) {
   const escondidas = secoes.filter((s) => ocultas.includes(s.id)).length;
   const botao = (
     <Popover>
-      <PopoverTrigger className={cn("inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-muted hover:text-ink print:hidden", escondidas > 0 && "border-brand-300 text-brand-800")}>
-        <SlidersHorizontal className="h-3.5 w-3.5" />Personalizar tela{escondidas > 0 ? ` · ${escondidas} oculto${escondidas > 1 ? "s" : ""}` : ""}
+      <PopoverTrigger aria-label="Personalizar tela" className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-ink-muted hover:text-ink print:hidden", escondidas > 0 && "border-brand-300 text-brand-800")}>
+        <SlidersHorizontal className="h-3.5 w-3.5" /><span className="max-sm:hidden">Personalizar tela</span>{escondidas > 0 ? ` · ${escondidas} oculto${escondidas > 1 ? "s" : ""}` : ""}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Mostrar nesta tela</p>

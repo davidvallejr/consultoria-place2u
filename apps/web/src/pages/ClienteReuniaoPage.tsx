@@ -10,6 +10,7 @@ import { planoVivo as PV } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dayMonth, fullDate } from "@/lib/format";
 import { LoadError, Spinner } from "@/components/ui";
+import { TextoResumo } from "@/components/cliente/BarraCliente";
 import { ClienteShell } from "@/components/ClienteShell";
 import { cn } from "@/lib/cn";
 
@@ -31,20 +32,20 @@ export default function ClienteReuniaoPage() {
   const r = q.data;
   const [aba, setAba] = useState<Aba | null>(null);
   const atual: Aba = aba ?? (r?.gravacao ? "assistir" : r?.plano_vivo ? "plano" : "resumo");
-  const abas: { k: Aba; t: string; Icon: typeof PlayCircle }[] = [{ k: "assistir", t: "Assistir", Icon: PlayCircle }, { k: "plano", t: "Plano", Icon: ListChecks }, { k: "resumo", t: "Resumo e deveres", Icon: FileText }];
+  const abas: { k: Aba; t: string; Icon: typeof PlayCircle }[] = [{ k: "assistir", t: "Assistir", Icon: PlayCircle }, { k: "plano", t: "Plano", Icon: ListChecks }, { k: "resumo", t: "Resumo", Icon: FileText }];
   const dia = (s: string) => s.slice(0, 10);
   return (
     <ClienteShell estreito base={base} acoes={<Link to={voltar} className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu painel</Link>}>
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !r ? <Spinner /> : (
-        <article className="folha abrir space-y-6 p-6 sm:p-10">
+        <article className="folha abrir space-y-6 p-5 sm:p-10">
           <header>
             <p className="text-sm text-ink-muted">{fullDate(dia(r.inicio))} · com {r.consultor.split(" ")[0]}</p>
-            <h1 className="mt-1 text-[30px] font-semibold leading-tight sm:text-[38px]">{r.titulo}</h1>
+            <h1 className="mt-1 text-[26px] font-semibold leading-tight sm:text-[38px]">{r.titulo}</h1>
           </header>
           <nav className="flex gap-1 rounded-full bg-ink/5 p-1 text-sm" role="tablist">
             {abas.map(({ k, t, Icon }) => (
-              <button key={k} type="button" role="tab" aria-selected={atual === k} onClick={() => setAba(k)} className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 font-medium transition", atual === k ? "bg-surface text-ink shadow" : "text-ink-muted hover:text-ink")}>
-                <Icon className="h-4 w-4" />{t}
+              <button key={k} type="button" role="tab" aria-selected={atual === k} onClick={() => setAba(k)} className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-2.5 font-medium sm:px-3 transition", atual === k ? "bg-surface text-ink shadow" : "text-ink-muted hover:text-ink")}>
+                <Icon className="h-4 w-4 shrink-0" />{t}
               </button>
             ))}
           </nav>
@@ -86,7 +87,7 @@ export default function ClienteReuniaoPage() {
           {atual === "resumo" && (
             <div className="space-y-5">
               {r.resumo ? (<>
-                <p className="text-lg leading-relaxed">{r.resumo.resumo}</p>
+                <TextoResumo texto={r.resumo.resumo} className="leading-relaxed sm:text-lg" />
                 {r.resumo.decisoes.length > 0 && <section><h2 className="mb-1 font-semibold">Definições</h2><ul className="list-disc space-y-1 pl-5">{r.resumo.decisoes.map((d, k) => <li key={k}>{d}</li>)}</ul></section>}
               </>) : <p className="text-ink-muted">O resumo desta reunião ainda não foi aprovado.</p>}
               {r.tarefas.length > 0 && (

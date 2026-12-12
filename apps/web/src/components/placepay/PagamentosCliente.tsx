@@ -32,7 +32,7 @@ export function PagamentosCliente({ itens, equipe = false }: { itens: PagamentoC
         const pct = Math.min(100, Math.round((p.pago * 100) / Math.max(1, p.total_centavos)));
         const [rot, tom] = ROTULO[p.situacao];
         return (
-          <div key={p.id} className="card space-y-3 p-5">
+          <div key={p.id} className="card space-y-3 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div><p className="font-semibold">{p.produto}</p>{equipe && <p className="text-xs text-ink-muted">{p.codigo}</p>}</div>
               <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1", tom)}>{rot}</span>
@@ -42,9 +42,9 @@ export function PagamentosCliente({ itens, equipe = false }: { itens: PagamentoC
               <p className="mt-1 text-sm text-ink-muted"><b className="text-ink">{brl(p.pago)}</b> pagos de {brl(p.total_centavos)}{p.aberto ? ` · falta ${brl(p.aberto)}` : ""}</p>
             </div>
             {p.proxima && (
-              <div className={cn("flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3", p.situacao === "em_atraso" ? "bg-coral-50" : "bg-canvas")}>
+              <div className={cn("flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between", p.situacao === "em_atraso" ? "bg-coral-50" : "bg-canvas")}>
                 <div className="text-sm"><p className="font-semibold text-ink">{p.situacao === "em_atraso" ? "Vencida" : "Próxima"}: {brl(p.proxima.centavos)} · {dBR(p.proxima.vencimento)}</p>{p.proxima.descricao && <p className="text-xs text-ink-muted">{p.proxima.descricao}</p>}</div>
-                <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white hover:bg-brand-700">{equipe ? "Abrir checkout" : "Pagar agora"}</a>
+                <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center justify-center rounded-full bg-brand-600 px-5 text-[15px] font-bold text-white hover:bg-brand-700 sm:h-10 sm:text-sm">{equipe ? "Abrir checkout" : "Pagar agora"}</a>
               </div>
             )}
             {(p.situacao === "escolher" || p.situacao === "preparando") && !p.proxima && <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white">Ver proposta</a>}

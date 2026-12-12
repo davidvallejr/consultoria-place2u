@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Input, Spinner, Tabs } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { ListaTarefas } from "@/components/cliente/ListaTarefas";
 import { useConsultoria } from "@/lib/consultoria";
 import { PlanoAcao, RESP_TXT, TarefaCard, progresso, type Tarefa } from "@/components/PlanoAcao";
 import { ANDAMENTO_TXT, RESULTADO_TXT, type Andamento } from "@/components/TarefaPagina";
@@ -119,14 +120,16 @@ export function RelatorioPlano({ url, chave }: { url: string; chave: string }) {
   );
 }
 
-type Visao = "quadro" | "kanban" | "tabela" | "relatorio";
+type Visao = "lista" | "quadro" | "kanban" | "tabela" | "relatorio";
 /** Abas do plano. `onMover` (só equipe) habilita arrastar no Kanban. */
-export function PlanoVisoes({ tarefas, onAbrir, onMover, relatorioUrl, chave, nomeConsultor, titulo }: { tarefas: Tarefa[]; onAbrir: (t: Tarefa) => void; onMover?: (t: Tarefa, c: Coluna) => void; relatorioUrl: string; chave: string; nomeConsultor?: string; titulo?: string }) {
-  const [v, setV] = useState<Visao>(() => { try { return (localStorage.getItem("plano-visao") as Visao) || "kanban"; } catch { return "kanban"; } });
-  const mudar = (x: Visao) => { setV(x); try { localStorage.setItem("plano-visao", x); } catch { /* sem storage */ } };
+export function PlanoVisoes({ tarefas, onAbrir, onMover, relatorioUrl, chave, nomeConsultor, titulo, cliente }: { /** painel do cliente: abre em lista simples */ cliente?: boolean; tarefas: Tarefa[]; onAbrir: (t: Tarefa) => void; onMover?: (t: Tarefa, c: Coluna) => void; relatorioUrl: string; chave: string; nomeConsultor?: string; titulo?: string }) {
+  const guardado = cliente ? "plano-visao-cliente" : "plano-visao", padrao: Visao = cliente ? "lista" : "kanban";
+  const [v, setV] = useState<Visao>(() => { try { return (localStorage.getItem(guardado) as Visao) || padrao; } catch { return padrao; } });
+  const mudar = (x: Visao) => { setV(x); try { localStorage.setItem(guardado, x); } catch { /* sem storage */ } };
   return (
     <div>
-      <Tabs value={v} onChange={mudar} className="mb-3 print:hidden" items={[{ value: "kanban", label: "Kanban" }, { value: "tabela", label: "Tabela" }, { value: "quadro", label: "Por frente" }, { value: "relatorio", label: "Relatório" }]} />
+      <Tabs value={v} onChange={mudar} className="mb-3 print:hidden" items={cliente ? [{ value: "lista", label: "Lista" }, { value: "kanban", label: "Quadro" }, { value: "relatorio", label: "Relatório" }] : [{ value: "kanban", label: "Kanban" }, { value: "tabela", label: "Tabela" }, { value: "quadro", label: "Por frente" }, { value: "relatorio", label: "Relatório" }]} />
+      {v === "lista" && <ListaTarefas tarefas={tarefas} onAbrir={onAbrir} nomeConsultor={nomeConsultor} />}
       {v === "quadro" && <PlanoAcao tarefas={tarefas} onAbrir={onAbrir} titulo={titulo} />}
       {v === "kanban" && <Kanban tarefas={tarefas} onAbrir={onAbrir} onMover={onMover} />}
       {v === "tabela" && <Tabela tarefas={tarefas} onAbrir={onAbrir} nomeConsultor={nomeConsultor} />}

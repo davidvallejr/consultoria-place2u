@@ -20,7 +20,7 @@ export function ClienteShell({ children, acoes, base, estreito }: { children: Re
         <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1080px]")}><Logo /><div className="ml-auto flex items-center gap-3">{acoes}<TemaBotao /></div></div>
       </header>
       {base && <TermosGate base={base} />}
-      <main className={cn("mx-auto px-5 pb-20 pt-8 sm:px-8 sm:pt-12", estreito ? "max-w-3xl" : "max-w-[1080px]")}>{children}</main>
+      <main className={cn("mx-auto px-4 pb-20 pt-5 sm:px-8 sm:pt-12", estreito ? "max-w-3xl" : "max-w-[1080px]")}>{children}</main>
       <footer className="pb-10 text-center text-xs text-ink-soft">{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</footer>
     </div>
   );
@@ -38,7 +38,7 @@ export function Selo({ feitos, total, certificado, tamanho = 148 }: { feitos: nu
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         {certificado ? <><span className="text-[13px] font-semibold text-[var(--escola)]">Concluído</span><span className="mt-0.5 text-xs text-ink-muted">certificado pronto</span></>
-          : <><span className="text-[34px] font-semibold leading-none tracking-tight tabular-nums">{feitos}<span className="text-ink-soft">/{total}</span></span><span className="mt-1.5 text-xs text-ink-muted">essenciais feitos</span></>}
+          : <><span className={cn(tamanho < 130 ? "text-[28px]" : "text-[34px]", "font-semibold leading-none tracking-tight tabular-nums")}>{feitos}<span className="text-ink-soft">/{total}</span></span><span className={cn("text-ink-muted", tamanho < 130 ? "mt-1 text-[11px]" : "mt-1.5 text-xs")}>{tamanho < 130 ? "essenciais" : "essenciais feitos"}</span></>}
       </div>
     </div>
   );

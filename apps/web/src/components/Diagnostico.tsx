@@ -37,9 +37,9 @@ export function Evolucao({ itens, compacto }: { itens: Diag[]; compacto?: boolea
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {canais.map((c) => <button key={c} type="button" onClick={() => setCanal(c)} className={cn("chip h-7 px-2.5 text-xs", (canal || canais[0]) === c && "chip-on")}>{canalTxt(c)}</button>)}
-        <span className="mx-1 text-ink-soft">·</span>
-        {METRICAS.map((x) => <button key={x.key} type="button" onClick={() => setMetrica(x.key)} className={cn("rounded-full px-2 py-0.5 text-xs font-semibold", metrica === x.key ? "bg-ink text-canvas" : "text-ink-muted hover:bg-canvas")}>{x.label}</button>)}
+        {canais.map((c) => <button key={c} type="button" onClick={() => setCanal(c)} className={cn("chip h-7 px-2.5 text-xs max-sm:h-9 max-sm:px-3.5 max-sm:text-sm", (canal || canais[0]) === c && "chip-on")}>{canalTxt(c)}</button>)}
+        <span className="mx-1 text-ink-soft max-sm:hidden">·</span>
+        {METRICAS.map((x) => <button key={x.key} type="button" onClick={() => setMetrica(x.key)} className={cn("rounded-full px-2 py-0.5 text-xs font-semibold max-sm:px-3 max-sm:py-2 max-sm:text-sm", metrica === x.key ? "bg-ink text-canvas" : "text-ink-muted hover:bg-canvas")}>{x.label}</button>)}
         {delta != null && <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-bold", bom ? "bg-emerald-950/50 text-emerald-300" : "bg-coral-950 text-coral-700")}>{delta > 0 ? "+" : ""}{delta}% desde o 1º registro</span>}
       </div>
       <div className={cn("flex items-end gap-1 overflow-x-auto rounded-2xl bg-canvas px-3 pt-3", compacto ? "h-28" : "h-40")}>

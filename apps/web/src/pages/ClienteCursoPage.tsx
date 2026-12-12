@@ -41,7 +41,7 @@ export default function ClienteCursoPage() {
   function conteudo() {
     return (<>{q.error ? <div className="mx-auto max-w-3xl p-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !k ? <Spinner /> : (
         <div className={equipe ? "mx-auto grid max-w-6xl gap-5 px-4 py-6 lg:grid-cols-[300px_1fr]" : "grid gap-6 lg:grid-cols-[300px_1fr]"}>
-          <aside className="space-y-3 lg:sticky lg:top-24 lg:self-start">
+          <aside className="space-y-3 max-lg:order-last lg:sticky lg:top-24 lg:self-start">
             <div className="card p-4">
               <p className="font-semibold">{k.titulo}</p>
               <div className="mt-2 flex items-center gap-2 text-xs text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div>
@@ -51,21 +51,21 @@ export default function ClienteCursoPage() {
               {k.modulos.map((m) => (
                 <div key={m.id}>
                   <p className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{m.titulo}</p>
-                  {m.aulas.map((x) => <button key={x.id} type="button" onClick={() => setSp({ aula: x.id })} className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-canvas", x.id === aulaId && "bg-canvas font-semibold")}>{x.concluida ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> : <Circle className="h-4 w-4 shrink-0 text-ink-soft" />}<span className="flex-1">{x.titulo}</span></button>)}
+                  {m.aulas.map((x) => <button key={x.id} type="button" onClick={() => setSp({ aula: x.id })} className={cn("flex w-full items-center gap-2 rounded-xl px-2 py-2.5 text-left text-sm lg:py-1.5 hover:bg-canvas", x.id === aulaId && "bg-canvas font-semibold")}>{x.concluida ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> : <Circle className="h-4 w-4 shrink-0 text-ink-soft" />}<span className="flex-1">{x.titulo}</span></button>)}
                 </div>
               ))}
             </nav>
           </aside>
-          <article className={equipe ? "card min-w-0 space-y-5 p-6" : "folha abrir min-w-0 space-y-6 p-7 sm:p-10"}>
+          <article className={equipe ? "card min-w-0 space-y-5 p-6" : "folha abrir min-w-0 space-y-6 p-5 sm:p-10"}>
             {!aulaId ? <p className="text-sm text-ink-muted">Este curso ainda não tem aulas.</p> : !a ? <Spinner /> : <>
-              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className={equipe ? "text-2xl font-bold tracking-tight" : "text-[32px] font-semibold leading-tight sm:text-[38px]"}>{a.titulo}</h1></div>
+              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className={equipe ? "text-2xl font-bold tracking-tight" : "text-[26px] font-semibold leading-tight sm:text-[38px]"}>{a.titulo}</h1></div>
               {a.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{a.descricao}</p>}
               <BlocosView blocos={a.blocos ?? []} medir={{ base, fonte: "aula", ref_id: a.id }} />
               {a.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{a.midias.map((m, j) => <MidiaView key={j} m={m} />)}</div>}
               {a.passos?.length > 0 && <section className="rounded-2xl border border-line p-4"><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Ao final, confira</p><ul className="space-y-1 text-sm">{a.passos.map((p, j) => <li key={j} className="flex gap-2"><span className="text-ink-soft">{j + 1}.</span>{p}</li>)}</ul></section>}
-              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+              <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:items-center">
                 <Button variant={a.concluida_em ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate(!a.concluida_em)}><CheckCircle2 className="h-4 w-4" />{a.concluida_em ? "Marcar como não vista" : "Concluí esta aula"}</Button>
-                {proxima && <Button variant="ghost" className="ml-auto" onClick={() => setSp({ aula: proxima.id })}>Próxima: {proxima.titulo}<ChevronRight className="h-4 w-4" /></Button>}
+                {proxima && <Button variant="ghost" className="h-auto min-h-11 whitespace-normal text-left sm:ml-auto" onClick={() => setSp({ aula: proxima.id })}>Próxima: {proxima.titulo}<ChevronRight className="h-4 w-4" /></Button>}
               </div>
             </>}
           </article>
