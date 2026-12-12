@@ -6,8 +6,8 @@
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
 import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star } from "lucide-react";
-import { plataforma as P, permissoes as PM } from "@place2u/domain";
-import { visaoEquipe, type Me } from "@/lib/session";
+import { plataforma as P, permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
+import { podeTela, visaoEquipe, type Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** uma linha: o que se resolve nesta tela (aparece no submenu) */ dica?: string; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string; /** título da seção dentro do submenu (aparece quando muda) */ secao?: string; /** Finanças: só aparece quando a jornada da pessoa libera (ex.: "orcamento") */ trava?: string }
 export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
@@ -69,6 +69,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, dica: "Gravação sem bater em reunião", busca: "gravação marketing reels pauta" },
   ] },
   { id: "carteira", label: "Carteira", icon: FileSignature, abas: [
+    { to: "/carteira", label: "Minha carteira", icon: Briefcase, ve: (me) => operacao(me) && !!me.especialistaId, dica: "Seus sellers e as lições de casa", busca: "sellers clientes lições de casa tarefas próxima última reunião" },
     { to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
     { to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
     { to: "/propostas", label: "Gerador de proposta", icon: FileText, ve: todos, dica: "História + valores → página com aceite", busca: "proposta comercial orçamento closer fechamento natal condição especial parcelas aceite método place ccr html" },
@@ -117,15 +118,27 @@ export const CONTA: Grupo = { id: "conta", label: "Minha conta", icon: UserRound
   { to: "/minhas-notas-pj", label: "Minhas notas PJ", icon: Receipt, ve: (me) => !!me.pj?.prestador && !me.pj?.gerir, busca: "nota fiscal nfs-e xml enviar nota pix portal prestador" },
 ] };
 
+/**
+ * O que o PERFIL de acesso usual de um tipo alcança: a tela de Permissões mostra como travado o que nem o perfil
+ * enxerga (ligar ali não adiantaria; é preciso trocar o perfil da pessoa).
+ */
+export function telaNoAlcance(tipo: (typeof TU.TIPOS_USUARIO)[number], tela: string): boolean {
+  if (tipo.id === "diretoria") return true;
+  const me: Me = { id: "", email: "", nome: "", papel: tipo.papel, especialistaId: "x", clienteId: null, isAdmin: false, tipo: tipo.id, agendaDeTodos: tipo.papel === "head" || tipo.id === "cs", lider: tipo.papel === "head", pj: { gerir: PM.gere(tipo.papel, "prestadores"), ver: PM.veTudo(tipo.papel, "prestadores"), prestador: false } };
+  if (tela === "/agenda") return visaoEquipe(me);
+  return GRUPOS.some((g) => g.abas.some((a) => a.to === tela && a.ve(me)));
+}
+
 const TODOS = [...GRUPOS, CONFIGURACOES, CONTA];
 
 /** Abas que este usuário vê no grupo. */
 /** o plano da consultoria libera o módulo? (sem `modulos` no /api/me = Place2u, tudo liberado) */
 export const liberado = (me: Me, modulo?: string) => !modulo || !me.modulos || me.modulos.includes("*") || me.modulos.includes(modulo);
-export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && liberado(me, a.modulo) && P.menuDoUso(me.usos, a.to));
+const telaLiberada = (me: Me, to: string) => { const t = TU.telaDaRota(to); return !t || podeTela(me, t); };
+export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && telaLiberada(me, a.to) && liberado(me, a.modulo) && P.menuDoUso(me.usos, a.to));
 /** Grupos com pelo menos uma aba visível; `to` = primeira aba visível. */
 export function gruposDo(me: Me, travas?: Record<string, boolean> | null): (Grupo & { to: string; end?: boolean })[] {
-  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me).filter((a) => !a.trava || !travas || travas[a.trava] !== false); return abas.length ? [{ ...g, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
+  return GRUPOS.flatMap((g) => { const abas = abasDo(g, me).filter((a) => !a.trava || !travas || travas[a.trava] !== false); return abas.length ? [{ ...g, label: abas.length === 1 && abas[0]!.to !== "/carteira" && g.id !== "hoje" ? abas[0]!.label : g.label, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });
 }
 /** A aba e o grupo da página atual (prefixo mais longo que casa, p/ /especialistas/<id>). */
 export function ondeEstou(caminho: string): { grupo: Grupo; aba: Aba } | null {

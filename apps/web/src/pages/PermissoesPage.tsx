@@ -6,14 +6,15 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Eye, KeyRound } from "lucide-react";
-import { permissoes as PM } from "@place2u/domain";
+import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
+import { TelasPorTipo, type TelasDosTipos } from "@/components/TelasPorTipo";
 import { api } from "@/lib/api";
 import { useMe, type Papel } from "@/lib/session";
 import { fullDate } from "@/lib/format";
 import { Avatar, Badge, Button, Card, LoadError, PageHeader, SectionTitle, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null }
+interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null; tipo: TU.TipoUsuario; tipo_uso: TU.TipoUsuario | null }
 interface SemLogin { origem: "equipe" | "pj"; id: string; nome: string; email: string | null; detalhe: string | null }
 const COR: Record<PM.Nivel, string> = {
   gerir: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
@@ -26,23 +27,29 @@ export default function PermissoesPage() {
   const me = useMe();
   const qc = useQueryClient();
   const nav = useNavigate();
-  const q = useQuery({ queryKey: ["permissoes"], queryFn: () => api.get<{ usuarios: Usuario[]; sem_login: SemLogin[] }>("/api/permissoes") });
+  const q = useQuery({ queryKey: ["permissoes"], queryFn: () => api.get<{ usuarios: Usuario[]; sem_login: SemLogin[]; telas: TelasDosTipos }>("/api/permissoes") });
   const ok = () => qc.invalidateQueries({ queryKey: ["permissoes"] });
-  const mudar = useMutation({ mutationFn: (b: { id: string; papel?: Papel; ativo?: boolean }) => api.patch(`/api/permissoes/usuarios/${b.id}`, { papel: b.papel, ativo: b.ativo }), onSuccess: () => { toast.success("Permissão salva."); ok(); }, onError: (e) => toast.error((e as Error).message) });
+  const mudar = useMutation({ mutationFn: ({ id, ...b }: { id: string; papel?: Papel; ativo?: boolean; tipo_uso?: TU.TipoUsuario | null }) => api.patch(`/api/permissoes/usuarios/${id}`, b), onSuccess: () => { toast.success("Permissão salva."); ok(); }, onError: (e) => toast.error((e as Error).message) });
   const criar = useMutation({ mutationFn: () => api.post<{ criados: number; sem_email: number }>("/api/permissoes/criar-logins", {}), onSuccess: (r) => { toast.success(`${r.criados} login(s) criado(s).${r.sem_email ? ` ${r.sem_email} sem e-mail no cadastro.` : ""}`); ok(); }, onError: (e) => toast.error((e as Error).message) });
   const verComo = useMutation({ mutationFn: (id: string) => api.post("/api/ver-como", { usuarioId: id }), onSuccess: () => { qc.clear(); nav("/hoje"); }, onError: (e) => toast.error((e as Error).message) });
 
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
-  const { usuarios, sem_login } = q.data;
+  const { usuarios, sem_login, telas } = q.data;
+  const pessoas: Partial<Record<TU.TipoUsuario, number>> = {};
+  for (const u of usuarios) if (u.ativo && u.papel !== "prestador" && u.papel !== "closer") pessoas[u.tipo] = (pessoas[u.tipo] ?? 0) + 1;
   const doPerfil = (p: Papel) => usuarios.filter((u) => u.papel === p);
 
   return (
     <div className="page py-6">
-      <PageHeader title="Permissões e usuários" subtitle="O que cada perfil vê e altera, quem está em cada perfil e quem ainda não tem login." />
+      <PageHeader title="Permissões e usuários" subtitle="O que cada tipo de usuário vê, quem é de cada tipo e quem ainda não tem login." />
 
-      <Card className="mb-6 overflow-x-auto p-5">
-        <SectionTitle title="Tabela de permissões" subtitle="Cada linha é uma área do painel. A trava vale no menu e na API: quem não tem a área não vê a tela e não consegue o dado." />
+      <TelasPorTipo telas={telas} pessoas={pessoas} />
+
+      <details className="card mb-6 p-5">
+        <summary className="cursor-pointer font-semibold">Alcance de cada perfil de acesso</summary>
+        <p className="mb-3 mt-1 text-sm text-ink-muted">O perfil de acesso define até onde vão os dados (só a carteira, tudo, só o próprio). Ele é fixo; o tipo de usuário, acima, restringe as telas dentro dele.</p>
+        <div className="overflow-x-auto">
         <table className="w-full min-w-[900px] text-sm">
           <thead><tr className="text-left text-ink-muted">
             <th className="py-2 pr-3 font-medium">Área</th>
@@ -59,7 +66,8 @@ export default function PermissoesPage() {
             ))}
           </tbody>
         </table>
-      </Card>
+        </div>
+      </details>
 
       {sem_login.length > 0 && (
         <Card className="mb-6 p-5">
@@ -81,9 +89,15 @@ export default function PermissoesPage() {
                   <li key={u.id} className={cn("flex flex-wrap items-center gap-3 py-2.5", !u.ativo && "opacity-50")}>
                     <Avatar name={u.nome} className="h-8 w-8 text-xs" />
                     <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{u.nome}{!u.ativo && " · desativado"}</div><div className="truncate text-xs text-ink-muted">{u.email}{u.cargo ? ` · ${u.cargo}` : ""} · {u.ultimo_login ? `último acesso ${fullDate(u.ultimo_login)}` : "nunca entrou"}</div></div>
-                    <Select value={u.papel} disabled={eu} onChange={(e) => mudar.mutate({ id: u.id, papel: e.target.value as Papel })} className="h-9 w-52 text-sm" aria-label={`Perfil de ${u.nome}`}>
+                    <Select value={u.papel} disabled={eu} onChange={(e) => mudar.mutate({ id: u.id, papel: e.target.value as Papel })} className="h-9 w-52 text-sm" title="Perfil de acesso" aria-label={`Perfil de ${u.nome}`}>
                       {PM.PERFIS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
                     </Select>
+                    {u.papel !== "admin" && u.papel !== "prestador" && u.papel !== "closer" && (
+                      <Select value={u.tipo_uso ?? ""} onChange={(e) => mudar.mutate({ id: u.id, tipo_uso: (e.target.value || null) as TU.TipoUsuario | null })} className="h-9 w-56 text-sm" aria-label={`Tipo de usuário de ${u.nome}`}>
+                        <option value="">{u.tipo_uso ? "Automático, pelo cargo" : `Pelo cargo: ${TU.tipoTxt(u.tipo)}`}</option>
+                        {TU.TIPOS_USUARIO.filter((t) => t.id !== "diretoria").map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      </Select>
+                    )}
                     {!eu && <Button size="sm" variant="ghost" onClick={() => mudar.mutate({ id: u.id, ativo: !u.ativo })}>{u.ativo ? "Desativar" : "Reativar"}</Button>}
                     {!eu && u.ativo && <Button size="sm" variant="outline" onClick={() => verComo.mutate(u.id)} title="Abre o painel como esta pessoa vê, só leitura"><Eye className="h-4 w-4" />Ver como</Button>}
                   </li>

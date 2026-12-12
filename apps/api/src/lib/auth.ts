@@ -5,10 +5,10 @@ import { ehCargoLideranca, CARGOS_AGENDA_DE_TODOS } from "@place2u/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { getConnInfo } from "@hono/node-server/conninfo";
-import { sql } from "../db.ts";
+import { ehCasa, sql } from "../db.ts";
 import { env, isProd } from "../env.ts";
 import { AppError } from "./http.ts";
-import { permissoes as PM } from "@place2u/domain";
+import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 
 export const COOKIE = "p2u_session";
 /** diretoria vendo o painel como outra pessoa (só leitura): id do usuário */
@@ -48,6 +48,9 @@ export interface Viewer {
   cargo: string | null;
   /** liderança (diretor, gerente, head, supervisor, ou quem coordena setor): convoca reuniões com outras pessoas */
   lider: boolean;
+  /** tipo de usuário (consultor, CS, SDR…) e o nível dele em cada tela: só restringe, o alcance dos dados é do papel */
+  tipo?: TU.TipoUsuario;
+  telas?: TU.MapaTelas;
   /** a diretoria está vendo o painel como esta pessoa (só leitura): nome de quem está olhando */
   verComo?: { nome: string } | null;
 }
@@ -79,13 +82,16 @@ export function clientIp(c: Context): string | null {
   try { return getConnInfo(c).remote.address?.replace(/^::ffff:/, "") ?? null; } catch { return null; }
 }
 
-type LinhaViewer = { usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null };
+/** o que a diretoria gravou em Configurações › Permissões (uma linha só, pela chave primária) */
+const TELAS_CONFIG = () => sql`(SELECT valor FROM config WHERE chave = 'telas_por_tipo') AS telas_config`;
+type LinhaViewer = { usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null; tipo_uso: string | null; telas_config: TU.ConfigTelas | null };
 const montar = (s: LinhaViewer, sessionId: string): Viewer => ({ userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head" || (CARGOS_AGENDA_DE_TODOS as readonly string[]).includes(s.cargo ?? ""), setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
-  lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0 });
+  lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0,
+  tipo: TU.tipoDoUsuario(s), telas: TU.telasDoTipo(TU.tipoDoUsuario(s), s.telas_config, ehCasa()) });
 
 export async function loadViewer(token: string, verComo?: string | null): Promise<Viewer | null> {
   const [s] = await sql<(LinhaViewer & { id: string; visto_em: Date })[]>`
-    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, e.id AS especialista_id, e.cargo
+    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, u.tipo_uso, ${TELAS_CONFIG()}, e.id AS especialista_id, e.cargo
     FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id
     WHERE s.id = ${hashToken(token)} AND s.expira_em > now()`;
   if (!s || !s.ativo) return null;
@@ -93,7 +99,7 @@ export async function loadViewer(token: string, verComo?: string | null): Promis
   const v = montar(s, s.id);
   // diretoria vendo como outra pessoa: o painel inteiro passa a responder como ela (as escritas ficam travadas em requireAuth)
   if (v.isAdmin && verComo && /^[0-9a-f-]{36}$/i.test(verComo) && verComo !== v.userId) {
-    const [o] = await sql<LinhaViewer[]>`SELECT u.id AS usuario_id, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, e.id AS especialista_id, e.cargo
+    const [o] = await sql<LinhaViewer[]>`SELECT u.id AS usuario_id, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, u.tipo_uso, ${TELAS_CONFIG()}, e.id AS especialista_id, e.cargo
       FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE u.id = ${verComo} AND u.papel <> 'cliente'`;
     if (o) return { ...montar(o, s.id), verComo: { nome: v.nome } };
   }
@@ -118,6 +124,8 @@ export const requireAuth: MiddlewareHandler = async (c, next) => {
   if (v.papel === "cliente" && !/^\/api\/(cliente|auth)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Esta área é da equipe da Place2u.");
   // o closer só gera e acompanha as próprias cobranças (link /cobrar)
   if (v.papel === "closer" && !/^\/api\/(placepay|auth|financas)(\/|$)/.test(c.req.path) && c.req.path !== "/api/me") throw new AppError(403, "Seu acesso é só ao gerador de cobranças.");
+  // o tipo de usuário restringe telas (closer, prestador e cliente já têm área própria acima)
+  if (!v.isAdmin && v.telas && !["closer", "prestador", "cliente"].includes(v.papel)) { const t = TU.bloqueioTela(v.telas, c.req.path, c.req.method); if (t) throw new AppError(403, t); }
   c.set("viewer", v);
   await next();
 };

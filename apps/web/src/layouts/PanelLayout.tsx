@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CalendarDays, ChevronDown, KeyRound, LogOut } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
-import { logout, useMe } from "@/lib/session";
+import { logout, painelSimples, podeTela, useMe } from "@/lib/session";
 import { TemaBotao } from "@/components/TemaBotao";
 import { ProtecaoTela } from "@/components/ProtecaoTela";
 import { TermosGate } from "@/components/TermosGate";
@@ -21,7 +21,8 @@ import { Logo } from "@/components/Logo";
 import { MenuLateral } from "@/components/panel/MenuLateral";
 import { CONFIGURACOES, CONTA, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
 import { Busca } from "@/components/panel/Busca";
-import { permissoes as PM } from "@place2u/domain";
+import { MenuSimples } from "@/components/panel/MenuSimples";
+import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { PAPEL_TXT } from "@/lib/session";
 import { Merovingio } from "@/components/Merovingio";
 
@@ -37,7 +38,7 @@ export default function PanelLayout() {
   const loc = useLocation();
   const naoLidas = useQuery({
     // sino = fila de atendimento: meus atrasados + o que subiu para o meu nível (head, diretoria)
-    queryKey: ["atendimento-sino"], enabled: !!me.data && PM.ve(me.data.papel, "whatsapp") && (!me.data.modulos || me.data.modulos.includes("*") || me.data.modulos.includes("whatsapp")), refetchInterval: 60_000,
+    queryKey: ["atendimento-sino"], enabled: !!me.data && PM.ve(me.data.papel, "whatsapp") && podeTela(me.data, "/atendimento") && (!me.data.modulos || me.data.modulos.includes("*") || me.data.modulos.includes("whatsapp")), refetchInterval: 60_000,
     queryFn: () => api.get<{ n: number }>("/api/atendimento/sino").then((r) => r.n),
   });
   if (me.isLoading) return <div className="flex h-[60vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
@@ -50,6 +51,9 @@ export default function PanelLayout() {
   const grupos = gruposDo(me.data, jornadaFin.data);
   const aqui = ondeEstou(loc.pathname);
   const grupoAtivo = aqui?.grupo.id ?? (loc.pathname.startsWith("/copiloto") ? "agenda" : undefined);
+  const simples = painelSimples(me.data);
+  const tela = TU.telaDaRota(loc.pathname);
+  const semTela = !!tela && !podeTela(me.data, tela);
   const badge = naoLidas.data ?? 0;
   const config = abasDo(CONFIGURACOES, me.data);
   const conta = abasDo(CONTA, me.data);
@@ -61,16 +65,16 @@ export default function PanelLayout() {
         <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:gap-5">
           <div className="md:hidden"><MenuLateral me={me.data} naoLidas={badge} /></div>
           <Link to="/hoje" className="flex shrink-0 items-center"><Logo /></Link>
-          <nav aria-label="Menu principal" className="hidden min-w-0 items-center gap-0.5 md:flex">
+          {!simples && <nav aria-label="Menu principal" className="hidden min-w-0 items-center gap-0.5 md:flex">
             {grupos.map((g) => g.abas.length === 1 ? (
               <NavLink key={g.id} to={g.to} end={g.end} className={({ isActive }) => item(isActive || g.id === grupoAtivo)}>{g.label}</NavLink>
             ) : (
               <SubMenu key={g.id} g={g} ativo={g.id === grupoAtivo} classe={item(g.id === grupoAtivo)} />
             ))}
-          </nav>
+          </nav>}
           <div className="ml-auto flex min-w-0 flex-1 justify-end lg:justify-center"><Busca me={me.data} /></div>
           <div className="flex shrink-0 items-center gap-2">
-            {PM.ve(me.data.papel, "whatsapp") && (
+            {PM.ve(me.data.papel, "whatsapp") && podeTela(me.data, "/atendimento") && (
               <Link to="/atendimento" className="relative grid h-10 w-10 place-items-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink" aria-label={badge ? `${badge} mensagens de cliente atrasadas` : "Fila de atendimento"}>
                 <Bell className="h-5 w-5" />
                 {badge > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{badge > 99 ? "99+" : badge}</span>}
@@ -82,7 +86,7 @@ export default function PanelLayout() {
                 <Avatar name={me.data.nome} className="h-9 w-9 text-xs" /><span className="hidden max-w-[160px] truncate text-[15px] font-semibold xl:block">{me.data.nome}</span>
               </MenuTrigger>
               <MenuContent className="w-72">
-                <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.email} · {PAPEL_TXT[me.data.papel]}</div></div>
+                <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.email} · {me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]}</div></div>
                 {me.data.especialistaId && <><MenuSeparator /><Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda, Google e iCal</MenuItem></Link></>}
                 {conta.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}
                 {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
@@ -94,14 +98,15 @@ export default function PanelLayout() {
             </Menu>
           </div>
         </div>
-        {me.data.verComo && <VerComoFaixa nome={me.data.nome} papel={PAPEL_TXT[me.data.papel]} />}
+        {me.data.verComo && <VerComoFaixa nome={me.data.nome} papel={me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]} />}
       </header>
-      <main className="pb-20 md:pb-0">
+      {simples && <MenuSimples grupos={grupos} naoLidas={badge} />}
+      <main className={cn("pb-20 md:pb-0", simples && "md:pl-60")}>
         {/* o menu continua na tela enquanto a página carrega ou se ela der erro */}
         <TermosGate base="/api/termos" equipe />
         <TrocarSenhaDialog aberto={trocarSenha} onClose={() => setTrocarSenha(false)} />
         <ProtecaoTela key={loc.pathname} compacto>
-          <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>}><Outlet /></Suspense>
+          <Suspense fallback={<div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>}>{semTela ? <SemTela /> : <Outlet />}</Suspense>
         </ProtecaoTela>
       </main>
       <Merovingio />
@@ -144,6 +149,17 @@ function SubMenu({ g, ativo, classe }: { g: ReturnType<typeof gruposDo>[number];
         })}
       </MenuContent>
     </Menu>
+  );
+}
+
+/** link antigo ou digitado de uma tela que o tipo de usuário não tem */
+function SemTela() {
+  return (
+    <div className="page py-16 text-center">
+      <h1 className="text-xl font-semibold">Esta tela não está liberada para você</h1>
+      <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted">A diretoria define o que cada tipo de usuário vê. Se você precisa dela no dia a dia, peça a liberação.</p>
+      <Link to="/hoje" className="chip mt-5 inline-flex h-10 items-center px-4 text-sm font-semibold">Ir para o Início</Link>
+    </div>
   );
 }
 

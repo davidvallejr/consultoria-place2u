@@ -43,7 +43,7 @@ export function Busca({ me }: { me: Me }) {
   return (
     <>
       <button type="button" onClick={() => setAberta(true)} className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-full border border-line bg-surface px-4 text-sm text-ink-soft transition hover:border-ink-soft lg:flex" aria-label="Buscar cliente ou pessoa">
-        <Search className="h-4 w-4" /><span className="flex-1 text-left">{gestao ? "Buscar cliente ou pessoa" : "Buscar tela"}</span>
+        <Search className="h-4 w-4" /><span className="min-w-0 flex-1 truncate text-left">{gestao ? "Buscar cliente ou pessoa" : "Buscar tela"}</span>
         <kbd className="rounded-md bg-canvas px-1.5 py-0.5 text-[11px] font-semibold text-ink-soft">⌘K</kbd>
       </button>
       <Dialog open={aberta} onOpenChange={setAberta} size="md" title="Buscar" description={gestao ? "Clientes, pessoas da equipe e telas do painel." : "Telas do painel."}>

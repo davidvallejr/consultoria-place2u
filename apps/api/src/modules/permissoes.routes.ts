@@ -6,7 +6,8 @@
 import { Hono } from "hono";
 import { setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
-import { sql } from "../db.ts";
+import { tiposUsuario as TU } from "@place2u/domain";
+import { ehCasa, sql } from "../db.ts";
 import { audit } from "../lib/audit.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { COOKIE_VER_COMO, requireAdmin, type Viewer } from "../lib/auth.ts";
@@ -28,18 +29,45 @@ const semLogin = () => sql<Row[]>`
 
 permissoesRoutes.get("/", async (c) => {
   diretoria(c.get("viewer"));
-  const usuarios = await sql<Row[]>`SELECT u.id, u.nome, u.email, u.papel, u.ativo, u.ultimo_login, e.id AS especialista_id, e.cargo
+  const usuarios = await sql<Row[]>`SELECT u.id, u.nome, u.email, u.papel, u.ativo, u.ultimo_login, u.tipo_uso, e.id AS especialista_id, e.cargo
     FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE u.papel <> 'cliente' ORDER BY u.ativo DESC, u.nome`;
-  return c.json({ usuarios, sem_login: await semLogin() });
+  return c.json({ usuarios: usuarios.map((u) => ({ ...u, tipo: TU.tipoDoUsuario(u as { papel: string }) })), sem_login: await semLogin(), telas: await telasPorTipo() });
+});
+
+const lerConfig = async () => ((await sql<Row[]>`SELECT valor FROM config WHERE chave = 'telas_por_tipo'`)[0]?.valor ?? {}) as TU.ConfigTelas;
+/** o que cada tipo vê agora e o padrão (para "voltar ao padrão") */
+async function telasPorTipo() {
+  const cfg = await lerConfig();
+  return Object.fromEntries(TU.TIPOS_USUARIO.map((t) => [t.id, { atual: TU.telasDoTipo(t.id, cfg, ehCasa()), padrao: TU.telasDoTipo(t.id, null, ehCasa()) }]));
+}
+
+/** o que um tipo de usuário vê, tela por tela (vale na próxima ação de cada pessoa, sem novo login) */
+permissoesRoutes.put("/telas/:tipo", async (c) => {
+  const v = diretoria(c.get("viewer"));
+  const tipo = c.req.param("tipo");
+  if (!TU.ehTipo(tipo)) throw notFound("Tipo de usuário não encontrado.");
+  if (tipo === "diretoria") throw new AppError(422, "A diretoria sempre vê tudo (evita ficar sem acesso).");
+  const b = await body(c, z.object({ telas: z.record(z.string(), z.enum(["nao", "ver", "editar"])) }));
+  await sql.begin(async (tx) => {
+    await tx`INSERT INTO config (chave, valor) VALUES ('telas_por_tipo', '{}'::jsonb) ON CONFLICT (chave) DO NOTHING`;
+    const [linha] = await tx<Row[]>`SELECT valor FROM config WHERE chave = 'telas_por_tipo' FOR UPDATE`; // duas edições ao mesmo tempo não se apagam
+    const antes = (linha!.valor ?? {}) as TU.ConfigTelas;
+    const novo = { ...antes, [tipo]: TU.diferencas(tipo, b.telas, ehCasa()) };
+    await tx`UPDATE config SET valor = ${tx.json(novo as never)} WHERE chave = 'telas_por_tipo'`;
+    await audit(tx, { userId: v.userId, entidade: "config", acao: `telas:${tipo}`, antes: antes[tipo] ?? {}, depois: novo[tipo] });
+  });
+  return c.json(await telasPorTipo());
 });
 
 permissoesRoutes.patch("/usuarios/:id", async (c) => {
   const v = diretoria(c.get("viewer"));
-  const b = await body(c, z.object({ papel: z.enum(["admin", "head", "especialista", "financeiro", "administrativo", "marketing", "closer", "prestador"]).optional(), ativo: z.boolean().optional() }));
+  const b = await body(c, z.object({ papel: z.enum(["admin", "head", "especialista", "financeiro", "administrativo", "marketing", "closer", "prestador"]).optional(), ativo: z.boolean().optional(),
+    /** null = automático, pelo cargo */ tipo_uso: z.string().refine((t) => TU.ehTipo(t) && t !== "diretoria", "Tipo de usuário inválido.").nullable().optional() }));
+  if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   if (c.req.param("id") === v.userId) throw new AppError(422, "Você não muda o próprio perfil por aqui (evita ficar sem acesso).");
-  const [antes] = await sql<Row[]>`SELECT id, papel, ativo FROM usuarios WHERE id = ${c.req.param("id")} AND papel <> 'cliente'`;
+  const [antes] = await sql<Row[]>`SELECT id, papel, ativo, tipo_uso FROM usuarios WHERE id = ${c.req.param("id")} AND papel <> 'cliente'`;
   if (!antes) throw notFound("Usuário não encontrado.");
-  const [r] = await sql<Row[]>`UPDATE usuarios SET ${sql(b as Row)} WHERE id = ${antes.id} RETURNING id, papel, ativo`;
+  const [r] = await sql<Row[]>`UPDATE usuarios SET ${sql(b as Row)} WHERE id = ${antes.id} RETURNING id, papel, ativo, tipo_uso`;
   if (b.ativo === false) await sql`DELETE FROM sessoes WHERE usuario_id = ${antes.id}`; // desativado sai na hora
   await audit(sql, { userId: v.userId, entidade: "usuario", entidadeId: antes.id, acao: "permissao", antes, depois: r });
   return c.json(r);
