@@ -55,6 +55,16 @@ describe("heads de área", () => {
   });
 });
 
+describe("gravar conteúdo", () => {
+  it("só diretoria e Marketing, mesmo que a configuração tente liberar para outro", () => {
+    const veem = TIPOS_USUARIO.filter((t) => telasDoTipo(t.id, { [t.id]: { "/gravar": "editar" } })["/gravar"] === "editar").map((t) => t.id);
+    expect(veem).toEqual(["diretoria", "head_marketing", "marketing"]);
+    expect(bloqueioTela(telasDoTipo("head"), "/api/slots/gravacao", "GET")).toMatch(/não está liberada/);
+    expect(bloqueioTela(telasDoTipo("head"), "/api/slots", "GET")).toBeNull();
+    expect(bloqueioTela(telasDoTipo("marketing"), "/api/slots/gravacao", "GET")).toBeNull();
+  });
+});
+
 describe("trava da API", () => {
   const sem = (id: string, n: "nao" | "ver") => ({ ...telasDoTipo("diretoria"), [id]: n });
   it("nao bloqueia tudo da tela; ver bloqueia só a escrita", () => {

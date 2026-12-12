@@ -96,6 +96,21 @@ slotsRoutes.get("/", async (c) => {
   return c.json({ de: q.de, ate, slots: slotsLivres({ janelas: esp.janelas ?? {}, tipo: q.tipo, duracaoMin: q.duracao, de: q.de, ate, ocupados, agora: new Date().toISOString(), antecedenciaMinH: 0 }) });
 });
 
+// ── GET /api/slots/gravacao?dia=&duracao= → quem pode gravar naquele dia (diretoria e Marketing; a trava de tela já barra os demais)
+slotsRoutes.get("/gravacao", async (c) => {
+  const q = query(c, z.object({ dia: date, duracao: z.coerce.number().int().min(15).max(480).default(60) }));
+  const de = horaSP(q.dia, "00:00"), ate = horaSP(addDaysIso(q.dia, 1), "00:00"), agora = new Date().toISOString();
+  const pessoas = await sql<{ id: string; nome: string; cargo: string | null; foto_url: string | null; email_google: string | null; janelas: Janelas | null }[]>`SELECT id, nome, cargo, foto_url, email_google, janelas FROM especialistas WHERE ativo ORDER BY nome`;
+  const eventos = await sql<{ especialista_id: string; participantes: string[] | null; inicio: Date; fim: Date }[]>`SELECT especialista_id, participantes, inicio, fim FROM eventos WHERE status = 'marcado' AND inicio < ${ate} AND fim > ${de}`;
+  const fb = await freeBusy(pessoas.map((p) => p.email_google).filter((e): e is string => !!e), de, ate);
+  return c.json({ dia: q.dia, pessoas: pessoas.map(({ email_google, janelas, ...p }) => {
+    const ocupados: Intervalo[] = [...eventos.filter((e) => e.especialista_id === p.id || (e.participantes ?? []).includes(p.id)).map((e) => ({ inicio: new Date(e.inicio).toISOString(), fim: new Date(e.fim).toISOString() })), ...(email_google ? fb[email_google] ?? [] : [])];
+    const com = (oc: Intervalo[]) => slotsLivres({ janelas: janelas ?? {}, tipo: "gravacao", duracaoMin: q.duracao, de: q.dia, ate: q.dia, ocupados: oc, agora, antecedenciaMinH: 0 });
+    const livres = com(ocupados), semJanela = !Object.values(janelas ?? {}).some((f) => f?.length);
+    return { ...p, livres, motivo: livres.length ? null : semJanela ? "sem_horarios" : com([]).length ? "ocupado" : "nao_grava" };
+  }) });
+});
+
 // ── eventos
 const criar = z.object({
   especialista_id: z.string().uuid(),
@@ -179,6 +194,7 @@ eventosRoutes.post("/", async (c) => {
   const convoca = b.participantes.some((id) => id !== b.especialista_id && id !== v.especialistaId) || b.convidados.length > 0;
   if (convoca && !["escalacao", "treinamento"].includes(b.tipo) && !v.lider) throw new AppError(403, "Só a liderança (diretor, gerente, head ou supervisor) convoca reunião com outras pessoas.");
   podeMexer(v, b.especialista_id, b.tipo, b.participantes);
+  if (b.tipo === "gravacao" && !v.isAdmin && v.telas?.["/gravar"] !== "editar") throw new AppError(403, "Gravação de conteúdo é marcada pelo Marketing.");
   if (b.tipo === "pessoal" && !b.titulo?.trim()) throw new AppError(422, "Descreva o bloqueio (ex.: médico, aula, viagem) — fica no seu calendário.");
   if (b.tipo === "encontro_consultoria") { const ini = new Date(b.inicio).toISOString(); await regraConsultoria(v, b.especialista_id, ini, new Date(new Date(ini).getTime() + b.duracao_min * 60_000).toISOString(), b.forcar); }
   const [esp] = await sql<{ id: string; nome: string; email_google: string | null; funcao: string }[]>`SELECT id, nome, email_google, funcao FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;

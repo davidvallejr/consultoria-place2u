@@ -76,6 +76,8 @@ export interface TelaPainel {
   id: string; label: string; grupo: string;
   /** sem edição própria: só "vê" ou "não vê" */
   soVer?: boolean;
+  /** exclusiva destes tipos: para os outros fica sempre "não vê", mesmo que a configuração diga outra coisa */
+  so?: TipoUsuario[];
   /** rotas da API que são só desta tela: "nao" bloqueia tudo, "ver" bloqueia escrita */
   api?: RegExp;
   /** rotas que outras telas também leem: nunca bloqueia leitura, só a escrita de quem não é "editar" */
@@ -88,7 +90,7 @@ export const TELAS: TelaPainel[] = [
   { id: "/agenda/mes", label: "Grade mensal", grupo: "Agenda", soVer: true },
   { id: "/reunioes-realizadas", label: "Reuniões realizadas", grupo: "Agenda", soVer: true, api: /^\/api\/reunioes\/realizadas\/?$/ },
   { id: "/escalar", label: "Pedir ajuda", grupo: "Agenda", soVer: true },
-  { id: "/gravar", label: "Gravar conteúdo", grupo: "Agenda", soVer: true },
+  { id: "/gravar", label: "Gravar conteúdo", grupo: "Agenda", soVer: true, so: ["diretoria", "marketing", "head_marketing"], api: /^\/api\/slots\/gravacao\/?$/ },
   { id: "/carteira", label: "Minha carteira", grupo: "Carteira", soVer: true },
   { id: "/contratos", label: "Contratos", grupo: "Carteira", escrita: /^\/api\/contratos(\/(config|[0-9a-f-]{36}))?\/?$/ },
   { id: "/placepay", label: "Cobranças", grupo: "Carteira", escrita: /^\/api\/placepay(\/|$)/ },
@@ -123,7 +125,7 @@ const HEAD: MapaTelas = { ...BASE, "/agenda": E, "/agenda/mes": E, "/datas-impor
 export const PADRAO: Record<Exclude<TipoUsuario, "diretoria">, MapaTelas> = {
   head: Object.fromEntries(TELAS.map((t) => [t.id, t.id.startsWith("/prestadores") || t.id === "/contratos" ? V : E])) as MapaTelas,
   head_marketing: { ...HEAD, "/gravar": E, "/cursos": E, "/treinos": V, "/duvidas": V },
-  head_produto: { ...HEAD, "/desenvolvimento": "nao", "/gestao": E, "/dinamica": E, "/clientes": V, "/treinos": E, "/cursos": E, "/duvidas": E, "/gravar": E },
+  head_produto: { ...HEAD, "/desenvolvimento": "nao", "/gestao": E, "/dinamica": E, "/clientes": V, "/treinos": E, "/cursos": E, "/duvidas": E },
   head_canais: { ...HEAD, "/carteira": E, "/clientes": E, "/contratos": V, "/escalar": E, "/atendimento": E, "/mensagens": E, "/gestao": E, "/dinamica": E, "/especialistas": V, "/treinos": E, "/duvidas": E },
   head_cs: { ...HEAD, "/carteira": E, "/clientes": E, "/contratos": V, "/escalar": E, "/atendimento": E, "/mensagens": E, "/gestao": E, "/dinamica": E, "/treinos": V, "/duvidas": E },
   head_comercial: { ...HEAD, "/reunioes-realizadas": E, "/propostas": E, "/placepay": E, "/contratos": V, "/clientes": V, "/mensagens": E, "/treinos": V },
@@ -145,6 +147,7 @@ const valido = (n: unknown): n is NivelTela => n === "nao" || n === "ver" || n =
 export function telasDoTipo(tipo: TipoUsuario, config?: ConfigTelas | null, casa = true): MapaTelas {
   return Object.fromEntries(TELAS.map((t) => {
     if (tipo === "diretoria") return [t.id, "editar"];
+    if (casa && t.so && !t.so.includes(tipo)) return [t.id, "nao"];
     const gravado = config?.[tipo]?.[t.id];
     const n: NivelTela = valido(gravado) ? gravado : casa ? PADRAO[tipo][t.id] ?? "nao" : "editar";
     return [t.id, t.soVer && n === "ver" ? "editar" : n];

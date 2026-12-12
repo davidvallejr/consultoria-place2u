@@ -47,13 +47,14 @@ export function TelasPorTipo({ telas, pessoas }: { telas: TelasDosTipos; pessoas
             <h3 className="mb-1 text-sm font-semibold">{g}</h3>
             <ul className="divide-y divide-line">
               {TU.TELAS.filter((t) => t.grupo === g).map((t) => {
-                const alcanca = telaNoAlcance(tipo, t.id);
+                const exclusiva = !!t.so && !t.so.includes(tipo.id) && padrao[t.id] === "nao";
+                const alcanca = !exclusiva && telaNoAlcance(tipo, t.id);
                 const n = mapa[t.id]!;
                 const opcoes: [TU.NivelTela, string][] = t.soVer ? [["nao", "Não vê"], ["editar", "Vê"]] : [["nao", "Não vê"], ["ver", "Só vê"], ["editar", "Altera"]];
                 return (
                   <li key={t.id} className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-1.5">
                     <span className={cn("text-sm", !alcanca && "text-ink-soft")}>{t.label}</span>
-                    {!alcanca ? <span className="flex items-center gap-1 text-xs text-ink-soft"><Lock className="h-3 w-3" />fora do perfil de acesso</span> : (
+                    {!alcanca ? <span className="flex items-center gap-1 text-xs text-ink-soft"><Lock className="h-3 w-3" />{exclusiva ? `só ${t.so!.map(TU.tipoTxt).join(", ")}` : "fora do perfil de acesso"}</span> : (
                       <span className="flex rounded-full bg-canvas p-0.5" role="group" aria-label={t.label}>
                         {opcoes.map(([v, txt]) => <button key={v} type="button" aria-pressed={n === v} onClick={() => por(t.id, v)} className={cn("rounded-full px-3 py-1 text-xs font-semibold text-ink-muted", n === v && (v === "nao" ? "bg-surface text-ink shadow-card" : "bg-brand-600 text-white"))}>{txt}</button>)}
                       </span>
