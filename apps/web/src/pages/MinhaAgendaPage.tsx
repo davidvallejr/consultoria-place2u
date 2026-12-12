@@ -34,7 +34,7 @@ const curta = (dia: string) => `${SEM3[parseDate(dia).getDay()]}, ${dayMonth(dia
 export function situacao(e: Evento, agora: string): "feita" | "faltou" | "atrasada" | "agora" | "agendada" | "passou" {
   if (e.status === "realizado") return "feita";
   if (e.status === "faltou") return "faltou";
-  if (e.fim <= agora) return ehPrincipal(e) ? "atrasada" : "passou";
+  if (e.fim <= agora) return ehPrincipal(e) && e.origem !== "google_sync" ? "atrasada" : "passou";
   if (e.inicio <= agora) return "agora";
   return "agendada";
 }

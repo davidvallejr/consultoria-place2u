@@ -101,3 +101,22 @@ describe("compromisso de fora → evento", () => {
     expect(veioDoSistema({ uid: "x@google.com", descricao: "Sala PlaceMeet: https://a/sala/abcde" })).toBe(true);
   });
 });
+
+import { clientePeloTitulo, ehParticular } from "./ical.ts";
+describe("agenda de trabalho e cliente pelo título", () => {
+  const cl = [["Rudi dos Santos", "Rudi Servicos e Comercio"], ["Carlos", "Ouro Cão Pet Shop"], ["José", "D Calice"], ["Pedro", "Nort Sport Ltda"], ["Felipe", "Mundo Almeida Variedades Ltda"],
+    ["Margarete", "Casa Lima"], ["Juliana", "Casa e Brasa (Consultoria)"], ["Larissa", "Perfumaria Carícia"], ["Marcos", "Machado Usinagem"]].map(([nome, empresa]) => ({ nome: nome!, empresa: empresa! }));
+  const acha = (t: string) => clientePeloTitulo(t, cl)?.empresa ?? null;
+  it("acha o cliente sem chutar", () => {
+    expect(["Rudi", "Ouro Cão Bling", "D Calice", "NORT", "perfumaria caricia", "Machado", "Mundo Almeida - Alinhamento"].map(acha))
+      .toEqual(["Rudi Servicos e Comercio", "Ouro Cão Pet Shop", "D Calice", "Nort Sport Ltda", "Perfumaria Carícia", "Machado Usinagem", "Mundo Almeida Variedades Ltda"]);
+    expect(["Casa", "Aniversário Felipe", "Damar", "Reunião", "Almoço Rudi", "Machado de Assis livro"].map(acha)).toEqual([null, null, null, null, null, null]);
+  });
+  it("na agenda de trabalho tudo é reunião, menos o particular", () => {
+    for (const t of ["Damar", "Brás Estampas", "Radar", "Comunicação", "Consultoria Loja X"]) expect(ehReuniao({ titulo: t }, null, true)).toBe(true);
+    for (const t of ["Almoço", "Médico", "Pagar MEI", "Consulta Dra. Ana", "Buscar filha na escola"]) { expect(ehReuniao({ titulo: t }, null, true)).toBe(false); expect(ehParticular(t)).toBe(true); }
+    expect(ehReuniao({ titulo: "Damar" })).toBe(false);
+    expect(["RADAR", "Comunicação", "Análise Clientes Consultores", "Reunião Time Meli"].map((t) => tipoDoCompromisso(t, true, false))).toEqual(["interno", "interno", "interno", "interno"]);
+    expect(tipoDoCompromisso("Damar", true, false)).toBe("reuniao_cliente");
+  });
+});

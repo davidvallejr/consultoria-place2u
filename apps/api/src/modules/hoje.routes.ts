@@ -12,7 +12,7 @@ hojeRoutes.get("/pendencias", async (c) => {
   const so = v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``;
   const soEv = v.papel === "especialista" ? sql`AND ev.especialista_id = ${v.especialistaId}` : sql``;
   const sem_transcricao = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.especialista_id, cl.empresa, cl.nome AS cliente_nome FROM eventos ev JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id
-    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.id IS NULL AND coalesce(g.status, '') <> 'pronta' ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
+    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.origem <> 'google_sync' AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.id IS NULL AND coalesce(g.status, '') <> 'pronta' ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
   const sem_contato = await sql<Row[]>`SELECT k.id AS contrato_id, k.cliente_id, k.especialista_id, cl.empresa, cl.nome AS cliente_nome, e.nome AS consultor,
       (SELECT max(ev.inicio) FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status IN ('marcado','realizado') AND ev.inicio <= now()) AS ultima
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id

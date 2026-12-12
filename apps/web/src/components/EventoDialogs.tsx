@@ -22,7 +22,7 @@ import { PainelVendaEvento } from "@/components/reunioes/PainelVenda";
 import { COM_FICHA } from "@/components/reunioes/FichaReuniao";
 
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
-export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || e.origem === "google_busy";
+export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || (e.origem === "google_busy" && e.titulo === "Ocupado");
 const relogio = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 /** a data que fecha a agenda já aparece no dia: some o "Ocupado" que ela mesma gera */
 export const semEco = (evs: Evento[], ds: { ocupa: boolean; hora: string | null }[]) => evs.filter((e) => !(ehOcupado(e) && ds.some((d) => d.ocupa && (d.hora ? relogio(e.inicio) === d.hora : relogio(e.inicio) === "00:00" && relogio(e.fim) >= "23:59"))));
@@ -63,10 +63,10 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
     mutationFn: () => api.del(`/api/eventos/${e!.id}`),
     onSuccess: () => { toast.success("Compromisso cancelado."); invalidar(); onClose(); }, onError: (x) => toast.error((x as Error).message),
   });
-  const podeEditar = !!e && !ehOcupado(e) && e.origem !== "google_sync" && e.status === "marcado" &&
+  const podeEditar = !!e && !ehOcupado(e) && e.origem !== "google_sync" && e.origem !== "google_busy" && e.status === "marcado" &&
     (agendaDeTodos(me.data) || me.data?.especialistaId === e.especialista_id || (me.data?.papel === "marketing" && (e.tipo === "gravacao" || e.tipo === "interno")));
   const t = e ? TIPO[e.tipo] ?? TIPO.interno : null;
-  const venda = !!e && !ehOcupado(e) && COM_FICHA.has(e.tipo) && e.status !== "cancelado" && me.data?.papel !== "marketing";
+  const venda = !!e && !ehOcupado(e) && e.origem !== "google_busy" && COM_FICHA.has(e.tipo) && e.status !== "cancelado" && me.data?.papel !== "marketing";
   return (
     <Dialog open={!!e} onOpenChange={(v) => !v && onClose()} side size={venda ? "lg" : "sm"} title={e ? (ehOcupado(e) ? "Ocupado" : e.titulo.replace(/^\[Place2u\]\s*/, "")) : ""}
       description={e ? `${fullDate(diaDe(e.inicio))} · ${hora(e.inicio)}–${hora(e.fim)}` : undefined}
@@ -83,7 +83,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
             <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: t!.cor }}>{ehOcupado(e) ? "Agenda pessoal (Google)" : t!.label}</span>
             <Badge>{STATUS_TXT[e.status]}</Badge>
             {!ehOcupado(e) && e.cliente_id && e.status === "marcado" && <Badge tone={e.confirmacao === "confirmado" ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : e.confirmacao === "recusado" ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-amber-950/50 text-amber-300 ring-amber-900"}>{e.confirmacao === "confirmado" ? "cliente confirmou" : e.confirmacao === "recusado" ? "cliente recusou" : "aguardando confirmação"}</Badge>}
-            {e.origem === "google_sync" && <Badge>criado no Google</Badge>}
+            {(e.origem === "google_sync" || e.origem === "google_busy") && !ehOcupado(e) && <Badge>criado no Google</Badge>}
           </div>
           {ehOcupado(e) && <p className="text-ink-muted">Compromisso da agenda pessoal do especialista no Google Calendar. Só o horário entra aqui; o título fica lá.</p>}
           {(e.tipo === "escalacao" || e.tipo === "treinamento") && <p className="text-ink-muted">{e.tipo === "escalacao" ? "Escalação: o consultor leva um problema do cliente para o especialista." : "Treinamento do especialista para consultores."}</p>}
@@ -110,7 +110,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           )}
           {!ehOcupado(e) && (e.tipo === "reuniao_cliente" || (e.tipo === "fechamento" && !e.crm?.fechamento)) && e.status !== "cancelado" && (e.status === "marcado" || e.tipo === "fechamento") && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />{e.tipo === "fechamento" ? "Coach de fechamento" : "Copiloto ao vivo"}</Link>}
           {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>
-            : !ehOcupado(e) && e.tipo !== "pessoal" && !e.sala && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
+            : !ehOcupado(e) && e.origem !== "google_busy" && !e.sala && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
           {podeEditar && e.cliente_id && e.confirmacao !== "confirmado" && <Button size="sm" variant="outline" loading={patch.isPending} onClick={() => patch.mutate({ confirmacao: "confirmado" })}>Marcar como confirmada pelo cliente</Button>}
           {podeEditar && (
             <div className="rounded-2xl border border-line p-3">

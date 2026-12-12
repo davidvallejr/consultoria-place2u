@@ -259,12 +259,35 @@ export function mascararUrlIcs(url: string): string {
 
 // ═══════════════ compromisso de fora → evento do sistema ═══════════════
 const LINK_VIDEO = /meet\.google\.com|zoom\.us|teams\.microsoft|whereby\.com|\/sala\//i;
-/** é reunião (com alguém) — ganha sala PlaceMeet — ou compromisso pessoal (médico, academia)? */
-export function ehReuniao(o: Pick<OcupadoIcs, "titulo" | "descricao" | "local" | "convidados" | "organizador">, emailDono?: string | null): boolean {
+const semAcento = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** vida pessoal: nunca mostra o título, nem em agenda de trabalho */
+const PARTICULAR = /\b(almoco|jantar|medic[oa]|dentista|consulta|exames?|terapia|psicolog[oa]|psiquiatra|nutricionista|fisio(terapia)?|academia|pilates|treino|yoga|salao|cabelo|manicure|unha|barbeiro|aniversario|casamento|velorio|igreja|missa|culto|escola|creche|filh[oa]s?|mae|pai|marido|esposa|ferias|folga|viagem|voo|mei|pessoal|particular)\b/;
+export const ehParticular = (titulo: string | null | undefined) => PARTICULAR.test(semAcento(titulo));
+const PALAVRAS_VAZIAS = new Set(["a", "o", "e", "de", "da", "do", "das", "dos", "com", "reuniao", "call", "alinhamento", "consultoria", "assessoria", "cliente", "ltda", "me", "loja"]);
+const palavras = (t: string) => semAcento(t).split(/[^a-z0-9]+/).filter((p) => p && !PALAVRAS_VAZIAS.has(p));
+/**
+ * Cliente da base pelo título ("Rudi", "Ouro Cão Bling", "Mundo Almeida - Alinhamento"): o título começa como o nome da empresa.
+ * Uma palavra só vale se for o título inteiro; com dois candidatos ("Casa") não adivinha.
+ */
+export function clientePeloTitulo<T extends { nome: string; empresa: string | null }>(titulo: string | null | undefined, clientes: T[]): T | null {
+  const t = palavras(titulo ?? "");
+  if (!t.length || ehParticular(titulo)) return null;
+  const bate = (nome: string | null) => {
+    const n = palavras(nome ?? "");
+    let iguais = 0;
+    while (iguais < t.length && iguais < n.length && t[iguais] === n[iguais]) iguais++;
+    return iguais >= 2 || (iguais === 1 && t.length === 1 && t[0]!.length >= 4);
+  };
+  const achados = clientes.filter((c) => bate(c.empresa));
+  return achados.length === 1 ? achados[0]! : null;
+}
+/** é reunião (com alguém) — ganha sala PlaceMeet — ou compromisso pessoal (médico, academia)? Em agenda de trabalho, tudo que não é particular é reunião. */
+export function ehReuniao(o: Pick<OcupadoIcs, "titulo" | "descricao" | "local" | "convidados" | "organizador">, emailDono?: string | null, agendaDeTrabalho = false): boolean {
   const dono = (emailDono ?? "").toLowerCase();
   const outros = [...(o.convidados ?? []), o.organizador ?? ""].filter((e) => e && e !== dono);
   if (outros.length) return true;
   if (LINK_VIDEO.test(`${o.local ?? ""} ${o.descricao ?? ""}`)) return true;
+  if (agendaDeTrabalho) return !ehParticular(o.titulo);
   return /\b(reuni[aã]o|call|meet|consultoria|assessoria|growth|comercial|diagn[oó]stico|apresenta[çc][aã]o|proposta|fechamento|lead|cliente|onboarding)\b/i.test(o.titulo ?? "");
 }
 /** tipo do evento pelo título; o padrão depende de quem é (comercial → "comercial", resto → reunião com cliente) */
@@ -277,7 +300,7 @@ export function tipoDoCompromisso(titulo: string | null | undefined, reuniao: bo
   if (/assessoria/.test(t)) return "assessoria";
   if (/comercial|diagnostico|proposta|fechamento|apresentacao|lead|reuniao place2u/.test(t)) return "comercial";
   if (/treinamento|capacitacao/.test(t)) return "treinamento";
-  if (/radar|daily|alinhamento|interna|diretoria|check.?in|1:1|planejamento/.test(t)) return "interno";
+  if (/radar|daily|alinhamento|interna|diretoria|check.?in|1:1|planejamento|comunicacao|analise|desenvolvimento|gravacao|prisma|rotina|check.?out|\btime\b|\bequipe\b/.test(t)) return "interno";
   return pessoaComercial ? "comercial" : "reuniao_cliente";
 }
 /** o que não reimportar: o próprio feed do sistema assinado no Google e convites que o sistema mandou (já existem aqui) */

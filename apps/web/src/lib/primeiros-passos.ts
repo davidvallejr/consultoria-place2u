@@ -9,7 +9,7 @@ const minhaAgenda = (me: Me) => `/especialistas/${me.especialistaId}`;
 
 const PASSOS: Passo[] = [
   { id: "trazer-agenda", titulo: "Traga sua agenda do Google para cá", agenda: true, to: minhaAgenda, botao: "Abrir minha agenda e iCal",
-    porque: "Seus compromissos pessoais viram “Ocupado” e ninguém marca em cima. Só os horários entram, sem os títulos.",
+    porque: "Suas reuniões aparecem com o nome e ninguém marca em cima. Almoço, médico e afins ficam só como “Ocupado”.",
     como: ["No computador, abra calendar.google.com. O aplicativo do celular não mostra este link.", "Clique na engrenagem, no alto, e em “Configurações”.", "Na coluna da esquerda, em “Configurações das minhas agendas”, clique na sua agenda.", "Desça até “Integrar agenda” e copie o “Endereço secreto no formato iCal”. Ele termina em .ics.", "Aqui no painel, clique na sua foto e em “Minha agenda, Google e iCal”.", "No bloco “Agenda iCal”, em “2. Agendas de fora”, dê um nome, cole o link e clique em “Conectar”."],
     aviso: "Copie o endereço secreto, não o público: o público só funciona se a agenda for aberta a todos. Não mande esse link para ninguém." },
   { id: "levar-agenda", titulo: "Veja a agenda do painel no seu celular", agenda: true, to: minhaAgenda, botao: "Abrir minha agenda e iCal",

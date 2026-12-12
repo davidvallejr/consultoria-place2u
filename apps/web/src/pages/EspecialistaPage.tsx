@@ -143,7 +143,7 @@ function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especia
   );
 }
 
-interface AgendaExterna { id: string; nome: string; url_mascara: string; ativo: boolean; lida_em: string | null; erro: string | null; ocupados: number }
+interface AgendaExterna { id: string; nome: string; url_mascara: string; ativo: boolean; trabalho: boolean; lida_em: string | null; erro: string | null; ocupados: number }
 const quando = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "ainda não lida");
 
 /**
@@ -154,7 +154,7 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
   const qc = useQueryClient();
   const chave = ["ical", especialistaId];
   const q = useQuery({ queryKey: chave, queryFn: () => api.get<{ link: string | null; agendas: AgendaExterna[]; max: number }>(`/api/especialistas/${especialistaId}/ical`) });
-  const [nova, setNova] = useState({ nome: "", url: "" });
+  const [nova, setNova] = useState({ nome: "", url: "", trabalho: true });
   const [ver, setVer] = useState(false);
   const ok = () => { qc.invalidateQueries({ queryKey: chave }); qc.invalidateQueries({ queryKey: ["agenda"] }); };
   const erro = (e: unknown) => toast.error((e as Error).message);
@@ -162,11 +162,14 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
   const novoLink = useMutation({ mutationFn: () => api.post<{ link: string | null }>(`/api/especialistas/${especialistaId}/ical/novo-link`), onSuccess: () => { toast.success("Link novo gerado. O antigo parou de funcionar: assine de novo onde usava."); ok(); }, onError: erro });
   const adicionar = useMutation({
     mutationFn: () => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas`, nova),
-    onSuccess: (r) => { r.ok ? toast.success(`Agenda conectada: ${r.ocupados ?? 0} compromisso(s) já bloqueiam o horário.`) : toast.error(r.erro ?? "Agenda salva, mas a leitura falhou."); setNova({ nome: "", url: "" }); ok(); },
+    onSuccess: (r) => { r.ok ? toast.success(`Agenda conectada: ${r.ocupados ?? 0} compromisso(s) já bloqueiam o horário.`) : toast.error(r.erro ?? "Agenda salva, mas a leitura falhou."); setNova({ nome: "", url: "", trabalho: true }); ok(); },
     onError: erro,
   });
   const sincronizar = useMutation({ mutationFn: (aid: string) => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas/${aid}/sincronizar`), onSuccess: (r) => { r.ok ? toast.success(`Atualizada: ${r.ocupados} compromisso(s).`) : toast.error(r.erro ?? "Falhou."); ok(); }, onError: erro });
   const alternar = useMutation({ mutationFn: (a: AgendaExterna) => api.patch(`/api/especialistas/${especialistaId}/ical/agendas/${a.id}`, { ativo: !a.ativo }), onSuccess: ok, onError: erro });
+  const mudarTipo = useMutation({
+    mutationFn: async (a: { id: string; trabalho: boolean }) => { await api.patch(`/api/especialistas/${especialistaId}/ical/agendas/${a.id}`, { trabalho: a.trabalho }); return api.post<{ ok: boolean; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas/${a.id}/sincronizar`); },
+    onSuccess: (r) => { r.ok ? toast.success("Agenda atualizada.") : toast.error(r.erro ?? "Salvo, mas a leitura falhou."); ok(); }, onError: erro });
   const remover = useMutation({ mutationFn: (aid: string) => api.del(`/api/especialistas/${especialistaId}/ical/agendas/${aid}`), onSuccess: () => { toast.success("Agenda removida."); ok(); }, onError: erro });
   if (q.error) return <section className="card mb-6 p-5"><LoadError error={q.error} retry={() => q.refetch()} /></section>;
   if (!q.data) return <section className="card mb-6 flex justify-center p-5"><Spinner /></section>;
@@ -191,7 +194,7 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
 
       <div className="mt-4 rounded-2xl bg-canvas p-4">
         <div className="font-semibold">2. Agendas de fora (bloqueiam o agendador)</div>
-        <p className="mt-0.5 text-sm text-ink-muted">Cole o link iCal de outra agenda sua. O que estiver ocupado lá vira “Ocupado” aqui e ninguém marca em cima (nem o cliente pelo link). Só os horários são lidos; títulos e participantes não entram. Lida a cada 10 minutos.</p>
+        <p className="mt-0.5 text-sm text-ink-muted">Cole o link iCal de outra agenda sua. Ninguém marca em cima do que estiver lá. <b>Agenda de trabalho</b>: as reuniões aparecem com o nome; almoço, médico e afins ficam “Ocupado”. <b>Agenda pessoal</b>: só o que é reunião ou cliente aparece com nome. Lida a cada 10 minutos.</p>
         <details className="mt-2 text-xs text-ink-soft">
           <summary className="cursor-pointer font-semibold text-brand-700">Onde acho o link?</summary>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -209,6 +212,7 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
                 <div className="font-medium">{a.nome} <span className="font-mono text-xs text-ink-soft">{a.url_mascara}</span></div>
                 <div className={cn("text-xs", a.erro ? "text-coral-600" : "text-ink-muted")}>{a.erro ? `Falhou: ${a.erro} (os horários da última leitura boa continuam bloqueando)` : `${a.ocupados} compromisso(s) · lida ${quando(a.lida_em)}`}</div>
               </div>
+              <Select aria-label={`Tipo da agenda ${a.nome}`} className="h-9 w-44 text-sm" value={a.trabalho ? "t" : "p"} disabled={mudarTipo.isPending} onChange={(e) => mudarTipo.mutate({ id: a.id, trabalho: e.target.value === "t" })}><option value="t">Agenda de trabalho</option><option value="p">Agenda pessoal</option></Select>
               {a.ativo ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">ativa</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">pausada</Badge>}
               <Button size="sm" variant="ghost" loading={sincronizar.isPending && sincronizar.variables === a.id} onClick={() => sincronizar.mutate(a.id)} aria-label="Ler agora"><RefreshCw className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" onClick={() => alternar.mutate(a)}>{a.ativo ? "Pausar" : "Ativar"}</Button>
@@ -217,9 +221,10 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
           ))}
         </div>
         {d.agendas.length < d.max && (
-          <form className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto]" onSubmit={(e) => { e.preventDefault(); adicionar.mutate(); }}>
+          <form className="mt-3 grid gap-2 sm:grid-cols-[160px_1fr_180px_auto]" onSubmit={(e) => { e.preventDefault(); adicionar.mutate(); }}>
             <Input placeholder="Nome (ex.: Pessoal)" value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} required maxLength={80} />
             <Input placeholder="https://… ou webcal://… (.ics)" value={nova.url} onChange={(e) => setNova({ ...nova, url: e.target.value })} required autoComplete="off" spellCheck={false} />
+            <Select aria-label="Tipo da agenda" value={nova.trabalho ? "t" : "p"} onChange={(e) => setNova({ ...nova, trabalho: e.target.value === "t" })}><option value="t">Agenda de trabalho</option><option value="p">Agenda pessoal</option></Select>
             <Button type="submit" loading={adicionar.isPending}>Conectar</Button>
           </form>
         )}

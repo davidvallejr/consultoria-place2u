@@ -153,7 +153,7 @@ especialistasRoutes.post("/:id/ical/novo-link", async (c) => {
 especialistasRoutes.post("/:id/ical/agendas", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id"); podeAgendaDe(v, id);
   await existe(id);
-  const b = await body(c, z.object({ nome: z.string().trim().min(1).max(80), url: z.string().trim().min(10).max(2000) }));
+  const b = await body(c, z.object({ nome: z.string().trim().min(1).max(80), url: z.string().trim().min(10).max(2000), trabalho: z.boolean().default(false) }));
   const { adicionarAgenda } = await import("./agenda-ical.service.ts");
   const r = await adicionarAgenda(id, b, v.userId);
   await audit(sql, { userId: v.userId, acao: "ical_agenda_adicionada", entidade: "especialista", entidadeId: id, depois: { agenda: r.id, nome: b.nome } });
@@ -170,7 +170,7 @@ especialistasRoutes.post("/:id/ical/agendas/:aid/sincronizar", async (c) => {
 
 especialistasRoutes.patch("/:id/ical/agendas/:aid", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id"); podeAgendaDe(v, id);
-  const b = await body(c, z.object({ ativo: z.boolean().optional(), nome: z.string().trim().min(1).max(80).optional() }));
+  const b = await body(c, z.object({ ativo: z.boolean().optional(), trabalho: z.boolean().optional(), nome: z.string().trim().min(1).max(80).optional() }));
   const [a] = await sql`UPDATE agendas_externas SET ${sql(b as Record<string, unknown>)} WHERE id = ${c.req.param("aid")} AND especialista_id = ${id} RETURNING id`;
   if (!a) throw notFound("Agenda não encontrada.");
   return c.json({ ok: true });

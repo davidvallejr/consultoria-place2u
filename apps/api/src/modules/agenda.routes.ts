@@ -2,6 +2,7 @@
  * Multicalendário e eventos: GET /agenda (um mês por chamada), GET /slots (motor de horários livres),
  * POST/PATCH/DELETE /eventos (cria/move/cancela também no Google quando configurado).
  */
+import { titulosDosOcupados } from "./agenda-ical.service.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDaysIso, crm as CRM, isIsoDate, slotsLivres, TIPOS_EVENTO, TIPO_TXT, horaSP, type Intervalo, type Janelas, type TipoEvento } from "@place2u/domain";
@@ -56,9 +57,10 @@ agendaRoutes.get("/", async (c) => {
   const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE (ev.especialista_id = ANY(${ids}) OR ev.participantes && ${ids}::uuid[]) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
   // agenda pessoal do Google: só livre/ocupado, como chip cinza "Ocupado" (sem id no banco → id sintético)
   const fb = await freeBusy(especialistas.map((e) => e.email_google).filter(Boolean), deIso, ateIso);
+  const titulos = await titulosDosOcupados(ids, deIso, ateIso);
   const busy: Row[] = especialistas.flatMap((e) => (fb[e.email_google] ?? [])
     .filter((b) => !eventos.some((x) => x.especialista_id === e.id && new Date(x.inicio).toISOString() === b.inicio && new Date(x.fim).toISOString() === b.fim))
-    .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: "pessoal", titulo: "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null, contrato_canais: [] })));
+    .map((b) => ({ id: `busy-${e.id}-${b.inicio}`, especialista_id: e.id, tipo: titulos.has(`${e.id}|${b.inicio}|${b.fim}`) ? "interno" : "pessoal", titulo: titulos.get(`${e.id}|${b.inicio}|${b.fim}`) ?? "Ocupado", inicio: b.inicio, fim: b.fim, contrato_id: null, cliente_id: null, cliente_nome: null, meet_link: null, origem: "google_busy", status: "marcado", confirmacao: "confirmado", contrato_tipo: null, contrato_canais: [] })));
   // contratos como barras no multicalendário (layout do fork): os que cruzam o período; Marketing não vê clientes
   const contratos = v.papel === "marketing" ? [] : await sql<Row[]>`SELECT k.id, k.especialista_id, k.cliente_id, k.tipo, k.inicio, k.fim, k.status, k.reunioes_por_mes, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.especialista_id = ANY(${ids}) AND k.status <> 'encerrado' AND k.inicio <= ${ate} AND k.fim >= ${q.de} ORDER BY k.inicio`;

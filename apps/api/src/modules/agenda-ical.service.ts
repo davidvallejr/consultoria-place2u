@@ -104,7 +104,7 @@ export async function baixarIcs(urlBruta: string): Promise<string> {
 // ═══════════════ agendas de fora ═══════════════
 
 export async function listarAgendas(especialistaId: string) {
-  return sql<Row[]>`SELECT id, nome, url_mascara, ativo, lida_em, erro, ocupados, criado_em FROM agendas_externas WHERE especialista_id = ${especialistaId} ORDER BY criado_em`;
+  return sql<Row[]>`SELECT id, nome, url_mascara, ativo, trabalho, lida_em, erro, ocupados, criado_em FROM agendas_externas WHERE especialista_id = ${especialistaId} ORDER BY criado_em`;
 }
 
 /** lê uma agenda e troca os ocupados guardados (transação: o agendador nunca vê a lista pela metade) */
@@ -125,7 +125,7 @@ export async function sincronizarAgenda(id: string, agora = new Date()) {
       for (let i = 0; i < linhas.length; i += 500) await tx`INSERT INTO agendas_externas_ocupados ${tx(linhas.slice(i, i + 500))}`;
       await tx`UPDATE agendas_externas SET lida_em = now(), erro = NULL, erros_seguidos = 0, ocupados = ${linhas.length} WHERE id = ${id}`;
     });
-    const eventos = await materializar(a.especialista_id, id, [...porUid.values()], agora, ate).catch((e) => { console.error("[agenda-ical] eventos:", (e as Error).message); return 0; });
+    const eventos = await materializar(a.especialista_id, id, a.trabalho, [...porUid.values()], agora, ate).catch((e) => { console.error("[agenda-ical] eventos:", (e as Error).message); return 0; });
     return { ok: true as const, ocupados: porUid.size, eventos };
   } catch (e) {
     const msg = (e as Error).message.slice(0, 300);
@@ -135,7 +135,7 @@ export async function sincronizarAgenda(id: string, agora = new Date()) {
   }
 }
 
-export async function adicionarAgenda(especialistaId: string, b: { nome: string; url: string }, userId: string | null) {
+export async function adicionarAgenda(especialistaId: string, b: { nome: string; url: string; trabalho?: boolean }, userId: string | null) {
   const url = ICS.normalizarUrlIcs(b.url);
   if (!url) throw new AppError(422, "Cole o link iCal completo (começa com https:// ou webcal://).");
   const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM agendas_externas WHERE especialista_id = ${especialistaId}`;
@@ -143,8 +143,8 @@ export async function adicionarAgenda(especialistaId: string, b: { nome: string;
   // confere antes de guardar: link errado nem entra
   const texto = await baixarIcs(url);
   try { ICS.lerOcupados(texto, new Date(), new Date(Date.now() + 86_400_000)); } catch (e) { throw new AppError(422, (e as Error).message); }
-  const [a] = await sql<Row[]>`INSERT INTO agendas_externas (especialista_id, nome, url_cifrada, url_mascara, criado_por)
-    VALUES (${especialistaId}, ${b.nome.trim().slice(0, 80)}, ${await cifrar(url)}, ${ICS.mascararUrlIcs(url)}, ${userId}) RETURNING id`;
+  const [a] = await sql<Row[]>`INSERT INTO agendas_externas (especialista_id, nome, url_cifrada, url_mascara, trabalho, criado_por)
+    VALUES (${especialistaId}, ${b.nome.trim().slice(0, 80)}, ${await cifrar(url)}, ${ICS.mascararUrlIcs(url)}, ${b.trabalho ?? false}, ${userId}) RETURNING id`;
   const r = await sincronizarAgenda(a!.id);
   return { id: a!.id as string, ...r };
 }
@@ -172,21 +172,30 @@ export async function ocupadosExternos(emails: string[], de: string, ate: string
   return out;
 }
 
+/** título do que ficou só como ocupado por choque de horário (duas coisas na mesma hora na agenda dela) */
+export async function titulosDosOcupados(ids: string[], de: string, ate: string): Promise<Map<string, string>> {
+  const rows = await sql<Row[]>`SELECT o.especialista_id, o.inicio, o.fim, o.titulo, o.descricao, o.local, a.trabalho FROM agendas_externas_ocupados o JOIN agendas_externas a ON a.id = o.agenda_id AND a.ativo
+    WHERE o.especialista_id = ANY(${ids}) AND o.titulo IS NOT NULL AND o.inicio < ${ate} AND o.fim > ${de}`;
+  return new Map(rows.filter((r) => ICS.ehReuniao({ titulo: r.titulo, descricao: r.descricao, local: r.local }, null, r.trabalho))
+    .map((r) => [`${r.especialista_id}|${new Date(r.inicio).toISOString()}|${new Date(r.fim).toISOString()}`, r.titulo as string]));
+}
+
 /**
  * Cada compromisso de fora (com título) vira evento do sistema, com sala PlaceMeet própria (link gerado na hora):
- *  - reunião (tem convidado, link de vídeo ou título de reunião) → tipo pelo título (comercial, growth, consultoria…), com a
+ *  - reunião (tem convidado, link de vídeo, título de reunião ou nome de cliente; em agenda de trabalho, tudo que não é particular) → tipo pelo título (comercial, growth, consultoria…), com a
  *    descrição que o SDR escreveu e o contato (cliente da base pelo e-mail do convidado, ou o e-mail do lead);
  *  - o resto (médico, academia) → "pessoal" (para os outros aparece só "Ocupado").
  * Origem google_sync: não se edita aqui (altera no Google) e não volta no feed .ics (não duplica no Google).
  * Mudou lá → atualiza aqui; sumiu ou foi cancelado lá → cancela aqui (só os futuros). Choque com outro compromisso do
  * sistema: fica só como ocupado.
  */
-async function materializar(especialistaId: string, agendaId: string, ocupados: ICS.OcupadoIcs[], agora: Date, ate: Date): Promise<number> {
+async function materializar(especialistaId: string, agendaId: string, trabalho: boolean, ocupados: ICS.OcupadoIcs[], agora: Date, ate: Date): Promise<number> {
   const [p] = await sql<Row[]>`SELECT email_google, cargo FROM especialistas WHERE id = ${especialistaId}`;
   if (!p) return 0;
   const dono = (p.email_google ?? "").toLowerCase();
   const comercial = /comercial|closer|sdr|vendas/i.test(p.cargo ?? "");
-  const desde = agora.getTime() - 86_400_000;
+  const desde = agora.getTime() - JANELA_PASSADO_D * 86_400_000;
+  const clientes = await sql<{ id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null }[]>`SELECT id, nome, empresa, email, telefone FROM clientes`;
   const prefixo = `${agendaId}:`;
   const vistos: string[] = [];
   let n = 0;
@@ -195,10 +204,12 @@ async function materializar(especialistaId: string, agendaId: string, ocupados: 
     if (vistos.length >= 800) break;
     const chave = prefixo + o.uid.slice(0, 300);
     vistos.push(chave);
-    const reuniao = ICS.ehReuniao(o, dono);
-    const tipo = ICS.tipoDoCompromisso(o.titulo, reuniao, comercial);
+    const peloTitulo = ICS.clientePeloTitulo(o.titulo, clientes);
+    const reuniao = !!peloTitulo || ICS.ehReuniao(o, dono, trabalho);
     const externos = [...(o.convidados ?? []), o.organizador ?? ""].filter((e) => e && e !== dono && !/@place2u\.com\.br$/i.test(e));
-    const [cli] = reuniao && externos.length ? await sql<Row[]>`SELECT id, nome, empresa, email, telefone FROM clientes WHERE lower(email) = ANY(${externos}) LIMIT 1` : [];
+    const cli = (reuniao && externos.length ? clientes.find((c) => c.email && externos.includes(c.email.toLowerCase())) : undefined) ?? peloTitulo;
+    const pelaPalavra = ICS.tipoDoCompromisso(o.titulo, reuniao, comercial);
+    const tipo = cli && pelaPalavra === "interno" ? "reuniao_cliente" : pelaPalavra; // "Loja X - Alinhamento" é com o cliente
     const contato = !reuniao ? null : cli ? Object.fromEntries(Object.entries({ nome: cli.nome, empresa: cli.empresa, email: cli.email, telefone: cli.telefone, cliente: "sim" }).filter(([, x]) => !!x))
       : externos[0] ? { email: externos[0] } : null;
     const descricao = [o.descricao, o.local && !/^https?:/i.test(o.local) ? `Local: ${o.local}` : null].filter(Boolean).join("\n\n") || null;
@@ -209,7 +220,7 @@ async function materializar(especialistaId: string, agendaId: string, ocupados: 
         ON CONFLICT (especialista_id, ical_uid) WHERE ical_uid IS NOT NULL DO UPDATE SET titulo = EXCLUDED.titulo, inicio = EXCLUDED.inicio, fim = EXCLUDED.fim,
           tipo = EXCLUDED.tipo, descricao = EXCLUDED.descricao, contato = coalesce(EXCLUDED.contato, eventos.contato), cliente_id = coalesce(eventos.cliente_id, EXCLUDED.cliente_id),
           status = CASE WHEN eventos.status = 'cancelado' THEN 'marcado' ELSE eventos.status END, atualizado_em = now()
-        WHERE (eventos.titulo, eventos.inicio, eventos.fim, eventos.tipo, coalesce(eventos.descricao, ''), eventos.status) IS DISTINCT FROM (EXCLUDED.titulo, EXCLUDED.inicio, EXCLUDED.fim, EXCLUDED.tipo, coalesce(EXCLUDED.descricao, ''), CASE WHEN eventos.status = 'cancelado' THEN 'marcado' ELSE eventos.status END)`;
+        WHERE (eventos.titulo, eventos.inicio, eventos.fim, eventos.tipo, coalesce(eventos.descricao, ''), eventos.cliente_id, eventos.status) IS DISTINCT FROM (EXCLUDED.titulo, EXCLUDED.inicio, EXCLUDED.fim, EXCLUDED.tipo, coalesce(EXCLUDED.descricao, ''), coalesce(eventos.cliente_id, EXCLUDED.cliente_id), CASE WHEN eventos.status = 'cancelado' THEN 'marcado' ELSE eventos.status END)`;
       n++;
     } catch { /* choque com outro compromisso do sistema no mesmo horário: fica só como ocupado */ }
   }
