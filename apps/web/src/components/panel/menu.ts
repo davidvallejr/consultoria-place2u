@@ -115,6 +115,7 @@ export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configuraçõ
 
 /** Menu da conta → o que é da própria pessoa (não é tela do time). */
 export const CONTA: Grupo = { id: "conta", label: "Minha conta", icon: UserRound, abas: [
+  { to: "/primeiros-passos", label: "Primeiros passos", icon: ListChecks, ve: todos, busca: "ajuda como usar tutorial passo a passo checklist ical google agenda começar" },
   { to: "/minhas-notas-pj", label: "Minhas notas PJ", icon: Receipt, ve: (me) => !!me.pj?.prestador && !me.pj?.gerir, busca: "nota fiscal nfs-e xml enviar nota pix portal prestador" },
 ] };
 

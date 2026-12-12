@@ -47,6 +47,8 @@ import { placepayRoutes, placepayPublicRoutes } from "./modules/placepay.routes.
 import { integracaoRoutes } from "./modules/integracao.routes.ts";
 import { minhaPjRoutes, prestadoresPjRoutes, prestadoresPjPublicRoutes } from "./modules/prestadores-pj.routes.ts";
 import { acessoPJ, podeVer as podeVerPJ } from "./modules/prestadores-pj.service.ts";
+import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cadastro-equipe.routes.ts";
+import { primeirosPassosRoutes } from "./modules/primeiros-passos.routes.ts";
 import { permissoesRoutes, verComoRoutes } from "./modules/permissoes.routes.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
@@ -157,6 +159,8 @@ panel.route("/ia", iaRoutes);
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
 panel.route("/prestadores-pj", prestadoresPjRoutes); // Prestadores PJ: cadastro, sugestão de nota, NFS-e (XML ou gateway), aprovação e pagamento
+panel.route("/primeiros-passos", primeirosPassosRoutes); // passo a passo de quem está começando
+panel.route("/permissoes/cadastro", cadastroEquipeRoutes); // link único de cadastro da equipe e aprovação dos pedidos
 panel.route("/permissoes", permissoesRoutes); // Configurações › Permissões: usuários por perfil e logins que faltam
 panel.route("/ver-como", verComoRoutes); // diretoria vendo o painel como outra pessoa (só leitura)
 panel.route("/financas", financasRoutes); // Minhas finanças: entrar no Financeiro (pessoal + CNPJ, privado)
@@ -179,6 +183,7 @@ app.route("/api/public/termos", termosPublicoRoutes); // texto completo de uma v
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
+app.route("/api/public", cadastroEquipePublicRoutes); // /cadastro/<código>: a equipe cria o próprio acesso (com aprovação)
 app.route("/api/public", prestadoresPjPublicRoutes); // Prestadores PJ: portal do prestador pelo link e autocadastro
 app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrato
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria

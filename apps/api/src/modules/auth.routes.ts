@@ -12,7 +12,7 @@ import { COOKIE_LOGIN_GOOGLE, destinoAposLogin, PREFIXO_STATE, PREFIXO_TICKET, S
 
 export const authRoutes = new Hono();
 
-authRoutes.post("/login", rateLimit("login", 10, 10 * 60_000), sameOriginWrites, async (c) => {
+authRoutes.post("/login", rateLimit("login", 10, 10 * 60_000, true), sameOriginWrites, async (c) => {
   const b = await body(c, z.object({ email: z.string().trim().toLowerCase().email("E-mail inválido."), senha: z.string().min(1, "Informe a senha.").max(200) }));
   const [u] = await sql<{ id: string; senha_hash: string | null; ativo: boolean; bloqueado_ate: Date | null }[]>`
     SELECT id, senha_hash, ativo, bloqueado_ate FROM usuarios WHERE email = ${b.email}`;

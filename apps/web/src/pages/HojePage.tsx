@@ -15,6 +15,7 @@ import { Avatar, Badge, LoadError, Menu, MenuContent, MenuItem, MenuLabel, MenuS
 import { DetalheEvento, ehOcupado } from "@/components/EventoDialogs";
 import { cn } from "@/lib/cn";
 import { usePersonalizar } from "@/components/PersonalizarTela";
+import { LembretePassos } from "@/components/LembretePassos";
 import { PrimeiroAcesso } from "@/components/PrimeiroAcesso";
 import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { useMarketplace } from "@/lib/consultoria";
@@ -69,6 +70,7 @@ export default function HojePage() {
   return (
     <div className="page py-6">
       {me.data?.isAdmin && <PrimeiroAcesso />}
+      {me.data && !me.data.isAdmin && <LembretePassos me={me.data} />}
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
       <div className="float-right mt-1 flex items-center gap-2">{me.data?.lider && <button type="button" onClick={() => setNovaReuniao(true)} className="chip h-9 px-3 text-sm font-semibold"><Video className="h-4 w-4" />Nova reunião</button>}{botao}</div>
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />

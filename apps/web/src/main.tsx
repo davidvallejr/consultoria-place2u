@@ -80,6 +80,8 @@ const PortalPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage"));
 const MinhasFinancasPage = lazy(() => import("@/pages/MinhasFinancasPage"));
 const FinanceiroPage = lazy(() => import("@/pages/FinanceiroPage"));
 const DatasImportantesPage = lazy(() => import("@/pages/DatasImportantesPage"));
+const CadastroEquipePage = lazy(() => import("@/pages/CadastroEquipePage"));
+const PrimeirosPassosPage = lazy(() => import("@/pages/PrimeirosPassosPage"));
 const CarteiraPage = lazy(() => import("@/pages/CarteiraPage"));
 const MinhaAgendaPage = lazy(() => import("@/pages/MinhaAgendaPage"));
 import { useMe, visaoEquipe } from "@/lib/session";
@@ -110,6 +112,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
+            <Route path="cadastro/:codigo" element={<CadastroEquipePage />} />
             <Route path="c/:token" element={<ClientePublicoPage />} />
             <Route path="meu" element={<ClientePublicoPage />} />
             <Route path="c/:token/t/:id" element={<ClienteTarefaPage />} />
@@ -182,6 +185,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="financeiro/:pagina" element={<FinanceiroPage />} />
               <Route path="prestadores/notas" element={<PrestadoresNotasPage />} />
               <Route path="prestadores/config" element={<PrestadoresConfigPage />} />
+              <Route path="primeiros-passos" element={<PrimeirosPassosPage />} />
               <Route path="carteira" element={<CarteiraPage />} />
               <Route path="datas-importantes" element={<DatasImportantesPage />} />
             </Route>

@@ -4,6 +4,7 @@
  * pessoa está lá. No celular valem a barra de baixo e o botão Menu.
  */
 import { Link, useLocation } from "react-router-dom";
+import { CircleHelp } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ondeEstou, type gruposDo } from "./menu";
 
@@ -32,6 +33,7 @@ export function MenuSimples({ grupos, naoLidas }: { grupos: ReturnType<typeof gr
             ...(dentro ? g.abas.map((a) => <Link key={a.to} to={a.to} aria-current={aqui?.aba.to === a.to ? "page" : undefined} className={cn("block truncate rounded-lg py-1.5 pl-11 pr-3 text-sm text-white/65 hover:text-white", aqui?.aba.to === a.to && "font-semibold text-white")}>{a.label}</Link>) : []),
           ];
         })}
+        <Link to="/primeiros-passos" aria-current={loc.pathname === "/primeiros-passos" ? "page" : undefined} className={cn(item(loc.pathname === "/primeiros-passos"), "mt-4")}><CircleHelp className="h-[18px] w-[18px] shrink-0" /><span>Primeiros passos</span></Link>
       </nav>
     </aside>
   );

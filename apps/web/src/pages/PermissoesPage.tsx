@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Eye, KeyRound } from "lucide-react";
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
+import { CadastroEquipe } from "@/components/CadastroEquipe";
 import { TelasPorTipo, type TelasDosTipos } from "@/components/TelasPorTipo";
 import { api } from "@/lib/api";
 import { useMe, type Papel } from "@/lib/session";
@@ -43,6 +44,8 @@ export default function PermissoesPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Permissões e usuários" subtitle="O que cada tipo de usuário vê, quem é de cada tipo e quem ainda não tem login." />
+
+      <CadastroEquipe />
 
       <TelasPorTipo telas={telas} pessoas={pessoas} />
 
