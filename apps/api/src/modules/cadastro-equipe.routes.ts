@@ -63,7 +63,7 @@ cadastroEquipePublicRoutes.post("/cadastro-equipe/:codigo", rateLimit("cadastro-
   await sql.begin(async (tx) => {
     await tx`DELETE FROM notificacoes WHERE tipo = 'pedido_acesso' AND lida_em IS NULL`;
     await tx`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link)
-      SELECT e.id, 'pedido_acesso', ${`${nome} pediu acesso`.slice(0, 200)}, 'Veja todos os pedidos em Permissões e usuários.', '/permissoes'
+      SELECT e.id, 'pedido_acesso', ${`${nome} pediu acesso`.slice(0, 200)}, 'Abra o sino ou Permissões e usuários para permitir.', '/permissoes'
       FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.papel = 'admin' AND u.ativo`;
   }).catch((e) => console.error("[cadastro] aviso:", (e as Error).message));
   return c.json({ acompanhar }, 201);

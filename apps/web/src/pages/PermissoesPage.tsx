@@ -7,12 +7,13 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Eye, KeyRound } from "lucide-react";
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
+import { usePedidosAcesso } from "@/lib/pedidos-acesso";
+import { PedidoAcesso } from "@/components/PedidoAcesso";
 import { CadastroEquipe } from "@/components/CadastroEquipe";
 import { QuemFalta } from "@/components/QuemFalta";
 import { TelasPorTipo, type TelasDosTipos } from "@/components/TelasPorTipo";
 import { api } from "@/lib/api";
 import { useMe, type Papel } from "@/lib/session";
-import { fullDate } from "@/lib/format";
 import { Avatar, Badge, Button, Card, LoadError, PageHeader, SectionTitle, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
@@ -30,6 +31,7 @@ export default function PermissoesPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const q = useQuery({ queryKey: ["permissoes"], queryFn: () => api.get<{ usuarios: Usuario[]; sem_login: SemLogin[]; telas: TelasDosTipos }>("/api/permissoes") });
+  const { pedidos } = usePedidosAcesso();
   const ok = () => qc.invalidateQueries({ queryKey: ["permissoes"] });
   const mudar = useMutation({ mutationFn: ({ id, ...b }: { id: string; papel?: Papel; ativo?: boolean; tipo_uso?: TU.TipoUsuario | null }) => api.patch(`/api/permissoes/usuarios/${id}`, b), onSuccess: () => { toast.success("Permissão salva."); ok(); }, onError: (e) => toast.error((e as Error).message) });
   const criar = useMutation({ mutationFn: () => api.post<{ criados: number; sem_email: number }>("/api/permissoes/criar-logins", {}), onSuccess: (r) => { toast.success(`${r.criados} login(s) criado(s).${r.sem_email ? ` ${r.sem_email} sem e-mail no cadastro.` : ""}`); ok(); }, onError: (e) => toast.error((e as Error).message) });
@@ -93,7 +95,7 @@ export default function PermissoesPage() {
                 {lista.map((u) => { const eu = u.id === me.data?.id; return (
                   <li key={u.id} className={cn("flex flex-wrap items-center gap-3 py-2.5", !u.ativo && "opacity-50")}>
                     <Avatar name={u.nome} className="h-8 w-8 text-xs" />
-                    <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{u.nome}{!u.ativo && " · desativado"}</div><div className="truncate text-xs text-ink-muted">{u.email}{u.cargo ? ` · ${u.cargo}` : ""} · {u.ultimo_login ? `último acesso ${fullDate(u.ultimo_login)}` : "nunca entrou"}</div></div>
+                    <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{u.nome}{!u.ativo && " · desativado"}</div><div className="truncate text-xs text-ink-muted">{u.email}{u.cargo ? ` · ${u.cargo}` : ""} · {u.ultimo_login ? `último acesso ${new Date(u.ultimo_login).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}` : "nunca entrou"}</div></div>
                     <Select value={u.papel} disabled={eu} onChange={(e) => mudar.mutate({ id: u.id, papel: e.target.value as Papel })} className="h-9 w-52 text-sm" title="Perfil de acesso" aria-label={`Perfil de ${u.nome}`}>
                       {PM.PERFIS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
                     </Select>
@@ -105,6 +107,7 @@ export default function PermissoesPage() {
                     )}
                     {!eu && <Button size="sm" variant="ghost" onClick={() => mudar.mutate({ id: u.id, ativo: !u.ativo })}>{u.ativo ? "Desativar" : "Reativar"}</Button>}
                     {!eu && u.ativo && <Button size="sm" variant="outline" onClick={() => verComo.mutate(u.id)} title="Abre o painel como esta pessoa vê, só leitura"><Eye className="h-4 w-4" />Ver como</Button>}
+                    {pedidos.filter((x) => x.usuario_id === u.id).map((x) => <div key={x.id} className="w-full rounded-2xl bg-canvas p-3 sm:ml-11"><PedidoAcesso p={x} semNome /></div>)}
                   </li>
                 ); })}
               </ul>
