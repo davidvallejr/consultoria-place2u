@@ -29,7 +29,9 @@ const semLogin = () => sql<Row[]>`
 
 permissoesRoutes.get("/", async (c) => {
   diretoria(c.get("viewer"));
-  const usuarios = await sql<Row[]>`SELECT u.id, u.nome, u.email, u.papel, u.ativo, u.ultimo_login, u.tipo_uso, e.id AS especialista_id, e.cargo
+  const usuarios = await sql<Row[]>`SELECT u.id, u.nome, u.email, u.papel, u.ativo, u.ultimo_login, u.tipo_uso, e.id AS especialista_id, e.cargo,
+      (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS contratos,
+      (e.google_oauth IS NOT NULL OR EXISTS (SELECT 1 FROM agendas_externas a WHERE a.especialista_id = e.id)) AS agenda
     FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE u.papel <> 'cliente' ORDER BY u.ativo DESC, u.nome`;
   return c.json({ usuarios: usuarios.map((u) => ({ ...u, tipo: TU.tipoDoUsuario(u as { papel: string }) })), sem_login: await semLogin(), telas: await telasPorTipo() });
 });

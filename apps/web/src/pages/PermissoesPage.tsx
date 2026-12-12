@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Eye, KeyRound } from "lucide-react";
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { CadastroEquipe } from "@/components/CadastroEquipe";
+import { QuemFalta } from "@/components/QuemFalta";
 import { TelasPorTipo, type TelasDosTipos } from "@/components/TelasPorTipo";
 import { api } from "@/lib/api";
 import { useMe, type Papel } from "@/lib/session";
@@ -15,7 +16,7 @@ import { fullDate } from "@/lib/format";
 import { Avatar, Badge, Button, Card, LoadError, PageHeader, SectionTitle, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null; tipo: TU.TipoUsuario; tipo_uso: TU.TipoUsuario | null }
+interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null; tipo: TU.TipoUsuario; tipo_uso: TU.TipoUsuario | null; contratos: number; agenda: boolean }
 interface SemLogin { origem: "equipe" | "pj"; id: string; nome: string; email: string | null; detalhe: string | null }
 const COR: Record<PM.Nivel, string> = {
   gerir: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
@@ -46,6 +47,7 @@ export default function PermissoesPage() {
       <PageHeader title="Permissões e usuários" subtitle="O que cada tipo de usuário vê, quem é de cada tipo e quem ainda não tem login." />
 
       <CadastroEquipe />
+      <QuemFalta usuarios={usuarios} />
 
       <TelasPorTipo telas={telas} pessoas={pessoas} />
 

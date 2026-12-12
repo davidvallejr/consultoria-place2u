@@ -59,9 +59,13 @@ cadastroEquipePublicRoutes.post("/cadastro-equipe/:codigo", rateLimit("cadastro-
   const acompanhar = newToken();
   await sql`INSERT INTO pedidos_acesso (usuario_id, nome, email, telefone, senha_hash, acompanhar_hash, ip)
     VALUES (${b.usuario_id}, ${nome}, ${b.email}, ${b.telefone}, ${await hashPassword(b.senha)}, ${hashToken(acompanhar)}, ${clientIp(c)})`;
-  await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link)
-    SELECT e.id, 'pedido_acesso', ${`${nome} pediu acesso`.slice(0, 200)}, 'Confira e aprove em Permissões e usuários.', '/permissoes'
-    FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.papel = 'admin' AND u.ativo`.catch((e) => console.error("[cadastro] aviso:", (e as Error).message));
+  // um aviso só por administrador enquanto ele não ler: com a equipe toda se cadastrando, o sino não vira uma lista
+  await sql.begin(async (tx) => {
+    await tx`DELETE FROM notificacoes WHERE tipo = 'pedido_acesso' AND lida_em IS NULL`;
+    await tx`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link)
+      SELECT e.id, 'pedido_acesso', ${`${nome} pediu acesso`.slice(0, 200)}, 'Veja todos os pedidos em Permissões e usuários.', '/permissoes'
+      FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.papel = 'admin' AND u.ativo`;
+  }).catch((e) => console.error("[cadastro] aviso:", (e as Error).message));
   return c.json({ acompanhar }, 201);
 });
 
@@ -76,11 +80,15 @@ cadastroEquipePublicRoutes.get("/cadastro-equipe-pedido/:token", rateLimit("cada
 export const cadastroEquipeRoutes = new Hono();
 cadastroEquipeRoutes.use("*", async (c, next) => { const v = c.get("viewer"); if (v.verComo) throw new AppError(403, "Saia do modo \"ver como\" para mexer nos acessos."); requireAdmin(v); await next(); });
 
+/** `b` é a mesma pessoa enviando de novo (mesmo nome, e-mail, WhatsApp e rede): vale só o pedido mais recente, com a última senha */
+const reenvio = (a: string, b: string) => sql`(${sql(b)}.status = 'pendente' AND ${sql(b)}.usuario_id IS NOT DISTINCT FROM ${sql(a)}.usuario_id AND lower(${sql(b)}.nome) = lower(${sql(a)}.nome)
+  AND ${sql(b)}.email = ${sql(a)}.email AND regexp_replace(${sql(b)}.telefone, '\\D', '', 'g') = regexp_replace(${sql(a)}.telefone, '\\D', '', 'g') AND ${sql(b)}.ip = ${sql(a)}.ip)`;
 const pendentes = async () => {
   const rows = await sql<Row[]>`SELECT p.id, p.usuario_id, p.nome, p.email, p.telefone, p.criado_em, u.email::text AS email_atual, u.senha_hash IS NOT NULL AS ja_tem_senha, e.telefone AS telefone_cadastro, e.cargo,
-      (SELECT count(*)::int FROM pedidos_acesso o WHERE o.usuario_id = p.usuario_id AND o.status = 'pendente') AS do_mesmo_nome
-    FROM pedidos_acesso p LEFT JOIN usuarios u ON u.id = p.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE p.status = 'pendente' ORDER BY p.criado_em`;
-  return rows.map(({ telefone_cadastro, do_mesmo_nome, ...p }) => ({ ...p, repetido: (do_mesmo_nome ?? 0) > 1,
+      (SELECT count(*)::int FROM pedidos_acesso o WHERE o.usuario_id = p.usuario_id AND o.status = 'pendente' AND NOT ${reenvio("p", "o")}) AS de_outro
+    FROM pedidos_acesso p LEFT JOIN usuarios u ON u.id = p.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE p.status = 'pendente'
+      AND NOT EXISTS (SELECT 1 FROM pedidos_acesso n WHERE n.criado_em > p.criado_em AND ${reenvio("p", "n")}) ORDER BY p.criado_em`;
+  return rows.map(({ telefone_cadastro, de_outro, ...p }) => ({ ...p, repetido: (de_outro ?? 0) > 0,
     whatsapp: !telefone_cadastro ? "sem_cadastro" : mesmoTelefone(telefone_cadastro, p.telefone) ? "confere" : "diferente" })) as (Row & { id: string; repetido: boolean; whatsapp: string })[];
 };
 
@@ -114,6 +122,7 @@ async function aprovar(v: Viewer, id: string, tipo?: string | null) {
       uid = u!.id as string;
       await tx`INSERT INTO especialistas (usuario_id, nome, email_google, telefone) VALUES (${uid}, ${p.nome}, ${p.email}, ${p.telefone})`;
     }
+    await tx`UPDATE pedidos_acesso o SET status = 'recusado', senha_hash = NULL, decidido_em = now(), decidido_por = ${v.userId} FROM pedidos_acesso p WHERE p.id = ${id} AND o.id <> p.id AND ${reenvio("p", "o")}`;
     await tx`UPDATE pedidos_acesso SET status = 'aprovado', usuario_id = ${uid}, senha_hash = NULL, decidido_em = now(), decidido_por = ${v.userId} WHERE id = ${id}`;
     await audit(tx, { userId: v.userId, entidade: "usuario", entidadeId: uid, acao: "acesso-aprovado", depois: { email: p.email, novo: !p.usuario_id } });
   });
@@ -126,6 +135,7 @@ cadastroEquipeRoutes.post("/pedidos/:id/aprovar", async (c) => {
 });
 cadastroEquipeRoutes.post("/pedidos/:id/recusar", async (c) => {
   const v = c.get("viewer");
+  await sql`UPDATE pedidos_acesso o SET status = 'recusado', senha_hash = NULL, decidido_em = now(), decidido_por = ${v.userId} FROM pedidos_acesso p WHERE p.id = ${c.req.param("id")} AND o.id <> p.id AND ${reenvio("p", "o")}`;
   const [p] = await sql<Row[]>`UPDATE pedidos_acesso SET status = 'recusado', senha_hash = NULL, decidido_em = now(), decidido_por = ${v.userId} WHERE id = ${c.req.param("id")} AND status = 'pendente' RETURNING usuario_id, email`;
   if (!p) throw conflict("Este pedido já foi decidido.");
   await audit(sql, { userId: v.userId, entidade: "usuario", entidadeId: p.usuario_id, acao: "acesso-recusado", depois: { email: p.email } });
