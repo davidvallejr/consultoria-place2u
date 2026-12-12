@@ -1,6 +1,7 @@
 /** As peças visuais das datas importantes: ícone por situação, etiqueta e o cartão de detalhes que abre ao clicar. */
 import { useState } from "react";
 import { AlarmClock, Baby, Bell, BookOpen, Building2, Cake, CalendarHeart, Clock, Gift, GraduationCap, Lock, MapPin, Megaphone, PackageCheck, Palmtree, PartyPopper, Pencil, Plane, Presentation, Rocket, Send, Stethoscope, Sun, Target, TrendingUp, Users, type LucideIcon } from "lucide-react";
+import { iconeDaData } from "@place2u/domain";
 import { deQuem, horaTxt, periodoCurto, rotuloFalta, tipoDe, tipoTxt, type DataImportante } from "@/lib/datas";
 import { todayISO } from "@/lib/format";
 import { Avatar, Button, Dialog, Popover, PopoverContent, PopoverTrigger } from "@/components/ui";
@@ -12,9 +13,20 @@ export function IconeTipo({ tipo, oculta, className, style }: { tipo: string; oc
   const I = oculta ? Lock : ICONES[tipoDe(tipo).icone] ?? Gift;
   return <I aria-hidden className={cn("h-4 w-4 shrink-0", className)} style={style} />;
 }
+/** o ícone da data: pessoal usa o traço do tipo; da empresa e da equipe, o desenho que representa o evento (Meli XP, Black Friday, Natal…) */
+export function IconeGrande({ d, tamanho, className }: { d: DataImportante; tamanho: number; className?: string }) {
+  if (d.alcance === "pessoal" || d.oculta) return <span className={cn("shrink-0", className)}><IconeTipo tipo={d.tipo} oculta={d.oculta} style={{ color: d.cor, width: tamanho * 0.85, height: tamanho * 0.85 }} /></span>;
+  const i = iconeDaData(d.titulo, d.tipo);
+  if (i === "bandeira-br") return (
+    <svg viewBox="0 0 28 20" width={tamanho * 1.2} height={tamanho * 0.86} aria-hidden className={cn("shrink-0 rounded-[3px]", className)}>
+      <rect width="28" height="20" fill="#009739" /><path d="M14 2.2 25.6 10 14 17.8 2.4 10Z" fill="#FEDD00" /><circle cx="14" cy="10" r="4.1" fill="#012169" />
+    </svg>
+  );
+  return <span aria-hidden className={cn("shrink-0 leading-none", className)} style={{ fontSize: tamanho }}>{i}</span>;
+}
 /** o ícone num quadrado na cor da data */
 export function SeloData({ d, className }: { d: DataImportante; className?: string }) {
-  return <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", className)} style={{ background: `${d.cor}26`, color: d.cor }}><IconeTipo tipo={d.tipo} oculta={d.oculta} className="h-[55%] w-[55%]" /></span>;
+  return <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", className)} style={{ background: `${d.cor}26`, color: d.cor }}><IconeGrande d={d} tamanho={22} /></span>;
 }
 
 const parar = (e: React.SyntheticEvent) => e.stopPropagation();
@@ -81,7 +93,7 @@ export function DataDetalhe({ d, onClose }: { d: DataImportante | null; onClose:
 
 /** ícone da situação + nome, para a primeira coluna das tabelas */
 export function NomeData({ d }: { d: DataImportante }) {
-  return <span className="inline-flex items-center gap-2.5 align-middle"><IconeTipo tipo={d.tipo} oculta={d.oculta} style={{ color: d.cor }} /><span>{d.titulo}</span></span>;
+  return <span className="inline-flex items-center gap-2.5 align-middle"><IconeGrande d={d} tamanho={18} /><span>{d.titulo}</span></span>;
 }
 
 /** etiqueta pequena (células de calendário). `quem` mostra de quem é, quando não dá para saber pelo lugar */
@@ -92,7 +104,7 @@ export function ChipData({ d, quem, compacto, className, style }: { d: DataImpor
     <DataPopover d={d}>
       <button type="button" title={`${texto} · ${periodoCurto(d)}${d.hora ? ` ${horaTxt(d)}` : ""}`} aria-label={texto} className={cn("flex h-[18px] w-full min-w-0 items-center gap-1 overflow-hidden rounded-md px-1 text-left text-[10px] font-semibold leading-none text-ink hover:brightness-110", d.alcance === "pessoal" && "border border-dashed", className)}
         style={{ background: `${d.cor}2e`, borderColor: d.cor, ...(d.alcance !== "pessoal" ? { boxShadow: `inset 2px 0 0 ${d.cor}` } : {}), ...style }}>
-        <IconeTipo tipo={d.tipo} oculta={d.oculta} className="h-3 w-3" style={{ color: d.cor }} />
+        <IconeGrande d={d} tamanho={12} />
         {!compacto && <span className="truncate">{d.hora && <span className="mr-1 tabular-nums">{d.hora}</span>}{texto}</span>}
       </button>
     </DataPopover>

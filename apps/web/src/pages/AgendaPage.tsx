@@ -22,6 +22,7 @@ import { useMarketplace } from "@/lib/consultoria";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 import { ChipData } from "@/components/datas/IconeData";
+import { FaixaDatas, Marca } from "@/components/datas/FaixaDatas";
 import { DataDialog } from "@/components/datas/DatasDialogs";
 import { cobre, daPessoa, datasQuery, type DataImportante } from "@/lib/datas";
 
@@ -286,7 +287,7 @@ export default function AgendaPage() {
 
   const cantoDatas = (
     <div className="sticky left-0 z-10 flex min-h-8 shrink-0 items-center justify-between border-r border-line bg-surface px-3 text-xs font-semibold text-ink-muted" style={{ width: colW }}>
-      <Link to="/datas-importantes" className="truncate hover:text-ink hover:underline">{celular ? "Datas" : "Datas importantes"}</Link>
+      <Link to="/datas-importantes" className="truncate hover:text-ink hover:underline">{celular ? "Eventos" : "Eventos e datas"}</Link>
       {!celular && (qDatas.data?.pode_criar || qDatas.data?.pode_gerir) && <button type="button" onClick={() => setNovaData(true)} className="rounded-full p-1 hover:bg-canvas hover:text-ink" aria-label="Nova data importante"><Plus className="h-4 w-4" /></button>}
     </div>
   );
@@ -318,7 +319,7 @@ export default function AgendaPage() {
         </div>
         {mostrarDatas && datasEmpresa.some((d) => cobre(d, dia)) && <div className="flex border-b border-line">
           {cantoDatas}
-          <div className="flex flex-1 flex-wrap gap-1.5 p-1.5">{datasEmpresa.filter((d) => cobre(d, dia)).map((d) => <ChipData key={d.id} d={d} className="h-6 w-auto max-w-xs px-2 text-xs" />)}</div>
+          <div className="flex flex-1 flex-wrap gap-1.5 p-1.5">{datasEmpresa.filter((d) => cobre(d, dia)).map((d) => <Marca key={d.id} d={d} className="h-12 max-w-xs px-3" />)}</div>
         </div>}
         {pessoas.map((p) => {
           const evs = semEco(porCelula.get(`${p.id}|${dia}`) ?? [], datasDe(p.id, dia)).filter((e) => minSP(e.fim) > H0 * 60 && minSP(e.inicio) < (H1 + 1) * 60);
@@ -382,14 +383,7 @@ export default function AgendaPage() {
                 <span className={cn("flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold", d === today && "bg-ink text-canvas", um && d !== today && "text-brand-700")}>{x.getDate()}</span>
               </button>); })}
           </div>
-          {mostrarDatas && <div className="flex border-t border-line/60" data-linha-datas>
-            {cantoDatas}
-            {days.map((d) => { const ds = datasEmpresa.filter((x) => cobre(x, d)); return (
-              <div key={d} className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1", parseDate(d).getDate() === 1 && "border-l-2 border-l-line")} style={{ width: cellW }}>
-                {ds.slice(0, 2).map((x) => <ChipData key={x.id} d={x} compacto={cellW < 70} />)}
-                {ds.length > 2 && <button type="button" onClick={() => { setDia(d); setVisao("dia"); }} className="h-[18px] px-1 text-left text-[10px] font-semibold text-ink-muted">+{ds.length - 2} mais</button>}
-              </div>); })}
-          </div>}
+          {mostrarDatas && <div className="border-t border-line/60" data-linha-datas><FaixaDatas datas={datasEmpresa} inicio={inicio} dias={days.length} cellW={cellW} celular={celular} canto={cantoDatas} /></div>}
         </div>
         {pessoas.map((p) => {
           const cs = mostrarContratos ? (contratosDe.get(p.id) ?? []) : [], lanes = faixas(cs);

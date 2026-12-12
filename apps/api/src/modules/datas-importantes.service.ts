@@ -454,6 +454,20 @@ export async function feedDatasImportantes(token: string): Promise<string | null
 /** n-ésimo dia da semana do mês (dow 0 = domingo) */
 const enesimo = (y: number, m: number, dow: number, n: number) => { const p = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); return new Date(Date.UTC(y, m - 1, 1 + ((dow - p + 7) % 7) + (n - 1) * 7)).toISOString().slice(0, 10); };
 
+/** domingo de Páscoa (Meeus) */
+export function pascoa(y: number): string {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return `${y}-${String(Math.floor(n / 31)).padStart(2, "0")}-${String((n % 31) + 1).padStart(2, "0")}`;
+}
+/** eventos do mercado com data divulgada pelo organizador (conferidas em 12/12/2026). Sem data divulgada não entra: cadastra-se quando sair */
+export const EVENTOS_MERCADO: { titulo: string; data: string; data_fim: string; descricao: string }[] = [
+  { titulo: "E-Commerce Connect Brasil", data: "2027-05-05", data_fim: "2027-05-06", descricao: "Club Med Lake Paradise, Mogi das Cruzes (SP)." },
+  { titulo: "VTEX Day", data: "2027-05-31", data_fim: "2027-06-03", descricao: "São Paulo (SP)." },
+  { titulo: "Fórum E-Commerce Brasil", data: "2027-07-27", data_fim: "2027-07-29", descricao: "Distrito Anhembi, São Paulo (SP)." },
+  { titulo: "Meli XP", data: "2027-10-06", data_fim: "2027-10-08", descricao: "Mercado Livre Experience, no São Paulo Expo. São 2 dias, mas o site do evento mostra 6 e 7 num lugar e 7 e 8 em outro: confirme no ingresso antes de reservar." },
+];
+
 /** as datas do varejo que ainda não existem (pelo nome): fixas repetem todo ano; móveis (Mães, Pais, Black Friday) são calculadas para este ano e o próximo */
 export async function adicionarVarejo(userId: string) {
   const hoje = dia(new Date()), y = Number(hoje.slice(0, 4));
@@ -467,20 +481,34 @@ export async function adicionarVarejo(userId: string) {
     ["11.11", "11-11", "campanha", "Dia dos solteiros: campanhas de Shopee, AliExpress e Mercado Livre."],
     ["12.12", "12-12", "campanha", "Última data dupla do ano: aquecimento para o Natal."],
     ["Natal", "12-25", "evento", "Prazo de postagem para chegar antes do Natal; frete e estoque."],
+    ["Tiradentes", "04-21", "feriado", "Feriado nacional."],
+    ["Dia do Trabalho", "05-01", "feriado", "Feriado nacional."],
+    ["São João", "06-24", "evento", "Festas juninas."],
+    ["Revolução Constitucionalista", "07-09", "feriado", "Feriado no estado de São Paulo."],
+    ["Independência do Brasil", "09-07", "feriado", "Feriado nacional."],
+    ["Finados", "11-02", "feriado", "Feriado nacional."],
+    ["Proclamação da República", "11-15", "feriado", "Feriado nacional."],
+    ["Consciência Negra", "11-20", "feriado", "Feriado nacional."],
   ];
-  const moveis = (ano: number): [string, string, string, string][] => {
+  const moveis = (ano: number): [string, string, string, string, string?][] => {
+    const p = pascoa(ano);
     const bf = new Date(Date.parse(`${enesimo(ano, 11, 4, 4)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
     return [
       ["Dia das Mães", enesimo(ano, 5, 0, 2), "evento", "Segunda maior data do varejo: preparar kits, preço e anúncios 30 dias antes."],
       ["Dia dos Pais", enesimo(ano, 8, 0, 2), "evento", "Kits e anúncios temáticos; estoque 3 semanas antes."],
       ["Black Friday", bf, "campanha", "Maior data do ano: estoque, preço, anúncios e inscrição nas campanhas dos marketplaces."],
       ["Cyber Monday", somaDias(bf, 3), "campanha", "Segunda depois da Black Friday: última chance da campanha."],
+      ["Carnaval", somaDias(p, -50), "feriado", "De sábado a terça.", somaDias(p, -47)],
+      ["Páscoa", somaDias(p, -2), "feriado", "Sexta-feira Santa a domingo de Páscoa.", p],
+      ["Corpus Christi", somaDias(p, 60), "feriado", "Ponto facultativo nacional."],
     ];
   };
   const existentes = await sql<{ titulo: string; data: string; recorrente: string | null }[]>`SELECT lower(titulo) AS titulo, to_char(data, 'YYYY-MM-DD') AS data, recorrente FROM datas_importantes WHERE alcance = 'empresa'`;
   const tem = (t: string, d?: string) => existentes.some((e) => e.titulo === t.toLowerCase() && (e.recorrente || !d || e.data === d));
+  const COR: Record<string, string> = { campanha: "#f59e0b", feriado: "#16a34a" };
   let criadas = 0;
-  for (const [t, md, tipo, desc] of fixas) if (!tem(t)) { await criarData({ titulo: t, data: `${y}-${md}`, tipo, descricao: desc, recorrente: "anual", cor: tipo === "campanha" ? "#f59e0b" : "#6366f1" }, userId, { todos: true }); criadas++; }
-  for (const ano of [y, y + 1]) for (const [t, d, tipo, desc] of moveis(ano)) if (d >= hoje && !tem(t, d)) { await criarData({ titulo: t, data: d, tipo, descricao: desc, cor: tipo === "campanha" ? "#f59e0b" : "#ec4899" }, userId, { todos: true }); criadas++; }
+  for (const [t, md, tipo, desc] of fixas) if (!tem(t)) { await criarData({ titulo: t, data: `${y}-${md}`, tipo, descricao: desc, recorrente: "anual", cor: COR[tipo] ?? "#6366f1" }, userId, { todos: true }); criadas++; }
+  for (const ano of [y, y + 1]) for (const [t, d, tipo, desc, fim] of moveis(ano)) if (d >= hoje && !tem(t, d)) { await criarData({ titulo: t, data: d, data_fim: fim ?? null, tipo, descricao: desc, cor: COR[tipo] ?? "#ec4899" }, userId, { todos: true }); criadas++; }
+  for (const e of EVENTOS_MERCADO) if (e.data_fim >= hoje && !tem(e.titulo, e.data)) { await criarData({ ...e, tipo: "feira", lembretes: [30, 7] }, userId, { todos: true }); criadas++; }
   return { criadas };
 }

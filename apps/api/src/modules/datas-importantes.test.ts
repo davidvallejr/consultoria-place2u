@@ -44,3 +44,6 @@ describe("datas importantes", () => {
     expect(lido[0]!.titulo).toBe("⭐ Black Friday");
   });
 });
+
+import { pascoa } from "./datas-importantes.service.ts";
+it("Páscoa de 2026 a 2030", () => expect([2026, 2027, 2028, 2029, 2030].map(pascoa)).toEqual(["2026-04-05", "2027-03-28", "2028-04-16", "2029-04-01", "2030-04-21"]));

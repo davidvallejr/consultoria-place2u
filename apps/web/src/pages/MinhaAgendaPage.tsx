@@ -16,6 +16,7 @@ import { Button, Tabs } from "@/components/ui";
 import { DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { Tabela } from "@/components/Tabela";
+import { DatasProximas } from "@/components/datas/DatasProximas";
 import { DataDetalhe, NomeData } from "@/components/datas/IconeData";
 import { datasQuery, fimDe, rotuloFalta, type DataImportante } from "@/lib/datas";
 import { cn } from "@/lib/cn";
@@ -89,6 +90,8 @@ export default function MinhaAgendaPage() {
           {eu?.especialistaId && <Button onClick={() => setMarcar({ especialista_id: eu.especialistaId!, dia: hoje })}><Plus className="h-4 w-4" />Nova reunião</Button>}
         </div>
       </div>
+
+      <DatasProximas />
 
       <Tabs<Aba> value={aba} onChange={setAba} items={[
         { value: "proximas", label: "Próximas", count: grupos.atrasadas.length || undefined },

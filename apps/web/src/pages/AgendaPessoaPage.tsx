@@ -15,6 +15,7 @@ import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 import { semEco } from "@/components/EventoDialogs";
 import { ChipData } from "@/components/datas/IconeData";
+import { Marca } from "@/components/datas/FaixaDatas";
 import { cobre, daPessoa, datasQuery } from "@/lib/datas";
 import { cn } from "@/lib/cn";
 
@@ -63,7 +64,7 @@ export default function AgendaPessoaPage() {
               <div key={d} className="border-b border-l border-line py-2 text-center">
                 <div className="text-[11px] uppercase text-ink-muted">{SEMANA[dt.getUTCDay()].label}</div>
                 <div className={cn("mx-auto mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-lg", d === hojeD && "bg-brand-700 text-white")}>{dt.getUTCDate()}</div>
-                <div className="mt-1 space-y-[3px] px-1">{datas.filter((x) => cobre(x, d)).map((x) => <ChipData key={x.id} d={x} />)}</div>
+                <div className="mt-1 space-y-[3px] px-1">{datas.filter((x) => cobre(x, d)).map((x) => (x.alcance === "pessoal" ? <ChipData key={x.id} d={x} /> : <Marca key={x.id} d={x} pequeno className="min-h-9 w-full" />))}</div>
               </div>); })}
             <div className="relative" style={{ height: (H1 - H0) * PX }}>
               {Array.from({ length: H1 - H0 }, (_, i) => <span key={i} className="absolute right-1.5 -translate-y-2 text-[10px] text-ink-soft" style={{ top: i * PX }}>{i ? `${String(H0 + i).padStart(2, "0")}:00` : ""}</span>)}

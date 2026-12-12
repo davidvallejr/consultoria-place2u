@@ -48,7 +48,7 @@ export default function DatasImportantesPage() {
           <MenuTrigger className="flex h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-semibold hover:shadow-card">Mais<ChevronDown className="h-4 w-4 text-ink-muted" /></MenuTrigger>
           <MenuContent align="end" className="w-64">
             <MenuItem onSelect={() => setJanela("celular")}>Pôr na agenda do celular</MenuItem>
-            {gere && <><MenuItem onSelect={() => varejo.mutate()}>Adicionar datas do varejo</MenuItem><MenuItem onSelect={() => setJanela("importar")}>Importar calendário (iCal)</MenuItem><MenuItem onSelect={() => setJanela("historico")}>Avisos e calendários importados</MenuItem></>}
+            {gere && <><MenuItem onSelect={() => varejo.mutate()}>Adicionar feriados, varejo e eventos</MenuItem><MenuItem onSelect={() => setJanela("importar")}>Importar calendário (iCal)</MenuItem><MenuItem onSelect={() => setJanela("historico")}>Avisos e calendários importados</MenuItem></>}
             {gere && diretoria && <MenuItem onSelect={() => setJanela("discord")}>Canal do Discord</MenuItem>}
           </MenuContent>
         </Menu>
