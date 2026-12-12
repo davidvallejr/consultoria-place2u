@@ -39,6 +39,12 @@
   .hatch { background-image: repeating-linear-gradient(-45deg, rgb(var(--c-ink) / .08) 0 6px, transparent 6px 12px); }
 }
 
+/* Datas importantes: placa escura (evento presencial) e hachura fina (feriado) */
+:root { --placa: #33383f; }
+html[data-tema="claro"] { --placa: #16212b; }
+.placa { background: var(--placa); color: #fff; }
+.fechado { background-image: repeating-linear-gradient(-45deg, rgb(var(--c-ink) / .07) 0 1px, transparent 1px 6px); background-color: rgb(var(--c-canvas)); }
+
 /* Merovíngio, o assistente: órbita girando, taça brindando, botão flutuando (nada se move com "reduzir movimento") */
 @keyframes merovingio-gira { to { transform: rotate(360deg); } }
 @keyframes merovingio-brinde { 0%, 88%, 100% { transform: rotate(0); } 93% { transform: rotate(-14deg); } }

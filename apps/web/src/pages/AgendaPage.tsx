@@ -319,7 +319,7 @@ export default function AgendaPage() {
         </div>
         {mostrarDatas && datasEmpresa.some((d) => cobre(d, dia)) && <div className="flex border-b border-line">
           {cantoDatas}
-          <div className="flex flex-1 flex-wrap gap-1.5 p-1.5">{datasEmpresa.filter((d) => cobre(d, dia)).map((d) => <Marca key={d.id} d={d} className="h-12 max-w-xs px-3" />)}</div>
+          <div className="flex flex-1 flex-wrap gap-1.5 p-1.5">{datasEmpresa.filter((d) => cobre(d, dia)).map((d) => <Marca key={d.id} d={d} legenda className="h-12 max-w-xs pr-4" />)}</div>
         </div>}
         {pessoas.map((p) => {
           const evs = semEco(porCelula.get(`${p.id}|${dia}`) ?? [], datasDe(p.id, dia)).filter((e) => minSP(e.fim) > H0 * 60 && minSP(e.inicio) < (H1 + 1) * 60);

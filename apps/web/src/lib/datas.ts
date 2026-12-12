@@ -66,3 +66,20 @@ export function porDia(datas: DataImportante[], de: string, ate: string) {
   for (const d of datas) for (let x = d.data < de ? de : d.data; x <= fimDe(d) && x <= ate; x = addDays(x, 1)) { const l = m.get(x); l ? l.push(d) : m.set(x, [d]); }
   return m;
 }
+
+/** O visual diz o que a data é: placa escura = evento presencial (reserve os dias); hachura = feriado (agenda fechada);
+ *  laranja no traço = campanha; traço neutro = comemorativa. A cor escolhida só aparece nas pessoais e nas da equipe. */
+export type Natureza = "presencial" | "feriado" | "campanha" | "comemorativa" | "propria";
+export function naturezaDe(d: DataImportante): Natureza {
+  if (d.oculta || d.alcance === "pessoal") return "propria";
+  if (d.tipo === "feira") return "presencial";
+  if (d.alcance === "equipe") return "propria";
+  return d.tipo === "feriado" ? "feriado" : d.tipo === "campanha" || d.tipo === "lancamento" || d.tipo === "tendencia" ? "campanha" : "comemorativa";
+}
+export const NATUREZA_TXT: Record<Natureza, string> = { presencial: "Evento presencial", feriado: "Feriado, agenda fechada", campanha: "Campanha", comemorativa: "Data comemorativa", propria: "" };
+/** o dia em destaque: { dias: "14–16", mes: "dez" } ou { dias: "31–3", mes: "mai a jun" } */
+export function diaGrande(d: { data: string; data_fim: string | null }) {
+  const n = (iso: string) => String(Number(iso.slice(8, 10)));
+  if (!d.data_fim || d.data_fim === d.data) return { dias: n(d.data), mes: mes3(d.data) };
+  return { dias: `${n(d.data)}–${n(d.data_fim)}`, mes: d.data.slice(0, 7) === d.data_fim.slice(0, 7) ? mes3(d.data) : `${mes3(d.data)} a ${mes3(d.data_fim)}` };
+}

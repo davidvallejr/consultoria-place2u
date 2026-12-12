@@ -104,7 +104,7 @@ export function DataDialog({ aberto, data, inicial, onClose }: { aberto: boolean
               <Field label="Repetir">
                 <Select value={f.recorrente} onChange={(e) => setF({ ...f, recorrente: e.target.value as Form["recorrente"] })}><option value="">Não repete</option><option value="anual">Todo ano</option><option value="mensal">Todo mês</option></Select>
               </Field>
-              <Field label="Cor"><div className="flex flex-wrap gap-2">{[...new Set([tipoDe(f.tipo).cor, ...CORES_DATA])].map((c) => <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => setF({ ...f, cor: c })} className={cn("h-7 w-7 rounded-full ring-2 ring-offset-2 ring-offset-surface", f.cor === c ? "ring-ink" : "ring-transparent")} style={{ background: c }} />)}</div></Field>
+              {f.alcance !== "empresa" && <Field label="Cor"><div className="flex flex-wrap gap-2">{[...new Set([tipoDe(f.tipo).cor, ...CORES_DATA])].map((c) => <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => setF({ ...f, cor: c })} className={cn("h-7 w-7 rounded-full ring-2 ring-offset-2 ring-offset-surface", f.cor === c ? "ring-ink" : "ring-transparent")} style={{ background: c }} />)}</div></Field>}
             </div>
           </details>
         </>}

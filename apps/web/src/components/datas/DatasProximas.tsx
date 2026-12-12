@@ -1,15 +1,16 @@
-/** A linha grande de eventos do Hoje e de Sua agenda: as próximas que interessam a quem está olhando (da empresa, minhas e, para a liderança, da equipe). */
+/** A régua de eventos do Hoje e de Sua agenda: as próximas que interessam a quem está olhando (da empresa, minhas e, para a liderança, da equipe). */
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { addDays, todayISO } from "@/lib/format";
-import { datasQuery, deQuem, ehHoje, fimDe, horaTxt, periodoCurto, rotuloFalta, type DataImportante } from "@/lib/datas";
+import { datasQuery, deQuem, diaGrande, ehHoje, fimDe, horaTxt, naturezaDe, rotuloFalta, type DataImportante } from "@/lib/datas";
 import { Button } from "@/components/ui";
 import { DataDetalhe, IconeGrande } from "@/components/datas/IconeData";
 import { DataDialog } from "@/components/datas/DatasDialogs";
 import { cn } from "@/lib/cn";
 
+const maiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const MOSTRAR = 4, DIAS = 330;
 export function DatasProximas() {
   const hoje = todayISO();
@@ -27,17 +28,19 @@ export function DatasProximas() {
         <div className="flex items-center gap-3"><Link to="/datas-importantes" className="whitespace-nowrap text-sm font-semibold text-ink-muted underline hover:text-ink">Ver todas</Link>{cria && <Button size="sm" variant="outline" onClick={() => setNova(true)}><Plus className="h-4 w-4" />Nova</Button>}</div>
       </div>
       {!datas.length ? <p className="text-sm text-ink-muted">Nada marcado.</p> : (
-        <ul className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2">{mostrar.map((d) => (
-          <li key={`${d.id}-${d.data}`} className="snap-start">
-            <button type="button" onClick={() => setVer(d)} data-marca={d.titulo} className={cn("flex h-full w-44 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left hover:brightness-95", d.tipo === "feira" && "border-2")} style={{ background: `${d.cor}${ehHoje(d, hoje) ? "33" : "17"}`, borderColor: d.tipo === "feira" ? d.cor : `${d.cor}55` }}>
-              <IconeGrande d={d} tamanho={30} />
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 text-sm font-bold leading-tight">{d.titulo}</span>
-                <span className="mt-0.5 block text-xs tabular-nums text-ink-muted">{periodoCurto(d)}{d.hora && ` · ${horaTxt(d)}`}</span>
-                <span className={cn("block truncate text-xs", ehHoje(d, hoje) ? "font-semibold" : "text-ink-muted")}>{rotuloFalta(d, hoje)}{d.relacao !== "empresa" && ` · ${deQuem(d)}`}</span>
-              </span>
-            </button>
-          </li>))}</ul>)}
+        <ul className="flex snap-x overflow-x-auto rounded-2xl border border-line bg-surface" style={{ scrollbarWidth: "none" }}>{mostrar.map((d) => {
+          const g = diaGrande(d), presencial = naturezaDe(d) === "presencial", agora = ehHoje(d, hoje), suave = presencial ? "text-white/70" : "text-ink-muted";
+          return (
+            <li key={`${d.id}-${d.data}`} className="w-40 shrink-0 grow snap-start border-l border-line first:border-l-0 sm:w-44">
+              <button type="button" onClick={() => setVer(d)} data-marca={d.titulo} className={cn("flex h-full w-full flex-col p-4 text-left transition-colors focus-visible:ring-inset focus-visible:ring-offset-0", presencial ? "placa hover:brightness-125" : naturezaDe(d) === "feriado" ? "fechado hover:brightness-95" : "hover:bg-canvas")}>
+                <span className="flex w-full items-start justify-between gap-2">
+                  <span className="whitespace-nowrap"><span className="text-[28px] font-medium leading-none tracking-[-0.04em] tabular-nums">{g.dias}</span><span className={cn("ml-1.5 text-[13px]", suave)}>{g.mes}</span></span>
+                  <IconeGrande d={d} tamanho={20} />
+                </span>
+                <span className="mt-5 line-clamp-2 text-sm font-semibold leading-snug">{d.titulo}</span>
+                <span className={cn("mt-auto block w-full truncate pt-1 text-xs", agora ? cn("font-semibold", !presencial && "text-brand-800") : suave)}>{maiuscula(rotuloFalta(d, hoje))}{d.hora && `, ${horaTxt(d)}`}{d.relacao !== "empresa" && ` (${d.relacao === "eu" ? "minha" : deQuem(d)})`}</span>
+              </button>
+            </li>); })}</ul>)}
       <DataDetalhe d={ver} onClose={() => setVer(null)} />
       {nova && <DataDialog aberto onClose={() => setNova(false)} />}
     </section>

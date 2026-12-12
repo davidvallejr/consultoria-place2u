@@ -75,7 +75,7 @@ export default function MesPage() {
                 <div key={d} role="button" tabIndex={0} onClick={() => setDia(d)} onKeyDown={(e) => e.key === "Enter" && setDia(d)}
                   className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-surface text-ink-soft", d === today && "bg-brand-50/40")}>
                   <span className={cn("mb-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold", d === today && "bg-ink text-canvas")}>{Number(d.slice(8, 10))}</span>
-                  {ds.slice(0, 2).map((x) => (x.alcance === "pessoal" ? <ChipData key={x.id} d={x} compacto={window.innerWidth < 640} /> : <Marca key={x.id} d={x} pequeno className={cn("h-8 w-full shrink-0 max-sm:px-0 max-sm:[&>span:last-child]:hidden", fora && "opacity-50")} />))}
+                  {ds.slice(0, 2).map((x) => (x.alcance === "pessoal" ? <ChipData key={x.id} d={x} compacto={window.innerWidth < 640} /> : <Marca key={x.id} d={x} pequeno className={cn("h-8 w-full shrink-0 max-sm:justify-center max-sm:px-0 max-sm:[&>span:last-child]:hidden", fora && "opacity-50")} />))}
                   {evs.slice(0, cabem).map((e) => <Chip key={e.id} e={e} compacto={window.innerWidth < 640} />)}
                   {evs.length > cabem || ds.length > 2 ? <span className="px-1 text-[10px] font-semibold text-ink-muted">+{Math.max(0, evs.length - cabem) + Math.max(0, ds.length - 2)} mais</span> : null}
                 </div>
