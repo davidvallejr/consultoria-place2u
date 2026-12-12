@@ -151,7 +151,7 @@ function Config({ sec }: { sec: Exclude<SecCfg, "imagens"> }) {
           <div className="flex flex-wrap gap-1.5">{Array.from({ length: cartao.max_parcelas }, (_, i) => i + 1).map((n) => {
             const on = cartao.opcoes.includes(n);
             return <button key={n} type="button" disabled={n === 1} onClick={() => setCartao({ ...cartao, opcoes: on ? cartao.opcoes.filter((x) => x !== n) : [...cartao.opcoes, n].sort((a, b) => a - b) })}
-              className={`h-9 w-12 rounded-xl text-sm font-semibold ring-1 transition ${on ? "bg-ink text-white ring-ink" : "bg-surface text-ink-muted ring-line hover:text-ink"}`}>{n}×</button>;
+              className={`h-9 w-12 rounded-xl text-sm font-semibold ring-1 transition ${on ? "bg-ink text-canvas ring-ink" : "bg-surface text-ink-muted ring-line hover:text-ink"}`}>{n}×</button>;
           })}</div>
         </div>
         <Field label="Já vem marcada na oferta"><Select value={cartao.padrao} onChange={(e) => setCartao({ ...cartao, padrao: Number(e.target.value) })}>{cartao.opcoes.filter((n) => n <= cartao.max_parcelas).map((n) => <option key={n} value={n}>{n === 1 ? "só 1× sem juros" : `até ${n}× sem juros`}</option>)}</Select></Field>
@@ -215,7 +215,7 @@ function Imagens() {
     <div className="space-y-5">
       <div className="card flex flex-wrap items-end gap-3 p-5">
         <Field label="Categoria"><Select value={cat} onChange={(e) => setCat(e.target.value)}>{cats.map((c) => <option key={c.k} value={c.k}>{c.rotulo}</option>)}</Select></Field>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-white">{subir.isPending ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />}Enviar fotos<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files?.length && subir.mutate(e.target.files)} /></label>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-canvas">{subir.isPending ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />}Enviar fotos<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => e.target.files?.length && subir.mutate(e.target.files)} /></label>
         <p className="text-sm text-ink-muted">Fotos quadradas de produto, fundo limpo, ficam lindas no losango. A categoria vem do nicho do cliente; sem foto, entra um ícone elegante.</p>
       </div>
       {cats.map((c) => {

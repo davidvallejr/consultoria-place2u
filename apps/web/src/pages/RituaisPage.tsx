@@ -4,9 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus, Repeat } from "lucide-react";
 import { api } from "@/lib/api";
-import { DIAS, TIPO, type Especialista, type TipoEvento } from "@/lib/agenda";
-import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Textarea } from "@/components/ui";
-import { cn } from "@/lib/cn";
+import { DIAS, type Especialista, type TipoEvento } from "@/lib/agenda";
+import { Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Textarea } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { BuscarPessoas } from "@/components/BuscarPessoas";
 
 interface Ritual { id: string; nome: string; tipo: TipoEvento; dono_id: string; dono_nome: string; participantes: string[]; dia_semana: number; hora: string; duracao_min: number; periodicidade: "semanal" | "quinzenal" | "mensal"; semanas_a_frente: number; descricao: string | null; ativo: boolean; proximos: number }
 const SEM = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -45,19 +46,15 @@ export default function RituaisPage() {
               <div className="flex flex-wrap gap-2">{EXEMPLOS.map((ex) => <button key={ex.nome} type="button" className="chip" onClick={() => abrirExemplo(ex)}><Repeat className="h-3.5 w-3.5" />{ex.nome}</button>)}</div>
             </div>
           )}
-          <ul className="card divide-y divide-line">
-            {q.data.items.map((r) => (
-              <li key={r.id} className={cn("flex flex-wrap items-center gap-3 px-5 py-3", !r.ativo && "opacity-60")}>
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: TIPO[r.tipo]?.cor }} />
-                <button type="button" className="min-w-0 flex-1 text-left hover:underline" onClick={() => setEdit({ ...r, descricao: r.descricao ?? "" })}>
-                  <span className="block truncate font-semibold">{r.nome}</span>
-                  <span className="block truncate text-xs text-ink-muted">{SEM[r.dia_semana]} {r.hora} · {r.duracao_min} min · {r.periodicidade} · conduz {r.dono_nome} · {r.participantes.length} participante(s)</span>
-                </button>
-                <Badge>{r.proximos} marcado(s)</Badge>
-                <Switch checked={r.ativo} onChange={(v) => ativar.mutate({ id: r.id, ativo: v })} />
-              </li>
-            ))}
-          </ul>
+          <Tabela nome="Rituais" itens={q.data.items} chave={(r) => r.id} texto={(r) => `${r.nome} ${r.dono_nome} ${SEM[r.dia_semana]}`} placeholder="Buscar ritual ou quem conduz" aoAbrir={(r) => setEdit({ ...r, descricao: r.descricao ?? "" })} apagado={(r) => !r.ativo} vazio="Nenhum ritual ainda."
+            colunas={[
+              { t: "Ritual", v: (r) => r.nome, ord: (r) => r.nome },
+              { t: "Quando", v: (r) => `${SEM[r.dia_semana]} ${r.hora}`, ord: (r) => r.dia_semana },
+              { t: "Repete", v: (r) => r.periodicidade, ord: (r) => r.periodicidade, a: "lg" },
+              { t: "Conduz", v: (r) => r.dono_nome, ord: (r) => r.dono_nome, a: "sm" },
+              { t: "Pessoas", v: (r) => r.participantes.length, ord: (r) => r.participantes.length, a: "md", direita: true },
+            ]}
+            acoes={(r) => <Switch checked={r.ativo} onChange={(v) => ativar.mutate({ id: r.id, ativo: v })} />} />
         </>
       )}
       <Dialog open={!!edit} onOpenChange={(v) => !v && setEdit(null)} title={edit?.id ? "Editar ritual" : "Novo ritual"} description="Mudar dia, hora ou participantes refaz as ocorrências futuras."
@@ -67,14 +64,10 @@ export default function RituaisPage() {
             <Field label="Nome" className="sm:col-span-2"><Input value={edit.nome} onChange={(e) => setEdit({ ...edit, nome: e.target.value })} autoFocus /></Field>
             <Field label="Tipo"><Select value={edit.tipo} onChange={(e) => setEdit({ ...edit, tipo: e.target.value as TipoEvento })}><option value="treinamento">Capacitação</option><option value="interno">Reunião de alinhamento / liderança</option><option value="encontro_consultoria">Encontro da consultoria</option><option value="gravacao">Gravação de conteúdo</option></Select></Field>
             <Field label="Quem conduz" hint="Fica na agenda dele(a)."><Select value={edit.dono_id} onChange={(e) => setEdit({ ...edit, dono_id: e.target.value })}>{pessoas.map((p) => <option key={p.id} value={p.id}>{p.nome} · {p.funcao === "especialista" ? "especialista" : "consultor"}</option>)}</Select></Field>
-            <Field label="Participantes" hint="Aparece na agenda de cada um." className="sm:col-span-2">
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" className="text-xs underline" onClick={() => setEdit({ ...edit, participantes: pessoas.filter((p) => p.id !== edit.dono_id).map((p) => p.id) })}>todos</button>
-                <button type="button" className="text-xs underline" onClick={() => setEdit({ ...edit, participantes: pessoas.filter((p) => p.funcao !== "especialista" && p.id !== edit.dono_id).map((p) => p.id) })}>só consultores</button>
-                <button type="button" className="text-xs underline" onClick={() => setEdit({ ...edit, participantes: [] })}>ninguém</button>
-                {pessoas.filter((p) => p.id !== edit.dono_id).map((p) => { const on = edit.participantes.includes(p.id); return <button key={p.id} type="button" onClick={() => setEdit({ ...edit, participantes: on ? edit.participantes.filter((x) => x !== p.id) : [...edit.participantes, p.id] })} className={cn("chip h-8 px-3 text-xs", on && "chip-on")}>{p.nome.split(" ")[0]}</button>; })}
-              </div>
-            </Field>
+            <div className="sm:col-span-2">
+              <BuscarPessoas label="Participantes" pessoas={pessoas.filter((p) => p.id !== edit.dono_id)} valor={edit.participantes} onChange={(participantes) => setEdit({ ...edit, participantes })} />
+              <div className="mt-2 flex gap-4 text-xs font-semibold text-ink-muted"><button type="button" className="underline" onClick={() => setEdit({ ...edit, participantes: pessoas.filter((p) => p.id !== edit.dono_id).map((p) => p.id) })}>Equipe toda</button><button type="button" className="underline" onClick={() => setEdit({ ...edit, participantes: pessoas.filter((p) => p.funcao !== "especialista" && p.id !== edit.dono_id).map((p) => p.id) })}>Só consultores</button>{edit.participantes.length > 0 && <button type="button" className="underline" onClick={() => setEdit({ ...edit, participantes: [] })}>Limpar</button>}</div>
+            </div>
             <Field label="Dia da semana"><Select value={edit.dia_semana} onChange={(e) => setEdit({ ...edit, dia_semana: Number(e.target.value) })}>{DIAS.map((d) => <option key={d.key} value={SEM.findIndex((x) => x.toLowerCase().startsWith(d.key.slice(0, 3)))}>{d.label}</option>)}</Select></Field>
             <Field label="Hora"><Input type="time" step={900} value={edit.hora} onChange={(e) => setEdit({ ...edit, hora: e.target.value })} /></Field>
             <Field label="Duração"><Select value={edit.duracao_min} onChange={(e) => setEdit({ ...edit, duracao_min: Number(e.target.value) })}>{[15, 30, 45, 60, 90, 120, 180].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>

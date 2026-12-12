@@ -1,6 +1,9 @@
 /**
- * Datas importantes da empresa (Black Friday, Dia das Mães, Amazon SPN, Shopee Trends…), acima do multicalendário:
- *  - quem cria/edita: diretoria, heads, líderes e especialistas (podeGerirDatas); todo mundo da equipe vê;
+ * Datas importantes (Black Friday, apresentação de metas, médico, viagem…) em três alcances (domínio: datas.ts):
+ *  - empresa: todo mundo vê; cria e edita quem passa em podeGerirDatas;
+ *  - equipe: só quem está ligado, quem criou e a liderança dessas pessoas;
+ *  - pessoal: só a própria pessoa e a liderança; "reservada" mostra o dia, nunca o motivo. Só a dona edita.
+ *  TODA leitura para a tela passa por datasVisiveis(), que filtra e mascara. O feed da empresa e o Discord só levam alcance = empresa.
  *  - cada data liga pessoas (responsável / envolvido) — por padrão a equipe inteira;
  *  - "Enviar para todos": aviso no canal de Avisos do Discord (webhook) + sininho de cada pessoa ligada;
  *  - calendários iCal de fora (feriados, datas do varejo) entram sozinhos a cada hora;
@@ -10,20 +13,23 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { randomBytes } from "node:crypto";
-import { ical as ICS } from "@place2u/domain";
+import type { PendingQuery } from "postgres";
+import { datas as D, horaSP, ical as ICS, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
-import { AppError, notFound } from "../lib/http.ts";
+import { AppError, forbidden, notFound } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
 import { cifrar, decifrar } from "./integracoes.service.ts";
 import { ipInterno } from "./agenda-ical.service.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 
 type Row = Record<string, any>;
-export const TIPOS_DATA = ["evento", "campanha", "prazo", "lancamento", "tendencia"] as const;
-const TIPO_TXT: Record<string, string> = { evento: "Evento", campanha: "Campanha", prazo: "Prazo", lancamento: "Lançamento", tendencia: "Tendência" };
+export const TIPOS_DATA = D.TIPOS_DE_DATA.map((t) => t.id) as [string, ...string[]];
+const tipoTxt = (t: string) => D.tipoDeData(t).label;
 
 /** diretoria, head, líderes (diretor/gerente/head/supervisor/quem coordena setor) e especialistas */
 export const podeGerirDatas = (v: Viewer) => v.isAdmin || v.papel === "admin" || v.papel === "head" || v.lider || v.agendaDeTodos || /especialista|head|diretor|gerente|coordena|dono/i.test(v.cargo ?? "");
+/** o mesmo, já descontando o tipo de usuário que só consulta a tela (a trava da API recusaria a escrita) */
+export const gereDatas = (v: Viewer) => podeGerirDatas(v) && (v.isAdmin || !v.telas || v.telas["/datas-importantes"] === "editar");
 
 const dia = (d: Date | string) => (typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 const somaDias = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -54,49 +60,172 @@ const PESSOAS = sql`(SELECT coalesce(json_agg(json_build_object('id', e.id, 'nom
 
 // ═══════════════ datas ═══════════════
 
-/** datas (já com as repetições abertas) que cruzam [de, ate]; uma linha por ocorrência */
-export async function listarDatas(de: string, ate: string, soDaPessoa?: string) {
-  const rows = await sql<Row[]>`SELECT d.id, d.titulo, d.descricao, to_char(d.data, 'YYYY-MM-DD') AS data, to_char(d.data_fim, 'YYYY-MM-DD') AS data_fim,
-      d.tipo, d.cor, d.recorrente, d.origem, ${PESSOAS},
-      (SELECT max(enviado_em) FROM comunicados c WHERE c.data_id = d.id AND c.erro IS NULL) AS avisado_em
-    FROM datas_importantes d
-    WHERE (d.recorrente IS NOT NULL OR (d.data <= ${ate} AND coalesce(d.data_fim, d.data) >= ${de}))
-      ${soDaPessoa ? sql`AND EXISTS (SELECT 1 FROM datas_pessoas dp WHERE dp.data_id = d.id AND dp.especialista_id = ${soDaPessoa})` : sql``}
-    ORDER BY d.data LIMIT 2000`;
-  return rows.flatMap((d) => ocorrencias(d as any, de, ate).map((o): Row => ({ ...d, ...o, data_base: d.data }))).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+const CAMPOS = sql`d.id, d.titulo, d.descricao, to_char(d.data, 'YYYY-MM-DD') AS data, to_char(d.data_fim, 'YYYY-MM-DD') AS data_fim, d.tipo, d.cor, d.recorrente, d.origem,
+  d.alcance, d.dono_id, d.reservada, to_char(d.hora, 'HH24:MI') AS hora, to_char(d.hora_fim, 'HH24:MI') AS hora_fim, d.ocupa, d.lembretes, d.criado_por`;
+const NO_PERIODO = (de: string, ate: string) => sql`(d.recorrente IS NOT NULL OR (d.data <= ${ate} AND coalesce(d.data_fim, d.data) >= ${de}))`;
+const abrir = (rows: Row[], de: string, ate: string) => rows.flatMap((d) => ocorrencias(d as any, de, ate).map((o): Row => ({ ...d, ...o, data_base: d.data })))
+  .sort((a, b) => `${a.data}${a.hora ?? ""}`.localeCompare(`${b.data}${b.hora ?? ""}`));
+
+/** as pessoas cuja data pessoal este login enxerga, com a relação (eu, abaixo, acima) */
+export async function quemVejo(v: Viewer): Promise<Map<string, { relacao: D.Relacao; nome: string; foto_url: string | null; cor: string }>> {
+  const todos = await sql<(D.PessoaDatas & { nome: string; foto_url: string | null; cor: string })[]>`SELECT e.id, e.nome, e.foto_url, e.cor, e.cargo, e.responde_a, u.papel, u.tipo_uso
+    FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo ORDER BY e.nome`;
+  const eu: D.PessoaDatas = { id: v.especialistaId ?? v.userId, papel: v.papel, cargo: v.cargo, tipo_uso: v.tipo, responde_a: todos.find((p) => p.id === v.especialistaId)?.responde_a ?? null };
+  return new Map(todos.flatMap((p) => { const relacao = D.relacaoDatas(eu, p); return relacao ? [[p.id, { relacao, nome: p.nome, foto_url: p.foto_url, cor: p.cor }] as const] : []; }));
 }
 
+/** o que este login pode ver entre as datas do filtro, já mascarado. `relacao`: empresa · eu · abaixo · acima */
+async function datasVisiveis(v: Viewer, filtro: PendingQuery<any>, vejo?: Awaited<ReturnType<typeof quemVejo>>): Promise<Row[]> {
+  const quem = vejo ?? await quemVejo(v), ids = [...quem.keys()];
+  const rows = await sql<Row[]>`SELECT ${CAMPOS}, ${PESSOAS},
+      (SELECT max(enviado_em) FROM comunicados c WHERE c.data_id = d.id AND c.erro IS NULL) AS avisado_em
+    FROM datas_importantes d
+    WHERE ${filtro} AND (d.alcance = 'empresa' OR d.dono_id = ANY(${ids}::uuid[])
+      OR (d.alcance = 'equipe' AND (d.criado_por = ${v.userId} OR EXISTS (SELECT 1 FROM datas_pessoas dp WHERE dp.data_id = d.id AND dp.especialista_id = ANY(${ids}::uuid[])))))
+    ORDER BY d.data LIMIT 3000`;
+  const gere = gereDatas(v);
+  return rows.map(({ criado_por, ...d }) => {
+    if (d.alcance === "empresa") return { ...d, relacao: "empresa", dono: null, pode_editar: gere };
+    if (d.alcance === "equipe") {
+      const rs = (d.pessoas as Row[]).map((p) => quem.get(p.id)?.relacao);
+      const minha = criado_por === v.userId || rs.includes("eu");
+      const responsavel = (d.pessoas as Row[]).some((p) => p.id === v.especialistaId && p.papel === "responsavel");
+      return { ...d, relacao: minha ? "eu" : rs.includes("abaixo") ? "abaixo" : "acima", dono: null, pode_editar: gere && (v.isAdmin || criado_por === v.userId || responsavel) };
+    }
+    const p = quem.get(d.dono_id)!, eu = p.relacao === "eu";
+    const saida = { ...d, relacao: p.relacao, dono: { id: d.dono_id, nome: p.nome, foto_url: p.foto_url, cor: p.cor }, pode_editar: eu && !v.verComo };
+    // reservada: a liderança (e a diretoria olhando o painel como a pessoa) vê o dia e a hora, não o motivo
+    return d.reservada && (!eu || v.verComo) ? { ...saida, titulo: "Compromisso reservado", descricao: null, tipo: "pessoal", cor: D.tipoDeData("pessoal").cor, oculta: true } : saida;
+  });
+}
+
+/** datas (já com as repetições abertas) que cruzam [de, ate]; uma linha por ocorrência */
+export async function listarDatas(v: Viewer, de: string, ate: string) {
+  const vejo = await quemVejo(v);
+  return {
+    datas: abrir(await datasVisiveis(v, NO_PERIODO(de, ate), vejo), de, ate),
+    /** quem dá para escolher no filtro por pessoa (liderança) */
+    pessoas: [...vejo].filter(([, p]) => p.relacao !== "eu").map(([id, { nome, foto_url, relacao }]) => ({ id, nome, foto_url, relacao })),
+  };
+}
+
+/** sem filtro de quem vê: só para uso interno (avisos, lembretes) */
 export async function buscarData(id: string) {
-  const [d] = await sql<Row[]>`SELECT d.id, d.titulo, d.descricao, to_char(d.data, 'YYYY-MM-DD') AS data, to_char(d.data_fim, 'YYYY-MM-DD') AS data_fim, d.tipo, d.cor, d.recorrente, d.origem, ${PESSOAS}
-    FROM datas_importantes d WHERE d.id = ${id}`;
+  const [d] = await sql<Row[]>`SELECT ${CAMPOS}, ${PESSOAS} FROM datas_importantes d WHERE d.id = ${id}`;
   if (!d) throw notFound("Data não encontrada.");
   return d;
 }
+/** a data como este login a vê; quem não pode ver recebe "não encontrada" (nem fica sabendo que existe) */
+export async function dataDe(v: Viewer, id: string, editar = false): Promise<Row> {
+  const [d] = await datasVisiveis(v, sql`d.id = ${id}`);
+  if (!d) throw notFound("Data não encontrada.");
+  if (editar && !d.pode_editar) throw forbidden(d.alcance === "pessoal" ? "Só a própria pessoa altera esta data." : d.alcance === "equipe" ? "Só quem criou, o responsável ou a diretoria altera esta data." : "Só diretoria, heads e especialistas mexem nas datas da empresa.");
+  return d;
+}
 
-export interface DadosData { titulo: string; descricao?: string | null; data: string; data_fim?: string | null; tipo?: string; cor?: string; recorrente?: "anual" | "mensal" | null }
+/** quem, além da pessoa, enxerga as datas pessoais dela (para avisar antes de salvar) */
+export async function quemVeAsMinhas(v: Viewer): Promise<string[]> {
+  if (!v.especialistaId) return [];
+  const todos = await sql<(D.PessoaDatas & { nome: string })[]>`SELECT e.id, e.nome, e.cargo, e.responde_a, u.papel, u.tipo_uso FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id AND u.ativo WHERE e.ativo ORDER BY e.nome`;
+  const eu = todos.find((p) => p.id === v.especialistaId);
+  return eu ? todos.filter((p) => p.id !== eu.id && D.relacaoDatas(p, eu)).map((p) => p.nome) : [];
+}
 
-export async function criarData(b: DadosData, userId: string, todos = true) {
+export interface DadosData { titulo: string; descricao?: string | null; data: string; data_fim?: string | null; tipo?: string; cor?: string; recorrente?: "anual" | "mensal" | null;
+  hora?: string | null; hora_fim?: string | null; ocupa?: boolean; lembretes?: number[]; reservada?: boolean }
+export interface Destino { alcance?: D.Alcance; donoId?: string | null; todos?: boolean; pessoas?: string[]; /** quem cria já entra como responsável (equipe) */ responsavelId?: string | null }
+
+function validar(b: { data: string; data_fim?: string | null; hora?: string | null; hora_fim?: string | null }) {
   if (b.data_fim && b.data_fim < b.data) throw new AppError(422, "A data final vem antes da inicial.");
-  const [d] = await sql<Row[]>`INSERT INTO datas_importantes (titulo, descricao, data, data_fim, tipo, cor, recorrente, origem, criado_por)
-    VALUES (${b.titulo.trim()}, ${b.descricao?.trim() || null}, ${b.data}, ${b.data_fim || null}, ${b.tipo ?? "evento"}, ${b.cor ?? "#6366f1"}, ${b.recorrente ?? null}, 'manual', ${userId})
-    RETURNING id`;
-  if (todos) await vincularTodos(d!.id);
-  return buscarData(d!.id);
+  if (b.hora_fim && !b.hora) throw new AppError(422, "Diga também a hora de início.");
+  if (b.hora_fim && b.hora && b.hora_fim <= b.hora) throw new AppError(422, "A hora do fim precisa vir depois da hora do início.");
+}
+
+export async function criarData(b: DadosData, userId: string, destino: Destino = {}) {
+  validar(b);
+  const alcance = destino.alcance ?? "empresa", tipo = b.tipo ?? (alcance === "pessoal" ? "pessoal" : "evento");
+  const id = await sql.begin(async (tx) => {
+    const [d] = await tx<Row[]>`INSERT INTO datas_importantes (titulo, descricao, data, data_fim, tipo, cor, recorrente, origem, criado_por, alcance, dono_id, reservada, hora, hora_fim, ocupa, lembretes)
+      VALUES (${b.titulo.trim()}, ${b.descricao?.trim() || null}, ${b.data}, ${b.data_fim || null}, ${tipo}, ${b.cor ?? D.tipoDeData(tipo).cor}, ${b.recorrente ?? null}, 'manual', ${userId},
+        ${alcance}, ${alcance === "pessoal" ? destino.donoId! : null}, ${alcance === "pessoal" && !!b.reservada}, ${b.hora || null}, ${b.hora_fim || null}, ${alcance !== "empresa" && !!b.ocupa}, ${b.lembretes ?? []}::smallint[])
+      RETURNING id`;
+    if (alcance === "empresa" && destino.todos) await tx`INSERT INTO datas_pessoas (data_id, especialista_id, papel) SELECT ${d!.id}, id, 'envolvido' FROM especialistas WHERE ativo`;
+    if (alcance !== "pessoal" && destino.pessoas?.length) {
+      await tx`INSERT INTO datas_pessoas (data_id, especialista_id, papel) SELECT ${d!.id}, id, CASE WHEN id = ${destino.responsavelId ?? null}::uuid THEN 'responsavel' ELSE 'envolvido' END
+        FROM especialistas WHERE ativo AND id = ANY(${destino.pessoas}::uuid[]) ON CONFLICT DO NOTHING`;
+      // quem foi ligado fica sabendo (menos quem criou)
+      if (alcance === "equipe") await tx`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link)
+        SELECT e.id, 'data_importante', ${`Data nova: ${b.titulo.trim()}`.slice(0, 200)}, ${quando({ data: b.data, data_fim: b.data_fim ?? null }) + (b.hora ? ` às ${b.hora}` : "")}, '/datas-importantes'
+        FROM datas_pessoas dp JOIN especialistas e ON e.id = dp.especialista_id WHERE dp.data_id = ${d!.id} AND e.usuario_id IS DISTINCT FROM ${userId}`;
+    }
+    return d!.id as string;
+  });
+  return id;
 }
 
 export async function atualizarData(id: string, b: Partial<DadosData>) {
   const atual = await buscarData(id);
   if (atual.origem === "ical") throw new AppError(409, "Esta data vem de um calendário importado: altere lá.");
   const n = { ...atual, ...Object.fromEntries(Object.entries(b).filter(([, x]) => x !== undefined)) } as Row;
-  if (n.data_fim && n.data_fim < n.data) throw new AppError(422, "A data final vem antes da inicial.");
+  validar(n as any);
   await sql`UPDATE datas_importantes SET titulo = ${String(n.titulo).trim()}, descricao = ${n.descricao?.trim?.() || null}, data = ${n.data}, data_fim = ${n.data_fim || null},
-    tipo = ${n.tipo}, cor = ${n.cor}, recorrente = ${n.recorrente ?? null}, atualizado_em = now() WHERE id = ${id}`;
-  return buscarData(id);
+    tipo = ${n.tipo}, cor = ${n.cor}, recorrente = ${n.recorrente ?? null}, hora = ${n.hora || null}, hora_fim = ${n.hora_fim || null}, ocupa = ${atual.alcance !== "empresa" && !!n.ocupa},
+    reservada = ${atual.alcance === "pessoal" && !!n.reservada}, lembretes = ${n.lembretes ?? []}::smallint[], atualizado_em = now() WHERE id = ${id}`;
 }
 
 export async function excluirData(id: string) {
   const [d] = await sql<Row[]>`DELETE FROM datas_importantes WHERE id = ${id} RETURNING id`;
   if (!d) throw notFound("Data não encontrada.");
+}
+
+/**
+ * Quem marcou "não marcar nada comigo" numa data pessoal ou da equipe fica ocupado no agendador (entra no freeBusy, por e-mail).
+ * Um intervalo por dia, sem o motivo. Sem hora = o dia inteiro; com hora e sem fim = 1 hora.
+ */
+export async function ocupadosPorDatas(emails: string[], de: string, ate: string): Promise<Record<string, { inicio: string; fim: string }[]>> {
+  const out: Record<string, { inicio: string; fim: string }[]> = {};
+  if (!emails.length) return out;
+  const porMinusculo = new Map(emails.map((e) => [e.toLowerCase(), e]));
+  const d0 = somaDias(todaySP(new Date(de)), 0), d1 = todaySP(new Date(ate));
+  const rows = await sql<Row[]>`SELECT DISTINCT lower(e.email_google::text) AS email, ${CAMPOS} FROM datas_importantes d
+    JOIN especialistas e ON e.id = d.dono_id OR (d.alcance = 'equipe' AND EXISTS (SELECT 1 FROM datas_pessoas dp WHERE dp.data_id = d.id AND dp.especialista_id = e.id))
+    WHERE d.ocupa AND ${NO_PERIODO(d0, d1)} AND lower(e.email_google::text) = ANY(${[...porMinusculo.keys()]})`;
+  for (const d of rows) for (const o of ocorrencias(d as any, d0, d1)) for (let x = o.data; x <= (o.data_fim ?? o.data); x = somaDias(x, 1)) {
+    const { inicio, fim } = horario(x, d.hora, d.hora_fim);
+    if (Date.parse(inicio) < Date.parse(ate) && Date.parse(fim) > Date.parse(de)) (out[porMinusculo.get(d.email)!] ??= []).push({ inicio, fim });
+  }
+  return out;
+}
+/** início e fim de um dia da data, no fuso de São Paulo */
+export function horario(dia: string, hora: string | null, horaFim: string | null) {
+  if (!hora) return { inicio: horaSP(dia, "00:00"), fim: horaSP(dia, "23:59") };
+  const inicio = horaSP(dia, hora);
+  return { inicio, fim: horaFim ? horaSP(dia, horaFim) : new Date(Date.parse(inicio) + 3600_000).toISOString() };
+}
+
+// ═══════════════ lembretes no sininho ═══════════════
+
+/** job (1 h, das 7h às 21h): toca o sininho de quem está na data, na antecedência escolhida. Uma vez por pessoa e ocorrência. */
+export async function rodadaLembretesDatas(agora = new Date()) {
+  const h = Number(agora.toLocaleString("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false }));
+  if (h < 7 || h > 21) return { avisos: 0 };
+  const hoje = todaySP(agora);
+  const rows = await sql<Row[]>`SELECT ${CAMPOS} FROM datas_importantes d WHERE d.lembretes <> '{}' AND ${NO_PERIODO(hoje, somaDias(hoje, 60))}`;
+  let avisos = 0;
+  for (const d of rows) for (const n of d.lembretes as number[]) {
+    const alvo = somaDias(hoje, n), o = ocorrencias(d as any, alvo, alvo).find((x) => x.data === alvo);
+    if (!o) continue;
+    // o motivo reservado não vai nem para o sininho (a diretoria pode abrir o painel como a pessoa)
+    const titulo = `${d.reservada ? "Compromisso reservado" : d.titulo}: ${D.faltaTxt(n)}`.slice(0, 200);
+    const texto = quando(o) + (d.hora ? ` às ${d.hora}` : "");
+    const r = await sql`WITH novos AS (
+        INSERT INTO datas_lembretes (data_id, especialista_id, ocorrencia, dias_antes)
+        SELECT ${d.id}, e.id, ${alvo}, ${n} FROM especialistas e WHERE e.ativo AND (e.id = ${d.dono_id}::uuid OR EXISTS (SELECT 1 FROM datas_pessoas dp WHERE dp.data_id = ${d.id} AND dp.especialista_id = e.id))
+        ON CONFLICT DO NOTHING RETURNING especialista_id)
+      INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT especialista_id, 'data_importante', ${titulo}, ${texto}, '/datas-importantes' FROM novos RETURNING id`;
+    avisos += r.length;
+  }
+  return { avisos };
 }
 
 // ═══════════════ pessoas ═══════════════
@@ -156,8 +285,9 @@ export function textoPadrao(d: Row) {
 /** "Enviar para todos": Discord (canal de Avisos) + sininho de cada pessoa ligada à data. Guarda no histórico. */
 export async function enviarParaTodos(dataId: string, b: { titulo?: string; texto?: string; ocorrencia?: string }, userId: string) {
   const d = await buscarData(dataId);
+  if (d.alcance !== "empresa") throw new AppError(409, "Só as datas da empresa vão para o canal de avisos.");
   const oc = b.ocorrencia && /^\d{4}-\d{2}-\d{2}$/.test(b.ocorrencia) ? { data: b.ocorrencia, data_fim: d.data_fim ? somaDias(b.ocorrencia, diasEntre(d.data, d.data_fim)) : null } : { data: d.data, data_fim: d.data_fim };
-  const titulo = (b.titulo?.trim() || `${TIPO_TXT[d.tipo] ?? "Data"} importante: ${d.titulo}`).slice(0, 256);
+  const titulo = (b.titulo?.trim() || `Data importante: ${d.titulo}`).slice(0, 256);
   const texto = (b.texto?.trim() || textoPadrao({ ...d, ...oc })).slice(0, 3800);
   const feed = urlFeedDatas(await tokenFeedDatas());
   const webhook = await webhookAvisos();
@@ -173,7 +303,7 @@ export async function enviarParaTodos(dataId: string, b: { titulo?: string; text
             title: titulo, description: texto, color: parseInt(String(d.cor).replace("#", ""), 16) || 0x6366f1,
             fields: [
               { name: "Quando", value: quando(oc), inline: true },
-              { name: "Tipo", value: TIPO_TXT[d.tipo] ?? d.tipo, inline: true },
+              { name: "Tipo", value: tipoTxt(d.tipo), inline: true },
               ...((d.pessoas ?? []).length ? [{ name: `Envolvidos (${d.pessoas.length})`, value: d.pessoas.slice(0, 25).map((p: Row) => p.nome.split(" ")[0] + (p.papel === "responsavel" ? " ⭐" : "")).join(", ").slice(0, 1000) }] : []),
               { name: "Pôr na agenda", value: `Assine as datas da empresa no celular (iPhone, Outlook, Google): ${feed}`.slice(0, 1000) },
             ],
@@ -299,14 +429,17 @@ export async function tokenFeedDatas(): Promise<string> {
 }
 export const urlFeedDatas = (token: string) => `${urlBase()}/api/public/datas-importantes/${token}.ics`;
 
-/** eventos de dia inteiro para o .ics (todas as datas, ou só as da pessoa) */
-export async function eventosIcsDatas(soDaPessoa?: string): Promise<ICS.EventoParaIcs[]> {
-  const hoje = dia(new Date());
-  const datas = await listarDatas(somaDias(hoje, -60), somaDias(hoje, 400), soDaPessoa);
-  return datas.slice(0, 1500).map((d) => ({
-    uid: `data-${d.id}-${d.data}@placeprime`, inicio: d.data, fim: somaDias(d.data_fim ?? d.data, 1), diaInteiro: true,
-    titulo: `${d.tipo === "prazo" ? "⏰ " : "⭐ "}${d.titulo}`, descricao: d.descricao ?? null,
-  }));
+/** eventos para o .ics: no link da empresa, SÓ as datas da empresa; no link da pessoa, as em que ela está ligada e as dela */
+export async function eventosIcsDatas(daPessoa?: string): Promise<ICS.EventoParaIcs[]> {
+  const hoje = dia(new Date()), de = somaDias(hoje, -60), ate = somaDias(hoje, 400);
+  const rows = await sql<Row[]>`SELECT ${CAMPOS} FROM datas_importantes d WHERE ${NO_PERIODO(de, ate)} AND ${daPessoa
+    ? sql`(d.dono_id = ${daPessoa} OR EXISTS (SELECT 1 FROM datas_pessoas dp WHERE dp.data_id = d.id AND dp.especialista_id = ${daPessoa}))` : sql`d.alcance = 'empresa'`}`;
+  return abrir(rows, de, ate).slice(0, 1500).map((d) => {
+    // um dia só e com hora = compromisso com horário; o resto, dia inteiro
+    const h = d.hora && !d.data_fim ? horario(d.data, d.hora, d.hora_fim) : null;
+    return { uid: `data-${d.id}-${d.data}@placeprime`, titulo: `${d.tipo === "prazo" ? "⏰ " : "⭐ "}${d.titulo}`, descricao: d.descricao ?? null,
+      ...(h ?? { inicio: d.data, fim: somaDias(d.data_fim ?? d.data, 1), diaInteiro: true }) };
+  });
 }
 
 export async function feedDatasImportantes(token: string): Promise<string | null> {
@@ -344,10 +477,10 @@ export async function adicionarVarejo(userId: string) {
       ["Cyber Monday", somaDias(bf, 3), "campanha", "Segunda depois da Black Friday: última chance da campanha."],
     ];
   };
-  const existentes = await sql<{ titulo: string; data: string; recorrente: string | null }[]>`SELECT lower(titulo) AS titulo, to_char(data, 'YYYY-MM-DD') AS data, recorrente FROM datas_importantes`;
+  const existentes = await sql<{ titulo: string; data: string; recorrente: string | null }[]>`SELECT lower(titulo) AS titulo, to_char(data, 'YYYY-MM-DD') AS data, recorrente FROM datas_importantes WHERE alcance = 'empresa'`;
   const tem = (t: string, d?: string) => existentes.some((e) => e.titulo === t.toLowerCase() && (e.recorrente || !d || e.data === d));
   let criadas = 0;
-  for (const [t, md, tipo, desc] of fixas) if (!tem(t)) { await criarData({ titulo: t, data: `${y}-${md}`, tipo, descricao: desc, recorrente: "anual", cor: tipo === "campanha" ? "#f59e0b" : "#6366f1" }, userId, true); criadas++; }
-  for (const ano of [y, y + 1]) for (const [t, d, tipo, desc] of moveis(ano)) if (d >= hoje && !tem(t, d)) { await criarData({ titulo: t, data: d, tipo, descricao: desc, cor: tipo === "campanha" ? "#f59e0b" : "#ec4899" }, userId, true); criadas++; }
+  for (const [t, md, tipo, desc] of fixas) if (!tem(t)) { await criarData({ titulo: t, data: `${y}-${md}`, tipo, descricao: desc, recorrente: "anual", cor: tipo === "campanha" ? "#f59e0b" : "#6366f1" }, userId, { todos: true }); criadas++; }
+  for (const ano of [y, y + 1]) for (const [t, d, tipo, desc] of moveis(ano)) if (d >= hoje && !tem(t, d)) { await criarData({ titulo: t, data: d, tipo, descricao: desc, cor: tipo === "campanha" ? "#f59e0b" : "#ec4899" }, userId, { todos: true }); criadas++; }
   return { criadas };
 }

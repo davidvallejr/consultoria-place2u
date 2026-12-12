@@ -4,13 +4,13 @@
  * Canal, cargo e matriz são só filtros: o mesmo painel serve qualquer time.
  */
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRight, Plus, Settings2 } from "lucide-react";
+import { Plus, Settings2 } from "lucide-react";
 import { desenvolvimento as D } from "@place2u/domain";
 import { api } from "@/lib/api";
-import { Avatar, Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Spinner, Stat } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Stat } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 export interface PessoaPainel extends D.PessoaDev { canais: string[]; cor: string; foto_url: string | null; area: string | null; aniversario: string | null; ocupacao: number | null; meses: number | null; ultimo_registro: string | null }
@@ -27,22 +27,20 @@ export const COR_SAUDE = { verde: "bg-emerald-500", amarelo: "bg-amber-400", ver
 export default function DesenvolvimentoPage() {
   const q = useQuery({ queryKey: ["desenvolvimento"], queryFn: () => api.get<Painel>("/api/desenvolvimento") });
   const [filtro, setFiltro] = useState<{ tipo: "todos" | "cargo" | "canal" | "matriz"; valor: string }>({ tipo: "todos", valor: "" });
-  const [busca, setBusca] = useState("");
   const [config, setConfig] = useState(false);
 
   const pessoas = useMemo(() => (q.data?.pessoas ?? []).filter((p) => {
-    if (busca && !p.nome.toLowerCase().includes(busca.toLowerCase())) return false;
     if (filtro.tipo === "cargo") return p.cargo === filtro.valor;
     if (filtro.tipo === "canal") return p.canais.includes(filtro.valor);
     if (filtro.tipo === "matriz") return p.matriz === filtro.valor;
     return true;
-  }), [q.data, filtro, busca]);
+  }), [q.data, filtro]);
 
   if (q.error) return <div className="page py-6"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
   if (!q.data) return <div className="flex h-[40vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
 
   const ids = new Set(pessoas.map((p) => p.id));
-  const insights = q.data.insights.filter((i) => filtro.tipo === "todos" && !busca ? true : i.pessoas.some((id) => ids.has(id)));
+  const insights = q.data.insights.filter((i) => filtro.tipo === "todos" ? true : i.pessoas.some((id) => ids.has(id)));
   const acompanhadas = pessoas.filter((p) => p.matriz);
   const umEmDia = acompanhadas.filter((p) => p.ultimo_um_a_um && (D.diasDesde(p.ultimo_um_a_um, q.data!.hoje) ?? 99) <= D.LIMIARES_DEV.dias_um_a_um).length;
   const carteira = pessoas.reduce((s, p) => s + p.carteira.consultoria + p.carteira.assessoria, 0);
@@ -61,33 +59,23 @@ export default function DesenvolvimentoPage() {
         <Stat label="Carteira em risco" value={carteira ? `${Math.round((100 * risco) / carteira)}%` : "—"} sub={`${risco} de ${carteira} contratos`} />
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-1.5">
-        <button className={cn("chip h-8 px-3 text-xs", filtro.tipo === "todos" && "chip-on")} onClick={() => setFiltro({ tipo: "todos", valor: "" })}>Todos</button>
-        {opcoes(q.data.pessoas.map((p) => p.cargo)).map((v) => <button key={`c${v}`} className={cn("chip h-8 px-3 text-xs", filtro.tipo === "cargo" && filtro.valor === v && "chip-on")} onClick={() => setFiltro({ tipo: "cargo", valor: v })}>{v}</button>)}
-        {opcoes(q.data.pessoas.flatMap((p) => p.canais)).map((v) => <button key={`k${v}`} className={cn("chip h-8 px-3 text-xs", filtro.tipo === "canal" && filtro.valor === v && "chip-on")} onClick={() => setFiltro({ tipo: "canal", valor: v })}>{v}</button>)}
-        <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar parceiro" className="ml-auto h-9 w-48 text-sm" aria-label="Buscar parceiro" />
-      </div>
+      <Tabela nome="Parceiros acompanhados" itens={pessoas} chave={(p) => p.id} texto={(p) => `${p.nome} ${p.cargo ?? ""} ${p.canais.join(" ")}`} placeholder="Buscar parceiro, função ou canal" link={(p) => `/desenvolvimento/${p.id}`} vazio="Ninguém neste filtro."
+        filtros={<Select aria-label="Filtrar" value={`${filtro.tipo}:${filtro.valor}`} onChange={(e) => { const [tipo, ...v] = e.target.value.split(":"); setFiltro({ tipo: tipo as typeof filtro.tipo, valor: v.join(":") }); }} className="h-11 w-full sm:w-52"><option value="todos:">Todos</option><optgroup label="Função">{opcoes(q.data.pessoas.map((p) => p.cargo)).map((v) => <option key={v} value={`cargo:${v}`}>{v}</option>)}</optgroup><optgroup label="Canal">{opcoes(q.data.pessoas.flatMap((p) => p.canais)).map((v) => <option key={v} value={`canal:${v}`}>{v}</option>)}</optgroup></Select>}
+        colunas={[
+          { t: "Parceiro", v: (p) => p.nome, ord: (p) => p.nome },
+          { t: "Função", v: (p) => p.cargo ?? "—", ord: (p) => p.cargo, a: "lg" },
+          { t: "Carteira", v: (p) => (p.atende ? p.carteira.consultoria + p.carteira.assessoria : "—"), ord: (p) => p.carteira.consultoria + p.carteira.assessoria, a: "sm", direita: true },
+          { t: "Em risco", v: (p) => { const n = p.carteira.amarelo + p.carteira.vermelho; return n ? <span className="font-semibold text-coral-700">{n}</span> : "—"; }, ord: (p) => p.carteira.amarelo + p.carteira.vermelho, direita: true },
+          { t: "Capacidade", v: (p) => (p.ocupacao == null ? "—" : `${Math.round(p.ocupacao * 100)}%`), ord: (p) => p.ocupacao, a: "lg", direita: true },
+          { t: "Último alinhamento", v: (p) => { const d = D.diasDesde(p.ultimo_um_a_um, q.data!.hoje); return d == null ? "nenhum" : d === 0 ? "hoje" : `há ${d} dia${d > 1 ? "s" : ""}`; }, ord: (p) => p.ultimo_um_a_um, a: "md" },
+          { t: "Situação", v: (p) => (p.status_dev ? D.STATUS_DEV[p.status_dev].rotulo : "—"), ord: (p) => (p.status_dev ? D.STATUS_DEV[p.status_dev].rotulo : null) },
+        ]} />
 
-      <section className="card mb-6 p-5">
-        <h2 className="text-lg font-semibold tracking-tight">O que precisa de decisão</h2>
-        <p className="mt-0.5 text-sm text-ink-muted">Primeiro o que é de processo (o mesmo sinal em vários contratos), depois o caso a caso.</p>
-        <ul className="mt-3 space-y-2">
-          {insights.map((i, n) => (
-            <li key={n} className={cn("flex gap-2 rounded-2xl px-3 py-2 text-sm", i.prioridade ? "bg-amber-950/40 text-ink" : "bg-canvas text-ink-muted")}>
-              <ArrowRight className={cn("mt-0.5 h-4 w-4 shrink-0", i.prioridade ? "text-amber-300" : "text-ink-soft")} />
-              <span>{i.texto}</span>
-            </li>
-          ))}
-          {!insights.length && <li className="text-sm text-ink-muted">Nada pedindo decisão agora.</li>}
-        </ul>
-      </section>
-
-      <MapaDisc pessoas={pessoas} />
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {pessoas.map((p) => <CartaoPessoa key={p.id} p={p} hoje={q.data!.hoje} />)}
-        {!pessoas.length && <p className="text-sm text-ink-muted">Ninguém neste filtro.</p>}
-      </div>
+      {insights.length > 0 && <details className="card mt-6 px-5 py-4">
+        <summary className="cursor-pointer font-semibold">O que precisa de decisão ({insights.length})</summary>
+        <ul className="mt-3 space-y-2 text-sm">{insights.map((i, n) => <li key={n} className={cn(!i.prioridade && "text-ink-muted")}>{i.texto}</li>)}</ul>
+      </details>}
+      <details className="card mt-3 px-5 py-4"><summary className="cursor-pointer font-semibold">Estilo de comunicação</summary><MapaDisc pessoas={pessoas} /></details>
 
       <ConfigMatrizes open={config} onOpenChange={setConfig} matrizes={q.data.matrizes} />
     </div>
@@ -99,9 +87,8 @@ function MapaDisc({ pessoas }: { pessoas: PessoaPainel[] }) {
   const pendentes = pessoas.filter((p) => p.matriz && !p.disc).length;
   for (const p of pessoas) { const d = D.discDominante(p.disc); if (d) grupos[d.primario].push(p.nome.split(" ")[0]!); }
   return (
-    <section className="card mb-6 p-5">
+    <section className="mt-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">Estilo de comunicação (opcional)</h2>
         <span className="text-sm text-ink-muted">{pendentes ? `${pendentes} parceiro(s) sem estilo informado (opcional)` : "Todos informaram"}</span>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -114,57 +101,6 @@ function MapaDisc({ pessoas }: { pessoas: PessoaPainel[] }) {
         ))}
       </div>
     </section>
-  );
-}
-
-function CartaoPessoa({ p, hoje }: { p: PessoaPainel; hoje: string }) {
-  const st = p.status_dev ? D.STATUS_DEV[p.status_dev] : null;
-  const total = p.carteira.consultoria + p.carteira.assessoria;
-  const dias1a1 = D.diasDesde(p.ultimo_um_a_um, hoje);
-  const notas = Object.entries(p.notas);
-  const disc = D.discDominante(p.disc);
-  return (
-    <Link to={`/desenvolvimento/${p.id}`} className="card block p-4 transition hover:shadow-card">
-      <div className="flex items-center gap-3">
-        <Avatar name={p.nome} src={p.foto_url} className="h-10 w-10 text-xs" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{p.nome}</div>
-          <div className="truncate text-xs text-ink-muted">{[p.cargo, p.matriz && `matriz ${p.matriz}`, p.meses != null && `${p.meses} meses de casa`].filter(Boolean).join(" · ")}</div>
-        </div>
-        {st && <Badge tone={TOM_STATUS[st.tom]}>{st.rotulo}</Badge>}
-      </div>
-
-      {p.atende && (
-        <div className="mt-3">
-          <div className="flex items-center justify-between text-xs text-ink-muted">
-            <span>Carteira: {total} ({p.carteira.consultoria} consultoria · {p.carteira.assessoria} assessoria)</span>
-            {p.ocupacao != null && <span className={cn(p.ocupacao >= D.LIMIARES_DEV.ocupacao_cheia ? "text-coral-600" : p.ocupacao >= 0.8 ? "text-amber-300" : "")}>{Math.round(p.ocupacao * 100)}% da capacidade</span>}
-          </div>
-          <div className="mt-1 flex h-2 overflow-hidden rounded-full bg-canvas" aria-label={`${p.carteira.verde} verdes, ${p.carteira.amarelo} amarelos, ${p.carteira.vermelho} vermelhos`}>
-            {(["vermelho", "amarelo", "verde"] as const).map((k) => p.carteira[k] ? <span key={k} className={COR_SAUDE[k]} style={{ width: `${(100 * p.carteira[k]) / Math.max(1, p.carteira.verde + p.carteira.amarelo + p.carteira.vermelho)}%` }} /> : null)}
-          </div>
-        </div>
-      )}
-
-      {notas.length > 0 && (
-        <div className="mt-3 space-y-1">
-          {notas.map(([nome, n]) => (
-            <div key={nome} className="flex items-center gap-2 text-xs">
-              <span className="w-36 truncate text-ink-muted">{nome}</span>
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><span className={cn("block h-full", n <= 2 ? "bg-coral-500" : n >= 4 ? "bg-emerald-500" : "bg-brand-500")} style={{ width: `${n * 20}%` }} /></span>
-              <span className="w-3 text-right tabular-nums">{n}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-muted">
-        {disc && <span>estilo {disc.primario}{disc.forte ? "" : `+${disc.secundario}`}</span>}
-        <span className={cn(p.matriz && (dias1a1 == null || dias1a1 > D.LIMIARES_DEV.dias_um_a_um) && "text-amber-300")}>{dias1a1 == null ? "sem alinhamento registrado" : `alinhamento há ${dias1a1} dia(s)`}</span>
-        {p.reavaliacoes_vencidas > 0 && <span className="text-coral-600">{p.reavaliacoes_vencidas} ajuste(s) vencido(s)</span>}
-        {p.aniversario && <span>aniversário {p.aniversario}</span>}
-      </div>
-    </Link>
   );
 }
 

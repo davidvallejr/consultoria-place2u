@@ -7,11 +7,12 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, KeyRound, ListChecks } from "lucide-react";
+import { AlertTriangle, KeyRound, ListChecks } from "lucide-react";
 import { atendimento as A } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { RoteiroCrise } from "@/components/RoteiroCrise";
-import { Badge, Button, Card, Empty, LoadError, PageHeader, Select, Spinner, Stat, Tabs } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { Badge, Button, Card, Dialog, LoadError, PageHeader, Select, Spinner, Stat, Tabs } from "@/components/ui";
 
 interface Item {
   id: string; origem: "grupo" | "conversa"; cliente: string | null; empresa: string | null; grupo: string | null; dono: string | null;
@@ -35,6 +36,7 @@ export default function AtendimentoPage() {
   const erro = (e: unknown) => toast.error((e as Error).message);
   const mudar = useMutation({ mutationFn: (b: { id: string; status?: string; tipo?: string }) => api.patch(`/api/atendimento/${b.id}`, b), onSuccess: inval, onError: erro });
   const vincular = useMutation({ mutationFn: (b: { jid: string; cliente_id: string }) => api.patch(`/api/atendimento/grupos/${encodeURIComponent(b.jid)}`, { cliente_id: b.cliente_id }), onSuccess: () => { toast.success("Grupo vinculado: as próximas mensagens entram na fila."); inval(); }, onError: erro });
+  const [aberto, setAberto] = useState<string | null>(null);
   const [aba, setAba] = useState<"responder" | "solucao">("responder");
 
   const { responder, solucao } = useMemo(() => {
@@ -48,7 +50,7 @@ export default function AtendimentoPage() {
   const lista = aba === "responder" ? responder : solucao;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+    <div className="page space-y-5 py-6">
       <PageHeader title="Fila de atendimento" subtitle={`Cada mensagem de cliente com dono e prazo (horário útil, seg–sex 9h–18h). Classificação ${q.data.ia ? "pela IA" : "por palavras-chave (ligue a IA em Configurações para ler melhor)"}.`} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -84,50 +86,51 @@ export default function AtendimentoPage() {
 
       <Tabs value={aba} onChange={setAba} items={[{ value: "responder", label: "Para responder", count: responder.length }, { value: "solucao", label: "Respondido, falta resolver", count: solucao.length }]} />
 
-      {!lista.length ? (
-        <Empty icon={CheckCircle2} title={aba === "responder" ? "Ninguém esperando resposta" : "Nada pendente de solução"}>
-          {aba === "responder" ? "Quando um cliente mandar mensagem num grupo vinculado ou na conversa direta, ela aparece aqui." : "Pedidos e urgências já respondidos, mas ainda sem solução, ficam aqui até alguém marcar Resolvido."}
-        </Empty>
-      ) : (
-        <div className="space-y-2">
-          {lista.map((i) => (
-            <Card key={i.id} className={i.nivel >= 2 ? "ring-1 ring-coral-900" : ""}>
-              <div className="flex flex-wrap items-start gap-3 p-4">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{i.empresa || i.cliente || "Cliente"}</span>
-                    <Badge tone={TOM[i.tipo]}>{A.TIPO_TXT[i.tipo]}</Badge>
-                    <span className="text-xs text-ink-muted">{i.tema}</span>
-                    {i.sinais.map((s) => <Badge key={s} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{s === "contem_senha" && <KeyRound className="h-3 w-3" />}{A.SINAL_TXT[s]}</Badge>)}
-                  </div>
-                  <p className="text-[15px]">{i.resumo || "(sem texto)"}</p>
-                  <RoteiroCrise id={i.id} roteiro={i.roteiro} senha={i.sinais.includes("contem_senha")} aberto={i.status === "aberto"} financeira={i.resposta_financeira} />
-                  <p className="text-xs text-ink-muted">
-                    {i.origem === "grupo" ? `Grupo ${i.grupo ?? ""}` : "Conversa direta"} · chegou {quando(i.recebida_em)} · dono {i.dono ?? "sem dono"}
-                    {i.respondida_em && ` · respondido ${quando(i.respondida_em)}${i.respondido_por ? ` por ${i.respondido_por}` : ""}`}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-2">
-                  {i.status === "aberto" && i.restam !== null && (
-                    <Badge tone={i.restam < 0 ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-emerald-950/50 text-emerald-300 ring-emerald-900"}>
-                      {i.restam < 0 && <AlertTriangle className="h-3 w-3" />}{i.restam < 0 ? `atrasado ${horas(-i.restam)}` : `vence em ${horas(i.restam)}`}
-                    </Badge>
-                  )}
-                  {i.nivel >= 2 && <span className="text-xs font-semibold text-coral-700">{A.NIVEL_TXT[i.nivel]}</span>}
-                  <div className="flex items-center gap-2">
-                    <Select aria-label="Tipo" value={i.tipo} onChange={(e) => mudar.mutate({ id: i.id, tipo: e.target.value })} className="h-8 w-32 text-xs">
-                      {A.TIPOS.map((t) => <option key={t} value={t}>{A.TIPO_TXT[t]}</option>)}
-                    </Select>
-                    {i.status === "aberto"
-                      ? <Button size="sm" variant="secondary" onClick={() => mudar.mutate({ id: i.id, status: "ignorado" })}>Não precisa</Button>
-                      : <Button size="sm" onClick={() => mudar.mutate({ id: i.id, status: "resolvido" })}>Resolvido</Button>}
-                  </div>
-                </div>
+      <Tabela key={aba} nome={aba === "responder" ? "Mensagens para responder" : "Mensagens para resolver"} itens={lista} chave={(i) => i.id} texto={(i) => `${i.empresa ?? ""} ${i.cliente ?? ""} ${i.resumo} ${i.tema} ${i.dono ?? ""} ${A.TIPO_TXT[i.tipo]}`} placeholder="Buscar cliente, assunto ou responsável" aoAbrir={(i) => setAberto(i.id)} vazio={aba === "responder" ? "Ninguém esperando resposta." : "Nada pendente de solução."}
+        colunas={[
+          { t: "Cliente", v: (i) => i.empresa || i.cliente || "Cliente", ord: (i) => i.empresa || i.cliente },
+          { t: "Mensagem", v: (i) => <span className="line-clamp-2">{i.resumo || "(sem texto)"}</span>, a: "sm", className: "max-w-md" },
+          { t: "Tipo", v: (i) => A.TIPO_TXT[i.tipo], ord: (i) => i.tipo, a: "md" },
+          { t: "Responsável", v: (i) => i.dono ?? "ninguém", ord: (i) => i.dono, a: "lg" },
+          aba === "responder"
+            ? { t: "Prazo", v: (i) => (i.restam == null ? "—" : i.restam < 0 ? <span className="font-semibold text-coral-700">atrasado {horas(-i.restam)}</span> : horas(i.restam)), ord: (i) => i.restam }
+            : { t: "Respondido", v: (i) => (i.respondida_em ? quando(i.respondida_em) : "—"), ord: (i) => i.respondida_em },
+        ]} />
+      {(() => { const i = q.data.itens.find((x) => x.id === aberto); return i && (
+        <Dialog open onOpenChange={(v) => !v && setAberto(null)} size="md" title={i.empresa || i.cliente || "Cliente"}>
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{i.empresa || i.cliente || "Cliente"}</span>
+                <Badge tone={TOM[i.tipo]}>{A.TIPO_TXT[i.tipo]}</Badge>
+                <span className="text-xs text-ink-muted">{i.tema}</span>
+                {i.sinais.map((s) => <Badge key={s} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{s === "contem_senha" && <KeyRound className="h-3 w-3" />}{A.SINAL_TXT[s]}</Badge>)}
               </div>
-            </Card>
-          ))}
-        </div>
-      )}
+              <p className="text-[15px]">{i.resumo || "(sem texto)"}</p>
+              <RoteiroCrise id={i.id} roteiro={i.roteiro} senha={i.sinais.includes("contem_senha")} aberto={i.status === "aberto"} financeira={i.resposta_financeira} />
+              <p className="text-xs text-ink-muted">
+                {i.origem === "grupo" ? `Grupo ${i.grupo ?? ""}` : "Conversa direta"} · chegou {quando(i.recebida_em)} · dono {i.dono ?? "sem dono"}
+                {i.respondida_em && ` · respondido ${quando(i.respondida_em)}${i.respondido_por ? ` por ${i.respondido_por}` : ""}`}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-2">
+              {i.status === "aberto" && i.restam !== null && (
+                <Badge tone={i.restam < 0 ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-emerald-950/50 text-emerald-300 ring-emerald-900"}>
+                  {i.restam < 0 && <AlertTriangle className="h-3 w-3" />}{i.restam < 0 ? `atrasado ${horas(-i.restam)}` : `vence em ${horas(i.restam)}`}
+                </Badge>
+              )}
+              {i.nivel >= 2 && <span className="text-xs font-semibold text-coral-700">{A.NIVEL_TXT[i.nivel]}</span>}
+              <div className="flex items-center gap-2">
+                <Select aria-label="Tipo" value={i.tipo} onChange={(e) => mudar.mutate({ id: i.id, tipo: e.target.value })} className="h-8 w-32 text-xs">
+                  {A.TIPOS.map((t) => <option key={t} value={t}>{A.TIPO_TXT[t]}</option>)}
+                </Select>
+                {i.status === "aberto"
+                  ? <Button size="sm" variant="secondary" onClick={() => { mudar.mutate({ id: i.id, status: "ignorado" }); setAberto(null); }}>Não precisa</Button>
+                  : <Button size="sm" onClick={() => { mudar.mutate({ id: i.id, status: "resolvido" }); setAberto(null); }}>Resolvido</Button>}
+              </div>
+            </div>
+          </div>
+        </Dialog>); })()}
 
       {q.data.grupos_sem_cliente.length > 0 && (
         <Card>

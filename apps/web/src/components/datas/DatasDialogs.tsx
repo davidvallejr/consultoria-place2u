@@ -1,81 +1,119 @@
 /**
  * Janelas das datas importantes:
- *  - DataDialog: criar / editar (título, quando, tipo, cor, repetir) + quem está ligado (responsável ⭐ / envolvido)
- *  - EnviarDialog: "Enviar para todos" → canal de Avisos do Discord + sininho de cada pessoa ligada
+ *  - DataDialog: criar / editar. Primeiro de quem é (só minha, da equipe, da empresa), depois a situação (ícone), quando,
+ *    lembretes e, na pessoal, quem consegue ver.
+ *  - EnviarDialog: "Enviar para todos" (só datas da empresa) → canal de Avisos do Discord + sininho de cada pessoa ligada
  */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Send, Star, Trash2, Users } from "lucide-react";
+import { Send, Star, Trash2, Users, X } from "lucide-react";
+import { datas as D } from "@place2u/domain";
 import { api } from "@/lib/api";
 import type { Especialista } from "@/lib/agenda";
-import { CORES_DATA, TIPOS_DATA, periodoCurto, type DataImportante, type TipoData } from "@/lib/datas";
+import { CORES_DATA, TIPOS_DATA, datasQuery, periodoCurto, tipoDe, type Alcance, type DataImportante } from "@/lib/datas";
+import { todayISO } from "@/lib/format";
+import { useMe } from "@/lib/session";
 import { Avatar, Button, Dialog, Field, Input, Select, Switch, Textarea } from "@/components/ui";
+import { BuscarPessoas } from "@/components/BuscarPessoas";
 import { cn } from "@/lib/cn";
 
-const invalidar = (qc: ReturnType<typeof useQueryClient>) => qc.invalidateQueries({ queryKey: ["datas-importantes"] });
+/** data da equipe ou pessoal também muda o "ocupado" da agenda */
+const invalidar = (qc: ReturnType<typeof useQueryClient>) => { void qc.invalidateQueries({ queryKey: ["datas-importantes"] }); void qc.invalidateQueries({ queryKey: ["agenda"] }); };
 
-export function DataDialog({ aberto, data, onClose }: { aberto: boolean; data?: DataImportante | null; onClose: () => void }) {
+/** situações em que a pessoa costuma estar fora: já sugere fechar a agenda */
+const FORA = new Set(["medico", "viagem", "ferias"]);
+const LEMBRETES_PADRAO: Record<Alcance, number[]> = { pessoal: [1, 0], equipe: [7, 1], empresa: [7] };
+const primeiroTipo = (a: Alcance) => TIPOS_DATA.find((t) => t.em.includes(a) && (a !== "empresa" || t.id === "evento"))!;
+
+type Form = { alcance: Alcance; titulo: string; descricao: string; data: string; data_fim: string; hora: string; hora_fim: string; tipo: string; cor: string; recorrente: "" | "anual" | "mensal"; ocupa: boolean; reservada: boolean; lembretes: number[]; todos: boolean; pessoas: string[] };
+const novo = (alcance: Alcance, dia: string): Form => { const t = primeiroTipo(alcance); return { alcance, titulo: "", descricao: "", data: dia, data_fim: "", hora: "", hora_fim: "", tipo: t.id, cor: t.cor, recorrente: "", ocupa: alcance === "pessoal" && FORA.has(t.id), reservada: false, lembretes: LEMBRETES_PADRAO[alcance], todos: true, pessoas: [] }; };
+
+export function DataDialog({ aberto, data, inicial, onClose }: { aberto: boolean; data?: DataImportante | null; inicial?: { alcance?: Alcance; dia?: string }; onClose: () => void }) {
   const qc = useQueryClient();
-  const editar = !!data;
-  const vazio = { titulo: "", descricao: "", data: new Date().toISOString().slice(0, 10), data_fim: "", tipo: "evento" as TipoData, cor: "#6366f1", recorrente: "" as "" | "anual" | "mensal", todos: true };
-  const [f, setF] = useState(vazio);
+  const me = useMe();
+  const hoje = todayISO();
+  const editar = !!data, doIcal = data?.origem === "ical";
+  const pode = useQuery({ ...datasQuery(hoje, hoje), enabled: aberto });
+  const gere = !!pode.data?.pode_gerir, temPessoa = !!me.data?.especialistaId;
+  const alcances = D.ALCANCES.filter((a) => (a.id === "pessoal" ? temPessoa : gere));
+  const [f, setF] = useState<Form>(() => novo("pessoal", hoje));
   useEffect(() => {
     if (!aberto) return;
-    setF(data ? { titulo: data.titulo, descricao: data.descricao ?? "", data: data.data_base ?? data.data, data_fim: data.data_fim && data.data_base ? shift(data.data_base, data.data, data.data_fim) : data.data_fim ?? "", tipo: data.tipo, cor: data.cor, recorrente: data.recorrente ?? "", todos: false } : vazio);
+    setF(data ? { alcance: data.alcance, titulo: data.titulo, descricao: data.descricao ?? "", data: data.data_base ?? data.data, data_fim: data.data_fim && data.data_base ? shift(data.data_base, data.data, data.data_fim) : data.data_fim ?? "", hora: data.hora ?? "", hora_fim: data.hora_fim ?? "",
+      tipo: data.tipo, cor: data.cor, recorrente: data.recorrente ?? "", ocupa: data.ocupa, reservada: data.reservada, lembretes: data.lembretes, todos: false, pessoas: [] } : novo(inicial?.alcance ?? (temPessoa ? "pessoal" : "empresa"), inicial?.dia ?? hoje));
   }, [aberto, data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const corpo = () => ({ titulo: f.titulo, descricao: f.descricao || null, data: f.data, data_fim: f.data_fim || null, tipo: f.tipo, cor: f.cor, recorrente: f.recorrente || null });
+  const pessoal = f.alcance === "pessoal";
+  const quemVe = useQuery({ queryKey: ["minhas-datas", "quem-ve"], queryFn: () => api.get<{ nomes: string[] }>("/api/minhas-datas/quem-ve"), enabled: aberto && pessoal && temPessoa, staleTime: 300_000 });
+  const equipe = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas"), enabled: aberto && f.alcance === "equipe" });
+  const base = pessoal ? "/api/minhas-datas" : "/api/datas-importantes";
+  const tipos = TIPOS_DATA.filter((t) => t.em.includes(f.alcance) || t.id === data?.tipo);
+  const escolher = (id: string) => setF({ ...f, tipo: id, cor: tipoDe(id).cor, ...(editar ? {} : { ocupa: f.alcance !== "empresa" && FORA.has(id), recorrente: id === "aniversario" ? "anual" as const : f.recorrente }) });
+  const trocarAlcance = (a: Alcance) => { const t = tipoDe(f.tipo).em.includes(a) ? tipoDe(f.tipo) : primeiroTipo(a); setF({ ...f, alcance: a, tipo: t.id, cor: t.cor, lembretes: LEMBRETES_PADRAO[a], ocupa: a !== "empresa" && FORA.has(t.id) }); };
+  const corpo = () => ({ titulo: f.titulo.trim() || tipoDe(f.tipo).label, descricao: f.descricao || null, data: f.data, data_fim: f.data_fim && f.data_fim !== f.data ? f.data_fim : null, hora: f.hora || null, hora_fim: f.hora && f.hora_fim ? f.hora_fim : null,
+    tipo: f.tipo, cor: f.cor, recorrente: f.recorrente || null, lembretes: f.lembretes, ...(f.alcance !== "empresa" ? { ocupa: f.ocupa } : {}), ...(pessoal ? { reservada: f.reservada } : {}) });
   const salvar = useMutation({
-    mutationFn: () => (editar ? api.patch(`/api/datas-importantes/${data!.id}`, corpo()) : api.post("/api/datas-importantes", { ...corpo(), todos: f.todos })),
+    mutationFn: () => editar ? api.patch(`${base}/${data!.id}`, corpo()) : api.post(base, { ...corpo(), ...(pessoal ? {} : { alcance: f.alcance, todos: f.todos, pessoas: f.pessoas }) }),
     onSuccess: () => { invalidar(qc); toast.success(editar ? "Data salva." : "Data criada."); onClose(); },
     onError: (e: Error) => toast.error(e.message),
   });
   const excluir = useMutation({
-    mutationFn: () => api.del(`/api/datas-importantes/${data!.id}`),
+    mutationFn: () => api.del(`${base}/${data!.id}`),
     onSuccess: () => { invalidar(qc); toast.success("Data excluída."); onClose(); },
     onError: (e: Error) => toast.error(e.message),
   });
-  const doIcal = data?.origem === "ical";
+  const erroHora = !!f.hora && !!f.hora_fim && f.hora_fim <= f.hora, erroDia = !!f.data_fim && f.data_fim < f.data;
 
   return (
-    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} title={editar ? "Editar data" : "Nova data importante"} description={doIcal ? "Veio de um calendário importado: só dá para mudar as pessoas." : "Black Friday, Dia das Mães, Amazon SPN, Shopee Trends…"} size="md"
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} title={editar ? "Editar data" : "Nova data importante"} description={doIcal ? "Veio de um calendário importado: só dá para mudar as pessoas." : undefined} size="md"
       footer={<>
-        {editar && !doIcal && <Button variant="ghost" className="mr-auto text-coral-700" loading={excluir.isPending} onClick={() => confirm(`Excluir "${data!.titulo}"?`) && excluir.mutate()}><Trash2 className="h-4 w-4" />Excluir</Button>}
+        {editar && !doIcal && <Button variant="ghost" className="mr-auto text-coral-700" loading={excluir.isPending} onClick={() => confirm(`Excluir "${data!.titulo}"?${data!.recorrente ? " Ela some de todos os anos e meses." : ""}`) && excluir.mutate()}><Trash2 className="h-4 w-4" />Excluir</Button>}
         <Button variant="outline" onClick={onClose}>Fechar</Button>
-        {!doIcal && <Button loading={salvar.isPending} disabled={!f.titulo.trim() || !f.data} onClick={() => salvar.mutate()}>{editar ? "Salvar" : "Criar"}</Button>}
+        {!doIcal && <Button loading={salvar.isPending} disabled={!f.data || erroHora || erroDia} onClick={() => salvar.mutate()}>{editar ? "Salvar" : "Criar"}</Button>}
       </>}>
-      <div className="space-y-4">
+      <div className="space-y-5">
         {!doIcal && <>
-          <Field label="O que é"><Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder="Black Friday" autoFocus /></Field>
-          <Field label="Explicação" hint="Vai no aviso do Discord: o que fazer, o que preparar.">
-            <Textarea rows={3} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="Revisar estoque, preços e anúncios dos clientes; campanhas no ar até dia 20." />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
+          {!editar && alcances.length > 1 && (
+            <div role="radiogroup" aria-label="De quem é esta data" className="flex rounded-full bg-canvas p-1">{alcances.map((a) => <button key={a.id} type="button" role="radio" aria-checked={f.alcance === a.id} onClick={() => trocarAlcance(a.id)} className={cn("min-h-10 flex-1 rounded-full text-sm font-semibold transition", f.alcance === a.id ? "bg-surface text-ink shadow-card" : "text-ink-muted hover:text-ink")}>{a.label}</button>)}</div>
+          )}
+          <p className="!mt-2 text-xs text-ink-muted">{pessoal ? (quemVe.data?.nomes.length ? <>Quem vê: você, {quemVe.data.nomes.map((n) => n.split(" ").slice(0, 2).join(" ")).join(", ")}.</> : D.ALCANCES[0]!.quemVe) : D.ALCANCES.find((a) => a.id === f.alcance)!.quemVe}</p>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Situação"><Select value={f.tipo} onChange={(e) => escolher(e.target.value)}>{tipos.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select></Field>
+            <Field label="Título"><Input value={f.titulo} maxLength={200} onChange={(e) => setF({ ...f, titulo: e.target.value })} placeholder={tipoDe(f.tipo).label} /></Field>
             <Field label="Dia"><Input type="date" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} /></Field>
-            <Field label="Até (se durar mais de um dia)"><Input type="date" value={f.data_fim} min={f.data} onChange={(e) => setF({ ...f, data_fim: e.target.value })} /></Field>
+            <Field label="Hora (vazio = dia inteiro)"><Input type="time" value={f.hora} onChange={(e) => setF({ ...f, hora: e.target.value })} /></Field>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Tipo">
-              <Select value={f.tipo} onChange={(e) => { const t = e.target.value as TipoData; setF({ ...f, tipo: t, cor: TIPOS_DATA.find((x) => x.value === t)?.cor ?? f.cor }); }}>
-                {TIPOS_DATA.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </Select>
-            </Field>
-            <Field label="Repetir">
-              <Select value={f.recorrente} onChange={(e) => setF({ ...f, recorrente: e.target.value as typeof f.recorrente })}>
-                <option value="">Não repete</option><option value="anual">Todo ano</option><option value="mensal">Todo mês</option>
-              </Select>
-            </Field>
-          </div>
-          <Field label="Cor">
-            <div className="flex gap-2">{CORES_DATA.map((c) => <button key={c} type="button" aria-label={c} onClick={() => setF({ ...f, cor: c })} className={cn("h-7 w-7 rounded-full ring-2 ring-offset-2 ring-offset-surface", f.cor === c ? "ring-ink" : "ring-transparent")} style={{ background: c }} />)}</div>
-          </Field>
-          {!editar && <Switch checked={f.todos} onChange={(v) => setF({ ...f, todos: v })} label="Ligar a equipe toda" description="Todo mundo recebe a data no próprio iCal (iPhone/Outlook) e no aviso. Depois dá para tirar ou marcar responsáveis." />}
+          {!editar && f.alcance === "equipe" && <BuscarPessoas label="Quem participa, além de você" pessoas={(equipe.data?.items ?? []).filter((e) => e.ativo && e.id !== me.data?.especialistaId)} valor={f.pessoas} onChange={(pessoas) => setF({ ...f, pessoas })} />}
+          {f.alcance !== "empresa" && <Switch checked={f.ocupa} onChange={(v) => setF({ ...f, ocupa: v })} label="Fechar a agenda nesse período" />}
+          {pessoal && <Switch checked={f.reservada} onChange={(v) => setF({ ...f, reservada: v })} label="Esconder o motivo da liderança" />}
+
+          <details className="rounded-2xl border border-line px-4 py-3" open={erroDia || erroHora || undefined}>
+            <summary className="cursor-pointer text-sm font-semibold">Mais opções</summary>
+            <div className="mt-3 space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Até o dia" error={erroDia ? "Vem antes do início." : null}><Input type="date" value={f.data_fim} min={f.data} onChange={(e) => setF({ ...f, data_fim: e.target.value })} /></Field>
+                <Field label="Termina às" error={erroHora ? "Precisa ser depois do início." : null}><Input type="time" value={f.hora_fim} disabled={!f.hora} onChange={(e) => setF({ ...f, hora_fim: e.target.value })} /></Field>
+              </div>
+              <div>
+                <p className="label">Lembrar no sininho</p>
+                <div className="flex flex-wrap gap-1.5">{D.LEMBRETES.map((l) => { const on = f.lembretes.includes(l.dias); return <button key={l.dias} type="button" aria-pressed={on} onClick={() => setF({ ...f, lembretes: on ? f.lembretes.filter((x) => x !== l.dias) : [...f.lembretes, l.dias] })} className={cn("chip h-9 px-3 text-xs", on && "chip-on")}>{l.label}</button>; })}</div>
+              </div>
+              {!editar && f.alcance === "empresa" && <Switch checked={f.todos} onChange={(v) => setF({ ...f, todos: v })} label="Pôr na agenda do celular de toda a equipe" />}
+              <Field label="Explicação"><Textarea rows={3} maxLength={2000} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder={f.alcance === "empresa" ? "O que fazer e o que preparar. Vai também no aviso do Discord." : "Endereço, o que levar, o que preparar."} /></Field>
+              <Field label="Repetir">
+                <Select value={f.recorrente} onChange={(e) => setF({ ...f, recorrente: e.target.value as Form["recorrente"] })}><option value="">Não repete</option><option value="anual">Todo ano</option><option value="mensal">Todo mês</option></Select>
+              </Field>
+              <Field label="Cor"><div className="flex flex-wrap gap-2">{[...new Set([tipoDe(f.tipo).cor, ...CORES_DATA])].map((c) => <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => setF({ ...f, cor: c })} className={cn("h-7 w-7 rounded-full ring-2 ring-offset-2 ring-offset-surface", f.cor === c ? "ring-ink" : "ring-transparent")} style={{ background: c }} />)}</div></Field>
+            </div>
+          </details>
         </>}
-        {editar && <PessoasDaData data={data!} />}
+        {editar && !pessoal && <PessoasDaData data={data!} />}
       </div>
     </Dialog>
   );
 }
+
 /** a data-base de uma repetição: desloca o "até" junto */
 function shift(base: string, oc: string, fimOc: string) {
   const d = Math.round((Date.parse(fimOc) - Date.parse(oc)) / 86_400_000);
@@ -100,28 +138,14 @@ function PessoasDaData({ data }: { data: DataImportante }) {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-sm font-semibold">Quem está ligado <span className="font-normal text-ink-muted">({pessoas.length} de {ativos.length})</span></p>
-        <Button size="sm" variant="outline" onClick={() => mudar.mutate({ id: "todos", p: "envolvido" })}><Users className="h-4 w-4" />Equipe toda</Button>
+        <p className="text-sm font-semibold">Quem está ligado <span className="font-normal text-ink-muted">({pessoas.length})</span></p>
+        <Button size="sm" variant="outline" className={data.alcance === "empresa" ? undefined : "hidden"} onClick={() => mudar.mutate({ id: "todos", p: "envolvido" })}><Users className="h-4 w-4" />Equipe toda</Button>
       </div>
-      <p className="mb-2 text-xs text-ink-muted">Toque no nome para ligar/desligar; na ⭐ para marcar como responsável.</p>
-      <div className="max-h-72 space-y-1 overflow-y-auto">
-        {ativos.map((e) => {
-          const p = papel.get(e.id);
-          return (
-            <div key={e.id} className={cn("flex items-center gap-2 rounded-xl px-2 py-1.5", p ? "bg-canvas" : "opacity-60")}>
-              <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => mudar.mutate({ id: e.id, p: p ? null : "envolvido" })}>
-                <input type="checkbox" readOnly checked={!!p} className="pointer-events-none" />
-                <Avatar name={e.nome} src={e.foto_url} className="h-7 w-7 text-[10px]" />
-                <span className="truncate text-sm">{e.nome}</span>
-                {e.cargo && <span className="truncate text-[11px] text-ink-soft">{e.cargo}</span>}
-              </button>
-              <button type="button" title="Responsável" aria-label="Responsável" onClick={() => mudar.mutate({ id: e.id, p: p === "responsavel" ? "envolvido" : "responsavel" })} className={cn("rounded-full p-1.5", p === "responsavel" ? "text-amber-400" : "text-ink-soft hover:text-ink")}>
-                <Star className={cn("h-4 w-4", p === "responsavel" && "fill-current")} />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      <BuscarPessoas label="Adicionar pessoa" pessoas={ativos.filter((e) => !papel.has(e.id))} valor={[]} onChange={([id]) => id && mudar.mutate({ id, p: "envolvido" })} />
+      <ul className="mt-2 max-h-56 space-y-0.5 overflow-y-auto">{pessoas.map((p) => (
+        <li key={p.id} className="flex items-center gap-2 rounded-xl px-2 py-1 text-sm hover:bg-canvas"><Avatar name={p.nome} src={p.foto_url} className="h-7 w-7 text-[10px]" /><span className="min-w-0 flex-1 truncate">{p.nome}</span>
+          <button type="button" title="Responsável" aria-label={`${p.nome}: responsável`} aria-pressed={p.papel === "responsavel"} onClick={() => mudar.mutate({ id: p.id, p: p.papel === "responsavel" ? "envolvido" : "responsavel" })} className={cn("rounded-full p-2", p.papel === "responsavel" ? "text-amber-400" : "text-ink-soft hover:text-ink")}><Star className={cn("h-4 w-4", p.papel === "responsavel" && "fill-current")} /></button>
+          <button type="button" aria-label={`Tirar ${p.nome}`} onClick={() => mudar.mutate({ id: p.id, p: null })} className="rounded-full p-2 text-ink-soft hover:text-ink"><X className="h-4 w-4" /></button></li>))}</ul>
     </div>
   );
 }

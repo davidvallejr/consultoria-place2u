@@ -42,7 +42,7 @@ export const saudacao = () => { const h = new Date().getHours(); return h < 12 ?
 
 const DICAS: Record<string, string> = {
   "/hoje": "Clique numa reunião para abrir o guia: o que ficou da última e o que cobrar.",
-  "/agenda": "Camadas → Mês mostra os contratos como barras; o dia mostra quem está livre em cada hora.",
+  "/agenda": "Exibir → Mês mostra os contratos como barras; o dia mostra quem está livre em cada hora.",
   "/clientes": "O “Onde paramos” é o fio da meada: eu leio ele junto com as lições e os diagnósticos.",
   "/contratos": "Contrato com assinatura: peça pelo WhatsApp e o cliente assina pelo link.",
   "/treinos": "Monte o treino uma vez, com fotos e vídeo, e aplique a quantos clientes quiser.",

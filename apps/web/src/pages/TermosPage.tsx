@@ -6,7 +6,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { Badge, Button, Dialog, Field, Input, LoadError, Select, Spinner, Textarea } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { Button, Dialog, Field, Input, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 
 interface Termo { id: string; publico: "clientes" | "equipe"; versao: number; titulo: string; resumo: string; obrigatorio_desde: string; publicado_em: string | null; aceites: number; universo: number }
 const PUB = { clientes: "Clientes", equipe: "Equipe e prestadores PJ" };
@@ -22,23 +23,15 @@ export default function TermosPage() {
   const aceites = useQuery({ queryKey: ["termos-aceites", ver?.id], enabled: !!ver, queryFn: () => api.get<{ aceitos: { nome: string; aceito_em: string; ip: string | null; cliente: string | null }[]; faltam: string[] }>(`/api/termos/${ver!.id}/aceites`) });
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h1 className="text-2xl font-semibold">Termos de uso</h1><p className="text-sm text-ink-muted">Publicou uma versão nova: quem ainda não aceitou vê o aviso. A partir da data obrigatória, o painel fica bloqueado até aceitar.</p></div>
-        <Button onClick={() => setNovo(true)}>Nova versão</Button>
-      </div>
-      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : !q.data.items.length ? <p className="card p-6 text-ink-muted">Nenhum termo publicado ainda.</p> : (
-        <ul className="divide-y divide-line rounded-2xl border border-line">
-          {q.data.items.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1"><p className="font-medium">{t.titulo} <span className="text-ink-muted">· v{t.versao}</span></p>
-                <p className="text-xs text-ink-muted">{PUB[t.publico]} · obrigatório a partir de {t.obrigatorio_desde.slice(0, 10).split("-").reverse().join("/")}</p></div>
-              {t.publicado_em ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">{t.aceites}/{t.universo} aceitaram</Badge> : <Badge>rascunho</Badge>}
-              {t.publicado_em ? <Button size="sm" variant="outline" onClick={() => setVer(t)}>Quem aceitou</Button> : <Button size="sm" loading={publicar.isPending} onClick={() => publicar.mutate(t.id)}>Publicar</Button>}
-              {t.publicado_em && <a className="text-sm underline" href={`/termos/${t.id}`} target="_blank" rel="noreferrer">Ver texto</a>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <PageHeader title="Termos de uso" subtitle="Publicou uma versão nova: quem ainda não aceitou vê o aviso. A partir da data obrigatória, o painel fica bloqueado até aceitar." actions={<Button onClick={() => setNovo(true)}>Nova versão</Button>} />
+      <Tabela nome="Termos" itens={q.data?.items} chave={(t) => t.id} texto={(t) => `${t.titulo} ${t.versao} ${PUB[t.publico]}`} placeholder="Buscar termo" erro={q.error} tentar={() => q.refetch()} vazio="Nenhum termo publicado ainda."
+        colunas={[
+          { t: "Termo", v: (t) => `${t.titulo} · v${t.versao}`, ord: (t) => t.titulo },
+          { t: "Para quem", v: (t) => PUB[t.publico], ord: (t) => t.publico, a: "md" },
+          { t: "Obrigatório desde", v: (t) => t.obrigatorio_desde.slice(0, 10).split("-").reverse().join("/"), ord: (t) => t.obrigatorio_desde, a: "sm" },
+          { t: "Aceites", v: (t) => (t.publicado_em ? `${t.aceites} de ${t.universo}` : "rascunho"), ord: (t) => t.aceites, direita: true },
+        ]}
+        acoes={(t) => t.publicado_em ? <><Button size="sm" variant="ghost" onClick={() => setVer(t)}>Quem aceitou</Button><a className="hidden px-2 text-sm font-semibold underline sm:inline" href={`/termos/${t.id}`} target="_blank" rel="noreferrer">Ver texto</a></> : <Button size="sm" loading={publicar.isPending} onClick={() => publicar.mutate(t.id)}>Publicar</Button>} />
       <Dialog open={novo} onOpenChange={setNovo} size="lg" title="Nova versão dos termos" description="O texto fica congelado com um código de integridade (SHA-256): o aceite prova qual texto foi aceito."
         footer={<><Button variant="ghost" onClick={() => setNovo(false)}>Cancelar</Button><Button loading={criar.isPending} disabled={f.texto.trim().length < 50} onClick={() => criar.mutate()}>{f.publicar ? "Publicar" : "Salvar rascunho"}</Button></>}>
         <div className="space-y-3">

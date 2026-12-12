@@ -205,7 +205,7 @@ interface Sim {
 }
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" onClick={onClick} className={cn("rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition", on ? "bg-ink text-white ring-ink" : "bg-surface text-ink-muted ring-line hover:text-ink")}>{children}</button>;
+  return <button type="button" onClick={onClick} className={cn("rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition", on ? "bg-ink text-canvas ring-ink" : "bg-surface text-ink-muted ring-line hover:text-ink")}>{children}</button>;
 }
 
 const STATUS: Record<string, [string, string]> = {

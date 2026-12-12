@@ -6,15 +6,16 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Dumbbell, Link2, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
-import { ETAPAS_DO_MOMENTO, SETORES, FAIXAS, FAIXA_TXT, FASES, FASE_TXT, MOMENTOS, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
+import { Link2, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ETAPAS_DO_MOMENTO, SETORES, FAIXAS, FASES, FASE_TXT, MOMENTOS, NICHOS, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
 import { Classificacao, FiltrosConteudo } from "@/components/FiltrosConteudo";
 import { CriarPlanoDialog } from "@/components/Jornada";
 import { MontarPlano } from "@/components/MontarPlano";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
-import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { Button, Dialog, Field, Input, PageHeader, Select, Textarea } from "@/components/ui";
 import { MidiaView, RESP_TXT, type Midia, type Resp } from "@/components/PlanoAcao";
 import { cn } from "@/lib/cn";
 
@@ -74,6 +75,7 @@ function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
   const colar = useMutation({ mutationFn: () => api.post<Midia>(`/api/treinos/${edit!.id}/midias`, { url: link.trim() }), onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); setLink(""); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const errosUsados = [...new Set((q.data?.items ?? []).flatMap((t) => t.erros ?? []))].sort();
   const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!momento || serveMomento(t, momento)) && (!playbook || (t.publicos ?? []).includes(playbook)) && (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
+  const marketing = me.data?.papel === "marketing";
   const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
   const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, cliente_id: k.cliente_id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
@@ -110,20 +112,16 @@ function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
         <p className="text-xs text-ink-soft">{itens.length} treino(s)</p>
       </div>
       {fase && fase !== "sem" && <p className="mb-3 text-sm text-ink-muted">{FASES.find((f) => f.id === fase)?.descricao}</p>}
-      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {itens.map((t) => (
-            <article key={t.id} className={cn("card relative flex flex-col gap-2 p-4", sel.has(t.id) && "ring-2 ring-brand-500")}>
-              {t.midias.find((m) => m.tipo === "imagem") && <img src={t.midias.find((m) => m.tipo === "imagem")!.url} alt="" className="h-28 w-full rounded-xl object-cover" loading="lazy" />}
-              <div className="flex items-start gap-2"><Dumbbell className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" /><h3 className="flex-1 font-semibold leading-tight">{t.titulo}</h3></div>
-              <p className="line-clamp-2 text-xs text-ink-muted">{t.descricao}</p>
-              <div className="flex flex-wrap gap-1 text-[11px]"><Badge>{t.frente ?? "Geral"}</Badge><Badge>{RESP_TXT[t.responsavel]}</Badge>{t.fase && <Badge tone="bg-brand-50 text-brand-900 ring-brand-300">{FASES.find((f) => f.id === t.fase)?.curto}{t.semana ? ` · sem. ${t.semana}` : ""}</Badge>}{t.tipo && <Badge tone="bg-violet-950/50 text-violet-300 ring-violet-900">{TIPOS_CONTEUDO.find((x) => x.id === t.tipo)?.label ?? t.tipo}</Badge>}{t.publicos?.map((p) => <Badge key={p}>{PUBLICOS.find((x) => x.id === p)?.label ?? p}</Badge>)}{t.nivel && <Badge>{t.nivel}</Badge>}{(t.canais?.length ? t.canais : t.canal ? [t.canal] : []).map((c) => <Badge key={c}>{c}</Badge>)}{t.erros?.map((x) => <Badge key={x} tone="bg-coral-950 text-coral-700 ring-coral-900">⚠ {x}</Badge>)}{t.nichos?.map((n) => <Badge key={n} tone="bg-sky-950/50 text-sky-300 ring-sky-900">{n}</Badge>)}{t.ufs?.map((u) => <Badge key={u} tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">{u}</Badge>)}{t.faixas?.map((x) => <Badge key={x} tone="bg-amber-950/50 text-amber-300 ring-amber-900">{FAIXA_TXT[x].replace("/mês", "")}</Badge>)}<span className="ml-auto text-ink-soft">{t.passos.length} passos · {t.midias.length} mídias{t.usos ? ` · usado ${t.usos}×` : ""}</span></div>
-              <div className="mt-auto flex gap-2 pt-1">{me.data?.papel !== "marketing" && <label className={cn("flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold", sel.has(t.id) ? "border-brand-500 bg-brand-50 text-brand-800" : "border-line")} title="Selecionar para criar o plano do cliente"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={sel.has(t.id)} onChange={() => marcar(t)} />{sel.has(t.id) ? "✓" : "Selecionar"}</label>}<Button size="sm" className="h-8 flex-1" onClick={() => setAplicar(t)}>Aplicar</Button>{me.data?.papel !== "marketing" && t.pode_editar !== false && <Button size="sm" variant="outline" className="h-8" onClick={() => setEdit({ ...t })}>Editar</Button>}</div>
-            </article>
-          ))}
-          {!itens.length && <p className="col-span-full p-8 text-center text-sm text-ink-muted">Nenhum treino aqui.</p>}
-        </div>
-      )}
+      <Tabela nome="Treinos" itens={q.data && itens} chave={(t) => t.id} erro={q.error} tentar={() => q.refetch()} vazio="Nenhum treino aqui." aoAbrir={(t) => (marketing || t.pode_editar === false ? setAplicar(t) : setEdit({ ...t }))}
+        colunas={[
+          { t: "Treino", v: (t) => t.titulo, ord: (t) => t.titulo },
+          { t: "Frente", v: (t) => t.frente ?? "Geral", ord: (t) => t.frente ?? "Geral", a: "md" },
+          { t: "Etapa", v: (t) => FASES.find((f) => f.id === t.fase)?.curto ?? "—", ord: (t) => FASES.findIndex((f) => f.id === t.fase), a: "lg" },
+          { t: "De quem", v: (t) => RESP_TXT[t.responsavel], ord: (t) => t.responsavel, a: "sm" },
+          { t: "Canal", v: (t) => (t.canais?.length ? t.canais : t.canal ? [t.canal] : []).join(", ") || "todos", ord: (t) => t.canais?.join() || t.canal, a: "lg" },
+          { t: "Usado", v: (t) => (t.usos ? `${t.usos}×` : "—"), ord: (t) => t.usos, a: "md", direita: true },
+        ]}
+        acoes={(t) => <>{!marketing && <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={sel.has(t.id)} onChange={() => marcar(t)} aria-label={`Pôr “${t.titulo}” no plano do cliente`} />}<Button size="sm" variant="ghost" onClick={() => setAplicar(t)}>Aplicar</Button></>} />
       {sel.size > 0 && (
         <div className="fixed inset-x-0 bottom-24 z-40 flex justify-center px-4">
           <div className="flex flex-wrap items-center gap-2 rounded-full bg-ink px-4 py-2 text-sm text-canvas shadow-pop">

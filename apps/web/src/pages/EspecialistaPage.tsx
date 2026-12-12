@@ -153,13 +153,13 @@ const quando = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR", { 
 function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; souEu: boolean }) {
   const qc = useQueryClient();
   const chave = ["ical", especialistaId];
-  const q = useQuery({ queryKey: chave, queryFn: () => api.get<{ link: string; agendas: AgendaExterna[]; max: number }>(`/api/especialistas/${especialistaId}/ical`) });
+  const q = useQuery({ queryKey: chave, queryFn: () => api.get<{ link: string | null; agendas: AgendaExterna[]; max: number }>(`/api/especialistas/${especialistaId}/ical`) });
   const [nova, setNova] = useState({ nome: "", url: "" });
   const [ver, setVer] = useState(false);
   const ok = () => { qc.invalidateQueries({ queryKey: chave }); qc.invalidateQueries({ queryKey: ["agenda"] }); };
   const erro = (e: unknown) => toast.error((e as Error).message);
   const copiar = (t: string) => navigator.clipboard.writeText(t).then(() => toast.success("Link copiado."), () => toast.error("Não deu para copiar: selecione e copie à mão."));
-  const novoLink = useMutation({ mutationFn: () => api.post<{ link: string }>(`/api/especialistas/${especialistaId}/ical/novo-link`), onSuccess: () => { toast.success("Link novo gerado. O antigo parou de funcionar: assine de novo onde usava."); ok(); }, onError: erro });
+  const novoLink = useMutation({ mutationFn: () => api.post<{ link: string | null }>(`/api/especialistas/${especialistaId}/ical/novo-link`), onSuccess: () => { toast.success("Link novo gerado. O antigo parou de funcionar: assine de novo onde usava."); ok(); }, onError: erro });
   const adicionar = useMutation({
     mutationFn: () => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas`, nova),
     onSuccess: (r) => { r.ok ? toast.success(`Agenda conectada: ${r.ocupados ?? 0} compromisso(s) já bloqueiam o horário.`) : toast.error(r.erro ?? "Agenda salva, mas a leitura falhou."); setNova({ nome: "", url: "" }); ok(); },
@@ -180,9 +180,11 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
         <div className="font-semibold">1. Link da minha agenda (para assinar)</div>
         <p className="mt-0.5 text-sm text-ink-muted">Cole no Google Agenda (Outras agendas › + › Do URL), no Apple Calendário (Nova assinatura) ou no Outlook (Adicionar calendário › Da Internet). Atualiza sozinho. Não compartilhe: quem tiver o link vê os compromissos.</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Input readOnly value={ver ? d.link : d.link.replace(/[a-f0-9]{64}/, "••••••••••••")} className="h-10 min-w-0 flex-1 font-mono text-xs" onFocus={(e) => ver && e.target.select()} />
-          <Button size="sm" variant="ghost" onClick={() => setVer(!ver)}>{ver ? "Esconder" : "Mostrar"}</Button>
-          <Button size="sm" onClick={() => copiar(d.link)}><Copy className="mr-1 h-4 w-4" />Copiar</Button>
+          {d.link ? <>
+            <Input readOnly value={ver ? d.link : d.link.replace(/[a-f0-9]{64}/, "••••••••••••")} className="h-10 min-w-0 flex-1 font-mono text-xs" onFocus={(e) => ver && e.target.select()} />
+            <Button size="sm" variant="ghost" onClick={() => setVer(!ver)}>{ver ? "Esconder" : "Mostrar"}</Button>
+            <Button size="sm" onClick={() => copiar(d.link!)}><Copy className="mr-1 h-4 w-4" />Copiar</Button>
+          </> : <p className="flex-1 text-sm text-ink-muted">Este link mostra as datas pessoais, então só a própria pessoa e a diretoria conseguem copiar.</p>}
           <Button size="sm" variant="ghost" loading={novoLink.isPending} onClick={() => { if (confirm("Gerar um link novo? O atual para de funcionar na hora (use se o link vazou).")) novoLink.mutate(); }}>Gerar link novo</Button>
         </div>
       </div>

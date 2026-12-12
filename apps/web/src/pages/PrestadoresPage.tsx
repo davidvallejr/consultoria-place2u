@@ -3,11 +3,12 @@
  *  Estrutura de rotina (consultores, analistas, comercial, marketing, financeiro…) × banco de avulsos (projeto, suporte, criativo…),
  *  pendências do cadastro, certificado (emissão automática), link do portal e ficha completa com a linha do tempo.
  */
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, FileUp, Link2, Plus, Search, UserCheck, UserPlus, Users } from "lucide-react";
+import { Copy, FileUp, Link2, Plus, UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
+import { Tabela } from "@/components/Tabela";
 import { Badge, Button, Dialog, Empty, Field, Input, LoadError, PageHeader, Select, Spinner, Tabs, Textarea } from "@/components/ui";
 import { CERTIFICADO, FISCAL, APROVACAO, PIX_TIPOS, PJ, REGIMES, TOM, centavosDe, reais, type ClienteCarteira, type Evento, type Nota, type Pessoa, type Prestador, type Sugestao } from "@/lib/prestadores";
 
@@ -17,7 +18,6 @@ const copiar = (t: string, msg = "Link copiado.") => navigator.clipboard.writeTe
 export default function PrestadoresPage() {
   const q = useQuery({ queryKey: ["pj"], queryFn: () => api.get<{ items: Prestador[]; autocadastro: string | null }>("/api/prestadores-pj") });
   const [aba, setAba] = useState<Aba>("rotina");
-  const [busca, setBusca] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
   const [novo, setNovo] = useState(false);
   const [importar, setImportar] = useState(false);
@@ -30,8 +30,7 @@ export default function PrestadoresPage() {
 
   const itens = q.data?.items ?? [];
   const daAba = (a: Aba) => itens.filter((p) => (a === "pendente" ? p.status === "pendente" : a === "inativo" ? p.status === "inativo" : p.status === "ativo" && p.vinculo === a));
-  const filtrados = useMemo(() => { const t = busca.trim().toLowerCase(); return daAba(aba).filter((p) => !t || `${p.nome} ${p.cargo ?? ""} ${p.cnpj ?? ""} ${p.email ?? ""}`.toLowerCase().includes(t)); }, [itens, aba, busca]); // eslint-disable-line react-hooks/exhaustive-deps
-  const grupos = (aba === "avulso" ? PJ.GRUPOS_AVULSO : aba === "rotina" ? PJ.GRUPOS_ROTINA : PJ.GRUPOS).map((g) => ({ ...g, itens: filtrados.filter((p) => p.grupo === g.k) })).filter((g) => g.itens.length);
+  const grupo = (k: string) => PJ.GRUPOS.find((g) => g.k === k)?.rotulo ?? "—";
   const prontos = itens.filter((p) => p.status === "ativo" && !p.pendencias.length).length;
 
   return (
@@ -52,28 +51,18 @@ export default function PrestadoresPage() {
               { value: "pendente", label: "Aguardando aprovação", count: daAba("pendente").length },
               { value: "inativo", label: "Desligados", count: daAba("inativo").length },
             ]} />
-            <div className="relative ml-auto w-full sm:w-72"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" /><Input className="pl-9" placeholder="Nome, cargo, CNPJ ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
           </div>
           <p className="mb-4 text-sm text-ink-muted">{prontos} de {itens.filter((p) => p.status === "ativo").length} ativos com cadastro completo para nota fiscal.</p>
-          {!grupos.length ? <Empty icon={UserPlus} title={busca ? "Ninguém com esse filtro." : "Ninguém aqui ainda."}>{!busca && aba === "rotina" ? "Importe do Notion ou cadastre o primeiro prestador." : null}</Empty> : grupos.map((g) => (
-            <section key={g.k} className="mb-6">
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-soft">{g.rotulo} · {g.itens.length}</h2>
-              <ul className="card divide-y divide-line">
-                {g.itens.map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 px-5 py-3">
-                    <button className="min-w-0 flex-1 text-left" onClick={() => setAberto(p.id)}>
-                      <span className="block truncate font-semibold">{p.nome}</span>
-                      <span className="block truncate text-xs text-ink-muted">{p.cargo ?? "sem função"}{p.cnpj ? ` · ${PJ.formatarCNPJ(p.cnpj)}` : " · sem CNPJ"}{p.ultima_nota ? ` · última nota ${PJ.rotuloCompetencia(p.ultima_nota)}` : ""}</span>
-                    </button>
-                    {p.especialista_id ? <span title={`No painel: ${p.pessoa_nome ?? ""}`}><Badge tone={TOM.neutro}><Users className="mr-1 inline h-3 w-3" />{p.clientes_ativos ?? 0} cliente{p.clientes_ativos === 1 ? "" : "s"}</Badge></span> : <Badge tone={TOM.neutro}>fora do painel</Badge>}
-                    {p.pendencias.length ? <Badge tone={TOM.alerta}>falta {p.pendencias.length === 1 ? p.pendencias[0] : `${p.pendencias.length} campos`}</Badge> : <Badge tone={TOM.ok}>cadastro ok</Badge>}
-                    <Badge tone={CERTIFICADO[p.certificado_status][1]}>{CERTIFICADO[p.certificado_status][0]}</Badge>
-                    <Button size="sm" variant="ghost" title="Copiar link do portal do prestador" onClick={() => copiar(p.link_portal)}><Copy className="h-4 w-4" /></Button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+          <Tabela key={aba} nome="Prestadores" itens={daAba(aba)} chave={(p) => p.id} texto={(p) => `${p.nome} ${p.cargo ?? ""} ${p.cnpj ?? ""} ${p.email ?? ""} ${grupo(p.grupo)}`} placeholder="Buscar por nome, função, CNPJ ou e-mail" aoAbrir={(p) => setAberto(p.id)} vazio="Ninguém aqui ainda."
+            colunas={[
+              { t: "Nome", v: (p) => p.nome, ord: (p) => p.nome },
+              { t: "Função", v: (p) => p.cargo ?? "—", ord: (p) => p.cargo, a: "sm" },
+              { t: "Grupo", v: (p) => grupo(p.grupo), ord: (p) => grupo(p.grupo), a: "lg" },
+              { t: "Última nota", v: (p) => (p.ultima_nota ? PJ.rotuloCompetencia(p.ultima_nota) : "—"), ord: (p) => p.ultima_nota, a: "md" },
+              { t: "Certificado", v: (p) => CERTIFICADO[p.certificado_status][0], ord: (p) => p.certificado_status, a: "lg" },
+              { t: "Cadastro", v: (p) => p.pendencias.length ? <span className="font-semibold text-coral-700">falta {p.pendencias.length === 1 ? p.pendencias[0] : `${p.pendencias.length} campos`}</span> : "completo", ord: (p) => p.pendencias.length },
+            ]}
+            acoes={(p) => <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => copiar(p.link_portal)}>Copiar link</Button>} />
         </>
       )}
       {aberto && <FichaPrestador id={aberto} onClose={() => setAberto(null)} />}

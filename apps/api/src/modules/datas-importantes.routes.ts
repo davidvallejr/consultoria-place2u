@@ -1,7 +1,7 @@
 /**
- * /api/datas-importantes — datas da empresa acima do multicalendário.
- * Ver: toda a equipe. Criar, editar, ligar pessoas, "Enviar para todos", importar iCal: diretoria, heads, líderes, especialistas.
- * Rotas fixas (/calendarios, /discord, /ical, /comunicados) vêm ANTES de /:id.
+ * /api/datas-importantes — datas da empresa e da equipe; a leitura traz também as pessoais que este login pode ver.
+ * /api/minhas-datas — as datas pessoais: toda a equipe cria as suas, mesmo quem só consulta as da empresa.
+ * Quem vê e quem edita cada data: datasVisiveis()/dataDe() no service. Rotas fixas vêm ANTES de /:id.
  */
 import { Hono } from "hono";
 import { z } from "zod";
@@ -10,11 +10,13 @@ import { AppError, body } from "../lib/http.ts";
 import * as svc from "./datas-importantes.service.ts";
 
 export const datasImportantesRoutes = new Hono<{ Variables: { viewer: Viewer } }>();
+export const minhasDatasRoutes = new Hono<{ Variables: { viewer: Viewer } }>();
 const r = datasImportantesRoutes;
 type C = { get: (k: "viewer") => Viewer };
 
 const gestor = (c: C) => { const v = c.get("viewer"); if (!svc.podeGerirDatas(v)) throw new AppError(403, "Só diretoria, heads e especialistas mexem nas datas importantes."); return v; };
-const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida (AAAA-MM-DD)");
+const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data inválida (AAAA-MM-DD)").refine((d) => !Number.isNaN(Date.parse(`${d}T12:00:00Z`)), "data inválida");
+const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora inválida (HH:MM)");
 const esquema = z.object({
   titulo: z.string().trim().min(1).max(200),
   descricao: z.string().max(2000).nullish(),
@@ -23,13 +25,18 @@ const esquema = z.object({
   tipo: z.enum(svc.TIPOS_DATA).optional(),
   cor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   recorrente: z.enum(["anual", "mensal"]).nullish(),
+  hora: hora.nullish(), hora_fim: hora.nullish(),
+  /** fecha a agenda das pessoas da data (pessoal e equipe) */
+  ocupa: z.boolean().optional(),
+  lembretes: z.array(z.number().int().min(0).max(60)).max(6).optional(),
 });
 
-// ── leitura (equipe toda)
+// ── leitura (equipe toda, cada um com o que pode ver)
 r.get("/", async (c) => {
+  const v = c.get("viewer");
   const q = z.object({ de: dataIso, ate: dataIso }).parse(c.req.query());
   if (q.ate < q.de) throw new AppError(422, "Período inválido.");
-  return c.json({ datas: await svc.listarDatas(q.de, q.ate), pode_gerir: svc.podeGerirDatas(c.get("viewer")) });
+  return c.json({ ...(await svc.listarDatas(v, q.de, q.ate)), pode_gerir: svc.gereDatas(v), pode_criar: !!v.especialistaId });
 });
 r.get("/ical", async (c) => c.json({ url: svc.urlFeedDatas(await svc.tokenFeedDatas()) }));
 
@@ -52,31 +59,62 @@ r.post("/calendarios", async (c) => {
 r.post("/calendarios/:cid/sincronizar", async (c) => { gestor(c); return c.json(await svc.sincronizarCalendario(c.req.param("cid"))); });
 r.delete("/calendarios/:cid", async (c) => { gestor(c); await svc.excluirCalendario(c.req.param("cid")); return c.json({ ok: true }); });
 
-// ── datas (gestão)
+// ── datas da empresa e da equipe
 r.post("/varejo", async (c) => { const v = gestor(c); return c.json(await svc.adicionarVarejo(v.userId)); });
 r.post("/", async (c) => {
   const v = gestor(c);
-  const b = await body(c, esquema.extend({ todos: z.boolean().default(true) }));
-  const { todos, ...dados } = b;
-  return c.json(await svc.criarData(dados, v.userId, todos), 201);
+  const { todos, pessoas, alcance, ...dados } = await body(c, esquema.extend({ alcance: z.enum(["empresa", "equipe"]).default("empresa"), todos: z.boolean().default(true), pessoas: z.array(z.string().uuid()).max(200).default([]) }));
+  // quem cria uma data da equipe entra nela, como responsável
+  const ligadas = alcance === "equipe" && v.especialistaId ? [...new Set([v.especialistaId, ...pessoas])] : pessoas;
+  const id = await svc.criarData(dados, v.userId, { alcance, todos: alcance === "empresa" && todos, pessoas: ligadas, responsavelId: alcance === "equipe" ? v.especialistaId : null });
+  return c.json(await svc.dataDe(v, id), 201);
 });
-r.get("/:id", async (c) => c.json(await svc.buscarData(c.req.param("id"))));
-r.patch("/:id", async (c) => { gestor(c); return c.json(await svc.atualizarData(c.req.param("id"), await body(c, esquema.partial()))); });
-r.delete("/:id", async (c) => { gestor(c); await svc.excluirData(c.req.param("id")); return c.json({ ok: true }); });
-r.get("/:id/texto-padrao", async (c) => { gestor(c); return c.json({ texto: svc.textoPadrao(await svc.buscarData(c.req.param("id"))) }); });
+const id = (c: { req: { param: (k: string) => string | undefined } }) => { const x = c.req.param("id") ?? ""; if (!/^[0-9a-f-]{36}$/i.test(x)) throw new AppError(404, "Data não encontrada."); return x; };
+/** data da empresa ou da equipe que este login pode alterar (a pessoal é em /minhas-datas) */
+const editavel = async (c: C & { req: { param: (k: string) => string | undefined } }) => {
+  const d = await svc.dataDe(c.get("viewer"), id(c), true);
+  if (d.alcance === "pessoal") throw new AppError(409, "Data pessoal: altere em Minhas datas.");
+  return d;
+};
+r.get("/:id", async (c) => c.json(await svc.dataDe(c.get("viewer"), id(c))));
+r.patch("/:id", async (c) => { const d = await editavel(c); await svc.atualizarData(d.id, await body(c, esquema.partial())); return c.json(await svc.dataDe(c.get("viewer"), d.id)); });
+r.delete("/:id", async (c) => { const d = await editavel(c); await svc.excluirData(d.id); return c.json({ ok: true }); });
+r.get("/:id/texto-padrao", async (c) => { gestor(c); return c.json({ texto: svc.textoPadrao(await editavel(c)) }); });
 
 r.post("/:id/pessoas", async (c) => {
-  gestor(c);
+  const d = await editavel(c);
   const b = await body(c, z.object({ especialista_id: z.string().uuid(), papel: z.enum(["responsavel", "envolvido"]).default("envolvido") }));
-  await svc.vincularPessoa(c.req.param("id"), b.especialista_id, b.papel);
-  return c.json(await svc.buscarData(c.req.param("id")));
+  await svc.vincularPessoa(d.id, b.especialista_id, b.papel);
+  return c.json(await svc.dataDe(c.get("viewer"), d.id));
 });
-r.post("/:id/pessoas/todos", async (c) => { gestor(c); await svc.vincularTodos(c.req.param("id")); return c.json(await svc.buscarData(c.req.param("id"))); });
-r.delete("/:id/pessoas/:eid", async (c) => { gestor(c); await svc.desvincularPessoa(c.req.param("id"), c.req.param("eid")); return c.json(await svc.buscarData(c.req.param("id"))); });
+r.post("/:id/pessoas/todos", async (c) => { const d = await editavel(c); await svc.vincularTodos(d.id); return c.json(await svc.dataDe(c.get("viewer"), d.id)); });
+r.delete("/:id/pessoas/:eid", async (c) => {
+  const d = await editavel(c);
+  await svc.desvincularPessoa(d.id, c.req.param("eid"));
+  // quem tira a si mesmo de uma data da equipe pode deixar de vê-la
+  return c.json({ ...d, pessoas: (d.pessoas as { id: string }[]).filter((p) => p.id !== c.req.param("eid")) });
+});
 
-/** "Enviar para todos": Discord (Avisos) + sininho */
+/** "Enviar para todos": Discord (Avisos) + sininho; só datas da empresa */
 r.post("/:id/enviar", async (c) => {
-  const v = gestor(c);
+  const v = gestor(c), d = await editavel(c);
   const b = await body(c, z.object({ titulo: z.string().max(256).optional(), texto: z.string().max(3800).optional(), ocorrencia: dataIso.optional() }));
-  return c.json(await svc.enviarParaTodos(c.req.param("id"), b, v.userId));
+  return c.json(await svc.enviarParaTodos(d.id, b, v.userId));
 });
+
+// ═══════════════ /api/minhas-datas ═══════════════
+const pessoal = esquema.extend({ reservada: z.boolean().optional() });
+const minha = async (c: C & { req: { param: (k: string) => string | undefined } }) => {
+  const d = await svc.dataDe(c.get("viewer"), id(c), true);
+  if (d.alcance !== "pessoal") throw new AppError(409, "Esta data não é pessoal.");
+  return d;
+};
+minhasDatasRoutes.get("/quem-ve", async (c) => c.json({ nomes: await svc.quemVeAsMinhas(c.get("viewer")) }));
+minhasDatasRoutes.post("/", async (c) => {
+  const v = c.get("viewer");
+  if (!v.especialistaId) throw new AppError(409, "Seu login ainda não está ligado a uma pessoa da equipe. Peça à diretoria.");
+  const nova = await svc.criarData(await body(c, pessoal), v.userId, { alcance: "pessoal", donoId: v.especialistaId });
+  return c.json(await svc.dataDe(v, nova), 201);
+});
+minhasDatasRoutes.patch("/:id", async (c) => { const d = await minha(c); await svc.atualizarData(d.id, await body(c, pessoal.partial())); return c.json(await svc.dataDe(c.get("viewer"), d.id)); });
+minhasDatasRoutes.delete("/:id", async (c) => { const d = await minha(c); await svc.excluirData(d.id); return c.json({ ok: true }); });

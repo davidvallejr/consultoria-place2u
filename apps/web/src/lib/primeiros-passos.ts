@@ -48,7 +48,7 @@ const PASSOS: Passo[] = [
     como: ["Abra “Multicalendário” e use os filtros para ver um grupo.", "Clique em um compromisso para ver os detalhes.", "Clique no nome da pessoa para abrir a semana dela."] },
   { id: "datas", titulo: "Veja as datas importantes", tela: "/datas-importantes", to: () => "/datas-importantes", botao: "Ver as datas",
     porque: "Black Friday, Dia das Mães e as datas dos canais, para planejar com antecedência.",
-    como: ["A faixa no alto da agenda mostra três meses. Clique em uma data para ver quem está envolvido.", "Em “Datas importantes” está a lista do ano."] },
+    como: ["Elas aparecem no Hoje e na agenda, com o ícone da situação. Clique para ver os detalhes.", "Em “Nova data” você cria as suas: médico, filhos, viagem, entrega de projeto. Só você e a sua liderança veem, e o lembrete chega no sininho."] },
   { id: "aulas", titulo: "Assista às suas aulas", tela: "/aprender", to: () => "/aprender", botao: "Abrir Minhas aulas",
     porque: "O conteúdo separado para você.",
     como: ["Abra “Minhas aulas” e escolha um curso.", "A aula só conclui com 85% do vídeo assistido, sem pular."] },

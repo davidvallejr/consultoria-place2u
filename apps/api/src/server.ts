@@ -66,7 +66,7 @@ import type { Server as HttpServer } from "node:http";
 import { presencaPublicRoutes, presencaRoutes } from "./modules/presenca.routes.ts";
 import { avisosInternosRoutes } from "./modules/avisos-internos.routes.ts";
 import { financasRoutes, proxyFinanceiro, conferirSenhaInterno, focusInterno, recebiveisInterno, lerBoletoImagemInterno, lerLancamentoInterno } from "./modules/financas.routes.ts";
-import { datasImportantesRoutes } from "./modules/datas-importantes.routes.ts";
+import { datasImportantesRoutes, minhasDatasRoutes } from "./modules/datas-importantes.routes.ts";
 import { rateLimit } from "./lib/ratelimit.ts";
 
 export const app = new Hono();
@@ -166,6 +166,7 @@ panel.route("/ver-como", verComoRoutes); // diretoria vendo o painel como outra 
 panel.route("/financas", financasRoutes); // Minhas finanças: entrar no Financeiro (pessoal + CNPJ, privado)
 panel.route("/minha-pj", minhaPjRoutes); // a área do próprio prestador logado (mesmo portal do link)
 panel.route("/google", googleOAuthRoutes); // conectar a própria agenda Google (OAuth por pessoa) // Configurações › IA: chave da Anthropic (copiloto ao vivo e plano por IA)
+panel.route("/minhas-datas", minhasDatasRoutes); // datas pessoais (médico, filhos, viagem): cada um cria as suas
 panel.route("/datas-importantes", datasImportantesRoutes); // Calendário de datas importantes (Black Friday, Dia das Mães, Amazon SPN…)
 
 app.route("/api/plataforma", plataformaPublicRoutes); // white label: planos, cadastro, checkout e webhook da VallePay

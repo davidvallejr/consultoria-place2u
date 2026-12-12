@@ -3,25 +3,27 @@
  *  - Visão DIA: colunas são as horas 07:00–20:00; cada compromisso é um bloco na posição do horário (dá para ver quem
  *    está livre e quem está ocupado em cada hora). Filtro "livre às HH:mm" destaca/esconde quem já tem compromisso.
  *  - Visões SEMANA (7 dias cabem na tela) e MÊS (rolagem infinita): colunas são dias, chips empilhados por compromisso.
- *  - Barra com 4 botões: Hoje · Visão · Filtros · Marcar. Cada um abre o próximo nível (pessoas, squad/canal, função,
+ *  - Barra: período · Hoje · Marcar (menu) · Exibir. Cada um abre o próximo nível (pessoas, squad/canal, função,
  *    horário, dias da semana, tipos, disponibilidade). Título com ‹ › navega.
  *  - Clique no bloco/chip → painel lateral; clique no vazio → "Marcar" com as horas livres do motor de slots.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useQueries } from "@tanstack/react-query";
-import { ChevronDown, ChevronLeft, ChevronRight, Layers, LayoutGrid, Plus, Search, SlidersHorizontal, Video, Lock } from "lucide-react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { agendaDeTodos, useMe } from "@/lib/session";
 import { AZUL, CANAIS, CATEGORIAS, LARANJA, agendaQuery, categoriaDe, corDe, diaDe, diasNoMes, hora, mesDe, mesesEntorno, somaMes, type Agenda, type Canal, type Categoria, type ContratoBarra, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, diffDays, parseDate, plural, todayISO } from "@/lib/format";
-import { Avatar, Button, Dialog, Input, LoadError, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
+import { Avatar, Button, Dialog, Input, LoadError, Menu, MenuContent, MenuItem, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
 import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
-import { CalendarioDatasImportantes } from "@/components/CalendarioDatasImportantes";
+import { ChipData } from "@/components/datas/IconeData";
+import { DataDialog } from "@/components/datas/DatasDialogs";
+import { cobre, daPessoa, datasQuery, type DataImportante } from "@/lib/datas";
 
 const WD = ["D", "S", "T", "Q", "Q", "S", "S"];
 const SEM_LONGO = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -129,6 +131,20 @@ export default function AgendaPage() {
   const cellW = visao === "semana" ? Math.max(celular ? 44 : 96, Math.floor((largura - colW - 8) / 7)) : celular ? 104 : 128;
   const hw = Math.max(celular ? 40 : 56, Math.floor((largura - colW - 8) / (H1 - H0))); // largura de 1 h na visão dia
 
+  // ── datas importantes: as da empresa numa faixa no alto; as da equipe e as pessoais na linha de cada pessoa
+  const [mostrarDatas, setMostrarDatasRaw] = useState(() => localStorage.getItem("agenda-datas") !== "0");
+  const setMostrarDatas = (v: boolean) => { localStorage.setItem("agenda-datas", v ? "1" : "0"); setMostrarDatasRaw(v); };
+  const [novaData, setNovaData] = useState(false);
+  const qDatas = useQuery({ ...datasQuery(inicio, addDays(fim, -1)), enabled: mostrarDatas });
+  const { datasEmpresa, datasDe } = useMemo(() => {
+    const ds = mostrarDatas ? qDatas.data?.datas ?? [] : [], empresa = ds.filter((d) => d.alcance === "empresa"), m = new Map<string, DataImportante[]>();
+    for (const d of ds) if (d.alcance !== "empresa") for (const pid of new Set([d.dono_id, ...d.pessoas.map((p) => p.id)])) if (pid && daPessoa(d, pid)) m.set(pid, [...(m.get(pid) ?? []), d]);
+    return { datasEmpresa: empresa, datasDe: (pid: string, dd: string) => (m.get(pid) ?? []).filter((d) => cobre(d, dd)) };
+  }, [qDatas.data, mostrarDatas]);
+
+  /** a data que fecha a agenda já está na linha: some o "Ocupado" que ela mesma gera */
+  const semEco = (evs: Evento[], ds: DataImportante[]) => evs.filter((e) => !(ehOcupado(e) && ds.some((d) => d.ocupa && (d.hora ? hora(e.inicio) === d.hora : hora(e.inicio) === "00:00" && hora(e.fim) >= "23:59"))));
+
   // ── painel lateral, lista do dia e "Marcar"
   const [aberto, setAberto] = useState<Evento | null>(null);
   const [lista, setLista] = useState<{ eid: string; d: string } | null>(null);
@@ -181,7 +197,7 @@ export default function AgendaPage() {
   const limpar = () => { setOcultos(new Set()); setFuncao(""); setCanais(new Set()); setTipos(new Set()); setHorario({ de: "", ate: "" }); setDiasSemana(new Set()); setLivreAs(""); setSoLivres(false); };
   const livres = livreAs ? pessoas.filter((p) => !ocupadoAs(p.id)).length : null;
 
-  // ── barra (como o multicalendário do Airbnb): [período ⌄] [Hoje] … [+ Marcar] [Camadas ⌄]. Filtros ficam na lupa da coluna das pessoas.
+  // ── barra (como o multicalendário do Airbnb): [período ⌄] [Hoje] … [Marcar ⌄] [Exibir ⌄]. Filtros ficam na lupa da coluna das pessoas.
   const barra = (
     <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-5">
       <Popover>
@@ -200,15 +216,21 @@ export default function AgendaPage() {
       {livres != null && <span className="hidden rounded-full bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 sm:inline">{livres} livre(s) às {livreAs}</span>}
       <div className="ml-auto flex items-center gap-2">
         {me.data?.especialistaId && <Link to="/agenda/minha" className="hidden h-9 items-center rounded-full border border-line px-3 text-sm font-semibold hover:shadow-card md:flex">Sua agenda</Link>}
-        {me.data?.lider && <Button size="sm" variant="outline" className="h-9" onClick={() => setNovaReuniao(true)}><Video className="h-4 w-4" />Nova reunião</Button>}
-        {me.data?.especialistaId && <Button size="sm" variant="outline" className="h-9" onClick={() => setBloquear(true)}><Lock className="h-4 w-4" />Bloquear horário</Button>}
-        {agendaDeTodos(me.data) && <Button size="sm" variant="outline" className="h-9" onClick={() => setConsultoria(true)}><Plus className="h-4 w-4" />Marcar consultoria</Button>}
-        {podeMarcar && <Button size="sm" className="h-9" onClick={() => setMarcar({ dia })}><Plus className="h-4 w-4" />Marcar</Button>}
+        {podeMarcar && <Menu>
+          <MenuTrigger asChild><Button size="sm" className="h-9">Marcar<ChevronDown className="h-3.5 w-3.5" /></Button></MenuTrigger>
+          <MenuContent align="end" className="w-56">
+            <MenuItem onSelect={() => setMarcar({ dia })}>Compromisso</MenuItem>
+            {me.data?.lider && <MenuItem onSelect={() => setNovaReuniao(true)}>Nova reunião</MenuItem>}
+            {agendaDeTodos(me.data) && <MenuItem onSelect={() => setConsultoria(true)}>Consultoria</MenuItem>}
+            {(qDatas.data?.pode_criar || qDatas.data?.pode_gerir) && <MenuItem onSelect={() => setNovaData(true)}>Data importante</MenuItem>}
+            {me.data?.especialistaId && <MenuItem onSelect={() => setBloquear(true)}>Bloquear horário</MenuItem>}
+          </MenuContent>
+        </Menu>}
         <Popover>
-          <PopoverTrigger asChild><Button variant="outline" size="sm" className="h-9"><Layers className="h-4 w-4" />Camadas<ChevronDown className="h-3.5 w-3.5 text-ink-muted" /></Button></PopoverTrigger>
+          <PopoverTrigger asChild><Button variant="outline" size="sm" className="h-9">Exibir<ChevronDown className="h-3.5 w-3.5 text-ink-muted" /></Button></PopoverTrigger>
           <PopoverContent className="w-80 space-y-4 p-4 text-sm" align="end">
             <Secao titulo="Visão">
-              <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{(["dia", "semana", "mes"] as const).map((v) => <button key={v} type="button" onClick={() => setVisao(v)} className={cn("min-h-9 flex-1 rounded-lg", visao === v ? "bg-ink text-white" : "text-ink-muted")}>{v === "dia" ? "Dia · horas" : v === "semana" ? "Semana" : "Mês"}</button>)}</div>
+              <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{(["dia", "semana", "mes"] as const).map((v) => <button key={v} type="button" onClick={() => setVisao(v)} className={cn("min-h-9 flex-1 rounded-lg", visao === v ? "bg-ink text-canvas" : "text-ink-muted")}>{v === "dia" ? "Dia · horas" : v === "semana" ? "Semana" : "Mês"}</button>)}</div>
               <Link to="/agenda/mes" className="mt-1 flex items-center gap-2 rounded-xl px-1 py-1.5 text-xs text-ink-muted hover:text-ink"><LayoutGrid className="h-3.5 w-3.5" />Grade mensal de uma pessoa</Link>
             </Secao>
             <Secao titulo="Disponibilidade" dica={visao === "dia" ? "no dia da tela" : `em ${dia.slice(8, 10)}/${dia.slice(5, 7)}`}>
@@ -219,6 +241,7 @@ export default function AgendaPage() {
               <div className="flex flex-wrap gap-1">{CATEGORIAS.map((t) => { const on = tipos.has(t.value); return <button key={t.value} type="button" onClick={() => { const n = new Set(tipos); on ? n.delete(t.value) : n.add(t.value); setTipos(n); }} className={cn("flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold", on ? "text-white" : "border-line bg-surface text-ink-muted")} style={on ? { background: t.cor, borderColor: t.cor } : undefined}><span className="h-2 w-2 rounded-full" style={{ background: on ? "#fff" : t.cor }} />{t.label}</button>; })}</div>
               <p className="mt-1 text-[11px] text-ink-soft">Nada marcado = tudo.</p>
               {visao !== "dia" && <button type="button" onClick={() => setMostrarContratos(!mostrarContratos)} className={cn("mt-2 chip h-8 px-3 text-xs", mostrarContratos && "chip-on")}>Contratos como barras</button>}
+              <button type="button" onClick={() => setMostrarDatas(!mostrarDatas)} className={cn("ml-1 mt-2 chip h-8 px-3 text-xs", mostrarDatas && "chip-on")}>Datas importantes</button>
             </Secao>
           </PopoverContent>
         </Popover>
@@ -236,7 +259,7 @@ export default function AgendaPage() {
         </Secao>
         )}
         <Secao titulo="Função">
-          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Outros cargos"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-white" : "text-ink-muted")}>{t}</button>)}</div>
+          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Outros cargos"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-canvas" : "text-ink-muted")}>{t}</button>)}</div>
         </Secao>
         <Secao titulo="Pessoas" dica={`${pessoas.length} de ${dados.especialistas.length}`}>
           <div className="mb-1 flex gap-2 text-xs"><button type="button" className="underline" onClick={() => setOcultos(new Set())}>todas</button><button type="button" className="underline" onClick={() => setOcultos(new Set(dados.especialistas.map((p) => p.id)))}>nenhuma</button></div>
@@ -248,7 +271,7 @@ export default function AgendaPage() {
           <div className="mt-2 flex items-center gap-2"><Input type="time" value={horario.de} onChange={(e) => setHorario({ ...horario, de: e.target.value })} className="h-9 px-2 text-xs" aria-label="De" /><span>–</span><Input type="time" value={horario.ate} onChange={(e) => setHorario({ ...horario, ate: e.target.value })} className="h-9 px-2 text-xs" aria-label="Até" /></div>
         </Secao>
         <Secao titulo="Dias da semana">
-          <div className="flex gap-1">{WD.map((l, i) => { const on = diasSemana.has(i); return <button key={i} type="button" onClick={() => { const n = new Set(diasSemana); on ? n.delete(i) : n.add(i); setDiasSemana(n); }} className={cn("flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold", on ? "border-ink bg-ink text-white" : "border-line text-ink-muted")}>{l}</button>; })}</div>
+          <div className="flex gap-1">{WD.map((l, i) => { const on = diasSemana.has(i); return <button key={i} type="button" onClick={() => { const n = new Set(diasSemana); on ? n.delete(i) : n.add(i); setDiasSemana(n); }} className={cn("flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold", on ? "border-ink bg-ink text-canvas" : "border-line text-ink-muted")}>{l}</button>; })}</div>
         </Secao>
         {filtrosAtivos > 0 && <button type="button" className="text-xs font-semibold text-coral-700 underline" onClick={limpar}>Limpar filtros</button>}
       </PopoverContent>
@@ -263,6 +286,13 @@ export default function AgendaPage() {
     </div>
   );
 
+  const cantoDatas = (
+    <div className="sticky left-0 z-10 flex min-h-8 shrink-0 items-center justify-between border-r border-line bg-surface px-3 text-xs font-semibold text-ink-muted" style={{ width: colW }}>
+      <Link to="/datas-importantes" className="truncate hover:text-ink hover:underline">{celular ? "Datas" : "Datas importantes"}</Link>
+      {!celular && (qDatas.data?.pode_criar || qDatas.data?.pode_gerir) && <button type="button" onClick={() => setNovaData(true)} className="rounded-full p-1 hover:bg-canvas hover:text-ink" aria-label="Nova data importante"><Plus className="h-4 w-4" /></button>}
+    </div>
+  );
+
   const colunaPessoa = (p: Agenda["especialistas"][number]) => {
     const oc = ocupadoAs(p.id);
     return (
@@ -270,7 +300,7 @@ export default function AgendaPage() {
         {!celular && <Avatar name={p.nome} src={p.foto_url} className={cn("shrink-0", M.foto)} />}
         <div className="min-w-0">
           <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
-          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.funcao === "especialista" ? <span className="mr-1 rounded-full bg-amber-900/60 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-amber-300">Especialista</span> : "Consultor"}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
+          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.cargo ?? (p.funcao === "especialista" ? "Especialista" : "Consultor")}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
           {oc != null && <span className={cn("mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold", oc ? "bg-coral-950 text-coral-700" : "bg-emerald-950/50 text-emerald-300")}>{oc ? `ocupado às ${livreAs}` : `livre às ${livreAs}`}</span>}
         </div>
       </Link>
@@ -288,10 +318,17 @@ export default function AgendaPage() {
           {cantoPessoas}
           {Array.from({ length: H1 - H0 }, (_, i) => H0 + i).map((h) => <div key={h} className="flex shrink-0 items-end justify-center border-r border-line/60 pb-2 text-xs font-semibold tabular-nums text-ink-muted" style={{ width: hw }}>{String(h).padStart(2, "0")}:00</div>)}
         </div>
+        {mostrarDatas && datasEmpresa.some((d) => cobre(d, dia)) && <div className="flex border-b border-line">
+          {cantoDatas}
+          <div className="flex flex-1 flex-wrap gap-1.5 p-1.5">{datasEmpresa.filter((d) => cobre(d, dia)).map((d) => <ChipData key={d.id} d={d} className="h-6 w-auto max-w-xs px-2 text-xs" />)}</div>
+        </div>}
         {pessoas.map((p) => {
-          const evs = (porCelula.get(`${p.id}|${dia}`) ?? []).filter((e) => minSP(e.fim) > H0 * 60 && minSP(e.inicio) < (H1 + 1) * 60);
+          const evs = semEco(porCelula.get(`${p.id}|${dia}`) ?? [], datasDe(p.id, dia)).filter((e) => minSP(e.fim) > H0 * 60 && minSP(e.inicio) < (H1 + 1) * 60);
           // faixas: compromissos que se cruzam descem uma linha
           const faixas: number[] = [], fimFaixa: number[] = [];
+          // data da pessoa: com hora fica no horário; sem hora ocupa a linha toda
+          const ds = datasDe(p.id, dia).map((d) => { const m = (t: string) => { const [h, mi] = t.split(":").map(Number); return h! * 60 + mi!; }; const a = d.hora ? Math.min(Math.max(m(d.hora), H0 * 60), H1 * 60 - 60) : H0 * 60; return { d, a, b: d.hora ? Math.min(H1 * 60, Math.max(a + 60, d.hora_fim ? m(d.hora_fim) : 0)) : H1 * 60 }; }).sort((x, y) => x.a - y.a);
+          const faixasD = ds.map((x) => { let f = fimFaixa.findIndex((y) => y <= x.a); if (f < 0) { f = fimFaixa.length; fimFaixa.push(0); } fimFaixa[f] = x.b; return f; });
           for (const e of evs) { let f = fimFaixa.findIndex((x) => x <= minSP(e.inicio)); if (f < 0) { f = fimFaixa.length; fimFaixa.push(0); } fimFaixa[f] = minSP(e.fim); faixas.push(f); }
           const nFaixas = Math.max(1, fimFaixa.length), alt = Math.max(celular ? 48 : 60, nFaixas * 26 + 10);
           const x = (min: number) => colW + ((Math.max(min, H0 * 60) - H0 * 60) / 60) * hw;
@@ -302,6 +339,7 @@ export default function AgendaPage() {
                 <div key={h} role={podeMarcar && dia >= today ? "button" : undefined} onClick={() => podeMarcar && dia >= today && setMarcar({ especialista_id: p.id, dia })}
                   className={cn("shrink-0 border-r border-line/60", podeMarcar && dia >= today && "cursor-pointer hover:bg-brand-50", h % 2 === 0 && "bg-canvas/40")} style={{ width: hw }} />
               ))}
+              {ds.map(({ d, a, b }, i) => <ChipData key={d.id} d={d} className="absolute h-6 w-auto text-[11px]" style={{ left: x(a) + 1, width: x(b) - x(a) - 3, top: 5 + faixasD[i]! * 26 }} />)}
               {evs.map((e, i) => {
                 const a = minSP(e.inicio), b = Math.min(minSP(e.fim), (H1 + 1) * 60);
                 const left = x(a), width = Math.max(26, x(b) - left - 2);
@@ -343,9 +381,17 @@ export default function AgendaPage() {
             {days.map((d) => { const x = parseDate(d), wk = x.getDay() === 0 || x.getDay() === 6, um = x.getDate() === 1; return (
               <button key={d} type="button" onClick={() => { setDia(d); setVisao("dia"); }} title="Abrir o dia por horas" className={cn("flex shrink-0 items-end justify-center gap-1.5 border-r border-line/60 pb-2 pt-1.5 hover:bg-brand-50", wk && "bg-canvas/70", um && "border-l-2 border-l-line")} style={{ width: cellW }}>
                 <span className="text-[10px] font-medium uppercase text-ink-soft">{WD[x.getDay()]}</span>
-                <span className={cn("flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold", d === today && "bg-ink text-white", um && d !== today && "text-brand-700")}>{x.getDate()}</span>
+                <span className={cn("flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold", d === today && "bg-ink text-canvas", um && d !== today && "text-brand-700")}>{x.getDate()}</span>
               </button>); })}
           </div>
+          {mostrarDatas && <div className="flex border-t border-line/60" data-linha-datas>
+            {cantoDatas}
+            {days.map((d) => { const ds = datasEmpresa.filter((x) => cobre(x, d)); return (
+              <div key={d} className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1", parseDate(d).getDate() === 1 && "border-l-2 border-l-line")} style={{ width: cellW }}>
+                {ds.slice(0, 2).map((x) => <ChipData key={x.id} d={x} compacto={cellW < 70} />)}
+                {ds.length > 2 && <button type="button" onClick={() => { setDia(d); setVisao("dia"); }} className="h-[18px] px-1 text-left text-[10px] font-semibold text-ink-muted">+{ds.length - 2} mais</button>}
+              </div>); })}
+          </div>}
         </div>
         {pessoas.map((p) => {
           const cs = mostrarContratos ? (contratosDe.get(p.id) ?? []) : [], lanes = faixas(cs);
@@ -372,12 +418,13 @@ export default function AgendaPage() {
             {escondidos > 0 && <button type="button" onClick={() => setListaContratos(p.id)} className="absolute z-[4] rounded-md bg-ink/80 px-1.5 text-[10px] font-bold text-white" style={{ left: colW + 4, top: topoBarras + MAX_FAIXAS * ALTO_BARRA - ALTO_BARRA + 2, height: ALTO_BARRA - 4, lineHeight: `${ALTO_BARRA - 4}px` }}>+{escondidos} contratos</button>}
             {days.map((d) => {
               const wk = [0, 6].includes(parseDate(d).getDay());
-              const evs = porCelula.get(`${p.id}|${d}`) ?? [];
-              const extra = evs.length - M.chips;
+              const todas = datasDe(p.id, d), evs = semEco(porCelula.get(`${p.id}|${d}`) ?? [], todas);
+              const ds = todas.slice(0, M.chips - 1), cabem = M.chips - ds.length, extra = evs.length - cabem;
               return (
                 <div key={d} role={podeMarcar && d >= today ? "button" : undefined} onClick={() => podeMarcar && d >= today && setMarcar({ especialista_id: p.id, dia: d })}
                   className={cn("flex shrink-0 flex-col gap-[3px] border-r border-line/60 p-1 transition", wk && "bg-canvas/70", d < today && "bg-surface", podeMarcar && d >= today && "cursor-pointer hover:bg-brand-50", parseDate(d).getDate() === 1 && "border-l-2 border-l-line", d === today && "bg-brand-50/40")} style={{ width: cellW, paddingTop: altoBarras + 4 }}>
-                  {evs.slice(0, extra > 0 ? M.chips - 1 : M.chips).map((e) => <Chip key={e.id} e={e} onClick={() => setAberto(e)} compacto={cellW < 90} />)}
+                  {ds.map((x) => <ChipData key={x.id} d={x} compacto={cellW < 70} />)}
+                  {evs.slice(0, extra > 0 ? cabem - 1 : cabem).map((e) => <Chip key={e.id} e={e} onClick={() => setAberto(e)} compacto={cellW < 90} />)}
                   {extra > 0 && <button type="button" onClick={(ev) => { ev.stopPropagation(); setLista({ eid: p.id, d }); }} className="h-[18px] rounded-md bg-canvas px-1 text-left text-[10px] font-semibold text-ink-muted hover:bg-surface">+{extra + 1} mais</button>}
                 </div>
               );
@@ -392,20 +439,19 @@ export default function AgendaPage() {
 
   return (
     <div className="flex h-[calc(100dvh-112px)] flex-col">
-      {/* datas importantes da empresa (Black Friday, Dia das Mães, SPN…) acima do multicalendário, no mês em foco */}
-      <div className="shrink-0 border-b border-line bg-surface px-3 py-1.5 sm:px-5"><CalendarioDatasImportantes foco={visao === "dia" ? dia : `${mesVisivel}-01`} /></div>
       {barra}
       {erro && !pronto ? <div className="p-6"><LoadError error={erro} retry={() => cal.forEach((x) => x.refetch())} /></div> : !pronto ? <div className="flex flex-1 items-center justify-center"><Spinner className="h-7 w-7" /></div> : visao === "dia" ? visaoDia : visaoColunas}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />
       <Dialog open={!!lista} onOpenChange={(v) => !v && setLista(null)} size="sm" title={lista ? `${dados.especialistas.find((p) => p.id === lista.eid)?.nome} · ${parseDate(lista.d).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}` : ""}>
         <div className="space-y-1.5">{lista && (porCelula.get(`${lista.eid}|${lista.d}`) ?? []).map((e) => <div key={e.id} className="[&>button]:h-9 [&>button]:text-sm"><Chip e={e} onClick={() => { setLista(null); setAberto(e); }} /></div>)}</div>
       </Dialog>
+      {novaData && <DataDialog aberto inicial={{ dia }} onClose={() => setNovaData(false)} />}
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       {me.data?.especialistaId && <BloquearDialog aberto={bloquear} especialistaId={me.data.especialistaId} diaInicial={dia} onClose={() => setBloquear(false)} />}
       <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} onClose={() => setConsultoria(false)} />
       <MarcarDialog aberto={!!marcar} inicial={marcar ?? {}} especialistas={dados.especialistas} onClose={() => setMarcar(null)} />
       <Dialog open={!!contrato} onOpenChange={(v) => !v && setContrato(null)} size="sm" title={contrato ? (contrato.cliente_empresa ?? contrato.cliente_nome) : ""} description={contrato ? `${contrato.tipo === "consultoria" ? "Consultoria" : "Assessoria"} · ${contrato.inicio.slice(8, 10)}/${contrato.inicio.slice(5, 7)}/${contrato.inicio.slice(0, 4)} → ${contrato.fim.slice(8, 10)}/${contrato.fim.slice(5, 7)}/${contrato.fim.slice(0, 4)} · ${contrato.reunioes_por_mes} reunião(ões)/mês · ${contrato.status}` : undefined}>
-        {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-white">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}
+        {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-canvas">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}
       </Dialog>
       <Dialog open={!!listaContratos} onOpenChange={(v) => !v && setListaContratos(null)} size="sm" title={listaContratos ? `Contratos · ${dados.especialistas.find((p) => p.id === listaContratos)?.nome}` : ""}>
         <ul className="divide-y divide-line text-sm">{listaContratos && (contratosDe.get(listaContratos) ?? []).map((c) => <li key={c.id}><button type="button" onClick={() => { setListaContratos(null); setContrato(c); }} className="flex w-full items-center gap-2 py-2 text-left hover:underline"><span className="h-2.5 w-2.5 rounded-full" style={{ background: c.tipo === "consultoria" ? AZUL : LARANJA }} /><span className="min-w-0 flex-1 truncate font-semibold">{c.cliente_empresa ?? c.cliente_nome}</span><span className="text-xs text-ink-muted">até {c.fim.slice(8, 10)}/{c.fim.slice(5, 7)}</span></button></li>)}</ul>

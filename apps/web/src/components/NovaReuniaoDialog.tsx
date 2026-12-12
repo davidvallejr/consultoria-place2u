@@ -6,32 +6,32 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, Users } from "lucide-react";
+import { Copy, ExternalLink, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { CARGOS_LIDERANCA, isoSP, type Especialista } from "@/lib/agenda";
-import { todayISO } from "@/lib/format";
+import { hora, isoSP, type Especialista } from "@/lib/agenda";
+import { addDays, todayISO } from "@/lib/format";
 import { Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
-import { cn } from "@/lib/cn";
+import { BuscarPessoas } from "@/components/BuscarPessoas";
 
-type Pessoa = Pick<Especialista, "id" | "nome" | "cargo" | "ativo" | "email_google">;
+type Pessoa = Pick<Especialista, "id" | "nome" | "cargo" | "ativo" | "foto_url">;
+/** próxima hora cheia dentro do expediente; de noite, amanhã às 9h */
+const proximaHora = () => { const h = Number(hora(new Date().toISOString()).slice(0, 2)) + 1; return h < 8 ? { dia: todayISO(), hora: "09:00" } : h > 19 ? { dia: addDays(todayISO(), 1), hora: "09:00" } : { dia: todayISO(), hora: `${String(h).padStart(2, "0")}:00` }; };
+const vazio = () => ({ titulo: "", pauta: "", ...proximaHora(), duracao: 60, participantes: [] as string[], convidados: "" });
 
 export function NovaReuniaoDialog({ aberto, onClose }: { aberto: boolean; onClose: () => void }) {
   const me = useMe();
   const qc = useQueryClient();
   const pessoas = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Pessoa[] }>("/api/especialistas"), enabled: aberto });
-  const [f, setF] = useState({ titulo: "", pauta: "", dia: todayISO(), hora: "", duracao: 60, participantes: [] as string[], convidados: "", busca: "" });
+  const [f, setF] = useState(vazio);
+  const [mais, setMais] = useState(false);
   const [forcar, setForcar] = useState(false);
   const [conflito, setConflito] = useState<string | null>(null);
   const [pronto, setPronto] = useState<{ link: string; aviso: string | null; nomes: string[] } | null>(null);
-  useEffect(() => { if (aberto) { setF({ titulo: "", pauta: "", dia: todayISO(), hora: "", duracao: 60, participantes: [], convidados: "", busca: "" }); setForcar(false); setConflito(null); setPronto(null); } }, [aberto]);
+  useEffect(() => { if (aberto) { setF(vazio()); setMais(false); setForcar(false); setConflito(null); setPronto(null); } }, [aberto]);
 
   const ativos = useMemo(() => (pessoas.data?.items ?? []).filter((p) => p.ativo && p.id !== me.data?.especialistaId).sort((a, b) => a.nome.localeCompare(b.nome)), [pessoas.data, me.data]);
-  const lideranca = ativos.filter((p) => (CARGOS_LIDERANCA as readonly string[]).includes(p.cargo ?? ""));
-  const filtrados = (f.busca ? ativos.filter((p) => `${p.nome} ${p.cargo ?? ""}`.toLowerCase().includes(f.busca.toLowerCase())) : ativos)
-    .slice().sort((a, b) => Number(f.participantes.includes(b.id)) - Number(f.participantes.includes(a.id))); // escolhidos primeiro
-  const alterna = (id: string) => setF((x) => ({ ...x, participantes: x.participantes.includes(id) ? x.participantes.filter((y) => y !== id) : [...x.participantes, id] }));
   const emails = f.convidados.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
   const emailRuim = emails.find((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
   // dono da linha na agenda: quem convoca; se o login não tem linha (diretor sem agenda), o primeiro participante
@@ -69,36 +69,20 @@ export function NovaReuniaoDialog({ aberto, onClose }: { aberto: boolean; onClos
 
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Nova reunião"
-      description="Gera o link da sala e coloca a reunião na agenda de cada participante."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!pode} onClick={() => { setConflito(null); criar.mutate(); }}>Marcar e gerar link</Button></>}>
-      <div className="space-y-3">
-        <Field label="Assunto"><Input value={f.titulo} maxLength={200} placeholder="Ex.: Alinhamento de liderança — metas de dezembro" onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Dia"><Input type="date" min={todayISO()} value={f.dia} onChange={(e) => setF({ ...f, dia: e.target.value })} /></Field>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!pode} onClick={() => { setConflito(null); criar.mutate(); }}>Marcar reunião</Button></>}>
+      <div className="space-y-4">
+        <Field label="Assunto"><Input autoFocus value={f.titulo} maxLength={200} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Field label="Dia" className="col-span-2 sm:col-span-1"><Input type="date" min={todayISO()} value={f.dia} onChange={(e) => setF({ ...f, dia: e.target.value })} /></Field>
           <Field label="Hora"><Input type="time" step={300} value={f.hora} onChange={(e) => setF({ ...f, hora: e.target.value })} /></Field>
           <Field label="Duração"><Select value={f.duracao} onChange={(e) => setF({ ...f, duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120, 180, 240].map((d) => <option key={d} value={d}>{d < 60 ? `${d} min` : `${d / 60} h`}</option>)}</Select></Field>
         </div>
-        <Field label={`Participantes${f.participantes.length ? ` (${f.participantes.length})` : ""}`} hint="Cada um recebe na própria agenda; com o Google conectado, também o convite.">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <Input value={f.busca} placeholder="Buscar pessoa" className="h-9 max-w-[14rem]" onChange={(e) => setF({ ...f, busca: e.target.value })} />
-            {lideranca.length > 0 && <button type="button" className="chip h-8 px-3 text-xs" onClick={() => setF({ ...f, participantes: [...new Set([...f.participantes, ...lideranca.map((p) => p.id)])] })}><Users className="h-3.5 w-3.5" />Toda a liderança</button>}
-            {f.participantes.length > 0 && <button type="button" className="text-xs font-semibold text-ink-muted underline" onClick={() => setF({ ...f, participantes: [] })}>limpar</button>}
-          </div>
-          {pessoas.isLoading ? <p className="text-sm text-ink-muted">Carregando…</p> : (
-            <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto pb-1">
-              {filtrados.map((p) => { const on = f.participantes.includes(p.id); return (
-                <button key={p.id} type="button" onClick={() => alterna(p.id)} className={cn("chip h-8 px-3 text-xs", on && "chip-on")} title={p.email_google ? undefined : "Sem e-mail do Google: aparece só na agenda do sistema"}>
-                  {on && <Check className="h-3 w-3" />}{p.nome.split(" ").slice(0, 2).join(" ")}{p.cargo ? <span className="opacity-60"> · {p.cargo}</span> : null}
-                </button>); })}
-            </div>
-          )}
-        </Field>
-        <Field label="Convidados de fora (opcional)" hint="E-mails separados por vírgula: recebem o convite do Google com o link.">
-          <Input value={f.convidados} placeholder="nome@empresa.com.br" onChange={(e) => setF({ ...f, convidados: e.target.value })} />
-          {emailRuim && <p className="mt-1 text-xs text-coral-700">E-mail inválido: {emailRuim}</p>}
-        </Field>
-        <Field label="Pauta (opcional)" hint="Vai no convite e fica nas anotações da reunião."><Textarea rows={3} value={f.pauta} maxLength={2000} onChange={(e) => setF({ ...f, pauta: e.target.value })} /></Field>
-        {!me.data?.especialistaId && <p className="text-xs text-ink-muted">Seu login não tem agenda própria: a reunião fica na agenda dos participantes.</p>}
+        {pessoas.error ? <p className="text-sm text-coral-700">A equipe não carregou. <button type="button" className="underline" onClick={() => pessoas.refetch()}>Tentar de novo</button></p>
+          : <BuscarPessoas label="Participantes" pessoas={ativos} valor={f.participantes} onChange={(participantes) => setF({ ...f, participantes })} />}
+        {!mais ? <button type="button" onClick={() => setMais(true)} className="flex min-h-10 items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink"><Plus className="h-4 w-4" />Convidado de fora ou pauta</button> : <>
+          <Field label="E-mail de quem é de fora" error={emailRuim ? `E-mail inválido: ${emailRuim}` : null}><Input value={f.convidados} placeholder="nome@empresa.com.br, outro@empresa.com.br" onChange={(e) => setF({ ...f, convidados: e.target.value })} /></Field>
+          <Field label="Pauta"><Textarea rows={3} value={f.pauta} maxLength={2000} onChange={(e) => setF({ ...f, pauta: e.target.value })} /></Field>
+        </>}
         {conflito && (
           <div className="rounded-xl border border-amber-900 bg-amber-950/40 p-3 text-sm text-amber-300">
             <p>{conflito}</p>

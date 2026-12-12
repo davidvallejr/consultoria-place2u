@@ -5,84 +5,72 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Copy, Link2, MessageSquare, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import { Check, ChevronDown, Copy, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
-import { CORES_DATA, datasQuery, faltam, periodoCurto, tipoTxt, type DataImportante } from "@/lib/datas";
+import { CORES_DATA, datasQuery, deQuem, fimDe, horaTxt, periodoCurto, rotuloFalta, tipoTxt, type DataImportante } from "@/lib/datas";
 import { MESES_LONGOS, addDays, todayISO } from "@/lib/format";
-import { Avatar, Button, Dialog, Field, Input, LoadError, PageHeader, Spinner } from "@/components/ui";
-import { DataDialog, EnviarDialog } from "@/components/datas/DatasDialogs";
+import { Button, Dialog, Field, Input, Menu, MenuContent, MenuItem, MenuTrigger, PageHeader, Select, Tabs } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { DataDetalhe, NomeData } from "@/components/datas/IconeData";
+import { DataDialog } from "@/components/datas/DatasDialogs";
 import { cn } from "@/lib/cn";
 
 type Calendario = { id: string; nome: string; url_mascara: string; cor: string; ativo: boolean; lida_em: string | null; erro: string | null; eventos_count: number };
 type Comunicado = { id: string; titulo: string; enviado_em: string; erro: string | null; enviado_por_nome: string | null };
 
+type Aba = "todas" | "eu" | "equipe" | "empresa";
+const daAba = (d: DataImportante, a: Aba) => a === "todas" || (a === "eu" ? d.relacao === "eu" : a === "empresa" ? d.relacao === "empresa" : d.relacao === "abaixo" || d.relacao === "acima");
+
 export default function DatasImportantesPage() {
   const me = useMe();
   const qc = useQueryClient();
   const hoje = todayISO();
-  const q = useQuery(datasQuery(addDays(hoje, -7), addDays(hoje, 365)));
-  const pode = !!q.data?.pode_gerir;
+  const [periodo, setPeriodo] = useState<"vem" | "foi">("vem"), [aba, setAba] = useState<Aba>("todas");
+  const q = useQuery(periodo === "vem" ? datasQuery(hoje, addDays(hoje, 365)) : datasQuery(addDays(hoje, -365), addDays(hoje, -1)));
+  const gere = !!q.data?.pode_gerir, lidera = !!q.data?.pessoas.length;
   const diretoria = !!me.data && (me.data.isAdmin || me.data.papel === "admin" || me.data.papel === "head");
-  const [editar, setEditar] = useState<DataImportante | null>(null), [nova, setNova] = useState(false), [enviar, setEnviar] = useState<DataImportante | null>(null);
-  const [importar, setImportar] = useState(false), [discord, setDiscord] = useState(false);
+  const [ver, setVer] = useState<DataImportante | null>(null), [janela, setJanela] = useState<"" | "nova" | "importar" | "discord" | "celular" | "historico">("");
+  const fechar = () => setJanela("");
 
   const varejo = useMutation({
     mutationFn: () => api.post<{ criadas: number }>("/api/datas-importantes/varejo"),
     onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["datas-importantes"] }); toast.success(r.criadas ? `${r.criadas} data(s) do varejo adicionada(s), com a equipe toda ligada.` : "As datas do varejo já estavam todas aqui."); },
     onError: (e: Error) => toast.error(e.message),
   });
-
-  const porMes = new Map<string, DataImportante[]>();
-  for (const d of q.data?.datas ?? []) { const m = d.data.slice(0, 7); porMes.set(m, [...(porMes.get(m) ?? []), d]); }
+  const datas = q.data?.datas.filter((d) => periodo === "vem" || fimDe(d) < hoje), conta = (a: Aba) => datas?.filter((d) => daAba(d, a)).length;
+  const lista = datas?.filter((d) => daAba(d, aba));
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-      <PageHeader title="Datas importantes" subtitle="Black Friday, Dia das Mães, Amazon SPN, Shopee Trends… acima do multicalendário, no iCal de cada um e no aviso do Discord."
-        actions={pode && <div className="flex flex-wrap gap-2">
-          <Button variant="outline" loading={varejo.isPending} onClick={() => varejo.mutate()}><Sparkles className="h-4 w-4" />Datas do varejo</Button>
-          <Button variant="outline" onClick={() => setImportar(true)}><Upload className="h-4 w-4" />Importar iCal</Button>
-          {diretoria && <Button variant="outline" onClick={() => setDiscord(true)}><MessageSquare className="h-4 w-4" />Discord</Button>}
-          <Button onClick={() => setNova(true)}><Plus className="h-4 w-4" />Nova data</Button>
-        </div>} />
+    <div className="page py-6">
+      <PageHeader title="Datas importantes" actions={<>
+        <Menu>
+          <MenuTrigger className="flex h-10 items-center gap-1.5 rounded-full border border-line px-4 text-sm font-semibold hover:shadow-card">Mais<ChevronDown className="h-4 w-4 text-ink-muted" /></MenuTrigger>
+          <MenuContent align="end" className="w-64">
+            <MenuItem onSelect={() => setJanela("celular")}>Pôr na agenda do celular</MenuItem>
+            {gere && <><MenuItem onSelect={() => varejo.mutate()}>Adicionar datas do varejo</MenuItem><MenuItem onSelect={() => setJanela("importar")}>Importar calendário (iCal)</MenuItem><MenuItem onSelect={() => setJanela("historico")}>Avisos e calendários importados</MenuItem></>}
+            {gere && diretoria && <MenuItem onSelect={() => setJanela("discord")}>Canal do Discord</MenuItem>}
+          </MenuContent>
+        </Menu>
+        {(gere || q.data?.pode_criar) && <Button onClick={() => setJanela("nova")}><Plus className="h-4 w-4" />Nova data</Button>}
+      </>} />
+      <Tabs<Aba> value={aba} onChange={setAba} className="mb-3" items={[{ value: "todas", label: "Todas" }, { value: "eu", label: "Minhas", count: conta("eu") }, ...(lidera ? [{ value: "equipe" as const, label: "Das pessoas", count: conta("equipe") }] : []), { value: "empresa", label: "Da empresa", count: conta("empresa") }]} />
+      <Tabela key={`${aba}${periodo}`} nome="Datas importantes" itens={lista} chave={(d) => `${d.id}-${d.data}`} texto={(d) => `${d.titulo} ${d.oculta ? "" : tipoTxt(d.tipo)} ${d.dono?.nome ?? ""} ${d.alcance === "equipe" ? d.pessoas.map((p) => p.nome).join(" ") : ""} ${periodoCurto(d)} ${MESES_LONGOS[Number(d.data.slice(5, 7)) - 1]}`} placeholder={lidera ? "Buscar data, pessoa ou mês" : "Buscar data ou mês"} aoAbrir={setVer} erro={q.error} tentar={() => q.refetch()} vazio={aba === "eu" ? "Você ainda não tem datas suas. Médico, filhos, viagem, entrega de projeto: crie em “Nova data”." : "Nenhuma data aqui."}
+        filtros={<Select aria-label="Período" value={periodo} onChange={(e) => setPeriodo(e.target.value as typeof periodo)} className="h-11 w-full sm:w-56"><option value="vem">Próximos 12 meses</option><option value="foi">Últimos 12 meses</option></Select>}
+        colunas={[
+          { t: "Data importante", v: (d) => <NomeData d={d} />, ord: (d) => d.titulo },
+          { t: "Quando", v: (d) => <>{periodoCurto(d)}{d.hora && <span className="text-ink-muted"> · {horaTxt(d)}</span>}</>, ord: (d) => `${d.data} ${d.hora ?? ""}`, className: "whitespace-nowrap" },
+          { t: "Falta", v: (d) => rotuloFalta(d, hoje), ord: (d) => d.data, a: "sm", className: "whitespace-nowrap text-ink-muted" },
+          { t: "Situação", v: (d) => (d.oculta ? "reservado" : tipoTxt(d.tipo)), ord: (d) => tipoTxt(d.tipo), a: "md" },
+          { t: "De quem", v: (d) => (d.alcance === "pessoal" && d.relacao !== "eu" ? d.dono?.nome : deQuem(d)), ord: (d) => (d.relacao === "empresa" ? "" : d.dono?.nome ?? deQuem(d)), a: "sm" },
+        ]} />
 
-      <LinkIcal />
-
-      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : q.isLoading ? <div className="flex h-40 items-center justify-center"><Spinner className="h-7 w-7" /></div>
-        : !porMes.size ? <p className="py-10 text-center text-ink-muted">Nenhuma data ainda.{pode && " Comece por \"Datas do varejo\"."}</p> : (
-        <div className="space-y-6">
-          {[...porMes.entries()].map(([m, ds]) => (
-            <section key={m}>
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-soft">{MESES_LONGOS[Number(m.slice(5)) - 1]} {m.slice(0, 4)}</h2>
-              <div className="space-y-2">{ds.map((d) => {
-                const n = faltam(d.data, hoje), passou = (d.data_fim ?? d.data) < hoje;
-                return (
-                  <div key={`${d.id}-${d.data}`} className={cn("flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-4 shadow-card", passou && "opacity-60")} style={{ boxShadow: `inset 4px 0 0 ${d.cor}` }}>
-                    <div className="w-24 shrink-0"><div className="text-lg font-bold">{periodoCurto(d)}</div><div className="text-xs text-ink-muted">{passou ? "passou" : n > 1 ? `em ${n} dias` : n === 1 ? "amanhã" : "acontecendo"}</div></div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{d.titulo}</span><span className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ background: d.cor }}>{tipoTxt(d.tipo)}</span>{d.recorrente && <span className="text-[11px] text-ink-soft">todo {d.recorrente === "anual" ? "ano" : "mês"}</span>}{d.origem === "ical" && <span className="text-[11px] text-ink-soft">importada</span>}</div>
-                      {d.descricao && <p className="mt-0.5 line-clamp-2 text-sm text-ink-muted">{d.descricao}</p>}
-                      {d.pessoas.length > 0 && <div className="mt-1.5 flex items-center gap-1">{d.pessoas.slice(0, 8).map((p) => <Avatar key={p.id} name={p.nome} src={p.foto_url} className={cn("h-6 w-6 text-[9px]", p.papel === "responsavel" && "ring-2 ring-amber-400")} />)}<span className="ml-1 text-xs text-ink-muted">{d.pessoas.length} pessoa(s){d.avisado_em ? ` · avisado ${new Date(d.avisado_em).toLocaleDateString("pt-BR")}` : ""}</span></div>}
-                    </div>
-                    {pode && <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => setEditar(d)}><Pencil className="h-4 w-4" />{d.origem === "ical" ? "Pessoas" : "Editar"}</Button>
-                      <Button size="sm" onClick={() => setEnviar(d)}><Send className="h-4 w-4" />Enviar para todos</Button>
-                    </div>}
-                  </div>
-                );
-              })}</div>
-            </section>
-          ))}
-        </div>
-      )}
-
-      {pode && <Calendarios />}
-      {pode && <Historico />}
-
-      <DataDialog aberto={nova || !!editar} data={editar} onClose={() => { setNova(false); setEditar(null); }} />
-      <EnviarDialog data={enviar} onClose={() => setEnviar(null)} />
-      <ImportarDialog aberto={importar} onClose={() => setImportar(false)} />
-      <DiscordDialog aberto={discord} onClose={() => setDiscord(false)} />
+      <DataDetalhe d={ver} onClose={() => setVer(null)} />
+      <DataDialog aberto={janela === "nova"} inicial={aba === "empresa" ? { alcance: "empresa" } : undefined} onClose={fechar} />
+      <ImportarDialog aberto={janela === "importar"} onClose={fechar} />
+      <DiscordDialog aberto={janela === "discord"} onClose={fechar} />
+      <Dialog open={janela === "celular"} onOpenChange={(v) => !v && fechar()} size="md" title="Pôr na agenda do celular"><LinkIcal /></Dialog>
+      <Dialog open={janela === "historico"} onOpenChange={(v) => !v && fechar()} size="md" title="Avisos e calendários"><div className="space-y-6"><Calendarios /><Historico /></div></Dialog>
     </div>
   );
 }
@@ -93,13 +81,12 @@ function LinkIcal() {
   const url = q.data?.url ?? "";
   const webcal = url.replace(/^https:/, "webcal:");
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
-      <div className="flex items-center gap-2 font-semibold"><Link2 className="h-4 w-4" />Pôr na agenda do celular</div>
-      <p className="mt-1 text-sm text-ink-muted">Quem já assinou o <b>link da própria agenda</b> (menu da sua foto › Minha agenda, Google e iCal) já recebe sozinho, junto com as reuniões, as datas em que está ligado. Este link aqui traz <b>todas</b> as datas da empresa.</p>
+    <div>
+      <p className="text-sm text-ink-muted">Este link traz as datas da empresa. As suas datas pessoais e as da equipe chegam pelo link da sua própria agenda (menu da sua foto › Minha agenda, Google e iCal).</p>
       <div className="mt-3 flex gap-2">
         <Input readOnly value={url} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
         <Button variant="outline" disabled={!url} onClick={() => { navigator.clipboard.writeText(url); setOk(true); setTimeout(() => setOk(false), 2000); }}>{ok ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}Copiar</Button>
-        {url && <a href={webcal} className="hidden h-10 items-center rounded-full bg-ink px-4 text-sm font-semibold text-white sm:flex">Abrir no iPhone/Mac</a>}
+        {url && <a href={webcal} className="hidden h-10 items-center rounded-full bg-ink px-4 text-sm font-semibold text-canvas sm:flex">Abrir no iPhone/Mac</a>}
       </div>
       <ul className="mt-3 space-y-1 text-xs text-ink-muted">
         <li><b>iPhone:</b> Ajustes › Calendário › Contas › Adicionar Conta › Outra › Adicionar Calendário Assinado › cole o link.</li>

@@ -91,6 +91,10 @@ export async function freeBusy(emails: string[], de: string, ate: string): Promi
     const ext = await ocupadosExternos(emails, de, ate);
     for (const [e, l] of Object.entries(ext)) out[e] = [...(out[e] ?? []), ...l];
   } catch (err) { if (!process.env.VITEST) console.error("[agenda-ical] ocupados de fora:", (err as Error).message); }
+  try {
+    const { ocupadosPorDatas } = await import("./datas-importantes.service.ts");
+    for (const [e, l] of Object.entries(await ocupadosPorDatas(emails, de, ate))) out[e] = [...(out[e] ?? []), ...l];
+  } catch (err) { if (!process.env.VITEST) console.error("[datas] ocupados:", (err as Error).message); }
   return out;
 }
 

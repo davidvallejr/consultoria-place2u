@@ -126,6 +126,8 @@ function podeAgendaDe(v: Viewer, id: string) {
   if (v.especialistaId === id || v.isAdmin || P.gere(v.papel, "equipe")) return;
   throw new AppError(403, "A agenda é individual: só a própria pessoa (ou a diretoria) mexe.");
 }
+/** o link abre a agenda inteira, com as datas pessoais: só a própria pessoa e a diretoria recebem o endereço */
+const linkPara = (v: Viewer, id: string, link: string) => (v.especialistaId === id || v.isAdmin ? link : null);
 async function existe(id: string) {
   const [e] = await sql<{ id: string; ical_token: string; nome: string }[]>`SELECT id, ical_token, nome FROM especialistas WHERE id = ${id}`;
   if (!e) throw notFound("Pessoa não encontrada.");
@@ -136,7 +138,7 @@ especialistasRoutes.get("/:id/ical", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id"); podeAgendaDe(v, id);
   const e = await existe(id);
   const { urlFeed, listarAgendas, MAX_AGENDAS } = await import("./agenda-ical.service.ts");
-  return c.json({ link: urlFeed(e.ical_token), agendas: await listarAgendas(id), max: MAX_AGENDAS });
+  return c.json({ link: linkPara(v, id, urlFeed(e.ical_token)), agendas: await listarAgendas(id), max: MAX_AGENDAS });
 });
 
 especialistasRoutes.post("/:id/ical/novo-link", async (c) => {
@@ -145,7 +147,7 @@ especialistasRoutes.post("/:id/ical/novo-link", async (c) => {
   const [e] = await sql<{ ical_token: string }[]>`UPDATE especialistas SET ical_token = novo_token(32) WHERE id = ${id} RETURNING ical_token`;
   await audit(sql, { userId: v.userId, acao: "ical_novo_link", entidade: "especialista", entidadeId: id });
   const { urlFeed } = await import("./agenda-ical.service.ts");
-  return c.json({ link: urlFeed(e!.ical_token) });
+  return c.json({ link: linkPara(v, id, urlFeed(e!.ical_token)) });
 });
 
 especialistasRoutes.post("/:id/ical/agendas", async (c) => {

@@ -11,6 +11,8 @@ import { agendaQuery, corDe, diaDe, hora, mesDe, somaMes, type Evento } from "@/
 import { MESES_LONGOS, addDays, parseDate, todayISO } from "@/lib/format";
 import { Button, Dialog, LoadError, Select, Spinner } from "@/components/ui";
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, type MarcarInicial } from "@/components/EventoDialogs";
+import { ChipData } from "@/components/datas/IconeData";
+import { cobre, daPessoa, datasQuery } from "@/lib/datas";
 import { cn } from "@/lib/cn";
 
 const WD = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -40,6 +42,8 @@ export default function MesPage() {
   const primeiro = parseDate(mes).getDay();
   const celulas = Array.from({ length: 42 }, (_, i) => addDays(mes, i - primeiro));
   const dt = parseDate(mes);
+  const qDatas = useQuery(datasQuery(celulas[0]!, celulas[41]!));
+  const datasEm = (d: string) => (qDatas.data?.datas ?? []).filter((x) => cobre(x, d) && (x.alcance === "empresa" || daPessoa(x, eid)));
 
   return (
     <div className="page py-5">
@@ -65,13 +69,14 @@ export default function MesPage() {
           <div className="grid grid-cols-7">
             {celulas.map((d, i) => {
               const fora = d.slice(0, 7) !== mes.slice(0, 7);
-              const evs = porDia.get(d) ?? [];
+              const evs = porDia.get(d) ?? [], ds = datasEm(d), cabem = Math.max(1, 4 - Math.min(2, ds.length));
               return (
                 <div key={d} role="button" tabIndex={0} onClick={() => setDia(d)} onKeyDown={(e) => e.key === "Enter" && setDia(d)}
                   className={cn("flex min-h-[96px] cursor-pointer flex-col gap-[3px] border-b border-line/60 p-1 text-left hover:bg-brand-50 sm:min-h-[112px]", i % 7 !== 6 && "border-r", fora && "bg-surface text-ink-soft", d === today && "bg-brand-50/40")}>
-                  <span className={cn("mb-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold", d === today && "bg-ink text-white")}>{Number(d.slice(8, 10))}</span>
-                  {evs.slice(0, 3).map((e) => <Chip key={e.id} e={e} compacto={window.innerWidth < 640} />)}
-                  {evs.length > 3 && <span className="px-1 text-[10px] font-semibold text-ink-muted">+{evs.length - 3} mais</span>}
+                  <span className={cn("mb-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold", d === today && "bg-ink text-canvas")}>{Number(d.slice(8, 10))}</span>
+                  {ds.slice(0, 2).map((x) => <ChipData key={x.id} d={x} compacto={window.innerWidth < 640} />)}
+                  {evs.slice(0, cabem).map((e) => <Chip key={e.id} e={e} compacto={window.innerWidth < 640} />)}
+                  {evs.length > cabem || ds.length > 2 ? <span className="px-1 text-[10px] font-semibold text-ink-muted">+{Math.max(0, evs.length - cabem) + Math.max(0, ds.length - 2)} mais</span> : null}
                 </div>
               );
             })}
@@ -82,6 +87,7 @@ export default function MesPage() {
       {/* coluna do dia: horas 07–21 com os eventos posicionados pelo horário */}
       <Dialog open={!!dia} onOpenChange={(v) => !v && setDia(null)} side size="sm" title={dia ? parseDate(dia).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" }) : ""} description={esp?.nome}
         footer={dia && dia >= today && me.data ? <Button size="sm" onClick={() => { setMarcar({ especialista_id: eid, dia }); }}><Plus className="h-4 w-4" />Marcar neste dia</Button> : undefined}>
+        {dia && datasEm(dia).length > 0 && <div className="mb-5 space-y-1.5">{datasEm(dia).map((x) => <ChipData key={x.id} d={x} className="h-8 px-2 text-sm" />)}</div>}
         {dia && (
           <div className="relative" style={{ height: (H1 - H0) * PX_HORA }}>
             {Array.from({ length: H1 - H0 }, (_, i) => (

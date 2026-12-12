@@ -12,6 +12,7 @@ import { agendaDeTodos, useMe, podeTela } from "@/lib/session";
 import { TIPO, TIPOS, corDe, diaDe, hora, isoSP, type Especialista, type Evento, type TipoEvento } from "@/lib/agenda";
 import { fullDate } from "@/lib/format";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
+import { BuscarPessoas } from "@/components/BuscarPessoas";
 import { cn } from "@/lib/cn";
 import { ContatoReuniao, type Contato } from "@/components/agenda/ContatoReuniao";
 import { PosReuniao } from "@/components/PosReuniao";
@@ -178,7 +179,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
   });
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p, hora: null });
   return (
-    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Marcar compromisso" description="As horas livres saem das janelas do especialista menos o que já está ocupado (inclusive no Google)."
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Marcar compromisso"
       footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={criar.isPending} disabled={!inicioEscolhido} onClick={() => criar.mutate()}>Marcar{inicioEscolhido ? ` · ${hora(inicioEscolhido)}` : ""}</Button></>}>
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -188,12 +189,10 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
           <Field label="Duração"><Select value={f.duracao} onChange={(e) => set({ duracao: Number(e.target.value) })}>{[30, 45, 60, 90, 120, 180, 240, 360, 480].map((d) => <option key={d} value={d}>{d < 60 ? `${d} min` : d === 480 ? "8 h (dia todo)" : `${d / 60} h`}</option>)}</Select></Field>
         </div>
         {(f.tipo === "escalacao" || f.tipo === "treinamento") && (
-          <Field label={f.tipo === "escalacao" ? "Consultor que pediu" : "Consultores no treinamento"} hint="Aparece na agenda deles também e precisa estar livre.">
-            <div className="flex flex-wrap gap-1.5">{consultores.map((x) => { const on = f.participantes.includes(x.id); return <button key={x.id} type="button" onClick={() => setF({ ...f, participantes: f.tipo === "escalacao" ? [x.id] : on ? f.participantes.filter((y) => y !== x.id) : [...f.participantes, x.id] })} className={cn("chip h-8 px-3 text-xs", on && "chip-on")}>{x.nome.split(" ")[0]}</button>; })}</div>
-          </Field>
+          <BuscarPessoas label={f.tipo === "escalacao" ? "Consultor que pediu" : "Consultores no treinamento"} pessoas={consultores} valor={f.participantes} umaSo={f.tipo === "escalacao"} onChange={(participantes) => setF({ ...f, participantes })} />
         )}
         {(COM_CLIENTE.includes(f.tipo) || f.tipo === "escalacao") && !marketing && (
-          <Field label={f.tipo === "escalacao" ? "Contrato (cliente com problema)" : "Cliente (contrato)"} hint={f.tipo === "escalacao" ? "Contratos do consultor escolhido." : contratosDoEsp.length ? "A reunião conta na cota do mês e o cliente recebe o convite com Meet." : "Este consultor não tem contrato ativo."}>
+          <Field label={f.tipo === "escalacao" ? "Contrato (cliente com problema)" : "Cliente (contrato)"} hint={contratosDoEsp.length ? undefined : "Sem contrato ativo."}>
             <Select value={f.contrato_id} onChange={(e) => { const k = contratosDoEsp.find((x) => x.id === e.target.value); setF({ ...f, contrato_id: e.target.value, duracao: k?.duracao_min ?? f.duracao, hora: null }); }}>
               <option value="">Sem cliente</option>
               {contratosDoEsp.map((k) => <option key={k.id} value={k.id}>{k.cliente_empresa || k.cliente_nome} · {k.reunioes_mes}/{k.reunioes_por_mes} no mês</option>)}
@@ -211,20 +210,20 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
           </div>
         )}
         {!SEM_OBJETIVO.includes(f.tipo) && (
-          <Field label="Objetivo da reunião" hint="O termômetro ao vivo já entra medindo esses pilares.">
+          <Field label="Objetivo da reunião">
             <Select value={f.objetivo} onChange={(e) => setF({ ...f, objetivo: e.target.value })}>{OBJETIVOS_REUNIAO.map((o) => <option key={o.k} value={o.k}>{o.t}</option>)}</Select>
           </Field>
         )}
-        <Field label="Título" hint={f.tipo === "fechamento" ? "Ex.: Fechamento — Loja da Maria (nome do lead e da loja)." : f.tipo === "reuniao_cliente" ? "Vazio: “[Place2u] Reunião — cliente × especialista”." : "Ex.: Reels “3 erros no Mercado Livre”."}>
+        <Field label="Título (opcional)">
           <Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
         <div>
           <div className="mb-1.5 flex items-center gap-1.5" role="tablist">
             <span className="label mb-0 mr-1">Horário</span>
             <button type="button" role="tab" aria-selected={modo === "livres"} onClick={() => setModo("livres")} className={cn("chip h-8 px-3 text-xs", modo === "livres" && "chip-on")}>Horários livres</button>
-            <button type="button" role="tab" aria-selected={modo === "manual"} onClick={() => setModo("manual")} className={cn("chip h-8 px-3 text-xs", modo === "manual" && "chip-on")}>Manual (digitar a hora)</button>
+            <button type="button" role="tab" aria-selected={modo === "manual"} onClick={() => setModo("manual")} className={cn("chip h-8 px-3 text-xs", modo === "manual" && "chip-on")}>Digitar a hora</button>
           </div>
           {modo === "livres" ? (slots.isLoading ? <Spinner /> : !slots.data?.slots.length ? (
-            <p className="rounded-xl bg-canvas px-3 py-2 text-sm text-ink-muted">Nenhum horário livre neste dia para este tipo (as janelas de atendimento podem não estar configuradas). <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setModo("manual")}>Marcar manualmente</button></p>
+            <p className="rounded-xl bg-canvas px-3 py-2 text-sm text-ink-muted">Nenhum horário livre neste dia. <button type="button" className="font-semibold text-brand-700 underline" onClick={() => setModo("manual")}>Digitar a hora</button></p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {slots.data.slots.map((s) => <button key={s.inicio} type="button" onClick={() => setF({ ...f, hora: s.inicio })} className={cn("chip h-9 px-3 text-sm", f.hora === s.inicio && "chip-on")}>{hora(s.inicio)}</button>)}
@@ -235,8 +234,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
                 <Field label="Hora de início"><Input type="time" step={300} value={horaManual} onChange={(e) => setHoraManual(e.target.value)} className="w-32" /></Field>
                 {inicioEscolhido && <p className="pb-2 text-sm text-ink-muted">{fullDate(f.dia)} · {hora(inicioEscolhido)}–{hora(new Date(new Date(inicioEscolhido).getTime() + f.duracao * 60_000).toISOString())}</p>}
               </div>
-              <p className="text-xs text-ink-muted">Vale qualquer horário, mesmo fora das janelas. Se a pessoa já tiver compromisso nesse horário, o sistema avisa.</p>
-              {gestor && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} />Marcar mesmo se o Google Calendar da pessoa mostrar ocupado (gestor) — compromisso marcado aqui no sistema continua bloqueando</label>}
+              {gestor && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={forcar} onChange={(e) => setForcar(e.target.checked)} />Marcar mesmo se o Google mostrar ocupado</label>}
             </div>
           )}
         </div>

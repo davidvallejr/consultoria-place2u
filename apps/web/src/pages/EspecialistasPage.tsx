@@ -1,12 +1,13 @@
 /** Cadastro dos especialistas (gestor): lista + novo. Cada um abre em /especialistas/:id para editar dados e janelas. */
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { CARGOS, type Especialista } from "@/lib/agenda";
-import { Avatar, Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner } from "@/components/ui";
+import { Tabela } from "@/components/Tabela";
+import { Button, Dialog, Field, Input, PageHeader, Select } from "@/components/ui";
 
 export default function EspecialistasPage() {
   const nav = useNavigate();
@@ -21,26 +22,14 @@ export default function EspecialistasPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Parceiros" subtitle="Empresas parceiras (PJ) com a função contratada, a área atendida e a capacidade de carteira. A função Consultor atende clientes; as demais recebem escalações, dão capacitação e cuidam da área contratada." actions={<Button onClick={() => setNovo(true)}><Plus className="h-4 w-4" />Novo parceiro</Button>} />
-      {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !q.data ? <Spinner /> : (
-        <ul className="card divide-y divide-line">
-          {q.data.items.map((e) => (
-            <li key={e.id}>
-              <Link to={`/especialistas/${e.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-canvas">
-                <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: e.cor }} />
-                <Avatar name={e.nome} src={e.foto_url} className="h-9 w-9 text-xs" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{e.nome}</span>
-                  <span className="block truncate text-xs text-ink-muted">{e.cargo ?? (e.funcao === "especialista" ? "Especialista" : "Consultor")}{e.area ? ` · ${e.area}` : ""}{e.email_google ? ` · ${e.email_google}` : " · sem e-mail do Google"}{e.login_email ? "" : " · sem acesso ao painel"}</span>
-                </span>
-                {e.capacidade != null && <Badge tone={(e.clientes_ativos ?? 0) >= e.capacidade ? "bg-coral-950 text-coral-700 ring-coral-900" : "bg-emerald-950/50 text-emerald-300 ring-emerald-900"}>{e.clientes_ativos ?? 0}/{e.capacidade} clientes</Badge>}
-                {!e.ativo && <Badge>inativo</Badge>}
-                <Badge>{Object.values(e.janelas).reduce((n, fx) => n + (fx?.length ?? 0), 0)} faixa(s)</Badge>
-              </Link>
-            </li>
-          ))}
-          {!q.data.items.length && <li className="p-8 text-center text-sm text-ink-muted">Ninguém cadastrado ainda.</li>}
-        </ul>
-      )}
+      <Tabela nome="Parceiros" itens={q.data?.items} chave={(e) => e.id} texto={(e) => `${e.nome} ${e.cargo ?? ""} ${e.area ?? ""} ${e.email_google ?? ""}`} placeholder="Buscar por nome, função ou área" link={(e) => `/especialistas/${e.id}`} erro={q.error} tentar={() => q.refetch()} vazio="Ninguém cadastrado ainda." apagado={(e) => !e.ativo}
+        colunas={[
+          { t: "Nome", v: (e) => e.nome, ord: (e) => e.nome },
+          { t: "Função", v: (e) => e.cargo ?? (e.funcao === "especialista" ? "Especialista" : "Consultor"), ord: (e) => e.cargo, a: "sm" },
+          { t: "Área", v: (e) => e.area ?? "—", ord: (e) => e.area, a: "lg" },
+          { t: "Clientes", v: (e) => e.capacidade == null ? e.clientes_ativos || "—" : <span className={(e.clientes_ativos ?? 0) >= e.capacidade ? "font-semibold text-coral-700" : undefined}>{e.clientes_ativos ?? 0} de {e.capacidade}</span>, ord: (e) => e.clientes_ativos ?? 0, direita: true },
+          { t: "Falta", v: (e) => [!e.ativo && "inativo", !e.email_google && "e-mail do Google", !e.login_email && "acesso ao painel", !Object.values(e.janelas).some((fx) => fx?.length) && "horários"].filter(Boolean).join(", ") || "—", a: "md", className: "text-ink-muted" },
+        ]} />
       <Dialog open={novo} onOpenChange={setNovo} size="sm" title="Novo parceiro"
         footer={<><Button variant="ghost" onClick={() => setNovo(false)}>Cancelar</Button><Button loading={criar.isPending} disabled={!f.nome} onClick={() => criar.mutate()}>Criar</Button></>}>
         <div className="space-y-3">
