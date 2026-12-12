@@ -18,12 +18,18 @@ export default function CadastroEquipePage() {
   const { codigo = "" } = useParams();
   const [pedido, setPedido] = useState<string | null>(ler);
   const trocar = (t: string | null) => { guardar(t); setPedido(t); };
+  // quem já está dentro não precisa pedir de novo
+  const eu = useQuery({ queryKey: ["cadastro-eu"], retry: false, queryFn: async () => { const r = await fetch("/api/me"); return r.ok ? ((await r.json()) as { nome: string }) : null; } }); // fetch direto: o api.get mandaria quem não entrou para /entrar
   return (
     <div className="area-cliente min-h-dvh px-6 py-8">
       <Logo />
-      <main className="mx-auto w-full max-w-md py-10">{pedido ? <Acompanhar token={pedido} refazer={() => trocar(null)} /> : <Formulario codigo={codigo} onEnviado={trocar} />}</main>
+      <main className="mx-auto w-full max-w-md py-10">{eu.data ? <JaDentro nome={eu.data.nome} /> : pedido ? <Acompanhar token={pedido} refazer={() => trocar(null)} /> : <Formulario codigo={codigo} onEnviado={trocar} />}</main>
     </div>
   );
+}
+
+function JaDentro({ nome }: { nome: string }) {
+  return <><h1 className="text-[34px] font-semibold leading-tight">Você já está dentro, {nome.split(" ")[0]}</h1><p className="mt-2 text-ink-muted">Seu acesso está liberado neste aparelho. Não precisa se cadastrar de novo.</p><a href="/hoje" className="mt-6 inline-flex h-12 items-center rounded-full bg-brand-600 px-6 font-semibold text-white">Abrir o painel</a></>;
 }
 
 function Formulario({ codigo, onEnviado }: { codigo: string; onEnviado: (t: string) => void }) {
@@ -34,8 +40,8 @@ function Formulario({ codigo, onEnviado }: { codigo: string; onEnviado: (t: stri
   const campo = (k: keyof typeof f) => ({ value: f[k], onChange: (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value }) });
   const difere = !!f.repete && f.repete !== f.senha;
   const enviar = useMutation({
-    mutationFn: () => api.post<{ acompanhar: string }>(`/api/public/cadastro-equipe/${encodeURIComponent(codigo)}`, { usuario_id: novo ? null : pessoa?.id ?? null, nome: novo ? f.nome : undefined, email: f.email.trim(), telefone: f.telefone, senha: f.senha }),
-    onSuccess: (r) => onEnviado(r.acompanhar),
+    mutationFn: () => api.post<{ acompanhar?: string; entrou?: boolean }>(`/api/public/cadastro-equipe/${encodeURIComponent(codigo)}`, { usuario_id: novo ? null : pessoa?.id ?? null, nome: novo ? f.nome : undefined, email: f.email.trim(), telefone: f.telefone, senha: f.senha }),
+    onSuccess: (r) => { if (r.entrou) { guardar(null); location.href = "/primeiros-passos"; } else if (r.acompanhar) onEnviado(r.acompanhar); },
   });
   if (q.error) return <><h1 className="text-3xl font-semibold">Link indisponível</h1><p className="mt-2 text-ink-muted">{(q.error as Error).message}</p></>;
   if (!q.data) return <div className="flex h-40 items-center justify-center"><Spinner className="h-7 w-7" /></div>;
@@ -43,6 +49,7 @@ function Formulario({ codigo, onEnviado }: { codigo: string; onEnviado: (t: stri
     <>
       <h1 className="text-[34px] font-semibold leading-tight">Crie o seu acesso</h1>
       <p className="mt-2 text-ink-muted">Já tinha login? Use esta página também: a senha nova substitui a antiga.</p>
+      <p className="mt-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">Já pediu e foi liberado? <Link to="/entrar?volta=/primeiros-passos" className="font-semibold underline">Entre aqui</Link>, sem pedir de novo.</p>
       <form className="mt-7 space-y-4" onSubmit={(e) => { e.preventDefault(); if (!difere && (novo || pessoa)) enviar.mutate(); }}>
         {novo ? <Field label="Nome completo"><Input required minLength={3} autoComplete="name" autoFocus {...campo("nome")} /></Field> : <EscolherNome pessoas={q.data.pessoas} valor={pessoa} onEscolher={setPessoa} />}
         <button type="button" className="text-sm font-semibold underline" onClick={() => { setNovo(!novo); setPessoa(null); }}>{novo ? "Voltar para a lista de nomes" : "Meu nome não está na lista"}</button>
@@ -97,13 +104,13 @@ function EscolherNome({ pessoas, valor, onEscolher }: { pessoas: Pessoa[]; valor
 }
 
 function Acompanhar({ token, refazer }: { token: string; refazer: () => void }) {
-  const q = useQuery({ queryKey: ["cadastro-pedido", token], retry: false, refetchInterval: (x) => (x.state.data?.status === "pendente" ? 20_000 : false), queryFn: () => api.get<{ nome: string; email: string; status: "pendente" | "aprovado" | "recusado" }>(`/api/public/cadastro-equipe-pedido/${encodeURIComponent(token)}`) });
-  const outro = <button type="button" onClick={refazer} className="mt-6 text-sm font-semibold underline">Fazer outro cadastro</button>;
+  const q = useQuery({ queryKey: ["cadastro-pedido", token], retry: false, refetchInterval: (x) => (x.state.data?.status === "pendente" ? 10_000 : false), refetchIntervalInBackground: true, refetchOnMount: "always", queryFn: () => api.get<{ nome: string; email: string; status: "pendente" | "aprovado" | "recusado" }>(`/api/public/cadastro-equipe-pedido/${encodeURIComponent(token)}`) });
+  const outro = <button type="button" onClick={refazer} className="mt-6 text-sm font-semibold underline">Esqueci a senha ou quero refazer o cadastro</button>;
   if (q.error) return <><p className="text-ink-muted">{(q.error as Error).message}</p>{outro}</>;
   if (!q.data) return <div className="flex h-40 items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   const { nome, email, status } = q.data;
   const primeiro = nome.split(" ")[0];
-  if (status === "aprovado") return <><h1 className="text-[34px] font-semibold leading-tight">Acesso liberado, {primeiro}</h1><p className="mt-2 text-ink-muted">Entre com <b className="text-ink">{email}</b> e a senha que você criou.</p><Link to="/entrar?volta=/primeiros-passos" onClick={() => guardar(null)} className="mt-6 inline-flex h-12 items-center rounded-full bg-brand-600 px-6 font-semibold text-white">Entrar no painel</Link></>;
+  if (status === "aprovado") return <><h1 className="text-[34px] font-semibold leading-tight">Acesso liberado, {primeiro}</h1><p className="mt-2 text-ink-muted">Entre com <b className="text-ink">{email}</b> e a senha que você criou.</p><Link to="/entrar?volta=/primeiros-passos" state={{ email }} className="mt-6 inline-flex h-12 items-center rounded-full bg-brand-600 px-6 font-semibold text-white">Entrar no painel</Link><div>{outro}</div></>;
   if (status === "recusado") return <><h1 className="text-[34px] font-semibold leading-tight">Pedido não aprovado</h1><p className="mt-2 text-ink-muted">Confira com a diretoria se o nome, o e-mail e o WhatsApp estavam certos e envie de novo.</p>{outro}</>;
-  return <><Clock className="h-8 w-8 text-ink-muted" /><h1 className="mt-3 text-[34px] font-semibold leading-tight">Pedido enviado, {primeiro}</h1><p className="mt-2 text-ink-muted" role="status">A diretoria vai conferir e liberar. Deixe esta página aberta ou volte pelo mesmo link: ela avisa quando o acesso sair. Depois, entre com <b className="text-ink">{email}</b>.</p>{outro}</>;
+  return <><Clock className="h-8 w-8 text-ink-muted" /><h1 className="mt-3 text-[34px] font-semibold leading-tight">Pedido enviado, {primeiro}</h1><p className="mt-2 text-ink-muted" role="status">A diretoria vai conferir e liberar. Deixe esta página aberta: ela muda sozinha quando o acesso sair. Depois, entre com <b className="text-ink">{email}</b>.</p><p className="mt-4 text-sm text-ink-muted">Não envie de novo: cada envio volta para o fim da fila. Se você já tinha sido liberado antes, <Link to="/entrar?volta=/primeiros-passos" state={{ email }} className="font-semibold text-ink underline">entre com a senha anterior</Link>.</p>{outro}</>;
 }

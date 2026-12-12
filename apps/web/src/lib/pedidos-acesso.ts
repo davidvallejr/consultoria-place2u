@@ -7,7 +7,7 @@ export interface Pedido { id: string; usuario_id: string | null; nome: string; e
 const CHAVE = ["cadastro-equipe-admin"];
 
 export function usePedidosAcesso(ligado = true) {
-  const q = useQuery({ queryKey: CHAVE, enabled: ligado, refetchInterval: 30_000, queryFn: () => api.get<{ link: string | null; pedidos: Pedido[] }>("/api/permissoes/cadastro") });
+  const q = useQuery({ queryKey: CHAVE, enabled: ligado, refetchInterval: 15_000, queryFn: () => api.get<{ link: string | null; pedidos: Pedido[] }>("/api/permissoes/cadastro") });
   const pedidos = q.data?.pedidos ?? [];
   return { q, pedidos, conferidos: pedidos.filter((p) => p.usuario_id && p.whatsapp === "confere" && !p.repetido).length };
 }

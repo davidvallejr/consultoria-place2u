@@ -1,7 +1,7 @@
 /** Tela de entrada no layout do fork: metade formulário (Senha / Código no WhatsApp), metade foto. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Button, Field, Input } from "@/components/ui";
@@ -9,7 +9,7 @@ import { Logo } from "@/components/Logo";
 import { useConsultoria } from "@/lib/consultoria";
 
 export default function LoginPage() {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState<string>((useLocation().state as { email?: string } | null)?.email ?? ""); // vem preenchido do link de cadastro
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

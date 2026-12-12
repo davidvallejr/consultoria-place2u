@@ -8,7 +8,7 @@ import { z } from "zod";
 import { tiposUsuario as TU } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { audit } from "../lib/audit.ts";
-import { clientIp, hashPassword, hashToken, newToken, requireAdmin, type Viewer } from "../lib/auth.ts";
+import { checkPassword, clientIp, createSession, hashPassword, hashToken, newToken, requireAdmin, sameOriginWrites, type Viewer } from "../lib/auth.ts";
 import { AppError, body, conflict, notFound } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
@@ -40,7 +40,7 @@ cadastroEquipePublicRoutes.get("/cadastro-equipe/:codigo", rateLimit("cadastro-e
     WHERE u.ativo AND u.papel <> ALL(${FORA}) ORDER BY lower(u.nome)` });
 });
 
-cadastroEquipePublicRoutes.post("/cadastro-equipe/:codigo", rateLimit("cadastro-equipe", 60, 60 * 60_000), async (c) => { // o escritório inteiro sai pelo mesmo IP
+cadastroEquipePublicRoutes.post("/cadastro-equipe/:codigo", rateLimit("cadastro-equipe", 60, 60 * 60_000), sameOriginWrites, async (c) => { // o escritório inteiro sai pelo mesmo IP
   await exigeLink(c.req.param("codigo"));
   const b = await body(c, z.object({
     usuario_id: z.string().uuid().nullable(), nome: z.string().trim().min(3, "Escreva o nome completo.").max(120).optional(),
@@ -54,6 +54,15 @@ cadastroEquipePublicRoutes.post("/cadastro-equipe/:codigo", rateLimit("cadastro-
     if (!u) throw notFound("Nome não encontrado na lista. Recarregue a página.");
     nome = u.nome;
   } else if (!nome) throw new AppError(422, "Escolha o seu nome na lista ou escreva o nome completo.");
+  // já foi liberado e preencheu de novo com a senha que vale hoje: entra direto, sem outro pedido para aprovar
+  const [conta] = await sql<Row[]>`SELECT id, senha_hash, (SELECT count(*)::int FROM pedidos_acesso p WHERE p.usuario_id = u.id AND p.criado_em > now() - interval '1 hour') AS recentes
+    FROM usuarios u WHERE email = ${b.email} AND ativo AND papel <> ALL(${FORA}) AND (bloqueado_ate IS NULL OR bloqueado_ate < now())`;
+  if (conta && conta.recentes < 6 && (!b.usuario_id || b.usuario_id === conta.id) && await checkPassword(b.senha, conta.senha_hash)) { // até 6 por hora: o formulário não serve para adivinhar senha
+    await sql`UPDATE pedidos_acesso SET status = 'recusado', senha_hash = NULL, decidido_em = now() WHERE usuario_id = ${conta.id} AND email = ${b.email} AND ip = ${clientIp(c)} AND status = 'pendente'`;
+    await sql`UPDATE usuarios SET tentativas_erradas = 0, bloqueado_ate = NULL, ultimo_login = now() WHERE id = ${conta.id}`;
+    await createSession(c, conta.id);
+    return c.json({ entrou: true });
+  }
   const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pedidos_acesso WHERE status = 'pendente'` as unknown as [{ n: number }];
   if (n >= 300) throw new AppError(429, "Há muitos pedidos esperando aprovação. Fale com a diretoria.");
   const acompanhar = newToken();
@@ -69,7 +78,7 @@ cadastroEquipePublicRoutes.post("/cadastro-equipe/:codigo", rateLimit("cadastro-
   return c.json({ acompanhar }, 201);
 });
 
-cadastroEquipePublicRoutes.get("/cadastro-equipe-pedido/:token", rateLimit("cadastro-equipe-pedido", 600, 10 * 60_000), async (c) => {
+cadastroEquipePublicRoutes.get("/cadastro-equipe-pedido/:token", rateLimit("cadastro-equipe-pedido", 3000, 10 * 60_000), async (c) => {
   const [p] = await sql<Row[]>`SELECT nome, email, status FROM pedidos_acesso WHERE acompanhar_hash = ${hashToken(c.req.param("token"))}`;
   if (!p) throw notFound("Pedido não encontrado.");
   c.header("Cache-Control", "no-store");
