@@ -21,7 +21,7 @@ interface Reuniao {
   tarefas: { id: string; titulo: string; responsavel: string; prazo: string | null; status: string }[];
 }
 type Aba = "assistir" | "plano" | "resumo";
-const COR: Record<PV.Natureza, string> = { entrega: "bg-sky-500/10 text-sky-700 ring-sky-500/20", dever: "bg-amber-500/10 text-amber-700 ring-amber-500/25", aprovado: "bg-emerald-500/10 text-emerald-700 ring-emerald-500/25", nao_aprovado: "bg-rose-500/10 text-rose-700 ring-rose-500/25" };
+const COR: Record<PV.Natureza, string> = { entrega: "bg-sky-500/10 text-sky-300 ring-sky-500/20", dever: "bg-amber-500/10 text-amber-300 ring-amber-500/25", aprovado: "bg-emerald-500/10 text-emerald-300 ring-emerald-500/25", nao_aprovado: "bg-rose-500/10 text-rose-700 ring-rose-500/25" };
 
 export default function ClienteReuniaoPage() {
   const { token = "", id = "" } = useParams();
@@ -57,8 +57,8 @@ export default function ClienteReuniaoPage() {
           {atual === "plano" && (!r.plano_vivo ? <p className="text-ink-muted">Nenhum plano foi montado nesta reunião.</p> : (
             <div className="space-y-5">
               {r.plano_vivo.fase === "confirmado"
-                ? <p className="flex items-center gap-1.5 text-sm text-emerald-700"><Lock className="h-4 w-4" />Confirmado por {Object.values(r.plano_vivo.confirmacoes).map((c) => c?.nome.split(" ")[0]).join(" e ")}</p>
-                : <p className="text-sm text-amber-700">Plano ainda não confirmado pelos dois lados.</p>}
+                ? <p className="flex items-center gap-1.5 text-sm text-emerald-300"><Lock className="h-4 w-4" />Confirmado por {Object.values(r.plano_vivo.confirmacoes).map((c) => c?.nome.split(" ")[0]).join(" e ")}</p>
+                : <p className="text-sm text-amber-300">Plano ainda não confirmado pelos dois lados.</p>}
               {(["proximo_passo", "proxima_etapa"] as const).map((et) => {
                 const itens = r.plano_vivo!.itens.filter((i) => i.etapa === et);
                 return itens.length ? (

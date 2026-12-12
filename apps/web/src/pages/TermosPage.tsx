@@ -22,7 +22,7 @@ export default function TermosPage() {
   const publicar = useMutation({ mutationFn: (id: string) => api.post(`/api/termos/${id}/publicar`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: ["termos"] }), onError: (e) => toast.error((e as Error).message) });
   const aceites = useQuery({ queryKey: ["termos-aceites", ver?.id], enabled: !!ver, queryFn: () => api.get<{ aceitos: { nome: string; aceito_em: string; ip: string | null; cliente: string | null }[]; faltam: string[] }>(`/api/termos/${ver!.id}/aceites`) });
   return (
-    <div className="space-y-5">
+    <div className="page space-y-5 py-6">
       <PageHeader title="Termos de uso" subtitle="Publicou uma versão nova: quem ainda não aceitou vê o aviso. A partir da data obrigatória, o painel fica bloqueado até aceitar." actions={<Button onClick={() => setNovo(true)}>Nova versão</Button>} />
       <Tabela nome="Termos" itens={q.data?.items} chave={(t) => t.id} texto={(t) => `${t.titulo} ${t.versao} ${PUB[t.publico]}`} placeholder="Buscar termo" erro={q.error} tentar={() => q.refetch()} vazio="Nenhum termo publicado ainda."
         colunas={[

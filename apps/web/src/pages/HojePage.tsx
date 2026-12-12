@@ -74,7 +74,7 @@ export default function HojePage() {
   };
   // abre na primeira aba com conteúdo (de madrugada "Agora" está vazia)
   const [abaAuto, setAbaAuto] = useState(false);
-  useEffect(() => { if (q.data && !abaAuto) { setAbaAuto(true); if (!listas.agora.length) setAba(listas.proximas.length ? "proximas" : listas.amanha.length ? "amanha" : "feitas"); } }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (q.data && !abaAuto) { setAbaAuto(true); if (!listas.agora.length) setAba(listas.proximas.length ? "proximas" : listas.amanha.length ? "amanha" : listas.feitas.length ? "feitas" : "proximas"); } }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const dt = parseDate(today);
   const nomeDe = (e: Evento) => e.cliente_empresa || e.cliente_nome || e.titulo.replace(/^\[Place2u\]\s*/, "");
   const quemEsta = (e: Evento) => [e.especialista_id, ...(e.participantes ?? [])].map((id) => porId.get(id)?.nome.split(" ").slice(0, 2).join(" ")).filter(Boolean).join(", ") || "—";
@@ -90,7 +90,7 @@ export default function HojePage() {
       {me.data?.isAdmin && <PrimeiroAcesso />}
       {me.data && !me.data.isAdmin && <LembretePassos me={me.data} />}
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
-      <div className="float-right mt-1 flex items-center gap-2">{me.data?.lider && <button type="button" onClick={() => setNovaReuniao(true)} className="chip h-9 px-3 text-sm font-semibold"><Video className="h-4 w-4" />Nova reunião</button>}{botao}</div>
+      <div className="float-right mt-1 flex max-sm:float-none max-sm:my-2 items-center gap-2">{me.data?.lider && <button type="button" onClick={() => setNovaReuniao(true)} className="chip h-9 px-3 text-sm font-semibold"><Video className="h-4 w-4" />Nova reunião</button>}{botao}</div>
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {/* white label só para a equipe: o Início abre nos treinamentos de cada pessoa */}

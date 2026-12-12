@@ -9,6 +9,7 @@ import { Search } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Me } from "@/lib/session";
 import { Avatar, Dialog, Input } from "@/components/ui";
+import { Dica } from "./Dica";
 import { buscarNoMenu } from "./menu";
 import { permissoes as PM } from "@place2u/domain";
 
@@ -42,10 +43,9 @@ export function Busca({ me }: { me: Me }) {
 
   return (
     <>
-      <button type="button" onClick={() => setAberta(true)} className="hidden h-10 w-full max-w-md items-center gap-2.5 rounded-full border border-line bg-surface px-4 text-sm text-ink-soft transition hover:border-ink-soft lg:flex" aria-label="Buscar cliente ou pessoa">
-        <Search className="h-4 w-4" /><span className="min-w-0 flex-1 truncate text-left">{gestao ? "Buscar cliente ou pessoa" : "Buscar tela"}</span>
-        <kbd className="rounded-md bg-canvas px-1.5 py-0.5 text-[11px] font-semibold text-ink-soft">⌘K</kbd>
-      </button>
+      <Dica texto={gestao ? "Buscar cliente, pessoa ou tela (Ctrl+K)" : "Buscar tela (Ctrl+K)"} lado="baixo">
+        <button type="button" onClick={() => setAberta(true)} aria-label="Buscar" className="grid h-11 w-11 place-items-center rounded-lg text-ink-muted transition hover:bg-canvas hover:text-ink"><Search className="h-5 w-5" strokeWidth={1.75} /></button>
+      </Dica>
       <Dialog open={aberta} onOpenChange={setAberta} size="md" title="Buscar" description={gestao ? "Clientes, pessoas da equipe e telas do painel." : "Telas do painel."}>
         <Input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && itens[0]) ir(itens[0].to); }} placeholder="Nome, empresa, CNPJ ou tela" autoFocus className="mb-3" aria-label="Buscar" />
         <ul className="space-y-0.5">

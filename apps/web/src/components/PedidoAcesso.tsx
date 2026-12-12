@@ -5,8 +5,8 @@ import { useAcoesAcesso, type Pedido } from "@/lib/pedidos-acesso";
 import { Badge, Button, Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-const ATENCAO = "bg-amber-500/15 text-amber-700 ring-amber-500/30 dark:text-amber-300";
-const OK = "bg-emerald-500/15 text-emerald-600 ring-emerald-500/30 dark:text-emerald-300";
+const ATENCAO = "bg-amber-500/15 text-amber-300 ring-amber-500/30 dark:text-amber-300";
+const OK = "bg-emerald-500/15 text-emerald-400 ring-emerald-500/30 dark:text-emerald-300";
 const WHATS = { confere: "WhatsApp igual ao cadastro", diferente: "WhatsApp diferente do cadastro", sem_cadastro: "Sem WhatsApp no cadastro" };
 
 export function PedidoAcesso({ p, estreito, semNome }: { p: Pedido; /** no sino: botões embaixo */ estreito?: boolean; semNome?: boolean }) {

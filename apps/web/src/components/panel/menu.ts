@@ -104,14 +104,15 @@ export const GRUPOS: Grupo[] = [
 
 /** Menu da conta → Configurações: o que se ajusta uma vez e não é tarefa do dia. */
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
-  { to: "/permissoes", label: "Permissões e usuários", icon: ShieldCheck, ve: admin, busca: "perfil acesso usuários login financeiro administrativo head consultor ver como prestador" },
-  { to: "/integracoes", label: "Integrações", icon: Plug, ve: admin, busca: "api crm whatsapp google agenda calendar meet drive meta facebook instagram calendly smtp email webhook chaves conectar" },
-  { to: "/plano", label: "Seu plano", icon: Store, ve: (me) => me.isAdmin && !!me.modulos && !me.modulos.includes("*"), busca: "plano assinatura upgrade módulos limites mudar de plano" },
-  { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), busca: "vender consultorias planos white label vallepay assinaturas" },
-  { to: "/prestadores/config", label: "Prestadores PJ", icon: Receipt, ve: admin, busca: "tomador nfs-e gateway focus certificado a1 autocadastro prazo nota" },
-  { to: "/termos-de-uso", label: "Termos de uso", icon: ShieldCheck, ve: admin, busca: "termos de uso aceite contrato atualização obrigatório lgpd" },
-  { to: "/ao-vivo", label: "Ao vivo e acessos", icon: Gauge, ve: admin, busca: "online ao vivo usuários páginas tempo acessos login região cidade ip mapa" },
-  { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
+  { to: "/configuracoes", label: "Visão geral", icon: Settings2, ve: admin, end: true, busca: "configurações ajustes central" },
+  { to: "/permissoes", label: "Permissões e usuários", icon: ShieldCheck, ve: admin, dica: "Quem entra e o que cada um vê", busca: "perfil acesso usuários login financeiro administrativo head consultor ver como prestador" },
+  { to: "/integracoes", label: "Integrações", icon: Plug, ve: admin, dica: "WhatsApp, Google, CRM, e-mail, Discord e outras", busca: "api crm whatsapp google agenda calendar meet drive meta facebook instagram calendly smtp email webhook chaves conectar" },
+  { to: "/plano", label: "Seu plano", icon: Store, ve: (me) => me.isAdmin && !!me.modulos && !me.modulos.includes("*"), dica: "Módulos e limites", busca: "plano assinatura upgrade módulos limites mudar de plano" },
+  { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), dica: "Consultorias que usam o sistema", busca: "vender consultorias planos white label vallepay assinaturas" },
+  { to: "/prestadores/config", label: "Prestadores PJ", icon: Receipt, ve: admin, dica: "Notas, prazos e autocadastro", busca: "tomador nfs-e gateway focus certificado a1 autocadastro prazo nota" },
+  { to: "/termos-de-uso", label: "Termos de uso", icon: ShieldCheck, ve: admin, dica: "Texto e quem já aceitou", busca: "termos de uso aceite contrato atualização obrigatório lgpd" },
+  { to: "/ao-vivo", label: "Ao vivo e acessos", icon: Gauge, ve: admin, dica: "Quem está usando agora e de onde", busca: "online ao vivo usuários páginas tempo acessos login região cidade ip mapa" },
+  { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, dica: "Chaves e uso", busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
 ] };
 
 /** Menu da conta → o que é da própria pessoa (não é tela do time). */

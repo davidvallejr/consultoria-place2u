@@ -127,10 +127,11 @@ portalCursosRoutes.put("/config", async (c) => {
   await audit(sql, { userId: v.userId, entidade: "config", acao: "portal-cursos", depois: { ...b, crm_chave: b.crm_chave ? "(trocada)" : undefined } });
   return c.json({ ok: true });
 });
-portalCursosRoutes.get("/alunos", async (c) => c.json({ itens: await sql<Row[]>`SELECT a.id, a.nome, a.email, a.telefone, a.empresa, a.nicho, a.canais, a.funcionarios, a.faturamento, a.origem, a.gratis_ate, a.tudo_ate, a.ativo, a.crm_status, a.crm_erro, a.ultimo_acesso, a.criado_em, k.titulo AS curso,
+portalCursosRoutes.get("/alunos", async (c) => c.json({ itens: await sql<Row[]>`SELECT a.id, a.nome, a.email, a.telefone, a.empresa, a.nicho, a.canais, a.funcionarios, a.faturamento, a.origem, a.gratis_ate, a.tudo_ate, a.ativo, a.crm_status, a.crm_erro, a.ultimo_acesso, a.criado_em, a.etapa, a.anotacao, a.etapa_em, u.nome AS etapa_por, k.titulo AS curso,
+    (SELECT coalesce(sum(p.total_centavos), 0)::int FROM aluno_compras x JOIN pp_pedidos p ON p.id = x.pedido_id WHERE x.aluno_id = a.id AND p.status NOT IN ('pago','cancelado')) AS em_aberto,
     (SELECT count(*)::int FROM aluno_progresso p WHERE p.aluno_id = a.id) AS aulas_vistas,
     (SELECT coalesce(sum(p.total_centavos), 0)::int FROM aluno_compras x JOIN pp_pedidos p ON p.id = x.pedido_id WHERE x.aluno_id = a.id AND p.status = 'pago') AS comprou
-  FROM alunos a LEFT JOIN cursos k ON k.id = a.curso_origem ORDER BY a.criado_em DESC LIMIT 5000` }));
+  FROM alunos a LEFT JOIN cursos k ON k.id = a.curso_origem LEFT JOIN usuarios u ON u.id = a.etapa_por ORDER BY a.criado_em DESC LIMIT 5000` }));
 /** teste = renova as aulas abertas; tudo = abre todas as aulas; conta a partir de hoje (ou do fim, se ainda vale) */
 portalCursosRoutes.post("/alunos/:id/liberar", async (c) => {
   const v = c.get("viewer"), b = await body(c, z.object({ o_que: z.enum(["teste", "tudo"]), dias: z.number().int().min(0).max(365) })), id = c.req.param("id");
@@ -141,8 +142,11 @@ portalCursosRoutes.post("/alunos/:id/liberar", async (c) => {
   return c.json({ ok: true });
 });
 portalCursosRoutes.patch("/alunos/:id", async (c) => {
-  const v = c.get("viewer"), b = await body(c, z.object({ ativo: z.boolean() })), id = c.req.param("id");
-  await sql`UPDATE alunos SET ativo = ${b.ativo} WHERE id = ${id}`;
+  const v = c.get("viewer"), b = await body(c, z.object({ ativo: z.boolean(), etapa: z.enum(PC.ETAPAS_LEAD.map((e) => e.id) as [PC.EtapaLead, ...PC.EtapaLead[]]), anotacao: z.string().trim().max(2000).nullable() }).partial()), id = c.req.param("id");
+  if (!Object.keys(b).length) throw new AppError(422, "Nada para alterar.");
+  const [a] = await sql<Row[]>`UPDATE alunos SET ${sql({ ...b, ...(b.etapa ? { etapa_em: sql`now()`, etapa_por: v.userId } : {}) } as Row)} WHERE id = ${id} RETURNING id`;
+  if (!a) throw notFound("Cadastro não encontrado.");
+  if (b.ativo === undefined) { if (b.etapa) await audit(sql, { userId: v.userId, entidade: "aluno", entidadeId: id, acao: `etapa-${b.etapa}` }); return c.json({ ok: true }); }
   if (!b.ativo) await sql`DELETE FROM alunos_sessoes WHERE aluno_id = ${id}`;
   await audit(sql, { userId: v.userId, entidade: "aluno", entidadeId: id, acao: b.ativo ? "reativar" : "bloquear" });
   return c.json({ ok: true });

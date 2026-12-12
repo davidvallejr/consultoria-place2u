@@ -68,7 +68,7 @@ export default function PropostaGeradorPage() {
   const recomecar = () => { if (confirm("Voltar ao modelo da Carla? O rascunho atual é substituído.")) setD({ ...P.exemploCarla(), data: hojeISO(), validade: emDias(3) }); };
 
   return (
-    <div>
+    <div className="page max-w-7xl py-6">
       <PageHeader title="Gerador de proposta" subtitle="Mexa na história e nos valores. O Método Place, a jornada e o aceite saem prontos."
         actions={<div className="flex flex-wrap gap-2">
           <Button variant="ghost" size="sm" onClick={recomecar}><RotateCcw className="h-4 w-4" />Modelo</Button>

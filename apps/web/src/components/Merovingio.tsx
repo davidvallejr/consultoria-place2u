@@ -98,16 +98,17 @@ export function Merovingio() {
   const comJogada = carteira.filter(pedeJogada);
   const contador = tarefas.length + comJogada.length;
 
-  // balão de abertura (uma vez por sessão): a pendência do dia; senão a jogada nº 1 da carteira
+  // o balão sai sozinho
+  useEffect(() => { if (!balao) return; const id = setTimeout(() => setBalao(null), 8_000); return () => clearTimeout(id); }, [balao]);
+  // balão de abertura (uma vez por sessão do navegador): a pendência do dia; senão a jogada nº 1 da carteira
   useEffect(() => {
     if (!podeVer || falouRef.current || (!agenda.data && !pend.data && !mv.data)) return;
     falouRef.current = true;
+    try { if (sessionStorage.getItem("p2u-balao")) return; sessionStorage.setItem("p2u-balao", "1"); } catch { /* sem storage: fala a cada abertura */ }
     const f = tarefas[0], j = comJogada[0];
     setBalao(f ? `${saudacao()}! ${f.txt} Clique em mim para ver tudo.`
       : j ? `${saudacao()}! ${comJogada.length} cliente(s) pedem jogada. Primeiro: ${j.cliente} — ${j.caminho.jogadas[0].titulo.toLowerCase()}.`
         : `${saudacao()}! A carteira está em dia. Causalidade: mantenha o ritual e o resultado segue.`);
-    const id = setTimeout(() => setBalao(null), 10_000);
-    return () => clearTimeout(id);
   }, [podeVer, agenda.data, pend.data, mv.data, tarefas, comJogada]);
 
   // lembrete 5 min antes
@@ -173,8 +174,8 @@ export function Merovingio() {
         </div>
       )}
       {balao && !aberto && <button type="button" onClick={() => { setBalao(null); setAberto(true); }} className="pointer-events-auto max-w-[310px] rounded-[18px_18px_4px_18px] bg-surface px-4 py-3 text-left text-[14.5px] font-semibold leading-snug shadow-xl"><b className="block text-[15px] text-[#8a1c33]">{nomeAssistente}</b>{balao}</button>}
-      <button type="button" onClick={() => { setBalao(null); setAberto(!aberto); }} aria-label={`${nomeAssistente}, seu assistente`} className="merovingio-btn pointer-events-auto relative grid h-[72px] w-[72px] place-items-center rounded-full shadow-[0_8px_26px_rgba(90,20,38,.45)] hover:scale-105">
-        <MerovingioSVG size={70} />
+      <button type="button" onClick={() => { setBalao(null); setAberto(!aberto); }} aria-label={`${nomeAssistente}, seu assistente`} className="merovingio-btn pointer-events-auto relative grid h-14 w-14 place-items-center md:h-[60px] md:w-[60px] rounded-full shadow-[0_8px_26px_rgba(90,20,38,.45)] hover:scale-105">
+        <MerovingioSVG size={56} />
         {contador > 0 && <span className="absolute -right-0.5 top-0 min-w-6 rounded-full bg-[#d9a441] px-1.5 text-center text-[13px] font-extrabold leading-6 text-[#1a0d13] ring-[3px] ring-canvas">{contador}</span>}
       </button>
     </div>

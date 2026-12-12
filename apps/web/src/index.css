@@ -2,6 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Cantos e sombras no padrão do Litoral: o painel (data-painel no <html>, posto pelo PanelLayout) é discreto, feito para trabalhar o dia todo */
+:root {
+  --r-lg: 12px; --r-xl: 16px; --r-2xl: 22px; --r-3xl: 28px; --r-4xl: 36px; --r-botao: 9999px;
+  --s-card: 0 1px 2px rgba(16,24,40,.04), 0 2px 8px -2px rgba(16,24,40,.06);
+  --s-soft: 0 2px 6px rgba(16,24,40,.04), 0 12px 32px -12px rgba(16,24,40,.14);
+}
+:root[data-painel] {
+  --r-lg: 8px; --r-xl: 10px; --r-2xl: 12px; --r-3xl: 14px; --r-4xl: 18px; --r-botao: 10px;
+  --s-card: 0 0 0 0 transparent;
+  --s-soft: 0 4px 16px -4px rgba(16,24,40,.12);
+}
+:root[data-painel] body { font-family: "Inter Variable", Inter, system-ui, sans-serif; }
+
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body { @apply bg-canvas text-ink antialiased; font-feature-settings: "cv11", "ss01"; }
@@ -58,3 +71,9 @@ html:not([data-tema="claro"]) .area-cliente { --c-canvas: 0 0 0; --c-surface: 28
 .area-cliente .checklist { @apply space-y-0 divide-y divide-line; }
 .area-cliente .checklist li { @apply items-center gap-3 py-3 text-base; }
 .area-cliente .checklist input[type="checkbox"] { @apply mt-0 h-5 w-5 rounded-md; accent-color: var(--escola, #ff6f21); }
+
+/* Painel: botões de cantos moderados (bolinhas, contadores e interruptores continuam redondos) e cor chapada no botão principal */
+[data-painel] :is(button, a, [role="tab"]).rounded-full:not([role="switch"], .merovingio-btn) { border-radius: var(--r-botao); }
+[data-painel] div.rounded-full:has(> :is(button, a).rounded-full) { border-radius: calc(var(--r-botao) + 3px); }
+[data-painel] .btn-principal { background-image: none; background-color: rgb(var(--c-brand-600)); box-shadow: none; }
+[data-painel] .btn-principal:hover { background-image: none; filter: brightness(.93); }

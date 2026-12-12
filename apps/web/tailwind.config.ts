@@ -27,7 +27,7 @@ const TEMAS = {
     sand: { 50: "#faf8f5", 100: "#f3efe8", 200: "#e6ddd0", 300: "#cdbba2", 400: "#a8895f", 500: "#8a6a3d" },
     coral: { 50: "#fff1ee", 100: "#ffe1da", 500: "#e5482d", 600: "#d63d22", 700: "#b8321b", 900: "#ffe1da", 950: "#fff1ee" },
     emerald: espelho(colors.emerald), amber: espelho(colors.amber), sky: espelho(colors.sky), violet: espelho(colors.violet),
-    base: { ink: "#171717", "ink-muted": "#525252", "ink-soft": "#8a8a8a", line: "#e7e5e4", canvas: "#f5f5f4", surface: "#ffffff" },
+    base: { ink: "#16212b", "ink-muted": "#5b6875", "ink-soft": "#7d8995", line: "#e8ebef", canvas: "#f5f6f8", surface: "#ffffff" },
   },
 };
 const cssDo = (t: (typeof TEMAS)["escuro"]) => ({
@@ -51,10 +51,11 @@ export default {
         // canais
         airbnb: "#ff385c", booking: "#1a56db", vrbo: "#7c3aed", direto: "#0d9488",
       },
-      borderRadius: { lg: "12px", xl: "16px", "2xl": "22px", "3xl": "28px", "4xl": "36px" },
+      // medidas em index.css: o painel da equipe é discreto; a área do cliente e as páginas públicas são macias
+      borderRadius: { lg: "var(--r-lg)", xl: "var(--r-xl)", "2xl": "var(--r-2xl)", "3xl": "var(--r-3xl)", "4xl": "var(--r-4xl)", botao: "var(--r-botao)" },
       boxShadow: {
-        card: "0 1px 2px rgba(16,24,40,.04), 0 2px 8px -2px rgba(16,24,40,.06)",
-        soft: "0 2px 6px rgba(16,24,40,.04), 0 12px 32px -12px rgba(16,24,40,.14)",
+        card: "var(--s-card)",
+        soft: "var(--s-soft)",
         pop: "0 18px 48px -16px rgba(16,24,40,.28), 0 6px 16px -8px rgba(16,24,40,.12)",
         float: "0 4px 14px rgba(16,24,40,.08), 0 12px 32px -8px rgba(16,24,40,.16)",
         ring: "0 0 0 1px rgba(16,24,40,.06), 0 8px 24px -10px rgba(16,24,40,.18)",

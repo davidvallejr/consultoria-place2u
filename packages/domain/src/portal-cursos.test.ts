@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { aulaAberta, aulaLiberada, precoDaAula, renderPaginaCurso, renderVitrine, slugDe, type AcessoAluno } from "./portal-cursos.ts";
+import { aulaAberta, aulaLiberada, interesseDoLead, precoDaAula, renderPaginaCurso, renderVitrine, slugDe, type AcessoAluno } from "./portal-cursos.ts";
 
 const agora = new Date("2026-12-12T12:00:00Z"), depois = "2026-12-19T12:00:00Z", antes = "2026-12-01T12:00:00Z";
 const x = (p: Partial<AcessoAluno> = {}): AcessoAluno => ({ gratis_ate: depois, aulas: new Set(), cursos: new Set(), ...p });
 const m1 = { id: "a1", modulo_id: "m1" }, m2 = { id: "a2", modulo_id: "m2" };
+
+describe("interesse do lead", () => {
+  const l = (p = {}) => interesseDoLead({ comprou: 0, em_aberto: 0, aulas_vistas: 0, criado_em: "2026-12-12T10:00:00Z", ultimo_acesso: "2026-12-12T10:00:00Z", ...p }).nivel;
+  it("quem pagou, quis pagar ou viu 3 aulas vem primeiro", () => {
+    expect([l({ comprou: 500 }), l({ em_aberto: 500 }), l({ aulas_vistas: 3 })]).toEqual(["quente", "quente", "quente"]);
+    expect([l({ aulas_vistas: 1 }), l({ ultimo_acesso: "2026-12-13T10:00:00Z" })]).toEqual(["morno", "morno"]);
+    expect([l(), l({ ultimo_acesso: null })]).toEqual(["frio", "frio"]);
+  });
+});
 
 describe("portal de cursos", () => {
   it("sem escolha: 1º módulo aberto, o resto pago; a escolha na aula vence", () => {

@@ -129,7 +129,7 @@ export function ResumoReuniao({ d, semContato = false }: { d: DetalheReuniao; se
   return (
     <div className="space-y-3 text-sm">
       {(d.resultado || d.resultado_obs) && (
-        <p className={cn("rounded-xl px-3 py-2 text-sm font-semibold", d.resultado === "fechou" ? "bg-emerald-500/10 text-emerald-600" : d.resultado === "nao_fechou" || d.resultado === "no_show" ? "bg-coral-500/10 text-coral-600" : "bg-brand-500/10 text-brand-600")}>
+        <p className={cn("rounded-xl px-3 py-2 text-sm font-semibold", d.resultado === "fechou" ? "bg-emerald-500/10 text-emerald-400" : d.resultado === "nao_fechou" || d.resultado === "no_show" ? "bg-coral-500/10 text-coral-600" : "bg-brand-500/10 text-brand-600")}>
           Resultado: {d.resultados.find((r) => r.k === d.resultado)?.rotulo ?? "a marcar"}{d.resultado_obs ? <span className="font-normal text-ink"> · {d.resultado_obs}</span> : null}
         </p>
       )}

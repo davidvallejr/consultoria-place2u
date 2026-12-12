@@ -16,11 +16,11 @@ export interface PagamentoCliente {
 }
 const dBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const ROTULO: Record<PagamentoCliente["situacao"], [string, string]> = {
-  preparando: ["Proposta sendo finalizada", "bg-amber-50 text-amber-800 ring-amber-200"],
-  escolher: ["Escolha a forma de pagamento", "bg-amber-50 text-amber-800 ring-amber-200"],
-  quitado: ["Quitado", "bg-emerald-50 text-emerald-800 ring-emerald-200"],
+  preparando: ["Proposta sendo finalizada", "bg-amber-950/50 text-amber-300 ring-amber-900"],
+  escolher: ["Escolha a forma de pagamento", "bg-amber-950/50 text-amber-300 ring-amber-900"],
+  quitado: ["Quitado", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"],
   em_atraso: ["Pagamento em atraso", "bg-coral-50 text-coral-700 ring-coral-200"],
-  em_dia: ["Em dia", "bg-emerald-50 text-emerald-800 ring-emerald-200"],
+  em_dia: ["Em dia", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"],
 };
 
 /** `equipe`: mostra as parcelas todas e o código do pedido; o cliente vê o essencial e o botão de pagar. */
@@ -48,20 +48,20 @@ export function PagamentosCliente({ itens, equipe = false }: { itens: PagamentoC
               </div>
             )}
             {(p.situacao === "escolher" || p.situacao === "preparando") && !p.proxima && <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white">Ver proposta</a>}
-            {p.contrato?.status === "assinar" && p.contrato.link && <a href={p.contrato.link} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900"><FileSignature className="h-4 w-4" />Seu contrato está pronto: assinar (1 minuto)</a>}
-            {p.contrato?.status === "assinado" && <p className="flex items-center gap-1.5 text-xs text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Contrato assinado</p>}
+            {p.contrato?.status === "assinar" && p.contrato.link && <a href={p.contrato.link} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-2xl bg-amber-950/50 px-4 py-3 text-sm font-semibold text-amber-300"><FileSignature className="h-4 w-4" />Seu contrato está pronto: assinar (1 minuto)</a>}
+            {p.contrato?.status === "assinado" && <p className="flex items-center gap-1.5 text-xs text-emerald-300"><CheckCircle2 className="h-3.5 w-3.5" />Contrato assinado</p>}
             {p.liberacao && (
               <div>
                 <p className="mb-1 text-xs text-ink-muted">Encontros liberados: {p.liberacao.liberados} de {p.liberacao.marcos.length}{p.liberacao.proximo ? ` · o ${p.liberacao.proximo.encontro}º libera com mais ${brl(p.liberacao.proximo.falta)}` : ""}</p>
                 <div className="flex flex-wrap gap-1">{p.liberacao.marcos.map((m) => (
-                  <span key={m.encontro} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", m.liberado ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-canvas text-ink-muted ring-line")}>{m.liberado ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}{m.encontro}º</span>
+                  <span key={m.encontro} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", m.liberado ? "bg-emerald-950/50 text-emerald-300 ring-emerald-900" : "bg-canvas text-ink-muted ring-line")}>{m.liberado ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}{m.encontro}º</span>
                 ))}</div>
               </div>
             )}
             {(equipe || p.cobrancas.length > 1) && p.cobrancas.length > 0 && (
               <details className="text-sm"><summary className="cursor-pointer text-xs font-semibold text-ink-muted">Todas as parcelas ({p.cobrancas.length})</summary>
                 <ul className="mt-2 divide-y divide-line">{p.cobrancas.map((c) => (
-                  <li key={c.n} className="flex items-center justify-between py-1.5 text-xs"><span>{dBR(c.vencimento)}{c.descricao ? ` · ${c.descricao}` : ""}</span><span className={cn("font-semibold", c.status === "pago" ? "text-emerald-700" : c.status === "vencida" ? "text-coral-700" : "text-ink")}>{brl(c.centavos)} · {c.status === "pago" ? "pago" : c.status === "vencida" ? "vencida" : c.status === "em_analise" ? "em análise" : "a vencer"}</span></li>
+                  <li key={c.n} className="flex items-center justify-between py-1.5 text-xs"><span>{dBR(c.vencimento)}{c.descricao ? ` · ${c.descricao}` : ""}</span><span className={cn("font-semibold", c.status === "pago" ? "text-emerald-300" : c.status === "vencida" ? "text-coral-700" : "text-ink")}>{brl(c.centavos)} · {c.status === "pago" ? "pago" : c.status === "vencida" ? "vencida" : c.status === "em_analise" ? "em análise" : "a vencer"}</span></li>
                 ))}</ul>
               </details>
             )}

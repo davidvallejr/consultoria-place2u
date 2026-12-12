@@ -6,30 +6,46 @@ import { toast } from "sonner";
 import { ArrowLeft, Copy, ExternalLink, Settings2 } from "lucide-react";
 import { portalCursos as PC } from "@place2u/domain";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { dateTime, dayMonth, money, phoneBR, whatsappLink } from "@/lib/format";
-import { Button, Card, Dialog, Field, Input, LoadError, PageHeader, Spinner, Switch, Tabs, Textarea } from "@/components/ui";
+import { Button, Card, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Tabs, Textarea } from "@/components/ui";
 import { Dinheiro } from "@/components/proposta/Dinheiro";
 import { Tabela } from "@/components/Tabela";
 
 interface CursoP { id: string; titulo: string; slug: string | null; portal: boolean; publicado: boolean; preco_aula_centavos: number | null; preco_curso_centavos: number | null; aulas: number; cadastros: number; link: string | null }
 interface Config { ativo: boolean; dias: number; preco_aula_centavos: number; hora_centavos: number; crm_url: string | null; tem_crm_chave: boolean }
 interface Geral { config: Config; link: string; pode_config: boolean; cursos: CursoP[] }
-interface Aluno { id: string; nome: string; email: string; telefone: string; empresa: string; nicho: string; canais: string[]; funcionarios: string; faturamento: string; origem: Record<string, string>; gratis_ate: string; tudo_ate: string | null; ativo: boolean; crm_status: "pendente" | "enviado" | "erro"; crm_erro: string | null; ultimo_acesso: string | null; criado_em: string; curso: string | null; aulas_vistas: number; comprou: number }
+interface Aluno { id: string; nome: string; email: string; telefone: string; empresa: string; nicho: string; canais: string[]; funcionarios: string; faturamento: string; origem: Record<string, string>; gratis_ate: string; tudo_ate: string | null; ativo: boolean; crm_status: "pendente" | "enviado" | "erro"; crm_erro: string | null; ultimo_acesso: string | null; criado_em: string; curso: string | null; aulas_vistas: number; comprou: number; em_aberto: number; etapa: PC.EtapaLead; anotacao: string | null; etapa_em: string | null; etapa_por: string | null }
 interface Venda { id: string; tipo: string; recado: string | null; atendida_em: string | null; criado_em: string; pago_em: string | null; nome: string; telefone: string; empresa: string; produto: string; total_centavos: number; status: string; link: string; curso: string | null }
 
 const real = (c: number) => money(c / 100, c % 100 !== 0);
 const erro = (e: unknown) => { toast.error((e as Error).message); };
 const dia = (iso: string) => dayMonth(new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
 const vale = (iso: string | null) => !!iso && Date.parse(iso) > Date.now();
+const etapaTxt = (e: PC.EtapaLead) => PC.ETAPAS_LEAD.find((x) => x.id === e)!.rotulo;
+const NIVEL = { quente: 3, morno: 2, frio: 1 }, COR_NIVEL = { quente: "bg-coral-600", morno: "bg-amber-500", frio: "bg-ink-soft/50" }, NIVEL_TXT = { quente: "Quente", morno: "Morno", frio: "Frio" };
+const Interesse = ({ a, motivo }: { a: Aluno; motivo?: boolean }) => { const i = PC.interesseDoLead(a); return <span className="inline-flex items-center gap-2" title={i.motivo}><span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", COR_NIVEL[i.nivel])} />{NIVEL_TXT[i.nivel]}{motivo && <span className="text-ink-muted">· {i.motivo}</span>}</span>; };
+/** planilha dos leads filtrados; aspas simples na frente de = + - @ para a planilha não executar texto digitado pelo lead */
+function baixar(l: Aluno[]) {
+  const q = (v: unknown) => { const t = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+  const linhas = [["Nome", "WhatsApp", "E-mail", "Empresa", "Nicho", "Vende em", "Funcionários", "Faturamento", "Curso", "Origem", "Interesse", "Motivo", "Etapa", "Aulas vistas", "Comprou (R$)", "Cadastro", "Anotação"],
+    ...l.map((a) => { const i = PC.interesseDoLead(a); return [a.nome, a.telefone, a.email, a.empresa, a.nicho, a.canais.join(", "), a.funcionarios, a.faturamento, a.curso, a.origem.utm_source ?? a.origem.veio_de, NIVEL_TXT[i.nivel], i.motivo, etapaTxt(a.etapa), a.aulas_vistas, (a.comprou / 100).toFixed(2).replace(".", ","), new Date(a.criado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }), a.anotacao]; })];
+  const u = URL.createObjectURL(new Blob(["\ufeff" + linhas.map((x) => x.map(q).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" })), k = document.createElement("a");
+  k.href = u; k.download = `leads-portal-${new Date().toLocaleDateString("en-CA")}.csv`; k.click(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
 const CRM = { pendente: "não enviado", enviado: "enviado", erro: "falhou" };
 const copiar = async (t: string) => { try { await navigator.clipboard.writeText(t); toast.success("Link copiado."); } catch { toast.error("Não consegui copiar."); } };
 export const portalQuery = { queryKey: ["portal-cursos", "geral"], queryFn: () => api.get<Geral>("/api/portal-cursos") };
 
+type Filtro = "todos" | "quente" | PC.EtapaLead;
 type Aba = "cadastros" | "vendas" | "cursos";
 export default function PortalCursosPage() {
   const [sp, setSp] = useSearchParams(), aba = (sp.get("aba") ?? "cadastros") as Aba, qc = useQueryClient();
-  const g = useQuery(portalQuery), [cfg, setCfg] = useState(false), [aluno, setAluno] = useState<string | null>(null);
+  const g = useQuery(portalQuery), [cfg, setCfg] = useState(false), [aluno, setAluno] = useState<string | null>(null), [filtro, setFiltro] = useState<Filtro>("todos");
   const alunos = useQuery({ queryKey: ["portal-cursos", "alunos"], queryFn: () => api.get<{ itens: Aluno[] }>("/api/portal-cursos/alunos") });
+  const passa = (a: Aluno, f: Filtro) => f === "todos" || (f === "quente" ? a.ativo && !["ganho", "perdido"].includes(a.etapa) && PC.interesseDoLead(a).nivel === "quente" : a.etapa === f);
+  const leads = alunos.data?.itens.filter((a) => passa(a, filtro));
+  const filtros: { id: Filtro; rotulo: string }[] = [{ id: "todos", rotulo: "Todos" }, { id: "quente", rotulo: "Chamar primeiro" }, ...PC.ETAPAS_LEAD];
   const vendas = useQuery({ queryKey: ["portal-cursos", "vendas"], enabled: aba === "vendas", queryFn: () => api.get<{ itens: Venda[] }>("/api/portal-cursos/vendas") });
   const atender = useMutation({ mutationFn: (v: Venda) => api.patch(`/api/portal-cursos/vendas/${v.id}`, { atendida: !v.atendida_em }), onSuccess: () => qc.invalidateQueries({ queryKey: ["portal-cursos", "vendas"] }), onError: erro });
   const sit = (v: Venda) => (v.status !== "pago" ? "esperando pagamento" : v.tipo !== "hora" ? "pago" : v.atendida_em ? "horário combinado" : "combinar horário");
@@ -38,15 +54,23 @@ export default function PortalCursosPage() {
       <PageHeader title="Portal de cursos" subtitle="O seller se cadastra sozinho na página pública, assiste às aulas abertas e paga as outras. Só a diretoria e os heads veem esta tela."
         actions={g.data && <><Button variant="outline" onClick={() => copiar(g.data!.link)}><Copy className="h-4 w-4" />Copiar link de cadastro</Button>{g.data.pode_config && <Button variant="ghost" onClick={() => setCfg(true)}><Settings2 className="h-4 w-4" />Configurar</Button>}</>} />
       {g.data && !g.data.config.ativo && <p className="mb-4 rounded-2xl border border-line bg-surface p-4 text-sm">O portal está desligado: a página pública e o painel do aluno não abrem.</p>}
-      <Tabs<Aba> className="mb-4" value={aba} onChange={(v) => setSp({ aba: v }, { replace: true })} items={[{ value: "cadastros", label: "Cadastros" }, { value: "vendas", label: "Vendas" }, { value: "cursos", label: "Cursos e páginas" }]} />
+      <Tabs<Aba> className="mb-4" value={aba} onChange={(v) => setSp({ aba: v }, { replace: true })} items={[{ value: "cadastros", label: "Leads", count: alunos.data?.itens.filter((a) => a.ativo && a.etapa === "novo").length }, { value: "vendas", label: "Vendas" }, { value: "cursos", label: "Cursos e páginas" }]} />
       {aba === "cadastros" ? (
-        <Tabela nome="Cadastros do portal" itens={alunos.data?.itens} chave={(a) => a.id} texto={(a) => `${a.nome} ${a.email} ${a.telefone} ${a.empresa} ${a.nicho} ${a.canais.join(" ")} ${a.faturamento} ${a.curso ?? ""}`} placeholder="Buscar por nome, empresa, nicho…" aoAbrir={(a) => setAluno(a.id)} erro={alunos.error} tentar={() => alunos.refetch()} apagado={(a) => !a.ativo} vazio="Ninguém se cadastrou ainda. Copie o link e divulgue."
-          colunas={[
-            { t: "Nome", v: (a) => a.nome, ord: (a) => a.nome }, { t: "Empresa", v: (a) => a.empresa, ord: (a) => a.empresa, a: "sm" },
-            { t: "Faturamento", v: (a) => a.faturamento, ord: (a) => PC.FATURAMENTO_LEAD.indexOf(a.faturamento as never), a: "md" },
-            { t: "Aulas vistas", v: (a) => a.aulas_vistas, ord: (a) => a.aulas_vistas, a: "lg", direita: true }, { t: "Comprou", v: (a) => (a.comprou ? real(a.comprou) : "—"), ord: (a) => a.comprou, direita: true },
-            { t: "CRM", v: (a) => CRM[a.crm_status], ord: (a) => a.crm_status, a: "md", className: "text-ink-muted" }, { t: "Cadastro", v: (a) => dia(a.criado_em), ord: (a) => a.criado_em },
-          ]} />
+        <>
+          <div role="tablist" aria-label="Filtrar leads" className="sem-barra mb-3 flex gap-1.5">
+            {filtros.map((f) => { const n = alunos.data?.itens.filter((a) => passa(a, f.id)).length ?? 0; return <button key={f.id} type="button" role="tab" aria-selected={filtro === f.id} onClick={() => setFiltro(f.id)} className={cn("shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition", filtro === f.id ? "border-ink bg-ink text-canvas" : "border-line bg-surface text-ink-muted hover:text-ink")}>{f.rotulo} <span className="tabular-nums opacity-70">{n}</span></button>; })}
+          </div>
+          <Tabela nome="Leads do portal" itens={leads} chave={(a) => a.id} texto={(a) => `${a.nome} ${a.email} ${a.telefone} ${a.empresa} ${a.nicho} ${a.canais.join(" ")} ${a.faturamento} ${a.curso ?? ""} ${a.anotacao ?? ""}`} placeholder="Buscar por nome, empresa, nicho…" aoAbrir={(a) => setAluno(a.id)} erro={alunos.error} tentar={() => alunos.refetch()} apagado={(a) => !a.ativo}
+            vazio={filtro === "todos" ? "Nenhum lead ainda. Copie o link de cadastro e divulgue." : "Nenhum lead aqui."}
+            filtros={!!leads?.length && <Button variant="outline" className="h-12" onClick={() => baixar(leads)}>Baixar planilha</Button>}
+            colunas={[
+              { t: "Nome", v: (a) => <>{a.nome}<span className="block text-xs font-normal text-ink-muted">{a.empresa}</span></>, ord: (a) => a.nome },
+              { t: "Interesse", v: (a) => <Interesse a={a} />, ord: (a) => NIVEL[PC.interesseDoLead(a).nivel] }, { t: "Etapa", v: (a) => etapaTxt(a.etapa), ord: (a) => PC.ETAPAS_LEAD.findIndex((e) => e.id === a.etapa), a: "sm" },
+              { t: "Faturamento", v: (a) => a.faturamento, ord: (a) => PC.FATURAMENTO_LEAD.indexOf(a.faturamento as never), a: "md" }, { t: "Curso", v: (a) => <span className="line-clamp-1">{a.curso ?? "Página geral"}</span>, ord: (a) => a.curso, a: "lg" },
+              { t: "Comprou", v: (a) => (a.comprou ? real(a.comprou) : "—"), ord: (a) => a.comprou, a: "md", direita: true }, { t: "Chegou", v: (a) => dia(a.criado_em), ord: (a) => a.criado_em },
+            ]}
+            acoes={(a) => <a className="px-2 text-sm font-semibold underline" target="_blank" rel="noreferrer" href={whatsappLink(a.telefone, `Olá, ${a.nome.split(" ")[0]}! Aqui é da Place2u. Vi que você começou ${a.curso ? `o curso ${a.curso}` : "os nossos cursos"}.`) ?? undefined}>WhatsApp</a>} />
+        </>
       ) : aba === "vendas" ? (
         <Tabela nome="Vendas do portal" itens={vendas.data?.itens} chave={(v) => v.id} texto={(v) => `${v.nome} ${v.empresa} ${v.produto} ${sit(v)}`} placeholder="Buscar por pessoa ou item" erro={vendas.error} tentar={() => vendas.refetch()} vazio="Nenhuma venda ainda."
           colunas={[
@@ -72,6 +96,9 @@ export default function PortalCursosPage() {
 function AlunoDialog({ a, temCrm, onClose }: { a: Aluno | null; temCrm: boolean; onClose: () => void }) {
   const qc = useQueryClient(), inval = () => void qc.invalidateQueries({ queryKey: ["portal-cursos", "alunos"] });
   const liberar = useMutation({ mutationFn: (b: { o_que: "teste" | "tudo"; dias: number }) => api.post(`/api/portal-cursos/alunos/${a!.id}/liberar`, b), onSuccess: () => { toast.success("Acesso atualizado."); inval(); }, onError: erro });
+  const salvar = useMutation({ mutationFn: (b: { etapa?: PC.EtapaLead; anotacao?: string | null }) => api.patch(`/api/portal-cursos/alunos/${a!.id}`, b), onSuccess: () => { toast.success("Salvo."); inval(); }, onError: erro });
+  const [nota, setNota] = useState("");
+  useEffect(() => { setNota(a?.anotacao ?? ""); }, [a?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const crm = useMutation({ mutationFn: () => api.post(`/api/portal-cursos/alunos/${a!.id}/crm`), onSuccess: () => toast.success("Enviado ao CRM."), onError: erro, onSettled: inval });
   const ativo = useMutation({ mutationFn: () => api.patch(`/api/portal-cursos/alunos/${a!.id}`, { ativo: !a!.ativo }), onSuccess: inval, onError: erro });
   const linha = (r: string, v: React.ReactNode) => <div className="flex justify-between gap-4 border-b border-line py-2 last:border-0"><dt className="shrink-0 text-ink-muted">{r}</dt><dd className="min-w-0 break-words text-right font-medium">{v}</dd></div>;
@@ -80,6 +107,9 @@ function AlunoDialog({ a, temCrm, onClose }: { a: Aluno | null; temCrm: boolean;
     <Dialog open={!!a} onOpenChange={(o) => !o && onClose()} title={a?.nome ?? ""} description={a ? `${a.empresa} · ${a.nicho}` : undefined}
       footer={a && <><Button variant="ghost" loading={ativo.isPending} onClick={() => ativo.mutate()}>{a.ativo ? "Bloquear acesso" : "Reativar acesso"}</Button><a href={whatsappLink(a.telefone) ?? undefined} target="_blank" rel="noreferrer"><Button>WhatsApp</Button></a></>}>
       {a && <div className="space-y-5">
+        <p className="text-sm"><Interesse a={a} motivo /></p>
+        <Field label="Etapa" hint={a.etapa_por && a.etapa_em ? `${a.etapa_por}, ${dateTime(a.etapa_em)}` : undefined}><Select value={a.etapa} disabled={salvar.isPending} onChange={(e) => salvar.mutate({ etapa: e.target.value as PC.EtapaLead })}>{PC.ETAPAS_LEAD.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}</Select></Field>
+        <Field label="Anotação"><Textarea value={nota} maxLength={2000} placeholder="O que combinou com a pessoa" onChange={(e) => setNota(e.target.value)} onBlur={() => { if (nota.trim() !== (a.anotacao ?? "")) salvar.mutate({ anotacao: nota.trim() || null }); }} /></Field>
         <dl className="text-sm">
           {linha("WhatsApp", phoneBR(a.telefone))}{linha("E-mail", a.email)}{linha("Vende em", a.canais.join(", "))}{linha("Funcionários", a.funcionarios)}{linha("Faturamento", a.faturamento)}
           {linha("Veio de", [a.curso ?? "página geral", utm].filter(Boolean).join(" · "))}{linha("Último acesso", a.ultimo_acesso ? dateTime(a.ultimo_acesso) : "—")}

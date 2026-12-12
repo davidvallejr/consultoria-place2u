@@ -2,7 +2,7 @@
 import { useState } from "react";
 import * as PopoverP from "@radix-ui/react-popover";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing } from "lucide-react";
+import { Bell } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
@@ -30,8 +30,8 @@ export function AvisosSino() {
   const abrir = (abriu: boolean) => { setAberto(abriu); if (abriu && naoLidas > 0) void api.post("/api/avisos-internos/lidas", {}).then(() => qc.invalidateQueries({ queryKey: ["avisos-internos"] })); };
   return (
     <PopoverP.Root open={aberto} onOpenChange={abrir}>
-      <PopoverP.Trigger data-avisos className="relative grid h-10 w-10 place-items-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink" aria-label={pedidos.length ? `${pedidos.length} pedido(s) de acesso esperando` : n ? `${n} avisos novos` : "Avisos"}>
-        <BellRing className="h-5 w-5" />
+      <PopoverP.Trigger data-avisos className="relative grid h-11 w-11 place-items-center rounded-lg text-ink-muted transition hover:bg-canvas hover:text-ink" aria-label={pedidos.length ? `${pedidos.length} pedido(s) de acesso esperando` : n ? `${n} avisos novos` : "Avisos"}>
+        <Bell className="h-5 w-5" strokeWidth={1.75} />
         {n > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{n > 9 ? "9+" : n}</span>}
       </PopoverP.Trigger>
       <PopoverP.Portal>

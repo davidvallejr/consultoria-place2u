@@ -117,7 +117,7 @@ function Config({ sec }: { sec: Exclude<SecCfg, "imagens"> }) {
       </section>
 
       <section className="card space-y-4 p-5">
-        <div className="flex items-center gap-2"><h2 className="text-lg font-semibold">Mercado Pago</h2>{c.mp ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">conectado …{c.mp.final}{c.mp.teste ? " · teste" : ""}</Badge> : <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">não conectado</Badge>}</div>
+        <div className="flex items-center gap-2"><h2 className="text-lg font-semibold">Mercado Pago</h2>{c.mp ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">conectado …{c.mp.final}{c.mp.teste ? " · teste" : ""}</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">não conectado</Badge>}</div>
         <p className="text-sm text-ink-muted">Para o <b>cartão</b> e para o <b>Pix automático</b> (confirma sozinho). Pegue em mercadopago.com.br/developers › Suas integrações › Credenciais de produção.</p>
         <div className="grid gap-3">
           <Field label="Access Token"><Input type="password" autoComplete="off" value={mp.access_token} onChange={(e) => setMp({ ...mp, access_token: e.target.value })} placeholder="APP_USR-…" /></Field>
@@ -134,7 +134,7 @@ function Config({ sec }: { sec: Exclude<SecCfg, "imagens"> }) {
               <Input readOnly value={c.webhook_url} onFocus={(e) => e.currentTarget.select()} />
               <div className="mt-2 flex gap-2"><Input type="password" value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="assinatura secreta" /><Button variant="outline" disabled={!webhook} onClick={() => { pMP.mutate({ webhook_secret: webhook }); setWebhook(""); }}>Salvar</Button></div>
             </Field>
-            <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">No Mercado Pago, deixe o <b>parcelamento por conta do vendedor</b> (sem juros para o comprador). O PlacePay já cobra os juros que você define abaixo; se o Mercado Pago também cobrar, o cliente paga juros duas vezes.</p>
+            <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300 ring-1 ring-amber-900">No Mercado Pago, deixe o <b>parcelamento por conta do vendedor</b> (sem juros para o comprador). O PlacePay já cobra os juros que você define abaixo; se o Mercado Pago também cobrar, o cliente paga juros duas vezes.</p>
           </div>
         )}
       </section>

@@ -1,5 +1,5 @@
 /**
- * Barra lateral da liderança e da diretoria, no formato do painel do Litoral: só as telas do módulo em que a pessoa está.
+ * Barra lateral do painel, no formato do Litoral. Liderança e diretoria: só as telas do módulo aberto. Quem executa: a lista curta dele.
  * Recolhida = 64 px, ícones com dica; aberta = 240 px. Fica no fluxo da página e lembra a escolha por módulo neste navegador.
  * No celular vira uma linha (SeletorSecao) que diz onde a pessoa está e abre a lista.
  */
@@ -16,7 +16,7 @@ const CHAVE = "p2u_lateral";
 type Memoria = Record<string, "aberta" | "recolhida">;
 const ler = (): Memoria => { try { const v = JSON.parse(localStorage.getItem(CHAVE) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
 const gravar = (m: Memoria) => { try { localStorage.setItem(CHAVE, JSON.stringify(m)); } catch { /* sem armazenamento: só não lembra */ } };
-const Aviso = ({ n }: { n?: number }) => (n ? <span className="mr-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1.5 text-xs font-semibold text-white">{n > 99 ? "99+" : n}</span> : null);
+export const Aviso = ({ n }: { n?: number }) => (n ? <span className="mr-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1.5 text-xs font-semibold text-white">{n > 99 ? "99+" : n}</span> : null);
 
 export function BarraLateral({ ctx }: { ctx: Contexto }) {
   const [memoria, setMemoria] = useState<Memoria>(ler);
@@ -24,16 +24,16 @@ export function BarraLateral({ ctx }: { ctx: Contexto }) {
   const alternar = () => setMemoria((m) => { const n: Memoria = { ...m, [ctx.id]: aberta ? "recolhida" : "aberta" }; gravar(n); return n; });
   return (
     <aside aria-label={`Menu de ${ctx.titulo}`} style={{ height: "calc(100dvh - var(--topo))", top: "var(--topo)" }}
-      className={cn("sticky z-30 hidden shrink-0 flex-col self-start overflow-hidden border-r border-line bg-canvas transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex", aberta ? "w-60" : "w-16")}>
+      className={cn("sticky z-30 hidden shrink-0 flex-col self-start overflow-hidden border-r border-line bg-surface transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex", aberta ? "w-60" : "w-16")}>
       <div className="flex h-14 shrink-0 items-center gap-1 px-3">
         <Dica texto="Abrir menu" desligada={aberta}>
-          <button type="button" onClick={alternar} aria-expanded={aberta} aria-label={aberta ? "Recolher o menu lateral" : "Abrir o menu lateral"} className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted transition hover:bg-surface hover:text-ink">
+          <button type="button" onClick={alternar} aria-expanded={aberta} aria-label={aberta ? "Recolher o menu lateral" : "Abrir o menu lateral"} className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted transition hover:bg-canvas hover:text-ink">
             {aberta ? <PanelLeftClose className="h-5 w-5" strokeWidth={1.75} /> : <PanelLeftOpen className="h-5 w-5" strokeWidth={1.75} />}
           </button>
         </Dica>
         {aberta && <span className="truncate text-sm font-semibold">{ctx.titulo}</span>}
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-3 [scrollbar-width:thin]">
+      <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain border-t border-line px-3 py-3 [scrollbar-width:thin]">
         <ul className="space-y-0.5">
           {ctx.abas.map((a, i) => {
             const ativo = a.to === ctx.atual, bloco = a.secao && a.secao !== ctx.abas[i - 1]?.secao, n = ctx.avisos?.[a.to];
@@ -42,9 +42,9 @@ export function BarraLateral({ ctx }: { ctx: Contexto }) {
                 {bloco && (aberta ? <p className={cn("px-2.5 pb-1 text-xs font-medium text-ink-soft", i ? "pt-4" : "pt-0.5")}>{a.secao}</p> : i > 0 && <div className="mx-2 my-2 border-t border-line" />)}
                 <Dica texto={a.label} desligada={aberta} className="flex w-full">
                   <Link to={a.to} aria-current={ativo ? "page" : undefined} aria-label={aberta ? undefined : a.label} title={aberta ? a.dica : undefined}
-                    className={cn("relative flex h-10 w-full items-center rounded-lg text-sm transition-colors", ativo ? "bg-surface font-semibold text-ink" : "font-medium text-ink-muted hover:bg-surface hover:text-ink")}>
-                    <span className="flex h-full w-10 shrink-0 items-center justify-center"><a.icon className={cn("h-5 w-5", ativo && "text-brand-500")} strokeWidth={1.75} /></span>
-                    {aberta ? <><span className="min-w-0 flex-1 truncate">{a.label}</span><Aviso n={n} /></> : !!n && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-coral-600 ring-2 ring-canvas" />}
+                    className={cn("relative flex h-10 w-full items-center rounded-lg text-sm transition-colors", ativo ? "bg-brand-50 font-semibold text-brand-800" : "font-medium text-ink-muted hover:bg-canvas hover:text-ink")}>
+                    <span className="flex h-full w-10 shrink-0 items-center justify-center"><a.icon className="h-5 w-5" strokeWidth={1.75} /></span>
+                    {aberta ? <><span className="min-w-0 flex-1 truncate">{a.label}</span><Aviso n={n} /></> : !!n && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-coral-600 ring-2 ring-surface" />}
                   </Link>
                 </Dica>
               </li>
@@ -61,9 +61,9 @@ export function SeletorSecao({ ctx }: { ctx: Contexto }) {
   useEffect(() => { setAberto(false); }, [loc.pathname, loc.search]);
   const aqui = ctx.abas.find((a) => a.to === ctx.atual), Icone = aqui?.icon;
   return (
-    <div className="border-b border-line bg-canvas md:hidden">
+    <div className="border-b border-line bg-surface md:hidden">
       <button type="button" onClick={() => setAberto(true)} aria-haspopup="dialog" aria-expanded={aberto} className="flex h-12 w-full items-center gap-2.5 px-4 text-left text-[15px]">
-        {Icone && <Icone className="h-5 w-5 shrink-0 text-brand-500" strokeWidth={1.75} />}
+        {Icone && <Icone className="h-5 w-5 shrink-0 text-brand-700" strokeWidth={1.75} />}
         <span className="min-w-0 flex-1 truncate font-semibold">{aqui?.label ?? ctx.titulo}</span><ChevronDown className="h-5 w-5 shrink-0 text-ink-muted" />
       </button>
       <Dialog open={aberto} onOpenChange={setAberto} title={ctx.titulo}>
@@ -71,7 +71,7 @@ export function SeletorSecao({ ctx }: { ctx: Contexto }) {
           {ctx.abas.map((a, i) => (
             <div key={a.to}>
               {a.secao && a.secao !== ctx.abas[i - 1]?.secao && <p className="px-3 pb-1 pt-4 text-[13px] font-medium text-ink-soft">{a.secao}</p>}
-              <Link to={a.to} onClick={() => setAberto(false)} aria-current={a.to === ctx.atual ? "page" : undefined} className={cn("flex min-h-12 items-center gap-3 rounded-lg px-3 text-[15px] font-medium", a.to === ctx.atual && "bg-canvas font-semibold")}>
+              <Link to={a.to} onClick={() => setAberto(false)} aria-current={a.to === ctx.atual ? "page" : undefined} className={cn("flex min-h-12 items-center gap-3 rounded-lg px-3 text-[15px] font-medium", a.to === ctx.atual && "bg-brand-50 font-semibold text-brand-800")}>
                 <a.icon className="h-5 w-5 shrink-0 text-ink-muted" strokeWidth={1.75} /><span className="min-w-0 flex-1">{a.label}</span><Aviso n={ctx.avisos?.[a.to]} />
               </Link>
             </div>

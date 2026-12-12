@@ -150,7 +150,7 @@ export const comprasDe = (alunoId: string) => sql<Row[]>`SELECT c.id, c.tipo, c.
 async function avisarLideranca(tipo: string, titulo: string, texto: string) {
   await sql.begin(async (tx) => {
     if (tipo === "lead_curso") await tx`DELETE FROM notificacoes WHERE tipo = ${tipo} AND lida_em IS NULL`;
-    await tx`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT e.id, ${tipo}, ${titulo.slice(0, 200)}, ${texto.slice(0, 1000)}, '/portal-cursos' FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.ativo AND u.papel IN ('admin','head')`;
+    await tx`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT e.id, ${tipo}, ${titulo.slice(0, 200)}, ${texto.slice(0, 1000)}, ${tipo === "hora_consultoria" ? "/portal-cursos?aba=vendas" : "/portal-cursos"} FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.ativo AND u.papel IN ('admin','head')`;
   });
 }
 /** chamado pelo PlacePay quando um pedido do portal é pago (a aula já abriu: aqui é só o aviso da hora de consultoria) */
@@ -198,7 +198,8 @@ export async function cadastrar(b: NovoAluno) {
     ON CONFLICT (email) DO NOTHING RETURNING id, nome`;
   if (!a) throw new AppError(409, "Este e-mail já tem acesso. Toque em “Já tenho acesso” e entre com a sua senha.");
   if (curso) await sql`INSERT INTO aluno_cursos (aluno_id, curso_id) VALUES (${a.id}, ${curso.id}) ON CONFLICT DO NOTHING`;
-  void avisarLideranca("lead_curso", `Novo cadastro no portal: ${b.nome}`, `${b.empresa} · ${b.nicho} · ${b.faturamento}${curso ? ` · ${curso.titulo}` : ""}`).catch((e) => console.error("[portal] aviso:", (e as Error).message));
+  const [esperando] = await sql<Row[]>`SELECT count(*)::int AS n FROM alunos WHERE ativo AND etapa = 'novo'`;
+  void avisarLideranca("lead_curso", esperando!.n > 1 ? `${esperando!.n} leads do portal esperando contato. Último: ${b.nome}` : `Novo lead no portal: ${b.nome}`, `${b.empresa} · ${b.nicho} · ${b.faturamento}${curso ? ` · ${curso.titulo}` : ""}`).catch((e) => console.error("[portal] aviso:", (e as Error).message));
   if (cfg.crm_url) void enviarLead(a.id).catch((e) => console.error("[portal] crm:", (e as Error).message));
   return a as Row & { id: string };
 }

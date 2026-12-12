@@ -59,13 +59,13 @@ export default function MinhasFinancasPage() {
           <Card className="space-y-3 p-4">
             <div className="flex items-start gap-2 text-sm text-ink-muted"><Lock className="mt-0.5 h-4 w-4 shrink-0" /><span>Nem a diretoria nem a Place2u têm acesso aos seus dados: o espaço pessoal é guardado cifrado e o do CNPJ só abre para você. Você entra com o seu login daqui, sem outra senha.</span></div>
             {!st.data?.ligado ? (
-              <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">Minhas finanças ainda não foi ligado no servidor.</p>
+              <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-300 dark:text-amber-300">Minhas finanças ainda não foi ligado no servidor.</p>
             ) : !st.data.pode ? (
-              <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">As finanças são pessoais: não abrem no modo "ver como".</p>
+              <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-300 dark:text-amber-300">As finanças são pessoais: não abrem no modo "ver como".</p>
             ) : jaTem ? (
               <div className="space-y-2 rounded-xl bg-sky-500/10 p-3 text-sm">
                 <p>Você já tem um login próprio no Financeiro com este e-mail (com senha e verificação em duas etapas). Entre por ele:</p>
-                <a className="inline-flex items-center gap-2 font-semibold text-sky-700 underline dark:text-sky-300" href={jaTem}><Landmark className="h-4 w-4" />Abrir o Financeiro</a>
+                <a className="inline-flex items-center gap-2 font-semibold text-sky-300 underline dark:text-sky-300" href={jaTem}><Landmark className="h-4 w-4" />Abrir o Financeiro</a>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3">

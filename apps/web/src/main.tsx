@@ -20,6 +20,7 @@ const qc = new QueryClient({
 const AlunoPage = lazy(() => import("@/pages/AlunoPage"));
 const AlunoEntrarPage = lazy(() => import("@/pages/AlunoPage").then((m) => ({ default: m.AlunoEntrarPage })));
 const AlunoCursoPage = lazy(() => import("@/pages/AlunoPage").then((m) => ({ default: m.AlunoCursoPage })));
+const ConfiguracoesPage = lazy(() => import("@/pages/ConfiguracoesPage"));
 const PortalCursosPage = lazy(() => import("@/pages/PortalCursosPage"));
 const PortalCursoPage = lazy(() => import("@/pages/PortalCursosPage").then((m) => ({ default: m.PortalCursoPage })));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
@@ -175,6 +176,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="tarefas/:id" element={<TarefaPage />} />
               <Route path="cursos" element={<CursosPage />} />
               <Route path="cursos/:id" element={<CursoPage />} />
+              <Route path="configuracoes" element={<ConfiguracoesPage />} />
               <Route path="portal-cursos" element={<PortalCursosPage />} />
               <Route path="portal-cursos/:id" element={<PortalCursoPage />} />
               <Route path="plano" element={<SeuPlanoPage />} />

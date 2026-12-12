@@ -29,9 +29,9 @@ export interface Cobranca {
 interface Extrato { itens: Cobranca[]; resumo: { recebido: number; liquido: number; taxas: number; a_receber: number; vencido: number; vence_hoje: number; em_analise: number; qtd: Record<Situacao, number> } }
 
 export const SIT: Record<Situacao, [string, string]> = {
-  vencida: ["Vencida", "bg-coral-50 text-coral-700 ring-coral-200"], em_analise: ["Cliente diz que pagou", "bg-sky-50 text-sky-800 ring-sky-200"],
-  vence_hoje: ["Vence hoje", "bg-amber-50 text-amber-800 ring-amber-200"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
-  paga: ["Paga", "bg-emerald-50 text-emerald-800 ring-emerald-200"], cancelada: ["Cancelada", "bg-canvas text-ink-muted ring-line"],
+  vencida: ["Vencida", "bg-coral-50 text-coral-700 ring-coral-200"], em_analise: ["Cliente diz que pagou", "bg-sky-950/50 text-sky-300 ring-sky-900"],
+  vence_hoje: ["Vence hoje", "bg-amber-950/50 text-amber-300 ring-amber-900"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
+  paga: ["Paga", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], cancelada: ["Cancelada", "bg-canvas text-ink-muted ring-line"],
 };
 const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão" };
 const TOQUE: Record<string, string> = { lembrete: "lembrete", vence_hoje: "vence hoje", vencida: "atraso", criada: "link enviado" };
@@ -83,7 +83,7 @@ function AcoesRapidas({ l, compacto, podeBaixar }: { l: Cobranca; compacto?: boo
         <Button size="sm" variant={l.situacao === "em_analise" ? "primary" : "outline"} className={sz} title="Confirmar que o Pix caiu na conta"
           onClick={() => { if (confirm(`Confirmar que ${brl(l.centavos)} de ${l.nome} caiu na conta?`)) acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/recebi`, ok: "Baixa feita: cobrança paga." }); }}><Check className="h-3.5 w-3.5" />Recebi</Button>
       )}
-      {aberta && <a className={cn("inline-flex items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-50", sz)} title="Abrir o WhatsApp com a mensagem e o link prontos"
+      {aberta && <a className={cn("inline-flex items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-900 hover:bg-emerald-950/50", sz)} title="Abrir o WhatsApp com a mensagem e o link prontos"
         href={linkWhats(l.telefone, textoCobranca(l, l.situacao === "vencida"))} target="_blank" rel="noreferrer"><MessageCircle className="h-3.5 w-3.5" />{compacto ? "" : "WhatsApp"}</a>}
       {aberta && <Button size="sm" variant="ghost" className={sz} title="Mandar o lembrete agora pelo WhatsApp do sistema" disabled={acao.isPending}
         onClick={() => acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/lembrar`, ok: "Lembrete enviado pelo WhatsApp do sistema." })}><Bell className="h-3.5 w-3.5" /></Button>}
@@ -115,27 +115,27 @@ export function VisaoGeral({ onAbrir, onVenda, onIr }: { onAbrir: (id: string) =
   return (
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi rotulo="Recebido no mês" valor={soma(pagasMes)} sub={`${pagasMes.length} pagamento${pagasMes.length === 1 ? "" : "s"}`} tom="text-emerald-700" onClick={() => onIr("cobrancas", "paga")} />
+        <Kpi rotulo="Recebido no mês" valor={soma(pagasMes)} sub={`${pagasMes.length} pagamento${pagasMes.length === 1 ? "" : "s"}`} tom="text-emerald-300" onClick={() => onIr("cobrancas", "paga")} />
         <Kpi rotulo="A receber em 30 dias" valor={soma(prox30)} sub={`${prox30.length} cobrança${prox30.length === 1 ? "" : "s"}`} onClick={() => onIr("cobrancas", "aberto")} />
         <Kpi rotulo="Vencido" valor={soma(vencidas)} sub={`${vencidas.length} em atraso`} tom="text-coral-600" onClick={() => onIr("cobrancas", "vencida")} />
-        <Kpi rotulo="Para conferir" valor={soma(conferir)} sub="cliente disse que pagou" tom="text-sky-700" onClick={() => onIr("cobrancas", "em_analise")} />
+        <Kpi rotulo="Para conferir" valor={soma(conferir)} sub="cliente disse que pagou" tom="text-sky-300" onClick={() => onIr("cobrancas", "em_analise")} />
       </div>
 
       <div className="flex items-baseline justify-between"><h2 className="text-lg font-semibold">Para fazer agora</h2><span className="text-sm text-ink-muted">{tarefas ? `${tarefas} ${tarefas === 1 ? "item" : "itens"}` : "nada pendente 🎉"}</span></div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Lista titulo="Conferir o Pix e dar baixa" dica="O cliente clicou em “já paguei”. Veja no extrato do banco e clique em Recebi." tom="ring-sky-200" itens={conferir} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nenhum pagamento para conferir." />
+        <Lista titulo="Conferir o Pix e dar baixa" dica="O cliente clicou em “já paguei”. Veja no extrato do banco e clique em Recebi." tom="ring-sky-900" itens={conferir} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nenhum pagamento para conferir." />
         <Lista titulo="Cobrar: vencidas" dica="Mande o link pelo WhatsApp. Os encargos de atraso entram sozinhos no link." tom="ring-coral-200" itens={vencidas} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nenhuma cobrança vencida." mostrarAtraso />
-        <Lista titulo="Vencem hoje" dica="A régua já manda o aviso do dia; reforce se for um cliente importante." tom="ring-amber-200" itens={hojeL} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nada vence hoje." />
+        <Lista titulo="Vencem hoje" dica="A régua já manda o aviso do dia; reforce se for um cliente importante." tom="ring-amber-900" itens={hojeL} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nada vence hoje." />
         <Lista titulo="Próximos 7 dias" itens={semana} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nada vence nos próximos 7 dias." />
       </div>
 
       {!!paradas.length && (
-        <section className="card overflow-hidden ring-1 ring-amber-200">
+        <section className="card overflow-hidden ring-1 ring-amber-900">
           <header className="border-b border-line bg-canvas px-4 py-2.5"><p className="font-semibold">Vendas paradas</p><p className="text-xs text-ink-muted">Esperando a aprovação do gestor ou o cliente escolher a modalidade: sem isso, nenhuma cobrança é gerada.</p></header>
           <ul className="divide-y divide-line">{paradas.map((p) => (
             <li key={p.id}><button type="button" onClick={() => onVenda(p.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-canvas">
               <span className="min-w-0 flex-1"><b className="block truncate">{p.nome}</b><span className="text-xs text-ink-muted">{p.produto} · {p.codigo}</span></span>
-              <Badge tone="bg-amber-50 text-amber-800 ring-amber-200">{p.aprovacao?.status === "aguardando" ? "aguardando gestor" : "cliente escolhendo"}</Badge>
+              <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">{p.aprovacao?.status === "aguardando" ? "aguardando gestor" : "cliente escolhendo"}</Badge>
               <b>{brl(p.total_centavos)}</b><ChevronRight className="h-4 w-4 text-ink-muted" />
             </button></li>
           ))}</ul>
@@ -149,7 +149,7 @@ export function VisaoGeral({ onAbrir, onVenda, onIr }: { onAbrir: (id: string) =
             <li key={l.id}><button type="button" onClick={() => onAbrir(l.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-canvas">
               <span className="w-16 text-xs text-ink-muted">{dBR(l.pago_em!.slice(0, 10))}</span>
               <span className="min-w-0 flex-1 truncate"><b>{l.nome}</b> <span className="text-ink-muted">· {l.produto}</span></span>
-              <span className="text-xs text-ink-muted">{MEIO[l.meio ?? ""] ?? ""}</span><b className="text-emerald-700">{brl(valorDe(l))}</b>
+              <span className="text-xs text-ink-muted">{MEIO[l.meio ?? ""] ?? ""}</span><b className="text-emerald-300">{brl(valorDe(l))}</b>
             </button></li>
           ))}</ul>
         </section>
@@ -338,10 +338,10 @@ export function PainelCobranca({ id, onFechar, onVenda }: { id: string | null; o
 
 /* ═══════════════ Vendas (tabela de pedidos) ═══════════════ */
 
-const ST_PED: Record<string, [string, string]> = { aberto: ["Em aberto", "bg-canvas text-ink ring-line"], parcial: ["Pagando", "bg-sky-50 text-sky-800 ring-sky-200"], pago: ["Quitada", "bg-emerald-50 text-emerald-800 ring-emerald-200"], cancelado: ["Cancelada", "bg-canvas text-ink-muted ring-line"] };
+const ST_PED: Record<string, [string, string]> = { aberto: ["Em aberto", "bg-canvas text-ink ring-line"], parcial: ["Pagando", "bg-sky-950/50 text-sky-300 ring-sky-900"], pago: ["Quitada", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], cancelado: ["Cancelada", "bg-canvas text-ink-muted ring-line"] };
 function situacaoVenda(p: PedidoPP): [string, string] {
-  if (p.status !== "cancelado" && p.aprovacao?.status === "aguardando") return ["Aguardando gestor", "bg-amber-50 text-amber-800 ring-amber-200"];
-  if (p.status !== "cancelado" && p.opcoes?.length && !p.opcao_escolhida) return ["Cliente escolhendo", "bg-amber-50 text-amber-800 ring-amber-200"];
+  if (p.status !== "cancelado" && p.aprovacao?.status === "aguardando") return ["Aguardando gestor", "bg-amber-950/50 text-amber-300 ring-amber-900"];
+  if (p.status !== "cancelado" && p.opcoes?.length && !p.opcao_escolhida) return ["Cliente escolhendo", "bg-amber-950/50 text-amber-300 ring-amber-900"];
   if (p.status !== "cancelado" && p.status !== "pago" && p.cobrancas.some((c) => c.vencida)) return ["Em atraso", "bg-coral-50 text-coral-700 ring-coral-200"];
   return ST_PED[p.status] ?? [p.status, "bg-canvas text-ink ring-line"];
 }
@@ -419,7 +419,7 @@ export function PainelVenda({ id, onFechar, onCobranca, onNovaCobranca }: { id: 
         <div className="space-y-5">
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Total</p><p className="text-lg font-bold">{brl(p.total_centavos)}</p></div>
-            <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Pago</p><p className="text-lg font-bold text-emerald-700">{brl(pago)}</p></div>
+            <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Pago</p><p className="text-lg font-bold text-emerald-300">{brl(pago)}</p></div>
             <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Situação</p><p className="mt-1"><Badge tone={situacaoVenda(p)[1]}>{situacaoVenda(p)[0]}</Badge></p></div>
           </div>
 
@@ -514,13 +514,13 @@ export function LinkRapido({ aberto, onFechar }: { aberto: boolean; onFechar: ()
       footer={feito ? <Button onClick={onFechar}>Fechar</Button> : <><Button variant="ghost" onClick={onFechar}>Cancelar</Button><Button disabled={!pronto} loading={criar.isPending} onClick={() => criar.mutate()}><Link2 className="h-4 w-4" />Gerar link</Button></>}>
       {feito ? (
         <div className="space-y-4">
-          {feito.aguardando && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">O valor ficou abaixo do mínimo do produto: o gestor precisa aprovar. O link vai para o cliente assim que aprovar.</p>}
+          {feito.aguardando && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-sm text-amber-300 ring-1 ring-amber-900">O valor ficou abaixo do mínimo do produto: o gestor precisa aprovar. O link vai para o cliente assim que aprovar.</p>}
           <div className="flex gap-2"><Input readOnly value={feito.link} onFocus={(e) => e.currentTarget.select()} /><Button variant="outline" onClick={() => copiar(feito.link)}><Copy className="h-4 w-4" />Copiar</Button></div>
           <div className="flex flex-wrap gap-2">
             <a href={linkWhats(f.telefone, textoCobranca({ nome: f.nome, produto: f.produto, centavos: cent, vencimento: f.venc, link: feito.link }, false))} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700"><MessageCircle className="h-4 w-4" />Abrir no meu WhatsApp</a>
             <a href={feito.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold ring-1 ring-line hover:bg-canvas"><ExternalLink className="h-4 w-4" />Ver como o cliente vê</a>
           </div>
-          {feito.whats && <p className={cn("text-sm", feito.whats.ok ? "text-emerald-700" : "text-coral-600")}>{feito.whats.ok ? "Também foi enviado pelo WhatsApp do sistema." : `WhatsApp do sistema não enviou: ${feito.whats.erro}`}</p>}
+          {feito.whats && <p className={cn("text-sm", feito.whats.ok ? "text-emerald-300" : "text-coral-600")}>{feito.whats.ok ? "Também foi enviado pelo WhatsApp do sistema." : `WhatsApp do sistema não enviou: ${feito.whats.erro}`}</p>}
           <p className="text-xs text-ink-muted">A régua de lembretes já está agendada para esta cobrança. Ela aparece em Cobranças.</p>
         </div>
       ) : !v ? <Spinner /> : (
@@ -533,7 +533,7 @@ export function LinkRapido({ aberto, onFechar }: { aberto: boolean; onFechar: ()
             {!!achados.length && <ul className="divide-y divide-line rounded-xl ring-1 ring-line">{achados.map((c) => (
               <li key={c.id}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-canvas" onClick={() => { setF({ ...f, cliente_id: c.id, nome: c.empresa ? `${c.nome}` : c.nome, email: c.email ?? "", telefone: c.telefone ?? "" }); setBusca(""); }}><b>{c.nome}</b>{c.empresa ? <span className="text-ink-muted"> · {c.empresa}</span> : null}</button></li>
             ))}</ul>}
-            {f.cliente_id && <p className="text-xs text-emerald-700">Ligado ao cadastro do cliente: o pagamento aparece no painel dele. <button type="button" className="underline" onClick={() => setF({ ...f, cliente_id: "" })}>desligar</button></p>}
+            {f.cliente_id && <p className="text-xs text-emerald-300">Ligado ao cadastro do cliente: o pagamento aparece no painel dele. <button type="button" className="underline" onClick={() => setF({ ...f, cliente_id: "" })}>desligar</button></p>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Nome do cliente"><Input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>

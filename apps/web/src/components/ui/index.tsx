@@ -12,18 +12,18 @@ import { cn } from "@/lib/cn";
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline" | "dark";
 type ButtonSize = "sm" | "md" | "lg" | "icon";
 const BTN: Record<ButtonVariant, string> = {
-  primary: "bg-gradient-to-b from-brand-600 to-brand-700 text-white shadow-[0_1px_0_rgba(255,255,255,.15)_inset,0_6px_14px_-6px_rgba(13,96,125,.6)] hover:from-brand-700 hover:to-brand-800 active:scale-[.98]",
-  dark: "bg-ink text-canvas hover:bg-white shadow-sm active:scale-[.98]",
+  primary: "btn-principal bg-gradient-to-b from-brand-600 to-brand-700 text-white shadow-[0_1px_0_rgba(255,255,255,.15)_inset,0_6px_14px_-6px_rgba(13,96,125,.6)] hover:from-brand-700 hover:to-brand-800 active:scale-[.98]",
+  dark: "bg-ink text-canvas hover:opacity-90 shadow-sm active:scale-[.98]",
   secondary: "bg-canvas text-ink hover:bg-surface",
   outline: "bg-surface text-ink border border-line hover:border-ink hover:shadow-card active:scale-[.98]",
   ghost: "text-ink hover:bg-canvas",
   danger: "bg-coral-600 text-white hover:bg-coral-700 shadow-sm active:scale-[.98]",
 };
 const SIZE: Record<ButtonSize, string> = {
-  sm: "h-9 px-3.5 text-sm rounded-full gap-1.5",
-  md: "h-11 px-5 text-sm rounded-full gap-2",
-  lg: "h-12 px-7 text-base rounded-full gap-2",
-  icon: "h-11 w-11 rounded-full",
+  sm: "h-9 px-3.5 text-sm rounded-botao gap-1.5",
+  md: "h-11 px-5 text-sm rounded-botao gap-2",
+  lg: "h-12 px-7 text-base rounded-botao gap-2",
+  icon: "h-11 w-11 rounded-botao",
 };
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean }
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({ variant = "primary", size = "md", loading, className, children, disabled, type = "button", ...rest }, ref) => (
@@ -71,8 +71,8 @@ export function Switch({ checked, onChange, label, description, disabled }: { ch
         </span>
       )}
       <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}
-        className={cn("relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-brand-700" : "bg-line")}>
-        <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-surface shadow transition-all", checked ? "left-[22px]" : "left-0.5")} />
+        className={cn("relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-brand-600" : "bg-ink-soft/50")}>
+        <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all", checked ? "left-[22px]" : "left-0.5")} />
       </button>
     </label>
   );
@@ -89,8 +89,8 @@ export function Card({ className, children, ...p }: React.HTMLAttributes<HTMLDiv
 
 export function SectionTitle({ title, action, subtitle, className }: { title: React.ReactNode; action?: React.ReactNode; subtitle?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("mb-3 flex items-end justify-between gap-3", className)}>
-      <div className="min-w-0">
+    <div className={cn("mb-3 flex flex-wrap items-end justify-between gap-3", className)}>
+      <div className="min-w-[45%] flex-1">
         <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-ink-muted">{subtitle}</p>}
       </div>
@@ -170,7 +170,7 @@ export function Stat({ label, value, sub, icon: Icon, className }: { label: stri
 export function Tabs<T extends string>({ value, onChange, items, className }: { value: T; onChange: (v: T) => void; items: { value: T; label: React.ReactNode; count?: number }[]; className?: string }) {
   return (
     <div className={cn("scroll-x -mx-4 px-4 sm:mx-0 sm:px-0", className)}>
-      <div className="inline-flex gap-1 rounded-full bg-canvas p-1">
+      <div className="inline-flex gap-1 rounded-botao border border-line bg-canvas p-1">
         {items.map((i) => (
           <button key={i.value} type="button" onClick={() => onChange(i.value)}
             className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition",

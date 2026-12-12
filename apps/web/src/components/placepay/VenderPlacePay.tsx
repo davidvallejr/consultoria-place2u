@@ -97,7 +97,7 @@ export function VenderPlacePay({ eventoId, naSala = false, basePedidoId }: { eve
         <h3 className="text-base font-bold">Place<span className="text-brand-600">Pay</span> <span className="text-sm font-normal text-ink-muted">· fechar agora</span></h3>
         {pedidos.length > 0 && <Button size="sm" variant={montando ? "ghost" : "outline"} onClick={() => setMontando(!montando)}>{montando ? "Ver pedidos" : "+ Nova oferta"}</Button>}
       </div>
-      {semPix && <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">Falta a chave Pix CNPJ da Place2u (ou o Mercado Pago) em <a className="underline" href="/placepay?aba=config">Configurações › PlacePay</a>.</p>}
+      {semPix && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-sm text-amber-300 ring-1 ring-amber-900">Falta a chave Pix CNPJ da Place2u (ou o Mercado Pago) em <a className="underline" href="/placepay?aba=config">Configurações › PlacePay</a>.</p>}
 
       {(montando || !pedidos.length) ? (
         <div className="space-y-4">
@@ -163,7 +163,7 @@ export function VenderPlacePay({ eventoId, naSala = false, basePedidoId }: { eve
             </div>
           </details>
 
-          {sim.data?.aprovacao?.precisa && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200"><b>Vai pedir aprovação do gestor</b> (WhatsApp): {sim.data.aprovacao.motivos.join(" · ")}. O link só libera depois do SIM.</p>}
+          {sim.data?.aprovacao?.precisa && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300 ring-1 ring-amber-900"><b>Vai pedir aprovação do gestor</b> (WhatsApp): {sim.data.aprovacao.motivos.join(" · ")}. O link só libera depois do SIM.</p>}
           {sim.data?.modalidades && (
             <div className="space-y-2">{sim.data.modalidades.map((m) => (
               <div key={m.id} className="rounded-2xl p-3 text-xs ring-1 ring-line">
@@ -209,8 +209,8 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 const STATUS: Record<string, [string, string]> = {
-  aberto: ["Aguardando", "bg-amber-50 text-amber-800 ring-amber-200"], parcial: ["Parcial", "bg-sky-50 text-sky-800 ring-sky-200"],
-  pago: ["Pago ✓", "bg-emerald-50 text-emerald-800 ring-emerald-200"], cancelado: ["Cancelado", "bg-canvas text-ink-muted ring-line"],
+  aberto: ["Aguardando", "bg-amber-950/50 text-amber-300 ring-amber-900"], parcial: ["Parcial", "bg-sky-950/50 text-sky-300 ring-sky-900"],
+  pago: ["Pago ✓", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], cancelado: ["Cancelado", "bg-canvas text-ink-muted ring-line"],
 };
 
 export function CartaoPedido({ p, naSala, onMudou }: { p: PedidoPP; naSala?: boolean; onMudou: () => void }) {
@@ -221,10 +221,10 @@ export function CartaoPedido({ p, naSala, onMudou }: { p: PedidoPP; naSala?: boo
   });
   const me = useMe().data;
   const aguardando = p.aprovacao?.status === "aguardando";
-  const [st, tom] = aguardando ? ["Aguardando gestor", "bg-amber-50 text-amber-800 ring-amber-200"] : STATUS[p.status] ?? STATUS.aberto;
+  const [st, tom] = aguardando ? ["Aguardando gestor", "bg-amber-950/50 text-amber-300 ring-amber-900"] : STATUS[p.status] ?? STATUS.aberto;
   const aberto = p.status === "aberto" || p.status === "parcial";
   return (
-    <div className={cn("rounded-2xl p-3 ring-1", p.status === "pago" ? "bg-emerald-50/60 ring-emerald-200" : "bg-surface ring-line")}>
+    <div className={cn("rounded-2xl p-3 ring-1", p.status === "pago" ? "bg-emerald-950/50 ring-emerald-900" : "bg-surface ring-line")}>
       <div className="flex items-start justify-between gap-2">
         <div><p className="font-semibold">{p.produto} · {brl(p.total_centavos)}</p><p className="text-xs text-ink-muted">{p.nome} · {FORMA_CURTA[p.forma]} · {p.codigo}</p></div>
         <Badge tone={tom}>{st}</Badge>
@@ -234,14 +234,14 @@ export function CartaoPedido({ p, naSala, onMudou }: { p: PedidoPP; naSala?: boo
           <li key={c.id} className="flex items-center justify-between gap-2">
             <span className="text-ink-muted">{c.meio_fixo === "cartao" ? "Cartão" : c.tipo === "entrada" ? "Entrada" : c.tipo === "unica" ? "Pagamento" : `${c.n}ª`} · {dataBR(c.vencimento)} · <b className="text-ink">{brl(c.centavos)}</b>
               {c.vencida && <span className="ml-1 text-coral-600">atrasada</span>}</span>
-            {c.status === "pago" ? <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700"><Check className="h-3.5 w-3.5" />{c.meio === "cartao_mp" ? `cartão ${c.parcelas_cartao ?? ""}×` : "Pix"}</span>
+            {c.status === "pago" ? <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300"><Check className="h-3.5 w-3.5" />{c.meio === "cartao_mp" ? `cartão ${c.parcelas_cartao ?? ""}×` : "Pix"}</span>
               : c.meio_fixo !== "cartao" && <Button size="sm" variant={c.status === "em_analise" ? "primary" : "outline"} className={cn("h-7", c.status === "em_analise" && "animate-pulse")} loading={acao.isPending && acao.variables?.url.includes(c.id)}
                 onClick={() => { if (confirm(`Confirmar que o Pix de ${brl(c.centavos)} caiu na conta?`)) acao.mutate({ url: `/api/placepay/cobrancas/${c.id}/recebi` }); }}>{c.status === "em_analise" ? "Cliente pagou? Recebi" : "Recebi"}</Button>}
           </li>
         ))}
       </ul>
       {aguardando && (
-        <div className="mt-2 rounded-xl bg-amber-50 p-2 text-xs text-amber-900 ring-1 ring-amber-200">
+        <div className="mt-2 rounded-xl bg-amber-950/50 p-2 text-xs text-amber-300 ring-1 ring-amber-900">
           <p><b>Aprovação da entrada</b> · {p.aprovacao?.motivos?.join(" · ")}</p>
           <p className="mt-0.5">{p.aprovacao?.enviados?.length ? `Enviado a ${p.aprovacao.enviados.map((e) => e.nome + (e.erro ? " (falhou)" : "")).join(" → ")}` : "Nenhum aprovador com WhatsApp configurado."}</p>
           {me?.isAdmin && <div className="mt-1.5 flex gap-1.5"><Button size="sm" className="h-7" onClick={() => acao.mutate({ url: `/api/placepay/pedidos/${p.id}/aprovacao`, corpo: { decisao: "aprovado" } })}>Aprovar</Button><Button size="sm" variant="ghost" className="h-7 text-coral-600" onClick={() => acao.mutate({ url: `/api/placepay/pedidos/${p.id}/aprovacao`, corpo: { decisao: "recusado" } })}>Recusar</Button></div>}

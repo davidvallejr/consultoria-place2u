@@ -26,6 +26,20 @@ export const slugDe = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").
 
 /* ── página de divulgação ── */
 /** o que se edita; vazio = texto padrão tirado do curso */
+/* ── leads: quem se cadastrou sozinho ── */
+export const ETAPAS_LEAD = [{ id: "novo", rotulo: "Novo" }, { id: "contato", rotulo: "Em contato" }, { id: "negociacao", rotulo: "Negociando" }, { id: "ganho", rotulo: "Virou cliente" }, { id: "perdido", rotulo: "Sem interesse" }] as const;
+export type EtapaLead = (typeof ETAPAS_LEAD)[number]["id"];
+export interface SinaisLead { comprou: number; /** abriu o pagamento e não pagou */ em_aberto: number; aulas_vistas: number; criado_em: string; ultimo_acesso: string | null }
+/** quem chamar primeiro, pelo que a pessoa fez no portal. quente: pagou, quis pagar ou viu 3 aulas; morno: viu alguma ou voltou outro dia */
+export function interesseDoLead(a: SinaisLead): { nivel: "quente" | "morno" | "frio"; motivo: string } {
+  if (a.comprou > 0) return { nivel: "quente", motivo: "já comprou" };
+  if (a.em_aberto > 0) return { nivel: "quente", motivo: "abriu o pagamento e não pagou" };
+  if (a.aulas_vistas >= 3) return { nivel: "quente", motivo: `viu ${a.aulas_vistas} aulas` };
+  if (a.aulas_vistas > 0) return { nivel: "morno", motivo: a.aulas_vistas === 1 ? "viu 1 aula" : `viu ${a.aulas_vistas} aulas` };
+  if (a.ultimo_acesso && Date.parse(a.ultimo_acesso) - Date.parse(a.criado_em) > 12 * 3_600_000) return { nivel: "morno", motivo: "voltou ao portal" };
+  return { nivel: "frio", motivo: "só se cadastrou" };
+}
+
 export interface TextosPagina { titulo?: string; abertura?: string; para_quem?: string[]; aprende?: string[]; botao?: string; cases?: boolean }
 export interface DadosPagina {
   curso: { id: string; slug: string; titulo: string; descricao: string | null; capa_url: string | null; preco_curso_centavos: number | null; modulos: { titulo: string; aulas: { titulo: string; aberta: boolean }[] }[] };

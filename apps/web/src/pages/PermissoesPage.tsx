@@ -20,9 +20,9 @@ import { cn } from "@/lib/cn";
 interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null; tipo: TU.TipoUsuario; tipo_uso: TU.TipoUsuario | null; contratos: number; agenda: boolean }
 interface SemLogin { origem: "equipe" | "pj"; id: string; nome: string; email: string | null; detalhe: string | null }
 const COR: Record<PM.Nivel, string> = {
-  gerir: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
-  ver: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  carteira: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  gerir: "bg-emerald-500/15 text-emerald-400 dark:text-emerald-300",
+  ver: "bg-sky-500/15 text-sky-300 dark:text-sky-300",
+  carteira: "bg-amber-500/15 text-amber-300 dark:text-amber-300",
   proprio: "bg-surface text-ink-muted",
 };
 
@@ -88,7 +88,7 @@ export default function PermissoesPage() {
           <SectionTitle title={`${sem_login.length} pessoa(s) sem login`} subtitle="Todo prestador precisa do próprio usuário. O login sai sem senha: a pessoa entra com o Google ou com o código no WhatsApp do cadastro. Equipe entra como consultor/analista; PJ avulso só vê as próprias notas."
             action={<Button onClick={() => criar.mutate()} loading={criar.isPending}><KeyRound className="h-4 w-4" />Criar os logins</Button>} />
           <ul className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-            {sem_login.map((p) => <li key={p.origem + p.id} className="flex items-center gap-2 py-1"><Badge tone={p.origem === "pj" ? "bg-amber-500/15 text-amber-700 ring-amber-500/30" : "bg-surface text-ink-muted ring-line"}>{p.origem === "pj" ? "PJ avulso" : "Equipe"}</Badge><span className="truncate font-medium">{p.nome}</span><span className="truncate text-ink-muted">{p.email ?? "sem e-mail: complete o cadastro"}</span></li>)}
+            {sem_login.map((p) => <li key={p.origem + p.id} className="flex items-center gap-2 py-1"><Badge tone={p.origem === "pj" ? "bg-amber-500/15 text-amber-300 ring-amber-500/30" : "bg-surface text-ink-muted ring-line"}>{p.origem === "pj" ? "PJ avulso" : "Equipe"}</Badge><span className="truncate font-medium">{p.nome}</span><span className="truncate text-ink-muted">{p.email ?? "sem e-mail: complete o cadastro"}</span></li>)}
           </ul>
         </Card>
       )}

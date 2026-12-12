@@ -100,7 +100,7 @@ export function EditorModalidades({ valor, onChange, totalCent, limite }: { valo
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="ghost" className="h-7" onClick={() => set(i, { ...m, blocos: [...m.blocos, { tipo: "avulsa", valor: "", vencimento: hojeSP(), meio: "pix", descricao: "" }] })}><Plus className="h-3 w-3" />Pagamento numa data</Button>
               <Button size="sm" variant="ghost" className="h-7" onClick={() => set(i, { ...m, blocos: [...m.blocos, { tipo: "serie", n: 4, inicio: somaDias(proxSexta(hojeSP()), 7), a_cada: "semana", modo: "total", valor: dif > 0 ? fmt(dif) : "", meio: "pix", descricao: "Semanal", pular_ocupadas: true }] })}><Plus className="h-3 w-3" />Série (toda semana…)</Button>
-              <span className={cn("ml-auto text-xs font-semibold", dif === 0 ? "text-emerald-700" : "text-coral-600")}>{dif === 0 ? `Fecha ${brl(totalCent)} ✓` : dif > 0 ? `Faltam ${brl(dif)}` : `Sobram ${brl(-dif)}`}</span>
+              <span className={cn("ml-auto text-xs font-semibold", dif === 0 ? "text-emerald-300" : "text-coral-600")}>{dif === 0 ? `Fecha ${brl(totalCent)} ✓` : dif > 0 ? `Faltam ${brl(dif)}` : `Sobram ${brl(-dif)}`}</span>
             </div>
           </div>
         );

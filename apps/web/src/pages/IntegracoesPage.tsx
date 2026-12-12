@@ -22,9 +22,9 @@ interface Item {
 interface Painel { editavel: boolean; categorias: { id: string; nome: string; descricao: string }[]; itens: Item[] }
 
 const TOM: Record<Status, [string, string]> = {
-  conectado: ["Conectado", "bg-emerald-50 text-emerald-800 ring-emerald-200"],
-  configurado: ["Configurado", "bg-sky-50 text-sky-800 ring-sky-200"],
-  parcial: ["Atenção", "bg-amber-50 text-amber-800 ring-amber-200"],
+  conectado: ["Conectado", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"],
+  configurado: ["Configurado", "bg-sky-950/50 text-sky-300 ring-sky-900"],
+  parcial: ["Atenção", "bg-amber-950/50 text-amber-300 ring-amber-900"],
   desligado: ["Desligado", "bg-canvas text-ink-muted ring-line"],
   em_breve: ["Em breve", "bg-canvas text-ink-soft ring-line"],
 };
@@ -54,7 +54,7 @@ export default function IntegracoesPage() {
         return (
           <section key={cat.id} className="space-y-3">
             <div><h2 className="text-lg font-semibold">{cat.nome}</h2><p className="text-sm text-ink-muted">{cat.descricao}</p></div>
-            <div className="grid gap-3 xl:grid-cols-2">{lista.map((i) => <Cartao key={i.id} i={i} editavel={editavel} />)}</div>
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3 xl:grid-cols-2">{lista.map((i) => <Cartao key={i.id} i={i} editavel={editavel} />)}</div>
           </section>
         );
       })}
@@ -87,7 +87,7 @@ function Cartao({ i, editavel }: { i: Item; editavel: boolean }) {
         <div className="min-w-0"><p className="font-semibold">{i.nome}</p><p className="mt-0.5 text-sm text-ink-muted">{i.descricao}</p></div>
         <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1", tom)}>{rot}</span>
       </div>
-      <p className={cn("rounded-xl px-3 py-2 text-xs", i.status === "parcial" ? "bg-amber-50 text-amber-900" : "bg-canvas text-ink-muted")}>{i.em_breve ?? i.detalhe}</p>
+      <p className={cn("rounded-xl px-3 py-2 text-xs", i.status === "parcial" ? "bg-amber-950/50 text-amber-300" : "bg-canvas text-ink-muted")}>{i.em_breve ?? i.detalhe}</p>
       {(i.recebe.length > 0 || i.envia.length > 0) && (
         <div className="grid gap-2 text-xs sm:grid-cols-2">
           {i.recebe.length > 0 && <div><p className="mb-1 flex items-center gap-1 font-semibold text-ink"><ArrowDownLeft className="h-3.5 w-3.5" />Recebe</p><ul className="space-y-0.5 text-ink-muted">{i.recebe.map((x) => <li key={x}>• {x}</li>)}</ul></div>}
@@ -101,7 +101,7 @@ function Cartao({ i, editavel }: { i: Item; editavel: boolean }) {
           {w.ajuda && <p className="mt-1 text-[11px] text-ink-muted">{w.ajuda}</p>}
         </div>
       ))}
-      {i.teste && <p className={cn("flex items-center gap-1.5 text-xs", i.teste.ok ? "text-emerald-700" : "text-coral-700")}>{i.teste.ok ? <Check className="h-3.5 w-3.5" /> : "✗"} Teste {quando(i.teste.em)}: {i.teste.msg}</p>}
+      {i.teste && <p className={cn("flex items-center gap-1.5 text-xs", i.teste.ok ? "text-emerald-300" : "text-coral-700")}>{i.teste.ok ? <Check className="h-3.5 w-3.5" /> : "✗"} Teste {quando(i.teste.em)}: {i.teste.msg}</p>}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
         {i.campos.length > 0 && editavel && <Button size="sm" variant="outline" onClick={() => setAberto((x) => !x)}><KeyRound className="h-3.5 w-3.5" />Configurar<ChevronDown className={cn("h-3.5 w-3.5 transition", aberto && "rotate-180")} /></Button>}
         {i.testavel && <Button size="sm" variant="outline" loading={testar.isPending} onClick={() => testar.mutate()}><FlaskConical className="h-3.5 w-3.5" />Testar</Button>}

@@ -26,8 +26,8 @@ interface Linha {
 interface Resumo { recebido: number; taxas: number; liquido: number; consultor: number; a_receber: number; vencido: number; vence_hoje: number; em_analise: number; qtd: Record<Situacao, number> }
 
 const SIT: Record<Situacao, [string, string]> = {
-  paga: ["Paga", "bg-emerald-50 text-emerald-800 ring-emerald-200"], em_analise: ["Em análise", "bg-sky-50 text-sky-800 ring-sky-200"],
-  vence_hoje: ["Vence hoje", "bg-amber-50 text-amber-800 ring-amber-200"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
+  paga: ["Paga", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], em_analise: ["Em análise", "bg-sky-950/50 text-sky-300 ring-sky-900"],
+  vence_hoje: ["Vence hoje", "bg-amber-950/50 text-amber-300 ring-amber-900"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
   vencida: ["Vencida", "bg-coral-50 text-coral-700 ring-coral-200"], cancelada: ["Cancelada", "bg-canvas text-ink-muted ring-line"],
 };
 const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão" };
@@ -62,9 +62,9 @@ export function ExtratoCobrancas({ onNovaCobranca }: { onNovaCobranca: (pedidoId
     <div className="space-y-4">
       {r && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Tile rotulo="Recebido" valor={r.recebido} sub={`líquido ${brl(r.liquido)} · taxas ${brl(r.taxas)}`} tom="text-emerald-700" onClick={() => setSit("paga")} />
+          <Tile rotulo="Recebido" valor={r.recebido} sub={`líquido ${brl(r.liquido)} · taxas ${brl(r.taxas)}`} tom="text-emerald-300" onClick={() => setSit("paga")} />
           <Tile rotulo="A receber" valor={r.a_receber} sub={`${r.qtd.a_vencer + r.qtd.vence_hoje} cobranças`} onClick={() => setSit("a_vencer,vence_hoje,em_analise")} />
-          <Tile rotulo="Vence hoje" valor={r.vence_hoje} sub={`${r.qtd.vence_hoje} cobranças`} tom="text-amber-700" onClick={() => setSit("vence_hoje")} />
+          <Tile rotulo="Vence hoje" valor={r.vence_hoje} sub={`${r.qtd.vence_hoje} cobranças`} tom="text-amber-300" onClick={() => setSit("vence_hoje")} />
           <Tile rotulo="Vencido" valor={r.vencido} sub={`${r.qtd.vencida} em atraso`} tom="text-coral-600" onClick={() => setSit("vencida")} />
           <Tile rotulo="Recebível consultores" valor={r.consultor} sub="sobre o que já foi pago" />
         </div>
@@ -136,9 +136,9 @@ interface PedidoCarteira { id: string; codigo: string; token: string; produto: s
 interface ClienteCarteira { chave: string; cliente_id: string | null; link_painel: string | null; nome: string; contato: string; telefone: string | null; total_centavos: number; pago: number; aberto: number; vencido: number; proximo: string | null;
   inadimplente: boolean; quitado: boolean; parados: number; recebivel: { consultor: number; place2u: number }; pedidos: PedidoCarteira[] }
 const SIT_PED: Record<PedidoCarteira["situacao"], [string, string]> = {
-  aguardando_gestor: ["esperando aprovação do gestor", "bg-amber-50 text-amber-800 ring-amber-200"], escolhendo_modalidade: ["cliente escolhendo a modalidade", "bg-amber-50 text-amber-800 ring-amber-200"],
-  sem_cobranca: ["sem cobrança gerada", "bg-canvas text-ink-muted ring-line"], quitado: ["quitado", "bg-emerald-50 text-emerald-800 ring-emerald-200"], em_atraso: ["em atraso", "bg-coral-50 text-coral-700 ring-coral-200"],
-  em_dia: ["em dia", "bg-emerald-50 text-emerald-800 ring-emerald-200"], sem_pagamento: ["nenhum pagamento ainda", "bg-canvas text-ink-muted ring-line"],
+  aguardando_gestor: ["esperando aprovação do gestor", "bg-amber-950/50 text-amber-300 ring-amber-900"], escolhendo_modalidade: ["cliente escolhendo a modalidade", "bg-amber-950/50 text-amber-300 ring-amber-900"],
+  sem_cobranca: ["sem cobrança gerada", "bg-canvas text-ink-muted ring-line"], quitado: ["quitado", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], em_atraso: ["em atraso", "bg-coral-50 text-coral-700 ring-coral-200"],
+  em_dia: ["em dia", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], sem_pagamento: ["nenhum pagamento ainda", "bg-canvas text-ink-muted ring-line"],
 };
 
 /** Carteira por cliente: um cartão por cliente com todos os pedidos dele, totais, encontros liberados e atalho para o painel. */
@@ -169,7 +169,7 @@ export function ClientesCobranca() {
           <div key={c.chave} className={cn("card space-y-3 p-4", c.inadimplente && "ring-1 ring-coral-200")}>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0"><p className="truncate font-semibold">{c.nome}</p><p className="text-xs text-ink-muted">{c.contato !== c.nome ? `${c.contato} · ` : ""}{c.pedidos.length} pedido{c.pedidos.length > 1 ? "s" : ""}</p></div>
-              {c.inadimplente ? <Badge tone="bg-coral-50 text-coral-700 ring-coral-200">em atraso {brl(c.vencido)}</Badge> : c.quitado ? <Badge tone="bg-emerald-50 text-emerald-800 ring-emerald-200">quitado</Badge> : null}
+              {c.inadimplente ? <Badge tone="bg-coral-50 text-coral-700 ring-coral-200">em atraso {brl(c.vencido)}</Badge> : c.quitado ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">quitado</Badge> : null}
             </div>
             <div><div className="h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div>
               <p className="mt-1 text-xs text-ink-muted"><b className="text-ink">{brl(c.pago)}</b> de {brl(c.total_centavos)} ({pct}%) · em aberto {brl(c.aberto)}{c.proximo ? ` · próximo ${dBR(c.proximo)}` : ""}</p></div>
@@ -190,7 +190,7 @@ export function ClientesCobranca() {
                   </div>
                   <p className="text-xs text-ink-muted">{brl(p.pago)} de {brl(p.total_centavos)}{p.conta ? ` · em aberto ${brl(p.aberto)}` : ""}{p.proximo ? ` · próximo ${dBR(p.proximo)}` : ""}</p>
                   {p.liberacao && <div className="flex flex-wrap gap-1">{p.liberacao.marcos.map((m) => (
-                    <span key={m.encontro} title={m.liberado ? "liberado" : `faltam ${brl(m.falta)}`} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", m.liberado ? (p.situacao === "em_atraso" ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-emerald-50 text-emerald-800 ring-emerald-200") : "bg-canvas text-ink-muted ring-line")}>
+                    <span key={m.encontro} title={m.liberado ? "liberado" : `faltam ${brl(m.falta)}`} className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1", m.liberado ? (p.situacao === "em_atraso" ? "bg-amber-950/50 text-amber-300 ring-amber-900" : "bg-emerald-950/50 text-emerald-300 ring-emerald-900") : "bg-canvas text-ink-muted ring-line")}>
                       {m.liberado ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}{m.encontro}º · {brl(m.necessario)}
                     </span>))}</div>}
                   <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -289,7 +289,7 @@ export function ConfigContrato({ c, onSalvo }: { c: CfgContrato; onSalvo: () => 
           <li>GET {c.integracao.base}/placepay/pedidos?crm_deal_id=… <span className="text-ink-muted">— status, cobranças, dados do contrato</span></li>
           <li>POST {c.integracao.base}/placepay/contrato <span className="text-ink-muted">— {"{codigo, evento: gerado|assinado|erro, link_assinatura, pdf_url}"}</span></li>
         </ul>
-        {chave && <div className="rounded-xl bg-amber-50 p-3 text-sm ring-1 ring-amber-200"><p className="font-semibold">Copie agora — ela não aparece de novo:</p><div className="mt-1 flex gap-2"><Input readOnly value={chave} onFocus={(e) => e.currentTarget.select()} /><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(chave); toast.success("Chave copiada."); }}><Copy className="h-4 w-4" /></Button></div></div>}
+        {chave && <div className="rounded-xl bg-amber-950/50 p-3 text-sm ring-1 ring-amber-900"><p className="font-semibold">Copie agora — ela não aparece de novo:</p><div className="mt-1 flex gap-2"><Input readOnly value={chave} onFocus={(e) => e.currentTarget.select()} /><Button variant="outline" onClick={() => { void navigator.clipboard.writeText(chave); toast.success("Chave copiada."); }}><Copy className="h-4 w-4" /></Button></div></div>}
         <Button variant={c.integracao.ativa ? "outline" : "primary"} loading={gerar.isPending} onClick={() => { if (!c.integracao.ativa || confirm("Gerar uma chave nova? A antiga para de funcionar.")) gerar.mutate(); }}>{c.integracao.ativa ? "Trocar a chave" : "Gerar chave da API"}</Button>
       </section>
     </>

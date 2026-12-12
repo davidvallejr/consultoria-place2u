@@ -20,7 +20,7 @@ import { BotaoNegocioMais } from "./NegocioMais";
 export function AvaliacaoCopiloto({ d }: { d: DetalheReuniao }) {
   const l = d.leitura;
   if (!l) return <p className="rounded-xl bg-canvas p-3 text-xs text-ink-muted">O copiloto ainda não leu esta reunião. A avaliação aparece aqui quando a conversa acontecer na sala PlaceMeet.</p>;
-  const tom = (n: number) => (n >= 70 ? "text-emerald-600" : n >= 45 ? "text-amber-600" : "text-coral-600");
+  const tom = (n: number) => (n >= 70 ? "text-emerald-400" : n >= 45 ? "text-amber-400" : "text-coral-600");
   return (
     <div className="space-y-2 rounded-2xl border border-line p-3" data-avaliacao>
       <div className="flex items-baseline justify-between gap-2">

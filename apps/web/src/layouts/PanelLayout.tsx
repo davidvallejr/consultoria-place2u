@@ -1,12 +1,12 @@
 /**
- * Topo no padrão do sistema Place2u: marca, módulos (as telas de cada um ficam na lateral contextual), busca de cliente ou pessoa (⌘K), sino das conversas e a conta.
- * Sem segunda linha de abas. No celular: botão Menu (lateral com busca) e barra inferior com até 5 entradas.
+ * Layout do painel no formato do Litoral: topo com a marca e os módulos, lateral com as telas do módulo aberto, busca, avisos, configurações e a conta.
+ * No celular: uma linha diz onde a pessoa está, a barra de baixo tem 4 módulos e o Menu abre tudo, com busca.
  * A estrutura vem de `components/panel/menu.ts`.
  */
-import { Suspense, useState } from "react";
-import { NavLink, Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
+import { Suspense, useLayoutEffect, useState } from "react";
+import { Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, CalendarDays, KeyRound, LogOut } from "lucide-react";
+import { CalendarDays, ChevronDown, KeyRound, LogOut, Menu as MenuIcon, Settings } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, painelSimples, podeTela, useMe } from "@/lib/session";
@@ -15,20 +15,22 @@ import { ProtecaoTela } from "@/components/ProtecaoTela";
 import { TermosGate } from "@/components/TermosGate";
 import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { AvisosSino } from "@/components/AvisosSino";
-import { Avatar, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
+import { Avatar, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
-import { MenuLateral } from "@/components/panel/MenuLateral";
-import { CONFIGURACOES, CONTA, abasDo, gruposDo, ondeEstou } from "@/components/panel/menu";
+import { MenuCompleto } from "@/components/panel/MenuCompleto";
+import { Dica } from "@/components/panel/Dica";
+import { CONFIGURACOES, CONTA, abasDo, gruposDo, ondeEstou, type Aba } from "@/components/panel/menu";
 import { Busca } from "@/components/panel/Busca";
 import { BarraLateral, SeletorSecao, type Contexto } from "@/components/panel/BarraLateral";
-import { MenuSimples } from "@/components/panel/MenuSimples";
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { PAPEL_TXT } from "@/lib/session";
 import { Merovingio } from "@/components/Merovingio";
 
 
 export default function PanelLayout() {
-  const [trocarSenha, setTrocarSenha] = useState(false);
+  const [trocarSenha, setTrocarSenha] = useState(false), [menu, setMenu] = useState(false);
+  // cantos e sombras do painel: marca no <html> para valer também em janelas e menus, sem mexer nas páginas do cliente
+  useLayoutEffect(() => { const h = document.documentElement; h.setAttribute("data-painel", ""); return () => h.removeAttribute("data-painel"); }, []);
   const me = useMe();
   // Finanças progressivo: a jornada da pessoa no Financeiro diz quais telas já aparecem (sem sessão lá → mostra tudo)
   const jornadaFin = useQuery({
@@ -54,56 +56,56 @@ export default function PanelLayout() {
   const simples = painelSimples(me.data);
   const tela = TU.telaDaRota(loc.pathname);
   const semTela = !!tela && !podeTela(me.data, tela);
-  const badge = naoLidas.data ?? 0;
-  const config = abasDo(CONFIGURACOES, me.data);
-  const conta = abasDo(CONTA, me.data);
-  // lateral contextual (liderança e diretoria): só as telas do módulo aberto. Quem executa já tem a lista curta dele
+  const badge = naoLidas.data ?? 0, avisos = { "/atendimento": badge };
+  const config = abasDo(CONFIGURACOES, me.data), conta = abasDo(CONTA, me.data), noConfig = grupoAtivo === "configuracoes";
   const grupo = aqui && (grupos.find((g) => g.id === aqui.grupo.id) ?? { ...aqui.grupo, abas: abasDo(aqui.grupo, me.data) });
-  const ctx: Contexto | null = !simples && !semTela && grupo && grupo.abas.length > 1 ? { id: grupo.id, titulo: grupo.label, abas: grupo.abas, atual: aqui?.aba.to, recolhida: ["agenda", "whatsapp"].includes(grupo.id), avisos: { "/atendimento": badge } } : null;
-  const item = (ativo: boolean) => cn("flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-[15px] font-medium text-ink-muted transition hover:text-ink", ativo && "font-semibold text-ink");
+  // telas do módulo aberto: lateral da liderança e da diretoria; no celular, a linha de todo mundo
+  const modulo: Contexto | null = !semTela && grupo && grupo.abas.length > 1 ? { id: grupo.id, titulo: grupo.label, abas: grupo.abas, atual: aqui?.aba.to, recolhida: ["agenda", "whatsapp"].includes(grupo.id), avisos } : null;
+  const lateral: Contexto | null = simples ? { id: "menu", titulo: "Menu", abas: listaCurta(grupos, grupoAtivo, conta), atual: aqui?.aba.to, avisos } : modulo;
+  const baixo = grupos.filter((g) => !g.soDesktop).slice(0, 4), baixoAtivo = baixo.some((g) => g.id === grupoAtivo);
+  const total = (g: { id: string }) => (g.id === "whatsapp" ? badge : 0);
 
   return (
-    <div className={cn("min-h-dvh bg-canvas [--rodape:calc(70px+env(safe-area-inset-bottom))] md:[--rodape:0px] md:[--secao:0px]", ctx ? "[--secao:49px]" : "[--secao:0px]")} style={{ ["--topo" as string]: me.data.verComo ? "97px" : "65px" }}>
-      <header className="sticky top-0 z-40 border-b border-line bg-canvas/90 backdrop-blur-md">
-        <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:gap-5">
-          <div className="md:hidden"><MenuLateral me={me.data} naoLidas={badge} /></div>
-          <Link to="/hoje" className="flex shrink-0 items-center"><Logo /></Link>
-          {!simples && <nav aria-label="Menu principal" className="hidden min-w-0 items-center gap-0.5 md:flex">
-            {grupos.map((g) => <Link key={g.id} to={g.to} aria-current={g.id === grupoAtivo ? "page" : undefined} className={item(g.id === grupoAtivo)}>{g.label}</Link>)}
-          </nav>}
-          <div className="ml-auto flex min-w-0 flex-1 justify-end lg:justify-center"><Busca me={me.data} /></div>
-          <div className="flex shrink-0 items-center gap-2">
-            {PM.ve(me.data.papel, "whatsapp") && podeTela(me.data, "/atendimento") && (
-              <Link to="/atendimento" className="relative grid h-10 w-10 place-items-center rounded-full text-ink-muted transition hover:bg-surface hover:text-ink" aria-label={badge ? `${badge} mensagens de cliente atrasadas` : "Fila de atendimento"}>
-                <Bell className="h-5 w-5" />
-                {badge > 0 && <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-[11px] font-bold text-white">{badge > 99 ? "99+" : badge}</span>}
-              </Link>
-            )}
+    <div className={cn("min-h-dvh bg-canvas [--rodape:calc(64px+env(safe-area-inset-bottom))] md:[--rodape:0px] md:[--secao:0px]", modulo ? "[--secao:49px]" : "[--secao:0px]")} style={{ ["--topo" as string]: me.data.verComo ? "104px" : "64px" }}>
+      {me.data.verComo && <VerComoFaixa nome={me.data.nome} papel={me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]} />}
+      <header className={cn("sticky z-40 border-b border-line bg-surface", me.data.verComo ? "top-10" : "top-0")}>
+        <div className="flex h-[63px] items-center gap-2 px-4 lg:gap-4">
+          <Link to="/hoje" aria-label="Ir para o início" className="flex shrink-0 items-center rounded-lg"><Logo /></Link>
+          <nav aria-label="Módulos" className="hidden min-w-0 flex-1 items-center justify-center gap-0.5 md:flex">
+            {!simples && grupos.map((g) => { const ativo = g.id === grupoAtivo; return (
+              <Dica key={g.id} texto={g.label} lado="baixo" desligada={window.innerWidth >= 1024}>
+                <Link to={g.to} aria-label={g.label} aria-current={ativo ? "page" : undefined} className={cn("flex h-10 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-[15px] transition-colors", ativo ? "bg-canvas font-semibold text-ink" : "font-medium text-ink-muted hover:bg-canvas hover:text-ink")}>
+                  <g.icon className="h-5 w-5 lg:hidden 2xl:block 2xl:h-[18px] 2xl:w-[18px]" strokeWidth={1.75} /><span className="hidden lg:inline">{g.label}</span>
+                  {total(g) > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-coral-600 px-1 text-xs font-semibold text-white">{total(g) > 99 ? "99+" : total(g)}</span>}
+                </Link>
+              </Dica>); })}
+          </nav>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5 md:ml-0">
+            <Busca me={me.data} />
             <AvisosSino />
+            {config.length > 0 && <Dica texto="Configurações" lado="baixo" className="hidden sm:inline-flex"><Link to="/configuracoes" aria-label="Configurações" aria-current={noConfig ? "page" : undefined} className={cn("grid h-11 w-11 place-items-center rounded-lg transition", noConfig ? "bg-brand-50 text-brand-800" : "text-ink-muted hover:bg-canvas hover:text-ink")}><Settings className="h-5 w-5" strokeWidth={1.75} /></Link></Dica>}
             <Menu>
-              <MenuTrigger className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 transition hover:bg-surface">
-                <Avatar name={me.data.nome} className="h-9 w-9 text-xs" /><span className="hidden max-w-[160px] truncate text-[15px] font-semibold xl:block">{me.data.nome}</span>
-              </MenuTrigger>
+              <MenuTrigger aria-label="Abrir o menu do perfil" className="flex h-11 items-center gap-1.5 rounded-lg px-1.5 transition hover:bg-canvas"><Avatar name={me.data.nome} className="h-8 w-8 text-xs" /><ChevronDown className="hidden h-4 w-4 text-ink-muted sm:block" /></MenuTrigger>
               <MenuContent className="w-72">
-                <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.email} · {me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]}</div></div>
-                {me.data.especialistaId && <><MenuSeparator /><Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda, Google e iCal</MenuItem></Link></>}
-                {conta.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}
-                {config.length > 0 && <><MenuSeparator /><MenuLabel>Configurações</MenuLabel>{config.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}</>}
+                <div className="px-3 py-2"><div className="truncate text-sm font-semibold">{me.data.nome}</div><div className="truncate text-xs text-ink-muted">{me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]}</div></div>
                 <MenuSeparator />
+                {me.data.especialistaId && <Link to={`/especialistas/${me.data.especialistaId}`}><MenuItem icon={CalendarDays}>Minha agenda, Google e iCal</MenuItem></Link>}
+                {conta.map((a) => <Link key={a.to} to={a.to}><MenuItem icon={a.icon}>{a.label}</MenuItem></Link>)}
+                {config.length > 0 && <Link to="/configuracoes"><MenuItem icon={Settings}>Configurações</MenuItem></Link>}
                 <div className="px-1"><TemaBotao comTexto className="w-full justify-start rounded-xl px-2" /></div>
                 <MenuItem icon={KeyRound} onSelect={() => setTrocarSenha(true)}>Trocar senha</MenuItem>
+                <MenuSeparator />
                 <MenuItem icon={LogOut} danger onSelect={logout}>Sair</MenuItem>
               </MenuContent>
             </Menu>
           </div>
         </div>
-        {me.data.verComo && <VerComoFaixa nome={me.data.nome} papel={me.data.tipo ? TU.tipoTxt(me.data.tipo) : PAPEL_TXT[me.data.papel]} />}
       </header>
-      {simples && <MenuSimples grupos={grupos} naoLidas={badge} />}
-      {ctx && <SeletorSecao ctx={ctx} />}
+
+      {modulo && <SeletorSecao ctx={modulo} />}
       <div className="md:flex">
-      {ctx && <BarraLateral key={ctx.id} ctx={ctx} />}
-      <main className={cn("relative min-w-0 flex-1 pb-20 md:pb-0", simples && "md:pl-60", loc.pathname === "/mensagens" && "pb-0")}>
+      {lateral && <BarraLateral key={lateral.id} ctx={lateral} />}
+      <main className={cn("relative min-w-0 flex-1 pb-20 md:pb-0", loc.pathname === "/mensagens" && "pb-0")}>
         {/* o menu continua na tela enquanto a página carrega ou se ela der erro */}
         <TermosGate base="/api/termos" equipe />
         <TrocarSenhaDialog aberto={trocarSenha} onClose={() => setTrocarSenha(false)} />
@@ -114,23 +116,28 @@ export default function PanelLayout() {
       </div>
       <Merovingio />
 
-      {/* barra inferior no celular */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 backdrop-blur-md md:hidden">
-        <div className="grid grid-cols-5 px-1 pt-1.5">
-          {grupos.filter((g) => !g.soDesktop).slice(0, 5).map((g) => {
-            const ativo = g.id === grupoAtivo;
-            return (
-              <NavLink key={g.id} to={g.to} end={g.end} className={cn("relative flex flex-col items-center gap-1 pb-2 text-[11px] font-semibold text-ink-soft", ativo && "text-brand-800")}>
-                <span className={cn("flex h-8 w-14 items-center justify-center rounded-full transition", ativo && "bg-brand-100")}><g.icon className="h-[22px] w-[22px]" strokeWidth={ativo ? 2.2 : 1.8} /></span>
-                {g.label}
-                {g.id === "whatsapp" && badge > 0 && <span className="absolute right-[24%] top-0.5 h-2.5 w-2.5 rounded-full bg-coral-600 ring-2 ring-canvas" />}
-              </NavLink>
-            );
-          })}
+      {/* barra inferior no celular: 4 módulos e o menu completo */}
+      <nav aria-label="Módulos" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden">
+        <div className="flex h-[63px] px-1">
+          {baixo.map((g) => <Link key={g.id} to={g.to} aria-current={g.id === grupoAtivo ? "page" : undefined} className="flex-1"><ItemBaixo icon={g.icon} label={g.label} ativo={g.id === grupoAtivo} ponto={total(g) > 0} /></Link>)}
+          <button type="button" onClick={() => setMenu(true)} aria-haspopup="dialog" className="flex-1"><ItemBaixo icon={MenuIcon} label="Menu" ativo={!baixoAtivo} /></button>
         </div>
       </nav>
+      <MenuCompleto me={me.data} avisos={avisos} aberto={menu} fechar={() => setMenu(false)} />
     </div>
   );
+}
+
+function ItemBaixo({ icon: Icon, label, ativo, ponto }: { icon: typeof MenuIcon; label: string; ativo: boolean; ponto?: boolean }) {
+  return <span className={cn("flex h-full flex-col items-center justify-center gap-1 text-xs", ativo ? "font-semibold text-brand-800" : "font-medium text-ink-muted")}><span className="relative"><Icon className="h-6 w-6" strokeWidth={ativo ? 2.1 : 1.75} />{ponto && <span className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-coral-600 ring-2 ring-surface" />}</span>{label}</span>;
+}
+
+/** quem executa vê todas as telas dele numa lista só: a carteira logo depois da agenda; Finanças é uma entrada e abre as telas dela quando está lá */
+function listaCurta(grupos: ReturnType<typeof gruposDo>, atual: string | undefined, conta: Aba[]): Aba[] {
+  const carteira = grupos.find((g) => g.id === "carteira")?.abas ?? [], semSecao = (l: Aba[]) => l.map((a) => ({ ...a, secao: undefined }));
+  const l = grupos.filter((g) => g.id !== "carteira").flatMap((g): Aba[] => g.id === "agenda" ? semSecao([...g.abas.slice(0, 1), ...carteira, ...g.abas.slice(1)])
+    : g.id !== "financas" ? semSecao(g.abas) : atual === "financas" ? g.abas.map((a) => ({ ...a, secao: "Finanças" })) : [{ ...g.abas[0]!, label: "Finanças", icon: g.icon, secao: undefined }]);
+  return [...(grupos.some((g) => g.id === "agenda") ? [] : carteira), ...l, ...conta.filter((a) => a.to === "/primeiros-passos").map((a) => ({ ...a, secao: "Ajuda" }))];
 }
 
 /** link antigo ou digitado de uma tela que o tipo de usuário não tem */
@@ -150,9 +157,9 @@ function VerComoFaixa({ nome, papel }: { nome: string; papel: string }) {
   const nav = useNavigate();
   const sair = () => api.post("/api/ver-como", { usuarioId: null }).then(() => { qc.clear(); nav("/permissoes"); });
   return (
-    <div className="flex items-center justify-center gap-3 bg-amber-500 px-4 py-1.5 text-sm font-semibold text-black">
-      Você está vendo o painel como {nome} ({papel}). Só leitura.
-      <button type="button" onClick={sair} className="rounded-full bg-black/80 px-3 py-0.5 text-xs text-white hover:bg-black">Voltar ao meu painel</button>
+    <div className="sticky top-0 z-50 flex h-10 items-center justify-center gap-3 bg-[#f59e0b] px-4 text-sm font-semibold text-black">
+      <span className="truncate">Vendo como {nome} ({papel}), só leitura</span>
+      <button type="button" onClick={sair} className="shrink-0 rounded-full bg-black/80 px-3 py-0.5 text-xs text-white hover:bg-black">Voltar ao meu painel</button>
     </div>
   );
 }
