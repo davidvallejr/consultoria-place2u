@@ -6,10 +6,11 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Dumbbell, Link2, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { Dumbbell, Link2, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { ETAPAS_DO_MOMENTO, SETORES, FAIXAS, FAIXA_TXT, FASES, FASE_TXT, MOMENTOS, NICHOS, PUBLICOS, TIPOS_CONTEUDO, conteudoServe, serveMomento, temas as T, type Fase, type FaixaFaturamento, type FiltroConteudo, type Momento } from "@place2u/domain";
 import { Classificacao, FiltrosConteudo } from "@/components/FiltrosConteudo";
 import { CriarPlanoDialog } from "@/components/Jornada";
+import { MontarPlano } from "@/components/MontarPlano";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
@@ -32,7 +33,14 @@ export function AplicarTreinoDialog({ treino, contratos, onClose, onFeito }: { t
   );
 }
 
+/** Duas formas de usar: buscar e montar o plano do cliente (a do dia a dia) ou cuidar da biblioteca. */
 export default function TreinosPage() {
+  const loc = useLocation();
+  const [gerenciar, setGerenciar] = useState(() => !!(loc.state as { novo?: unknown } | null)?.novo);
+  return gerenciar ? <Biblioteca onBuscar={() => setGerenciar(false)} /> : <MontarPlano onGerenciar={() => setGerenciar(true)} />;
+}
+
+function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
   const me = useMe();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["treinos"], queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
@@ -70,7 +78,7 @@ export default function TreinosPage() {
   const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, cliente_id: k.cliente_id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
     <div className="page py-6">
-      <PageHeader title="Biblioteca de treinos" subtitle="O processo de treinamento da Place2u em treinos: deveres de casa do cliente e rotina da equipe, por fase da jornada e segmentados por nicho, região e faixa de faturamento. Vieram dos playbooks e das vitórias; edite e crie os seus." actions={me.data?.papel !== "marketing" && <Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button>} />
+      <PageHeader title="Biblioteca de treinos" subtitle="O processo de treinamento da Place2u em treinos: deveres de casa do cliente e rotina da equipe, por fase da jornada e segmentados por nicho, região e faixa de faturamento. Vieram dos playbooks e das vitórias; edite e crie os seus." actions={me.data?.papel !== "marketing" && <><Button variant="outline" onClick={onBuscar}><Search className="h-4 w-4" />Buscar e montar plano</Button><Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button></>} />
       {/* simples por padrão: o momento do seller + busca; o resto mora em "Filtros avançados" */}
       <div className="mb-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">

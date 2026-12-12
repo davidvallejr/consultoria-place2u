@@ -93,7 +93,7 @@ export const GRUPOS: Grupo[] = [
     { to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
   ] },
   { id: "treinamentos", label: "Capacitação", icon: GraduationCap, soDesktop: true, abas: [
-    { to: "/treinos", label: "Biblioteca de treinos", icon: Dumbbell, ve: naoMkt, dica: "Modelos de tarefa com passo a passo", busca: "modelos de tarefa passo a passo checklist vídeos mfit" },
+    { to: "/treinos", label: "Montar plano", icon: Dumbbell, ve: naoMkt, dica: "Buscar aulas e vídeos e montar o plano do cliente", busca: "biblioteca de treinos montar plano buscar aula conteúdo modelos de tarefa passo a passo checklist vídeos mfit" },
     { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, dica: "Conteúdo gravado para clientes e parceiros", busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
     { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novos parceiros integração capacitação treinamento assistir aula onboarding aprender trilhas" },
     { to: "/duvidas", label: "Dúvidas dos clientes", icon: MessageCircleQuestion, ve: naoMkt, dica: "O que mais perguntam nos grupos", busca: "grupos whatsapp atendimento perguntas frequentes ranking o que criar de aula", modulo: "duvidas" },

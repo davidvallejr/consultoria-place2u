@@ -106,7 +106,7 @@ export const TELAS: TelaPainel[] = [
   { id: "/rituais", label: "Rituais", grupo: "Gestão", api: /^\/api\/rituais(\/|$)/ },
   { id: "/prestadores", label: "Prestadores PJ", grupo: "Gestão", api: new RegExp(`^/api/prestadores-pj(?!/${PJ_NOTAS}(/|$))(/|$)`) },
   { id: "/prestadores/notas", label: "Notas PJ", grupo: "Gestão", api: new RegExp(`^/api/prestadores-pj/${PJ_NOTAS}(/|$)`) },
-  { id: "/treinos", label: "Biblioteca de treinos", grupo: "Capacitação", escrita: /^\/api\/treinos(?!\/[^/]+\/aplicar)(\/|$)/ },
+  { id: "/treinos", label: "Montar plano", grupo: "Capacitação", escrita: /^\/api\/treinos(?!\/[^/]+\/aplicar)(\/|$)/ },
   { id: "/cursos", label: "Aulas e cursos", grupo: "Capacitação", escrita: /^\/api\/cursos(\/|$)/ },
   { id: "/aprender", label: "Minhas aulas", grupo: "Capacitação", soVer: true },
   { id: "/duvidas", label: "Dúvidas dos clientes", grupo: "Capacitação", api: /^\/api\/duvidas(\/|$)/ },

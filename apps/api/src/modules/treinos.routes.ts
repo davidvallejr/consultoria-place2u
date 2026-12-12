@@ -4,11 +4,11 @@ import { z } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { addDaysIso, equipeEdita, equipeVe, todaySP, TREINOS_PADRAO } from "@place2u/domain";
+import { addDaysIso, buscarConteudo, canaisDoConteudo, clienteVeConteudo, equipeEdita, equipeVe, todaySP, TREINOS_PADRAO } from "@place2u/domain";
 import { pessoaDe } from "../lib/auth.ts";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
-import { body, notFound, AppError } from "../lib/http.ts";
+import { body, notFound, query, AppError } from "../lib/http.ts";
 import { blocosSchema, salvarArquivo } from "./tarefas-mfit.routes.ts";
 import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { autorDe, registrarSemFalhar, type Autor } from "./evidencias.service.ts";
@@ -30,6 +30,8 @@ export async function garantirTreinosPadrao() {
     VALUES (${t.id}, ${t.titulo}, ${t.frente}, ${t.descricao}, ${sql.json(t.passos)}, ${t.responsavel}, ${t.prazo_dias}, ${t.tema_id ?? null}, ${t.canal ?? null}, ${t.nivel ?? null}, true, ${t.fase ?? null}, ${t.semana ?? null}, ${t.nichos ?? null}, ${t.ufs ?? null}, ${t.faixas ?? null}, ${t.fonte ?? null})
     ON CONFLICT (id) DO UPDATE SET fase = EXCLUDED.fase, semana = EXCLUDED.semana, nichos = EXCLUDED.nichos, ufs = EXCLUDED.ufs, faixas = EXCLUDED.faixas, fonte = EXCLUDED.fonte WHERE treinos.padrao`; // segmentação acompanha o código; títulos/passos editados pela equipe ficam
 }
+/** pode ir para o cliente: é dever do cliente e nem o conteúdo nem o curso são só da equipe */
+export const vaiParaCliente = (t: Row) => t.responsavel === "cliente" && clienteVeConteudo({ publicos: t.publicos }, null) && clienteVeConteudo({ publicos: t.curso_publicos }, null);
 const semMarketing = (c: any) => { if (c.get("viewer").papel === "marketing") throw new AppError(403, "Sem acesso."); };
 
 /** conteúdo por setor: cada um vê o "para quem" do(s) setor(es) dele (vazio = todo o time); edita quem coordena o setor, quem criou ou a gestão */
@@ -51,6 +53,38 @@ treinosRoutes.get("/", async (c) => {
   const v = c.get("viewer"), p = pessoaDe(v);
   const items = await sql<Row[]>`SELECT * FROM treinos WHERE ativo ORDER BY frente NULLS LAST, usos DESC, titulo`;
   return c.json({ items: items.filter((t) => equipeVe(t.publicos, p)).map((t) => ({ ...t, pode_editar: equipeEdita(t.publicos, p, t.criado_por === v.userId) })) });
+});
+/**
+ * Busca para montar o plano: acha aula, vídeo e treino pelo problema do cliente. `para=cliente` traz só o que pode ir para o
+ * cliente; `para=equipe` traz os direcionamentos do consultor. Curso em rascunho fica de fora.
+ */
+treinosRoutes.get("/busca", async (c) => {
+  semMarketing(c);
+  const q = query(c, z.object({ q: z.string().trim().max(120).default(""), para: z.enum(["cliente", "equipe"]).default("cliente"), canal: z.string().max(10).optional(), formato: z.enum(["video", "leitura"]).optional(),
+    curso: z.string().uuid().optional(), contrato: z.string().uuid().optional(), limite: z.coerce.number().int().min(1).max(200).default(24) }));
+  const v = c.get("viewer"), p = pessoaDe(v);
+  const linhas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.frente, t.passos, t.responsavel, t.prazo_dias, t.midias, t.blocos, t.erros, t.canais, t.publicos, t.tipo, t.usos,
+      k.id AS curso_id, k.titulo AS curso, k.publicos AS curso_publicos, k.publicado, m.id AS modulo_id, m.titulo AS modulo
+    FROM treinos t LEFT JOIN LATERAL (SELECT modulo_id, ordem FROM curso_aulas WHERE treino_id = t.id LIMIT 1) a ON true LEFT JOIN curso_modulos m ON m.id = a.modulo_id LEFT JOIN cursos k ON k.id = m.curso_id
+    WHERE t.ativo ORDER BY k.ordem NULLS LAST, k.titulo, m.ordem, a.ordem, t.usos DESC, t.titulo`;
+  const base = linhas.filter((t) => (!t.curso_id || t.publicado) && equipeVe(t.publicos, p) && equipeVe(t.curso_publicos, p)).map((t) => {
+    const blocos = (t.blocos ?? []) as Row[], midias = (t.midias ?? []) as Row[];
+    return { ...t, para: vaiParaCliente(t) ? "cliente" : "equipe", canais: canaisDoConteudo(t as never), texto: blocos.filter((b) => b.tipo !== "link").map((b) => b.texto ?? "").join(" ").slice(0, 6000),
+      video: [...blocos, ...midias].some((b) => b.url && (b.tipo === "link" || b.tipo === "video")) } as unknown as Row & { titulo: string; canais: string[] };
+  }).filter((t) => t.para === q.para);
+  const filtrados = base.filter((t) => (!q.canal || !t.canais.length || t.canais.includes(q.canal)) && (!q.formato || (q.formato === "video") === t.video) && (!q.curso || t.curso_id === q.curso));
+  const achados = buscarConteudo(filtrados, q.q);
+  let noPlano: string[] = [];
+  if (q.contrato) {
+    const [k] = await sql<Row[]>`SELECT especialista_id FROM contratos WHERE id = ${q.contrato}`;
+    if (!k) throw notFound("Contrato não encontrado.");
+    if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
+    noPlano = (await sql<Row[]>`SELECT DISTINCT treino_id FROM tarefas WHERE contrato_id = ${q.contrato} AND treino_id IS NOT NULL AND status <> 'cancelada'`).map((t) => t.treino_id);
+  }
+  const cursos = new Map<string, { id: string; titulo: string; n: number }>();
+  for (const t of base) if (t.curso_id) { const k = cursos.get(t.curso_id) ?? { id: t.curso_id, titulo: t.curso, n: 0 }; k.n++; cursos.set(k.id, k); }
+  return c.json({ total: achados.length, aproximado: !!achados[0]?.parcial, cursos: [...cursos.values()], no_plano: noPlano,
+    itens: achados.slice(0, q.limite).map(({ item: { texto: _t, publicos: _p, curso_publicos: _c, publicado: _u, usos: _s, ...t } }) => t) });
 });
 treinosRoutes.post("/", async (c) => {
   semMarketing(c);
@@ -128,9 +162,11 @@ treinosRoutes.post("/:id/aplicar", async (c) => {
   return c.json({ tarefa_id }, 201);
 });
 /** Treino → tarefa do contrato (checklist zerado, mídias copiadas, usos +1). Devolve o id da tarefa. */
-export async function aplicarTreino(t: Row, contratoId: string, o: { responsavel?: string; prazo?: string; evento_id?: string; por?: Autor } = {}) {
+export async function aplicarTreino(t: Row, contratoId: string, o: { responsavel?: string; prazo?: string; evento_id?: string; por?: Autor; orientacao?: string } = {}) {
+  // o recado do consultor abre a página da tarefa, antes da aula
+  const blocos = [...(o.orientacao ? [{ id: "orientacao", tipo: "texto", texto: `${(o.responsavel ?? t.responsavel) === "cliente" ? "Orientação do seu consultor" : "Observação"}: ${o.orientacao}` }] : []), ...(t.blocos ?? [])];
   const [tarefa] = await sql<Row[]>`INSERT INTO tarefas (contrato_id, titulo, descricao, responsavel, prazo, frente, passos, tema_id, treino_id, blocos, evento_id)
-    VALUES (${contratoId}, ${t.titulo}, ${t.descricao}, ${o.responsavel ?? t.responsavel}, ${o.prazo ?? addDaysIso(todaySP(), t.prazo_dias)}, ${t.frente}, ${sql.json((t.passos as string[]).map((texto) => ({ texto, feito: false })))}, ${t.tema_id}, ${t.id}, ${sql.json((t.blocos ?? []) as never)}, ${o.evento_id ?? null}) RETURNING id`;
+    VALUES (${contratoId}, ${t.titulo}, ${t.descricao}, ${o.responsavel ?? t.responsavel}, ${o.prazo ?? addDaysIso(todaySP(), t.prazo_dias)}, ${t.frente}, ${sql.json((t.passos as string[]).map((texto) => ({ texto, feito: false })))}, ${t.tema_id}, ${t.id}, ${sql.json(blocos as never)}, ${o.evento_id ?? null}) RETURNING id`;
   for (const [i, m] of ((t.midias ?? []) as Row[]).entries()) await sql`INSERT INTO tarefa_midias (tarefa_id, tipo, url, legenda, ordem) VALUES (${tarefa.id}, ${m.tipo}, ${m.url}, ${m.legenda ?? null}, ${i})`;
   await sql`UPDATE treinos SET usos = usos + 1 WHERE id = ${t.id}`;
   await registrarSemFalhar(tarefa.id, "criada", o.por ?? { tipo: "sistema", nome: null }, { treino_id: t.id, responsavel: o.responsavel ?? t.responsavel }, o.evento_id ?? null);

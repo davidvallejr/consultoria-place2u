@@ -29,7 +29,7 @@ import { TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
 import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
 import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
-import { Dumbbell, Send, ShieldCheck } from "lucide-react";
+import { Dumbbell, Search, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { FuncionariosCard, VideosAssistidos, type Funcionario } from "@/components/VideosCliente";
 import { JornadaEditor, RelatorioConsumo } from "@/components/Jornada";
@@ -230,6 +230,7 @@ export default function ClientePage() {
               <h2 className="mr-auto font-semibold">Plano do cliente <span className="text-sm font-normal text-ink-muted">· {feitas} de {tarefas.length} feitas</span></h2>
               {me.data?.papel !== "marketing" && ativo?.status === "ativo" && <>
                 <Button size="sm" variant="outline" loading={enviarLicoes.isPending} onClick={() => enviarLicoes.mutate(ativo.id)} title="Manda os deveres de casa abertos para o WhatsApp do cliente"><Send className="h-4 w-4" />Enviar ao cliente</Button>
+                <Link to={`/treinos?contrato=${ativo.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand-600 px-3 text-xs font-semibold text-white" title="Buscar aulas, vídeos e treinos e montar o plano deste cliente"><Search className="h-4 w-4" />Montar plano com aulas</Link>
                 <Button size="sm" variant="outline" onClick={() => setEscolherTreino(true)}><Dumbbell className="h-4 w-4" />Treino da biblioteca</Button>
                 <Link to={`/contratos/${ativo.id}/dossie`} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs font-semibold text-ink-muted hover:bg-canvas" title="Linha do tempo com provas: orientado, enviado, visto, marcado, revisado"><ShieldCheck className="h-4 w-4" />Dossiê</Link>
               </>}
