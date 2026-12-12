@@ -107,7 +107,7 @@ function ConfigDialog({ aberto, c, onClose }: { aberto: boolean; c: Config; onCl
           <Field label="Preço por aula (R$)"><Dinheiro valor={f.preco_aula_centavos} onChange={(v) => setF({ ...f, preco_aula_centavos: v })} /></Field>
           <Field label="Hora de consultoria (R$)"><Dinheiro valor={f.hora_centavos} onChange={(v) => setF({ ...f, hora_centavos: v })} /></Field>
         </div>
-        <Field label="Endereço do CRM que recebe o cadastro" hint="Cada cadastro novo é enviado na hora. Vazio = fica só aqui."><Input type="url" placeholder="https://" value={f.crm_url ?? ""} onChange={(e) => setF({ ...f, crm_url: e.target.value })} /></Field>
+        <Field label="Endereço do CRM que recebe o cadastro" hint="Cada cadastro novo é enviado na hora. Ao salvar, os que já chegaram vão também (menos os bloqueados)."><Input type="url" placeholder="https://" value={f.crm_url ?? ""} onChange={(e) => setF({ ...f, crm_url: e.target.value })} /></Field>
         <Field label="Chave do CRM" hint={c.tem_crm_chave ? "Já tem uma chave salva. Preencha só para trocar." : undefined}><Input type="password" autoComplete="off" value={chave} onChange={(e) => setChave(e.target.value)} /></Field>
       </div>
     </Dialog>
@@ -148,7 +148,7 @@ export function PortalCursoPage() {
             <Field label="O que aprende (um por linha)"><Textarea value={aprende} onChange={(e) => setAprende(e.target.value)} /></Field>
             <Field label="Para quem é (um por linha)"><Textarea value={para} onChange={(e) => setPara(e.target.value)} /></Field>
             <Field label="Texto do botão"><Input maxLength={40} placeholder="Começar grátis" value={t.botao ?? ""} onChange={(e) => setT({ ...t, botao: e.target.value })} /></Field>
-            <Switch checked={!!t.cases} onChange={(v) => setT({ ...t, cases: v })} label="Mostrar resultados de clientes" description="Cita clientes pelo nome. Ligue só com a autorização deles." />
+            <Switch checked={t.cases !== false} onChange={(v) => setT({ ...t, cases: v })} label="Mostrar resultados de clientes" description="Cita clientes pelo nome. Desligue para tirar deste curso." />
           </Card>
         </div>
         <iframe title="Prévia da página" srcDoc={html} sandbox="" className="h-[75vh] w-full rounded-2xl border border-line bg-canvas lg:sticky lg:top-24" />

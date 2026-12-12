@@ -123,6 +123,7 @@ portalCursosRoutes.put("/config", async (c) => {
   const b = await body(c, z.object({ ativo: z.boolean(), dias: z.number().int().min(1).max(90), preco_aula_centavos: centavos, hora_centavos: centavos,
     crm_url: z.string().trim().url("endereço inválido").startsWith("https://", "use um endereço https").max(500).nullable(), crm_chave: z.string().trim().min(8).max(300).optional() }).partial());
   await S.salvarConfigPortal(b);
+  if (b.crm_url) void S.enviarPendentes().catch((e) => console.error("[portal] crm:", (e as Error).message));
   await audit(sql, { userId: v.userId, entidade: "config", acao: "portal-cursos", depois: { ...b, crm_chave: b.crm_chave ? "(trocada)" : undefined } });
   return c.json({ ok: true });
 });

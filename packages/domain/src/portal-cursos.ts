@@ -106,7 +106,7 @@ ${aprende.length ? `<section><div class="eyebrow">O que você aprende</div>${cai
 ${para.length ? `<section><div class="eyebrow">Para quem é</div>${caixa(para)}</section>` : ""}
 <section><div class="eyebrow">Conteúdo</div><h2>${plural(k.modulos.length, "módulo", "módulos")}, ${plural(aulas.length, "aula", "aulas")}.</h2>${k.modulos.map((m, i) => `<details${i === 0 ? " open" : ""}><summary>${esc(m.titulo)}</summary><ul>${m.aulas.map((a) => `<li><span>${esc(a.titulo)}</span><span class="${a.aberta ? "livre" : "pago"}">${a.aberta ? "aberta" : "avulsa"}</span></li>`).join("")}</ul></details>`).join("")}</section>
 <section><div class="eyebrow">Como funciona</div><div class="grid g3"><div class="card"><h4>1. Cadastre-se</h4><p>O acesso abre na hora.</p></div><div class="card"><h4>2. Assista às aulas abertas</h4><p>${plural(abertas, "aula liberada", "aulas liberadas")} por ${plural(d.dias, "dia", "dias")}.</p></div><div class="card"><h4>3. Siga no seu ritmo</h4><p>Cada aula avulsa sai por ${moeda(d.preco_aula_centavos)}${k.preco_curso_centavos ? `, ou o curso inteiro por ${moeda(k.preco_curso_centavos)}` : ""}. O que você paga fica seu.</p></div></div></section>
-${!t.cases ? "" : `<section><div class="eyebrow">Resultados de clientes da consultoria</div><div class="grid g3 case">${CASES.map(([b, x]) => `<div class="card"><b>${esc(b)}</b><p>${esc(x)}</p></div>`).join("")}</div></section>`}
+${t.cases === false || d.marca ? "" : `<section><div class="eyebrow">Resultados de clientes da consultoria</div><div class="grid g3 case">${CASES.map(([b, x]) => `<div class="card"><b>${esc(b)}</b><p>${esc(x)}</p></div>`).join("")}</div></section>`}
 ${formulario(k.id, d.dias, botao)}` });
 }
 

@@ -178,6 +178,14 @@ export async function enviarLead(id: string): Promise<{ ok: boolean; erro?: stri
   return erro ? { ok: false, erro } : { ok: true };
 }
 
+/** CRM configurado depois: manda, um por vez, quem se cadastrou antes ou falhou. Cadastro bloqueado (teste) não vai */
+export async function enviarPendentes() {
+  if (!(await configPortal()).crm_url) return 0;
+  const l = await sql<Row[]>`SELECT id FROM alunos WHERE ativo AND crm_status <> 'enviado' ORDER BY criado_em`;
+  for (const a of l) await enviarLead(a.id);
+  return l.length;
+}
+
 /* ── cadastro e senha ── */
 export interface NovoAluno { nome: string; email: string; telefone: string; empresa: string; nicho: string; canais: string[]; funcionarios: string; faturamento: string; senha: string; curso_id: string | null; origem: Record<string, string> }
 export async function cadastrar(b: NovoAluno) {
