@@ -21,7 +21,7 @@ const hoje = () => new Date().toISOString().slice(0, 10);
 
 /** Player externo: YouTube, Vimeo, Panda Video, Bunny Stream, Loom e Google Drive viram embed; o resto é link. */
 export function embedDe(url: string): string | null {
-  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{6,})/);
+  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/))([\w-]{6,})/);
   if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
   const vm = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
   if (vm) return `https://player.vimeo.com/video/${vm[1]}`;

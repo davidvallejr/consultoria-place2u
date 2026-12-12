@@ -85,7 +85,8 @@ app.use("*", async (c, next) => {
 // Minhas finanças: o site do Financeiro em /financas (proxy; ele manda os próprios cabeçalhos de segurança e compressão)
 app.all("/financas", proxyFinanceiro);
 app.all("/financas/*", proxyFinanceiro);
-app.use("*", secureHeaders({ crossOriginResourcePolicy: "same-site", contentSecurityPolicy: undefined }));
+// só o domínio sai para fora (nunca o endereço com token). "no-referrer" faz o YouTube recusar os vídeos das aulas: erro 153
+app.use("*", secureHeaders({ crossOriginResourcePolicy: "same-site", contentSecurityPolicy: undefined, referrerPolicy: "strict-origin-when-cross-origin" }));
 app.use("*", compress());
 if (!isProd) app.use("/api/*", logger());
 
