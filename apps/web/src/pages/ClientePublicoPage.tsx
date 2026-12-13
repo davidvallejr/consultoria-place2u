@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { cobranca as C, FASE_TXT, porPlataforma, type Fase, type SituacaoCurso } from "@place2u/domain";
 import { logout } from "@/lib/session";
+import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
@@ -56,6 +57,7 @@ export default function ClientePublicoPage() {
   const { token = "" } = useParams();
   const qc = useQueryClient();
   const nav = useNavigate();
+  const [senha, setSenha] = useState(false);
   const mkt = useMarketplace();
   const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
@@ -106,7 +108,7 @@ export default function ClientePublicoPage() {
   const j = jornada.data && !ativo ? { ...jornada.data, etapas: jornada.data.etapas.map((e) => ({ ...e, estado: "passada" as const, itens: e.itens.filter((i) => i.tipo === "tarefa") })) } : jornada.data;
   const prox = d.processo?.proximo_passo ?? null;
   return (
-    <ClienteShell base={base} acoes={<>{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
+    <ClienteShell base={base} acoes={<>{botao}{!token && <><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setSenha(true)}>Senha</button><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button><TrocarSenhaDialog aberto={senha} onClose={() => setSenha(false)} /></>}</>}>
       <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
         {/* a abertura: a folha que sobe uma vez — quem é você aqui, o próximo passo e o selo do que é essencial */}
         <section className="folha abrir overflow-hidden" id="inicio">

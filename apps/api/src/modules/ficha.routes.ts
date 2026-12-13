@@ -66,7 +66,7 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   const midias = tarefas.length ? await sql<Row[]>`SELECT id, tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
   for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
   const diagnosticos = await sql<Row[]>`SELECT * FROM diagnosticos WHERE contrato_id = ANY(${ids}) ORDER BY registrado_em, criado_em`;
-  const [acesso] = await sql<Row[]>`SELECT email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'dono'`;
+  const [acesso] = await sql<Row[]>`SELECT email, ativo, ultimo_login, senha_hash IS NOT NULL AS tem_senha FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'dono'`;
   const funcionarios = await sql<Row[]>`SELECT id, nome, email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'funcionario' ORDER BY nome`;
   return c.json({
     cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null, funcionarios,
@@ -111,6 +111,14 @@ fichaClientesRoutes.post("/:id/acesso", async (c) => {
   await sql`INSERT INTO usuarios (email, nome, senha_hash, papel, cliente_id, vinculo) VALUES (${email}, ${cl.nome}, ${await hashPassword(senha)}, 'cliente', ${id}, 'dono')
     ON CONFLICT (cliente_id) WHERE vinculo = 'dono' DO UPDATE SET email = EXCLUDED.email, senha_hash = EXCLUDED.senha_hash, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL`;
   return c.json({ email, senha, link: `${urlBase()}/entrar` }, 201);
+});
+/** Religa o usuário que foi desligado, sem mexer na senha. */
+fichaClientesRoutes.post("/:id/acesso/ligar", async (c) => {
+  const v = c.get("viewer"); const id = c.req.param("id");
+  await podeMexerNoCliente(v, id);
+  const [u] = await sql`UPDATE usuarios SET ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL WHERE cliente_id = ${id} AND vinculo = 'dono' RETURNING id`;
+  if (!u) throw notFound("Este cliente ainda não tem usuário.");
+  return c.json({ ok: true });
 });
 fichaClientesRoutes.delete("/:id/acesso", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");

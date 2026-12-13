@@ -105,4 +105,5 @@ if (existsSync(arqCons)) {
 if (criados.length) console.log(`pessoas novas na equipe (sem e-mail do Google — preencher em /especialistas): ${[...new Set(criados)].join(", ")}`);
 if (vencidos.length) console.log(`contratos sem vencimento ou vencidos no Notion (fim = hoje + 6 meses): ${vencidos.length}\n  ${vencidos.join("\n  ")}`);
 if (semConsultor.length) console.log(`clientes sem consultor (ficaram sem contrato): ${semConsultor.length}\n  ${semConsultor.join(", ")}`);
+await (await import("./modules/acesso-cliente.service.ts")).garantirUsuarios(); // todo cliente com e-mail tem o usuário dele
 await sql.end();

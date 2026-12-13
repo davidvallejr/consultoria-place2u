@@ -134,4 +134,5 @@ if (passadas[0]) {
 await import("./seed-mfit.ts"); // nível, onde paramos, diagnósticos, planos completos e lição de casa
 console.log(`demo criada: ${E.length} especialistas, ${C.length} clientes, ${K.length} contratos, ${EV.length} eventos.`);
 console.log(`logins (todos com senha ${SENHA}): ${[...(equipe?.usuarios ?? []).map((u) => u.email), ...especialistas.map((e) => e.email)].join(" · ") || "david@place2u.com.br · marketing@place2u.com.br + especialistas"}`);
+await (await import("./modules/acesso-cliente.service.ts")).garantirUsuarios(); // todo cliente com e-mail tem o usuário dele
 await sql.end();

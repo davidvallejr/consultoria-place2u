@@ -39,7 +39,7 @@ import { ContratoResumo } from "@/components/ContratoResumo";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[]; drive_folder_id?: string | null };
-  acesso: { email: string; ativo: boolean; ultimo_login: string | null } | null;
+  acesso: { email: string; ativo: boolean; ultimo_login: string | null; tem_senha: boolean } | null;
   entregas_alerta?: { faltam: number; dias: number; itens: string[] } | null;
   funcionarios?: Funcionario[];
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
@@ -69,7 +69,7 @@ export default function ClientePage() {
   const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
   const mkt = useMarketplace(); // diagnóstico por canal e canais só para marketplace
-  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "consumo", label: "Relatório: o que foi visto" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "pagamentos", label: "Pagamentos (PlacePay)" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "link", label: "Link do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
+  const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "consumo", label: "Relatório: o que foi visto" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "pagamentos", label: "Pagamentos (PlacePay)" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
   const enviarLicoes = useMutation({ mutationFn: (contratoId: string) => api.post<{ enviados: number }>(`/api/contratos/${contratoId}/enviar-licoes`, {}), onSuccess: (r) => toast.success(`${r.enviados} dever(es) de casa na fila do WhatsApp do cliente.`), onError: (e) => toast.error((e as Error).message) });
   const mover = useMutation({
     mutationFn: async ({ t, c }: { t: Tarefa; c: "a_fazer" | "fazendo" | "revisar" | "feito" }) => {
@@ -278,16 +278,9 @@ export default function ClientePage() {
       {aba === "equipe" && <ConversaEquipe canal={cl.id} className="h-[70dvh] min-h-[420px]" />}
       {aba === "acesso" && <div className="grid gap-4 lg:grid-cols-2">
           {ve("acesso") && <>
-          {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} telefone={cl.telefone} linkSemSenha={cl.link} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
           {me.data?.papel !== "marketing" && <CofreAcessos clienteId={id} />}
           {me.data?.papel !== "marketing" && <FuncionariosCard clienteId={id} funcionarios={q.data.funcionarios ?? []} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
-          </>}
-          {ve("link") && <>
-          <Card className="p-5">
-            <h2 className="mb-2 font-semibold">Link do cliente</h2>
-            <p className="mb-2 text-xs text-ink-muted">Marcar e remarcar reuniões, ver o plano, a evolução e as gravações. Sem senha.</p>
-            <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(cl.link).then(() => toast.success("Link copiado."))}><Copy className="h-3.5 w-3.5" />Copiar</Button><a href={cl.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
-          </Card>
           </>}
       </div>}
 
@@ -381,24 +374,42 @@ function ProcessoCard({ contratoId, onAplicou }: { contratoId: string; onAplicou
   );
 }
 
-/** Acesso do cliente ao painel dele (/meu): login com e-mail e senha temporária ou código no WhatsApp; só vê o próprio contrato. */
-function AcessoCard({ clienteId, email, acesso, onMudou }: { clienteId: string; email: string | null; acesso: Ficha["acesso"]; onMudou: () => void }) {
+/** Os dois acessos do cliente ao mesmo painel: o link sem senha e o usuário dele (código no WhatsApp ou senha). */
+function AcessoCard({ clienteId, email, telefone, linkSemSenha, acesso, onMudou }: { clienteId: string; email: string | null; telefone: string | null; linkSemSenha: string; acesso: Ficha["acesso"]; onMudou: () => void }) {
   const [novoEmail, setNovoEmail] = useState("");
   const [criado, setCriado] = useState<{ email: string; senha: string; link: string } | null>(null);
-  const criar = useMutation({ mutationFn: () => api.post<{ email: string; senha: string; link: string }>(`/api/clientes/${clienteId}/acesso`, novoEmail ? { email: novoEmail } : {}), onSuccess: (r) => { setCriado(r); onMudou(); }, onError: (e) => toast.error((e as Error).message) });
-  const revogar = useMutation({ mutationFn: () => api.del(`/api/clientes/${clienteId}/acesso`), onSuccess: () => { toast.success("Acesso desligado."); onMudou(); }, onError: (e) => toast.error((e as Error).message) });
-  const msg = criado ? `Olá! Seu acesso ao painel da Place2u está pronto.\nEntre em ${criado.link}\nE-mail: ${criado.email}\nSenha temporária: ${criado.senha}\nLá você vê o próximo passo, o plano de ação e a evolução da sua conta.` : "";
+  const erro = (e: unknown) => toast.error((e as Error).message);
+  const criar = useMutation({ mutationFn: () => api.post<{ email: string; senha: string; link: string }>(`/api/clientes/${clienteId}/acesso`, novoEmail ? { email: novoEmail } : {}), onSuccess: (r) => { setCriado(r); onMudou(); }, onError: erro });
+  const revogar = useMutation({ mutationFn: () => api.del(`/api/clientes/${clienteId}/acesso`), onSuccess: () => { toast.success("Usuário desligado."); onMudou(); }, onError: erro });
+  const ligar = useMutation({ mutationFn: () => api.post(`/api/clientes/${clienteId}/acesso/ligar`, {}), onSuccess: () => { toast.success("Usuário religado."); onMudou(); }, onError: erro });
+  const entrar = `${new URL(linkSemSenha).origin}/entrar`;
+  const copiar = (t: string, m: string) => navigator.clipboard.writeText(t).then(() => toast.success(m));
+  const comUsuario = acesso?.ativo ? `\n\nSe preferir entrar com o seu usuário:\n${entrar}\nE-mail: ${acesso.email}\n${telefone ? "Escolha \"Código no WhatsApp\" e digite o código que chegar." : "Use a senha que passamos para você."}` : "";
+  const msg = criado ? `Olá! Seu usuário no painel da Place2u está pronto.\nEntre em ${criado.link}\nE-mail: ${criado.email}\nSenha temporária: ${criado.senha}\nLá você vê o próximo passo, o plano de ação e a evolução da sua conta.` : "";
   return (
     <Card className="p-5">
       <h2 className="mb-1 flex items-center gap-2 font-semibold"><KeyRound className="h-[18px] w-[18px] text-ink-muted" />Acesso do cliente</h2>
-      <p className="mb-2 text-xs text-ink-muted">Login próprio em /meu: vê só o contrato dele — próximo passo, deveres de casa, reuniões e evolução.</p>
-      {acesso?.ativo ? <p className="text-sm">Ativo para <b>{acesso.email}</b>{acesso.ultimo_login ? ` · último acesso ${dayMonth(String(acesso.ultimo_login).slice(0, 10))}` : " · nunca entrou"}</p> : <p className="text-sm text-ink-muted">{acesso ? "Acesso desligado." : "Ainda sem acesso."}</p>}
-      {!email && !acesso && <Input value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} placeholder="E-mail do cliente" className="mt-2 h-9 text-sm" />}
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" loading={criar.isPending} onClick={() => criar.mutate()}>{acesso ? "Nova senha" : "Criar acesso"}</Button>
-        {acesso?.ativo && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desligar o acesso do cliente?")) revogar.mutate(); }}>Desligar</Button>}
+      <p className="text-xs text-ink-muted">Os dois abrem o mesmo painel, só com os dados dele.</p>
+      <div className="mt-4">
+        <h3 className="text-sm font-semibold">Link sem senha</h3>
+        <p className="mt-0.5 text-xs text-ink-muted">Abre direto. Quem tiver o link entra, então mande só para o cliente.</p>
+        <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => copiar(linkSemSenha, "Link copiado.")}><Copy className="h-3.5 w-3.5" />Copiar link</Button><a href={linkSemSenha} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-3 text-xs font-medium hover:bg-canvas">Abrir</a></div>
       </div>
-      <Dialog open={!!criado} onOpenChange={(v) => !v && setCriado(null)} size="sm" title="Acesso criado" description="A senha aparece só agora. Copie e mande para o cliente." footer={<><Button variant="outline" onClick={() => navigator.clipboard.writeText(msg).then(() => toast.success("Mensagem copiada."))}>Copiar mensagem</Button><Button onClick={() => setCriado(null)}>Fechar</Button></>}>
+      <div className="mt-4 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Usuário dele</h3>
+        {acesso?.ativo ? <>
+          <p className="mt-0.5 break-words text-sm">{acesso.email}<span className="text-ink-muted">{acesso.ultimo_login ? `, último acesso ${dayMonth(String(acesso.ultimo_login).slice(0, 10))}` : ", nunca entrou"}</span></p>
+          <p className="mt-0.5 text-xs text-ink-muted">{telefone ? `Entra com o código que chega no WhatsApp ${telefone}${acesso.tem_senha ? " ou com a senha." : ". Ainda não criou senha."}` : "Sem WhatsApp no cadastro: gere uma senha ou preencha o telefone."}</p>
+        </> : <p className="mt-0.5 text-sm text-ink-muted">{acesso ? "Desligado: ele não consegue entrar com o usuário. O link sem senha continua abrindo." : email ? "O e-mail do cadastro já é o login de outra pessoa. Informe outro." : "Falta o e-mail. Preencha no cadastro ou informe aqui."}</p>}
+        {!acesso && <Input type="email" value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} placeholder="E-mail do cliente" aria-label="E-mail do cliente" className="mt-2 h-9 text-sm" />}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {acesso && !acesso.ativo ? <Button size="sm" loading={ligar.isPending} onClick={() => ligar.mutate()}>Religar</Button>
+            : <Button size="sm" variant={acesso ? "outline" : "primary"} loading={criar.isPending} disabled={!acesso && !novoEmail} onClick={() => (!acesso?.tem_senha || confirm("Gerar uma senha nova? A senha atual do cliente para de funcionar.")) && criar.mutate()}>{acesso ? "Gerar senha" : "Criar usuário"}</Button>}
+          {acesso?.ativo && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desligar o usuário do cliente e dos funcionários dele? O link sem senha continua abrindo.")) revogar.mutate(); }}>Desligar</Button>}
+        </div>
+      </div>
+      <div className="mt-4 border-t border-line pt-4"><Button size="sm" onClick={() => copiar(`Olá! Este é o seu painel da Place2u: próximo passo, reuniões, plano de ação e evolução.\n\nAbra direto, sem senha:\n${linkSemSenha}${comUsuario}`, "Mensagem copiada. É só colar na conversa com o cliente.")}>Copiar mensagem com os acessos</Button></div>
+      <Dialog open={!!criado} onOpenChange={(v) => !v && setCriado(null)} size="sm" title="Senha criada" description="A senha aparece só agora. Copie e mande para o cliente." footer={<><Button variant="outline" onClick={() => copiar(msg, "Mensagem copiada.")}>Copiar mensagem</Button><Button onClick={() => setCriado(null)}>Fechar</Button></>}>
         {criado && <dl className="space-y-1 text-sm"><div><dt className="text-xs text-ink-muted">Entrar em</dt><dd className="font-mono">{criado.link}</dd></div><div><dt className="text-xs text-ink-muted">E-mail</dt><dd className="font-mono">{criado.email}</dd></div><div><dt className="text-xs text-ink-muted">Senha temporária</dt><dd className="font-mono text-lg font-bold tracking-wider">{criado.senha}</dd></div></dl>}
       </Dialog>
     </Card>

@@ -7,6 +7,7 @@ import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
+import { acertarUsuario } from "./acesso-cliente.service.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
@@ -37,7 +38,8 @@ const escolheCliente = (v: Viewer) => v.coordena.length > 0 || v.papel === "espe
 clientesRoutes.get("/", async (c) => {
   const v = c.get("viewer");
   const dele = veTodosClientes(v) ? sql`true` : v.papel === "especialista" ? sql`EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.especialista_id = ${v.especialistaId})` : sql`false`;
-  const rows = await sql<Row[]>`SELECT cl.*, ${dele} AS dele, (SELECT count(*)::int FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo') AS contratos_ativos FROM clientes cl ${escolheCliente(v) ? sql`` : sql`WHERE ${dele}`} ORDER BY cl.nome`;
+  const rows = await sql<Row[]>`SELECT cl.*, ${dele} AS dele, (SELECT count(*)::int FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo') AS contratos_ativos,
+    (SELECT CASE WHEN NOT u.ativo THEN 'desligado' WHEN u.ultimo_login IS NULL THEN 'nunca entrou' ELSE 'já entrou' END FROM usuarios u WHERE u.cliente_id = cl.id AND u.vinculo = 'dono') AS usuario FROM clientes cl ${escolheCliente(v) ? sql`` : sql`WHERE ${dele}`} ORDER BY cl.nome`;
   return c.json({ items: rows.map(({ dele, ...r }) => (dele ? { ...r, link: linkPublico(r.token_publico) } : { id: r.id, nome: r.nome, empresa: r.empresa })) });
 });
 
@@ -56,17 +58,18 @@ clientesRoutes.post("/", async (c) => {
   const b = await body(c, clienteSchema);
   const [r] = await sql<Row[]>`INSERT INTO clientes ${sql(b as Row)} RETURNING id, token_publico`;
   await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: r.id, acao: "criar", depois: b });
-  return c.json({ id: r.id, link: linkPublico(r.token_publico) }, 201);
+  return c.json({ id: r.id, link: linkPublico(r.token_publico), aviso: await acertarUsuario(r.id) }, 201);
 });
 
 clientesRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"); requirePode(v, "clientes");
   const b = await body(c, clienteSchema.partial());
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
+  const [antes] = await sql<Row[]>`SELECT email FROM clientes WHERE id = ${c.req.param("id")}`;
   const [r] = await sql`UPDATE clientes SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id`;
   if (!r) throw notFound("Cliente não encontrado.");
   await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: r.id, acao: "editar", depois: b });
-  return c.json({ ok: true });
+  return c.json({ ok: true, aviso: b.email === undefined ? null : await acertarUsuario(r.id, antes?.email) });
 });
 
 // ── contratos

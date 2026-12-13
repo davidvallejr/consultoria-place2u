@@ -140,4 +140,5 @@ console.log(`equipe: ${equipeNova} novas, ${equipeAtualizada} atualizadas · cli
 console.log(`totais: ${tot.c} clientes (${tot.n} com nicho, ${tot.u} com UF), ${tot.k} contratos ativos, ${tot.e} pessoas ativas`);
 if (naoAchei.length) console.log(`consultor do CRM não encontrado na equipe (${naoAchei.length}):\n  ${naoAchei.join("\n  ")}`);
 if (semConsultor.length) console.log(`clientes sem consultor no CRM (ficam sem contrato ativo novo): ${semConsultor.length}`);
+await (await import("./modules/acesso-cliente.service.ts")).garantirUsuarios(); // todo cliente com e-mail tem o usuário dele
 await sql.end();

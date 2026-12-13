@@ -101,6 +101,41 @@ try {
   for (const w of [eq, cli, tarde]) w.terminate();
   ok("cliente vê o aviso quando a gravação começa, mesmo entrando depois, e ele some no fim");
 
+  // ── os dois acessos do cliente: link sem senha e usuário dele
+  const cls = async () => (await c(adm, "/api/clientes")).j.items;
+  assert.ok((await cls()).every((x) => x.link && x.usuario === "nunca entrou"));
+  ok("todo cliente tem link sem senha e usuário");
+  const nc = (await c(adm, "/api/clientes", "POST", { nome: "Cliente Novo", email: "novo@exemplo.test", telefone: "11999990001" })).j; assert.equal(nc.aviso, null);
+  const temp = (await c(adm, `/api/clientes/${nc.id}/acesso`, "POST", {})).j, login = (email, senha) => c(null, "/api/auth/login", "POST", { email, senha });
+  const cl1 = (await login(temp.email, temp.senha)).cookie; assert.ok(cl1);
+  ok("cadastro novo já nasce com usuário, e a senha gerada entra");
+  for (const rota of ["/api/clientes", "/api/contratos", "/api/permissoes", `/api/clientes/${alvo.id}/ficha`, "/api/especialistas", "/api/placepay/clientes", "/api/canais", "/api/guias", `/api/agenda?de=${hoje}&dias=7`]) assert.equal((await c(cl1, rota)).s, 403, `cliente abriu ${rota}`);
+  assert.equal((await c(cl1, `/api/clientes/${alvo.id}/acesso`, "POST", {})).s, 403);
+  ok("o usuário do cliente não abre nada da equipe nem de outro cliente");
+  const db2 = pg.getPgClient("teste"); await db2.connect();
+  assert.equal((await c(cl1, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 401); // já tem senha: exige a atual
+  await db2.query("UPDATE usuarios SET senha_hash = NULL WHERE email = 'novo@exemplo.test'");
+  assert.equal((await login("novo@exemplo.test", temp.senha)).s, 401); assert.equal((await c(cl1, "/api/auth/me")).j.temSenha, false);
+  assert.equal((await c(null, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 401);
+  assert.equal((await c(cl1, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 200); assert.equal((await login("novo@exemplo.test", "senhaNova2026")).s, 200);
+  ok("quem entrou pelo código cria a primeira senha; quem já tem precisa da atual");
+  const maria = (await c(adm, "/api/permissoes")).j.usuarios.find((u) => u.email === "ricardo@place2u.com.br");
+  await db2.query("UPDATE usuarios SET senha_hash = NULL WHERE id = $1", [maria.id]);
+  const vc = await c(adm, "/api/ver-como", "POST", { usuarioId: maria.id }); assert.equal(vc.s, 200);
+  assert.equal((await c(`${adm}; ${vc.cookie}`, "/api/auth/password", "POST", { nova: "invasor2026" })).s, 403);
+  ok("vendo como outra pessoa não dá para criar a senha dela");
+  assert.equal((await c(adm, `/api/clientes/${nc.id}`, "PATCH", { email: "outro@exemplo.test" })).j.aviso, null);
+  assert.equal((await login("outro@exemplo.test", "senhaNova2026")).s, 200); assert.equal((await login("novo@exemplo.test", "senhaNova2026")).s, 401); assert.equal((await c(cl1, "/api/cliente")).s, 401);
+  ok("trocou o e-mail do cadastro: o login acompanha e as sessões caem");
+  assert.match((await c(adm, `/api/clientes/${nc.id}`, "PATCH", { email: "ricardo@place2u.com.br" })).j.aviso, /outra pessoa/);
+  const { rows: [dono] } = await db2.query("SELECT papel, cliente_id FROM usuarios WHERE email = 'ricardo@place2u.com.br'"); assert.ok(dono.papel !== "cliente" && !dono.cliente_id);
+  ok("e-mail que já é de outra pessoa não toma o login dela");
+  await c(adm, `/api/clientes/${nc.id}/acesso`, "DELETE"); assert.equal((await login("outro@exemplo.test", "senhaNova2026")).s, 401);
+  await c(adm, `/api/clientes/${nc.id}`, "PATCH", { email: "outro@exemplo.test" }); assert.equal((await login("outro@exemplo.test", "senhaNova2026")).s, 401, "editar religou o desligado");
+  assert.equal((await fetch(`${B}/api/public/c/${(await cls()).find((x) => x.id === nc.id).token_publico}`)).status, 200);
+  await c(adm, `/api/clientes/${nc.id}/acesso/ligar`, "POST", {}); assert.equal((await login("outro@exemplo.test", "senhaNova2026")).s, 200); await db2.end();
+  ok("usuário desligado não volta sozinho, o link segue abrindo, e religar mantém a senha");
+
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

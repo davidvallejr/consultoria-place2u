@@ -83,14 +83,17 @@ authRoutes.post("/logout", sameOriginWrites, async (c) => {
 
 authRoutes.get("/me", requireAuth, async (c) => {
   const v = c.get("viewer");
-  return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin });
+  const [u] = await sql<{ tem: boolean }[]>`SELECT senha_hash IS NOT NULL AS tem FROM usuarios WHERE id = ${v.userId}`;
+  return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, temSenha: !!u?.tem });
 });
 
 authRoutes.post("/password", requireAuth, sameOriginWrites, async (c) => {
   const v = c.get("viewer");
-  const b = await body(c, z.object({ atual: z.string().min(1), nova: z.string().min(8, "A nova senha precisa de pelo menos 8 caracteres.").max(200) }));
+  const b = await body(c, z.object({ atual: z.string().max(200).default(""), nova: z.string().min(8, "A nova senha precisa de pelo menos 8 caracteres.").max(200) }));
   const [u] = await sql<{ senha_hash: string | null }[]>`SELECT senha_hash FROM usuarios WHERE id = ${v.userId}`;
-  if (!(await checkPassword(b.atual, u?.senha_hash ?? null))) throw new AppError(401, "Senha atual incorreta.");
+  if (v.verComo) throw new AppError(403, "Você está vendo como outra pessoa. Volte para o seu usuário para trocar a senha.");
+  // quem entrou só pelo código no WhatsApp ainda não tem senha: cria a primeira sem informar a atual
+  if (u?.senha_hash && !(await checkPassword(b.atual, u.senha_hash))) throw new AppError(401, "Senha atual incorreta.");
   await sql`UPDATE usuarios SET senha_hash = ${await hashPassword(b.nova)} WHERE id = ${v.userId}`;
   await sql`DELETE FROM sessoes WHERE usuario_id = ${v.userId} AND id <> ${v.sessionId}`;
   return c.json({ ok: true });

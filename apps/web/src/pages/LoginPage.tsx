@@ -79,7 +79,7 @@ export default function LoginPage() {
             <Button type="submit" size="lg" className="w-full" loading={loading} disabled={modo === "codigo" && enviado && codigo.length !== 6}>{modo === "senha" ? "Entrar" : enviado ? "Entrar" : "Receber código"}</Button>
             {modo === "codigo" && enviado && <button type="button" className="w-full text-sm underline" onClick={pedirCodigo}>Mandar outro código</button>}
           </form>
-          <p className="mt-6 text-sm text-ink-muted">{modo === "senha" ? <>Esqueceu a senha? Entre com o <button type="button" className="font-semibold underline" onClick={() => setModo("codigo")}>código no WhatsApp</button>.</> : `Sem acesso? Peça ao gestor da ${marca}.`}</p>
+          <p className="mt-6 text-sm text-ink-muted">{modo === "senha" ? <>Primeiro acesso ou esqueceu a senha? Entre com o <button type="button" className="font-semibold underline" onClick={() => setModo("codigo")}>código no WhatsApp</button>.</> : `Sem acesso? Peça ao gestor da ${marca}.`}</p>
           <p className="mt-8 text-xs text-ink-muted"><Link to="/privacidade" className="hover:underline">Política de Privacidade</Link> · <Link to="/termos-de-servico" className="hover:underline">Termos de Serviço</Link></p>
         </div>
       </div>
