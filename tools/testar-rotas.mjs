@@ -169,6 +169,17 @@ try {
   assert.ok((await c(con, `${P}/historico`)).j.items.some((x) => x.titulo === "Registro da reunião"));
   ok("reunião do Google ganha cliente num toque, o plano sai e continua editável com histórico");
 
+  // ── módulo Mensagens: nasce desligado para todos; só a diretoria liga, e a conexão do número continua com ela
+  const ROTAS_MSG = ["/api/atendimento", "/api/conversas", "/api/canais", "/api/automacoes", "/api/atendimento/sino"];
+  for (const q of [adm, con]) for (const r of ROTAS_MSG) assert.equal((await c(q, r)).s, 403, r);
+  const meA = (await c(adm, "/api/me")).j; assert.equal(meA.mensagens, false); assert.equal(meA.telas["/canais"], "nao");
+  assert.equal((await c(con, "/api/whatsapp")).s, 403); assert.equal((await c(con, "/api/whatsapp/modulo", "PUT", { ativo: true })).s, 403);
+  const wa = (await c(adm, "/api/whatsapp")).j; assert.equal(wa.status, "desconectado"); assert.equal(wa.modulo.ativo, false);
+  assert.equal((await c(adm, "/api/whatsapp/modulo", "PUT", { ativo: true })).s, 200);
+  for (const r of ROTAS_MSG) assert.equal((await c(adm, r)).s, 200, r); assert.equal((await c(con, "/api/me")).j.mensagens, true);
+  assert.equal((await c(adm, "/api/whatsapp/modulo", "PUT", { ativo: false })).s, 200); assert.equal((await c(adm, "/api/canais")).s, 403);
+  ok("módulo Mensagens nasce desligado para todos e só a diretoria liga e desliga");
+
   // ── os quatro produtos da casa e o tempo no Início (sem cidade escolhida, nada sai do servidor)
   const prods = async (q) => (await c(q, "/api/propostas/produtos")).j, p0 = await prods(con);
   assert.deepEqual(p0.itens.map((x) => x.id), ["mentoria", "place-start", "place-prime", "assessoria"]); assert.equal(p0.edita, false); assert.equal((await prods(adm)).edita, true);

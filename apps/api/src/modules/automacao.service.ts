@@ -8,7 +8,7 @@
 import { AUTOMACOES_PADRAO, EVENTOS, canalDe, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
 import { sql, tenantAtual } from "../db.ts";
 import { env } from "../env.ts";
-import { enviarWhatsApp } from "./whatsapp.service.ts";
+import { enviarAutomatico } from "./whatsapp.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { registrarMensagem, conversaDoContato } from "./conversas.service.ts";
@@ -155,7 +155,7 @@ export async function processarFila(limite = 30) {
       if (f.canal === "discord") await discord(texto);
       else if (f.canal === "email") await enviarEmail(f.destino, `${tenantAtual().nome} · ${f.automacao_nome}`, texto);
       else {
-        const waId = await enviarWhatsApp(f.destino, texto);
+        const waId = await enviarAutomatico(f.destino, texto);
         const cv = await conversaDoContato(f.destino, f.destino_nome);
         await registrarMensagem(cv.id, { direcao: "saida", conteudo: texto, status: "enviada", autor_nome: `Automação · ${f.automacao_id}`, wa_id: waId });
       }

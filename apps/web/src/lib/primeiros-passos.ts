@@ -33,7 +33,7 @@ const PASSOS: Passo[] = [
     como: ["Abra “Minha carteira” e clique em um seller para ver a ficha.", "Na aba “Lições e tarefas”, clique em “Concluir” no que já foi feito."] },
   { id: "atendimento", titulo: "Responda a fila de atendimento", tela: "/atendimento", to: () => "/atendimento", botao: "Abrir a fila",
     porque: "Cada mensagem de cliente tem dono e prazo. O número no sino é o que está atrasado.",
-    como: ["Abra “Fila de atendimento” e comece pela aba “Para responder”.", "Na aba “Respondido, falta resolver”, clique em “Resolvido” quando terminar.", "Se a mensagem não pede resposta, clique em “Não precisa”."] },
+    como: ["Abra “Fila de atendimento” e comece pela aba “Para responder”.", "Na aba “Falta resolver”, clique em “Resolvido” quando terminar.", "Se a mensagem não pede resposta, clique em “Não precisa”."] },
   { id: "proposta", titulo: "Monte uma proposta", tela: "/propostas", to: () => "/propostas", botao: "Abrir o gerador",
     porque: "O cliente recebe uma página com a história, os valores e o aceite.",
     como: ["Abra “Gerador de proposta” e preencha “Cliente e produto” e “Valores”.", "Em “História inicial”, escreva só o que o cliente contou.", "Gere o link e copie para mandar ao cliente."] },

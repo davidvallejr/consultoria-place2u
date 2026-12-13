@@ -56,7 +56,7 @@ export default function PanelLayout() {
   const grupoAtivo = aqui?.grupo.id ?? (loc.pathname.startsWith("/copiloto") ? "agenda" : undefined);
   const simples = painelSimples(me.data);
   const tela = TU.telaDaRota(loc.pathname);
-  const semTela = !!tela && !podeTela(me.data, tela);
+  const semTela = (!!tela && !podeTela(me.data, tela)) || (aqui?.grupo.id === "whatsapp" && me.data.mensagens === false);
   const badge = naoLidas.data ?? 0, avisos = { "/atendimento": badge };
   const config = abasDo(CONFIGURACOES, me.data), conta = abasDo(CONTA, me.data), noConfig = grupoAtivo === "configuracoes";
   const grupo = aqui && (grupos.find((g) => g.id === aqui.grupo.id) ?? { ...aqui.grupo, abas: abasDo(aqui.grupo, me.data) });

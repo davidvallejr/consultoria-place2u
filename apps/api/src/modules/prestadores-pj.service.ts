@@ -16,6 +16,7 @@ import { permissoes as PM } from "@place2u/domain";
 import { env } from "../env.ts";
 import { avisar, telefoneWhats } from "./avisos.service.ts";
 import { enviarEmail } from "./email.service.ts";
+import { mensagensLigadas } from "../lib/mensagens.ts";
 import { enviarWhatsApp, whatsappConectado } from "./whatsapp.service.ts";
 import { pastaUploads } from "../plataforma/consultorias.service.ts";
 
@@ -408,7 +409,7 @@ export async function rodadaLembretes(agora = new Date()) {
     if (l.para === "gestao") { paraGestao.push(`• ${l.texto}`); continue; }
     const p = porId.get(l.prestadorId)!;
     try {
-      if (whatsappConectado() && telefoneWhats(p.telefone)) await enviarWhatsApp(telefoneWhats(p.telefone)!, l.texto);
+      if (whatsappConectado() && (await mensagensLigadas()) && telefoneWhats(p.telefone)) await enviarWhatsApp(telefoneWhats(p.telefone)!, l.texto);
       else if (p.email) await enviarEmail(p.email, "Nota fiscal — lembrete", l.texto);
       else throw new Error("sem WhatsApp conectado nem e-mail");
       enviados++;

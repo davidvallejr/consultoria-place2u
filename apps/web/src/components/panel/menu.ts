@@ -75,7 +75,6 @@ export const GRUPOS: Grupo[] = [
     { to: "/mensagens", label: "Conversas", icon: Inbox, ve: area("whatsapp"), end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
     { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },
     { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, dica: "Lembretes e avisos que saem sozinhos", busca: "lembretes fila fluxos simulação envio real", modulo: "whatsapp" },
-    { to: "/whatsapp", label: "Conexão", icon: MessageCircle, ve: admin, dica: "Parear o número pelo QR", busca: "qr code parear conexão número", modulo: "whatsapp" },
   ] },
   // quatro pastas: quem compra, o que foi vendido, quem entrega e o que se ensina
   { id: "gestao", label: "Gestão", icon: UserRound, pastas: { Clientes: Users, Carteira: FileSignature, Parceiros: UserRound, "Capacitação": GraduationCap }, abas: [
@@ -104,6 +103,7 @@ export const GRUPOS: Grupo[] = [
 export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configurações", icon: Settings2, abas: [
   { to: "/configuracoes", label: "Visão geral", icon: Settings2, ve: admin, end: true, busca: "configurações ajustes central" },
   { to: "/permissoes", label: "Permissões e usuários", icon: ShieldCheck, ve: admin, dica: "Quem entra e o que cada um vê", busca: "perfil acesso usuários login financeiro administrativo head consultor ver como prestador" },
+  { to: "/whatsapp", label: "WhatsApp e mensagens", icon: MessageCircle, ve: admin, dica: "Conectar o número e ligar o módulo Mensagens", busca: "whatsapp qr code parear conexão número ligar desligar ativar módulo mensagens", modulo: "whatsapp" },
   { to: "/integracoes", label: "Integrações", icon: Plug, ve: admin, dica: "WhatsApp, Google, CRM, e-mail, Discord e outras", busca: "api crm whatsapp google agenda calendar meet drive meta facebook instagram calendly smtp email webhook chaves conectar" },
   { to: "/plano", label: "Seu plano", icon: Store, ve: (me) => me.isAdmin && !!me.modulos && !me.modulos.includes("*"), dica: "Módulos e limites", busca: "plano assinatura upgrade módulos limites mudar de plano" },
   { to: "/plataforma", label: "Plataforma (white label)", icon: Store, ve: (me) => me.isAdmin && !!me.modulos?.includes("*"), dica: "Consultorias que usam o sistema", busca: "vender consultorias planos white label vallepay assinaturas" },
@@ -136,7 +136,7 @@ const TODOS = [...GRUPOS, CONFIGURACOES, CONTA];
 /** o plano da consultoria libera o módulo? (sem `modulos` no /api/me = Place2u, tudo liberado) */
 export const liberado = (me: Me, modulo?: string) => !modulo || !me.modulos || me.modulos.includes("*") || me.modulos.includes(modulo);
 const telaLiberada = (me: Me, to: string) => { const t = TU.telaDaRota(to); return !t || podeTela(me, t); };
-export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && telaLiberada(me, a.to) && liberado(me, a.modulo) && P.menuDoUso(me.usos, a.to));
+export const abasDo = (g: Grupo, me: Me) => g.abas.filter((a) => a.ve(me) && telaLiberada(me, a.to) && (g.id !== "whatsapp" || me.mensagens !== false) && liberado(me, a.modulo) && P.menuDoUso(me.usos, a.to));
 /** Grupos com pelo menos uma aba visível; `to` = primeira aba visível. */
 export function gruposDo(me: Me, travas?: Record<string, boolean> | null): (Grupo & { to: string; end?: boolean })[] {
   return GRUPOS.flatMap((g) => { const abas = abasDo(g, me).filter((a) => !a.trava || !travas || travas[a.trava] !== false); return abas.length ? [{ ...g, label: abas.length === 1 && abas[0]!.to !== "/carteira" && g.id !== "hoje" ? abas[0]!.label : g.label, abas, to: abas[0]!.to, end: abas[0]!.end }] : []; });

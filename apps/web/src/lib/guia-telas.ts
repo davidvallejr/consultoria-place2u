@@ -169,7 +169,8 @@ export const GUIAS: Guia[] = [
     { abrir: "Fila de envios", titulo: "Fila de envios", texto: "O que vai sair, o que saiu e o que deu erro.", itens: [["Processar agora", "Envia o que já está na hora, sem esperar a próxima rodada."]] },
   ] },
   { id: "whatsapp", rota: r("/whatsapp"), paradas: [
-    { alvo: ["=Conectar número", "main h1"], titulo: "Conexão do WhatsApp", texto: "O número que manda os lembretes. No celular dele, abra Aparelhos conectados, toque em Conectar aparelho e leia o código.", itens: [["Conectar número", "Mostra o código para ler."]] },
+    { alvo: "#Número da empresa", titulo: "Número da empresa", texto: "No celular da empresa, abra Aparelhos conectados, toque em Conectar aparelho e leia o código.", itens: [["Conectar número", "Mostra o código para ler.", S], ["Enviar teste", "Manda uma mensagem para o número que você digitar.", S]] },
+    { alvo: "main [role=switch]", titulo: "Módulo Mensagens", texto: "Liga ou desliga para todos a fila de atendimento, as conversas, a conversa da equipe e as automações. Desligado, nada sai sozinho." },
   ] },
 
   // ───────── Gestão

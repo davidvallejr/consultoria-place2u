@@ -16,7 +16,7 @@ import { cobranca as C, fechamento as PF, placepay as PP, todaySP } from "@place
 import { sql, type Tx } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
-import { enviarWhatsApp, statusWhatsApp } from "./whatsapp.service.ts";
+import { enviarAutomatico, enviarWhatsApp, statusWhatsApp } from "./whatsapp.service.ts";
 import { avisarSalaPlacePay, mostrarCheckoutNaSala } from "./sala-sinal.ts";
 import { aoPagarCobranca, exigirDadosAntesDePagar, visaoFechamento } from "./fechamento.service.ts";
 
@@ -479,7 +479,7 @@ async function depoisDePago(cob: Row) {
   const [ped] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${cob.pedido_id}`;
   const cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} ORDER BY n`;
   await avisarSala(ped, ped.status === "pago" ? "pago" : "parcial", `Pagamento aprovado ✓ ${PP.reais(cob.pago_centavos ?? cob.centavos)}${ped.status === "pago" ? " — pedido quitado" : ""}`);
-  if (ped.telefone) await enviarWhatsApp(ped.telefone, textoDoToque("quitada", ped, cob, cobs, cob.n === 1 || ped.status === "pago" ? linkCS(await configPP(), ped) : null)).catch(() => null);
+  if (ped.telefone) await enviarAutomatico(ped.telefone, textoDoToque("quitada", ped, cob, cobs, cob.n === 1 || ped.status === "pago" ? linkCS(await configPP(), ped) : null)).catch(() => null);
 }
 
 /** Cliente clicou "Já paguei" (Pix na chave): vira "em análise" e avisa o vendedor na sala. */
@@ -575,7 +575,7 @@ export async function rodadaPlacePay() {
     const cob = cobs.find((c) => c.id === f.cob_id)!;
     if (!ped.telefone) { await sql`UPDATE pp_regua SET status = 'erro', erro = 'sem telefone' WHERE id = ${f.id}`; continue; }
     try {
-      await enviarWhatsApp(ped.telefone, textoDoToque(f.toque, ped, cob, cobs));
+      await enviarAutomatico(ped.telefone, textoDoToque(f.toque, ped, cob, cobs));
       await sql`UPDATE pp_regua SET status = 'enviado', enviado_em = now() WHERE id = ${f.id}`;
     } catch (e) {
       const erro = (e as Error).message;

@@ -4,23 +4,28 @@
  * apaga as credenciais e volta a pedir QR. Só envia texto (é o que os avisos precisam).
  * Grupos: mensagens de texto dos grupos marcados em /duvidas entram em mensagens_grupo (duvidas.service), o resto é ignorado.
  */
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import QRCode from "qrcode";
+import { whatsapp as W } from "@place2u/domain";
 import { env } from "../env.ts";
+import { descartarAtrasados, mensagensLigadas } from "../lib/mensagens.ts";
 import { comTenant, sql, tenantAtual, type Tenant } from "../db.ts";
 
 interface Sessao { sock: any; status: "conectando" | "qr" | "conectado" | "desconectado"; qr: string | null; numero: string | null; erro: string | null }
 // white label: uma sessão por consultoria (o número dela), credenciais em data/whatsapp (Place2u) ou data/whatsapp-t/<slug>
 const sessoes = new Map<string, Sessao>();
+/** abrindo a conexão (antes de o socket existir): dois cliques não abrem duas sessões */
+const abrindo = new Set<string>();
+const ultimoErro = new Map<string, string>(), tentativas = new Map<string, number>();
 const desligandoDeProposito = new Set<string>();
 const pastaDe = (t: Tenant) => (t.schema === "public" ? join(env.UPLOAD_DIR, "..", "whatsapp") : join(env.UPLOAD_DIR, "..", "whatsapp-t", t.slug));
 const sessaoAtual = () => sessoes.get(tenantAtual().slug) ?? null;
 
 export function statusWhatsApp() {
   const sessao = sessaoAtual();
-  return { status: sessao?.status ?? "desconectado", qr: sessao?.status === "qr" ? sessao.qr : null, numero: sessao?.numero ?? null, erro: sessao?.erro ?? null };
+  return { status: sessao?.status ?? (abrindo.has(tenantAtual().slug) ? "conectando" as const : "desconectado" as const), qr: sessao?.status === "qr" ? sessao.qr : null, numero: sessao?.numero ?? null, erro: sessao?.erro ?? ultimoErro.get(tenantAtual().slug) ?? null };
 }
 export const whatsappConectado = () => sessaoAtual()?.status === "conectado";
 
@@ -34,24 +39,33 @@ async function versaoWhatsWeb(...fontes: (() => Promise<{ version?: number[] }>)
 }
 
 export async function conectarWhatsApp(): Promise<void> {
-  const t = tenantAtual(), PASTA = pastaDe(t);
-  const atual = sessoes.get(t.slug);
-  if (atual && atual.status !== "desconectado") return;
+  const t = tenantAtual(), atual = sessoes.get(t.slug);
+  if (abrindo.has(t.slug) || (atual && atual.status !== "desconectado")) return;
+  abrindo.add(t.slug); ultimoErro.delete(t.slug); desligandoDeProposito.delete(t.slug);
+  try { await abrir(t); } catch (e) { ultimoErro.set(t.slug, "Não deu para abrir a conexão agora. Tente de novo."); throw e; } finally { abrindo.delete(t.slug); }
+}
+async function abrir(t: Tenant): Promise<void> {
+  const PASTA = pastaDe(t);
   const baileys: any = await import("@whiskeysockets/baileys");
   const makeWASocket = baileys.default?.default ?? baileys.default ?? baileys.makeWASocket;
-  const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = baileys;
+  const { useMultiFileAuthState, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = baileys;
   await mkdir(PASTA, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(PASTA);
   // número já pareado usa a versão de sempre (trocar a versão numa sessão viva quebra a criptografia); pareamento novo precisa da versão viva
-  const version = state.creds?.me?.id ? await versaoWhatsWeb(fetchLatestBaileysVersion) : await versaoWhatsWeb(fetchLatestWaWebVersion, fetchLatestBaileysVersion);
+  const jaPareado = !!state.creds?.me?.id, arqVersao = join(PASTA, "versao.json");
+  const guardada = jaPareado ? await readFile(arqVersao, "utf8").then((x) => JSON.parse(x) as number[]).catch(() => null) : null;
+  const version = guardada ?? (jaPareado ? await versaoWhatsWeb(fetchLatestBaileysVersion) : await versaoWhatsWeb(fetchLatestWaWebVersion, fetchLatestBaileysVersion));
+  if (version && !guardada) await writeFile(arqVersao, JSON.stringify(version)).catch(() => {});
   const silencioso: any = { level: "silent", child: () => silencioso, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
   const sock = makeWASocket({ auth: state, version, printQRInTerminal: false, browser: [t.schema === "public" ? "Agenda Place2u" : t.nome.slice(0, 40), "Chrome", "1.0"], logger: silencioso, markOnlineOnConnect: false, syncFullHistory: false });
   const s: Sessao = { sock, status: "conectando", qr: null, numero: null, erro: null };
-  let jaConectou = false;
   sessoes.set(t.slug, s);
-  sock.ev.on("creds.update", saveCreds);
+  // em fila: a conexão só reabre depois que o pareamento foi gravado
+  let gravando: Promise<unknown> = Promise.resolve();
+  sock.ev.on("creds.update", () => { gravando = gravando.then(() => saveCreds()).catch((e: Error) => console.error("[whatsapp] gravar credenciais:", e.message)); });
   // mensagens recebidas: entram na caixa (conversa pelo número de cadastro) e podem ter resposta automática
   sock.ev.on("messages.upsert", (ev: any) => comTenant(t, async () => { // o que chega do celular volta para o schema desta consultoria
+    if (!(await mensagensLigadas().catch(() => false))) return; // módulo desligado: nada é guardado nem respondido
     for (const m of ev.messages ?? []) {
       try {
         const jid: string = m.key?.remoteJid ?? "";
@@ -92,25 +106,38 @@ export async function conectarWhatsApp(): Promise<void> {
   sock.ev.on("connection.update", (u: any) => comTenant(t, async () => {
     if (u.qr) { s.status = "qr"; s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }); }
     if (u.connection === "open") {
-      jaConectou = true;
+      tentativas.delete(t.slug); ultimoErro.delete(t.slug);
+      if (!(await readFile(join(PASTA, "estreou")).catch(() => null))) { // 1ª conexão deste número
+        await descartarAtrasados().catch((e) => console.error("[whatsapp] atrasados:", (e as Error).message));
+        await writeFile(join(PASTA, "estreou"), "1").catch(() => {});
+      }
       s.status = "conectado"; s.qr = null; s.erro = null; s.numero = String(sock.user?.id ?? "").split(":")[0].split("@")[0] || null;
       console.log(`[whatsapp] conectado como ${s.numero}`);
       void gruposDoWhatsApp().then(async (gs) => (await import("./duvidas.service.ts")).sincronizarGrupos(gs)).catch((e) => console.error("[whatsapp grupos]", (e as Error).message));
     }
     if (u.connection === "close") {
-      const saiu = u.lastDisconnect?.error?.output?.statusCode === DisconnectReason?.loggedOut;
-      s.status = "desconectado"; s.qr = null; s.erro = saiu ? "O número foi desconectado no celular. Conecte de novo." : null;
-      sessoes.delete(t.slug);
-      const proposital = desligandoDeProposito.delete(t.slug);
-      // logout ou QR nunca lido: esquece as credenciais (senão fica em laço gerando código); queda de rede: reconecta em 5 s
-      if (saiu || !jaConectou) await rm(PASTA, { recursive: true, force: true }).catch(() => {});
-      else if (!proposital) setTimeout(() => void comTenant(t, () => conectarWhatsApp()).catch((e) => console.error("[whatsapp] reconectar:", (e as Error).message)), 5_000);
+      await gravando;
+      const codigo = u.lastDisconnect?.error?.output?.statusCode as number | undefined;
+      const r = W.aoFechar({ codigo, pareado: !!state.creds?.me?.id, proposital: desligandoDeProposito.delete(t.slug) });
+      s.status = "desconectado"; s.qr = null;
+      if (sessoes.get(t.slug) === s) sessoes.delete(t.slug);
+      if (r.erro) ultimoErro.set(t.slug, r.erro);
+      console.log(`[whatsapp] fechou (${codigo ?? "sem código"}): ${r.acao}`);
+      const voltar = () => conectarWhatsApp().catch((e) => console.error("[whatsapp] reconectar:", (e as Error).message));
+      if (r.acao === "apagar") await rm(PASTA, { recursive: true, force: true }).catch(() => {});
+      else if (r.acao === "ja") await voltar();
+      else if (r.acao === "religar") {
+        if (codigo === 405) await rm(arqVersao, { force: true }).catch(() => {}); // versão recusada: busca outra
+        const n = tentativas.get(t.slug) ?? 0; tentativas.set(t.slug, n + 1);
+        setTimeout(() => void comTenant(t, voltar), W.esperaReligar(n)).unref();
+      }
     }
   }));
 }
 
 export async function desconectarWhatsApp() {
   const t = tenantAtual(), sessao = sessoes.get(t.slug);
+  ultimoErro.delete(t.slug);
   if (!sessao) return;
   desligandoDeProposito.add(t.slug);
   try { await sessao.sock.logout(); } catch { /* já caiu */ }
@@ -134,6 +161,12 @@ export async function enviarWhatsApp(destino: string, texto: string): Promise<st
   if (!r?.exists) throw new Error(`O número ${destino} não tem WhatsApp.`);
   const msg = await sock.sendMessage(r.jid, { text: texto });
   return msg?.key?.id ?? null;
+}
+
+/** O que sai sozinho (automações, régua de cobrança, avisos): só com o módulo Mensagens ligado. */
+export async function enviarAutomatico(destino: string, texto: string): Promise<string | null> {
+  if (!(await mensagensLigadas())) throw new Error("canal desligado (módulo Mensagens desligado)");
+  return enviarWhatsApp(destino, texto);
 }
 
 /** Grupos em que o número da Place2u participa. */

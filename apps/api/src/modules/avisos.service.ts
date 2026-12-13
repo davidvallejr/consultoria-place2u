@@ -8,7 +8,7 @@
 import { TIPO_TXT, addDaysIso, todaySP, type TipoEvento } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
-import { enviarWhatsApp } from "./whatsapp.service.ts";
+import { enviarAutomatico } from "./whatsapp.service.ts";
 import { linkSala } from "./sala.service.ts";
 
 type Row = Record<string, any>;
@@ -23,7 +23,7 @@ async function discord(texto: string) {
   const r = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: texto.slice(0, 1900) }) });
   if (!r.ok) throw new Error(`Discord respondeu ${r.status}`);
 }
-const whatsapp = (destino: string, texto: string) => enviarWhatsApp(destino, texto);
+const whatsapp = (destino: string, texto: string) => enviarAutomatico(destino, texto);
 
 /** Registra e envia (uma vez por chave+canal+destino). Nunca lança: erro fica em avisos.erro e no log. */
 export async function avisar(chave: string, texto: string, destinos: { discord?: boolean; whatsapp?: (string | null | undefined)[] }) {

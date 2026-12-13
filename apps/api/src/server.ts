@@ -60,6 +60,7 @@ import { conteudoRoutes } from "./modules/conteudo.routes.ts";
 import { canaisRoutes } from "./modules/canais.routes.ts";
 import { duvidasRoutes } from "./modules/duvidas.routes.ts";
 import { atendimentoRoutes } from "./modules/atendimento.routes.ts";
+import { exigeMensagens, mensagensLigadas, TELAS_MENSAGENS } from "./lib/mensagens.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
 import { salaPublicRoutes } from "./modules/sala.routes.ts";
 import { rituaisRoutes } from "./modules/rituais.routes.ts";
@@ -116,6 +117,8 @@ for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsap
   ["/eventos/:id/copiloto", "ia"], ["/eventos/:id/plano", "ia"], ["/clientes/:id/funcionarios", "funcionarios"], ["/clientes/:id/funcionarios/*", "funcionarios"],
   ["/clientes/:id/videos", "funcionarios"], ["/jornada/contrato/:id/consumo", "funcionarios"], ["/contratos/:id/assinatura", "assinatura"], ["/contratos/:id/assinatura/*", "assinatura"],
   ["/consultoria/dominio", "dominio"], ["/aprender/atribuicoes", "trilhas"], ["/aprender/atribuicoes/*", "trilhas"], ["/consultoria/dominio/*", "dominio"], ["/eventos/:id/fechamento", "fechamento"], ["/eventos/:id/crm", "fechamento"], ["/eventos/:id/crm/*", "fechamento"], ["/duvidas/*", "duvidas"]] as const) panel.use(rota, exigeModulo(m));
+// módulo Mensagens desligado: ninguém usa, nem a diretoria (a conexão do número em /whatsapp continua aberta para ela)
+for (const rota of ["/automacoes/*", "/conversas/*", "/atendimento/*", "/canais/*"]) panel.use(rota, exigeMensagens);
 panel.route("/especialistas", especialistasRoutes);
 panel.route("/agenda", agendaRoutes);
 panel.route("/eventos", posReuniaoRoutes); // /eventos/:id/pos, /gravacao, /plano
@@ -202,7 +205,7 @@ app.route("/api/public", contratoPublicRoutes); // assinar e verificar o contrat
 app.route("/api/public", certificadoPublicRoutes); // verificar o certificado da consultoria
 app.route("/api/public/google", googleOAuthPublicRoutes); // callback do OAuth da agenda
 app.route("/api/public", agendaIcalPublicRoutes); // link iCal (secreto) da agenda individual de cada profissional
-app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, agendaDeTodos: v.agendaDeTodos, tipo: v.tipo, telas: v.telas, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
+app.get("/api/me", requireAuth, async (c) => { const v = c.get("viewer"), mensagens = await mensagensLigadas(); return c.json({ id: v.userId, email: v.email, nome: v.nome, papel: v.papel, especialistaId: v.especialistaId, clienteId: v.clienteId, isAdmin: v.isAdmin, setores: v.setores, coordena: v.coordena, cargo: v.cargo, lider: v.lider, agendaDeTodos: v.agendaDeTodos, tipo: v.tipo, telas: mensagens ? v.telas : { ...v.telas, ...Object.fromEntries(TELAS_MENSAGENS.map((t) => [t, "nao"])) }, mensagens, modulos: tenantAtual().modulos, usos: tenantAtual().usos, pj: await acessoPJ(v).catch(() => ({ gerir: false, ver: false, prestador: false })), verComo: v.verComo ?? null }); });
 app.route("/api", panel);
 app.get("/aulas", paginaVitrine); // portal de cursos: divulgação e cadastro
 app.get("/aulas/:slug", paginaCurso);
