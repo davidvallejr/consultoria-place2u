@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star } from "lucide-react";
+import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star } from "lucide-react";
 import { plataforma as P, permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { podeTela, visaoEquipe, type Me } from "@/lib/session";
 
@@ -76,6 +76,9 @@ export const GRUPOS: Grupo[] = [
   ] },
   { id: "clientes", label: "Clientes", icon: Users, abas: [
     { to: "/clientes", label: "Clientes", icon: Users, ve: areaToda("clientes"), busca: "cadastro empresa telefone notion ficha" },
+  ] },
+  { id: "canais", label: "Equipe", icon: MessagesSquare, soDesktop: true, abas: [
+    { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },
   ] },
   { id: "whatsapp", label: "WhatsApp", icon: Inbox, abas: [
     { to: "/atendimento", label: "Fila de atendimento", icon: ListChecks, ve: area("whatsapp"), dica: "Cada mensagem de cliente com dono e prazo", busca: "sla prazo atrasado sem resposta urgente pedido escalonamento triagem grupos clientes", modulo: "whatsapp" },

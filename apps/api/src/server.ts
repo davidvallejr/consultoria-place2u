@@ -54,6 +54,7 @@ import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
 import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
 import { conteudoRoutes } from "./modules/conteudo.routes.ts";
+import { canaisRoutes } from "./modules/canais.routes.ts";
 import { duvidasRoutes } from "./modules/duvidas.routes.ts";
 import { atendimentoRoutes } from "./modules/atendimento.routes.ts";
 import { religarWhatsApp } from "./modules/whatsapp.service.ts";
@@ -151,6 +152,7 @@ panel.route("/aprender", aprenderRoutes);
 panel.route("/plataforma-admin", plataformaAdminRoutes); // white label: vendas, planos e consultorias (só admins da Place2u)
 panel.route("/consultoria", consultoriaRoutes); // white label: marca e primeiro acesso da consultoria // modo aluno da equipe (novatos): aulas com vídeo medido
 panel.route("/atendimento", atendimentoRoutes); // fila de atendimento: dono e prazo para cada mensagem de cliente (PR-04)
+panel.route("/canais", canaisRoutes); // conversa da equipe: uma por cliente + assuntos, com pedidos de dono e prazo
 panel.route("/duvidas", duvidasRoutes); // dúvidas frequentes dos grupos do WhatsApp
 panel.route("/conteudo", conteudoRoutes); // transcrever vídeo e gerar passo a passo
 panel.route("/eventos", diagnosticoEventoRoutes);

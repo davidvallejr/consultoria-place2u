@@ -15,7 +15,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowUpRight, ChevronLeft, Copy, FileSignature, MoreHorizontal, LineChart, Video } from "lucide-react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { podeTela, useMe } from "@/lib/session";
+import { ConversaEquipe } from "@/components/ConversaEquipe";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
@@ -98,6 +99,7 @@ export default function ClientePage() {
     ...(naoMkt ? [{ value: "jornada" as Aba, label: "Jornada" }] : []),
     ...(mkt ? [{ value: "canais" as Aba, label: "Canais" }] : []),
     { value: "contratos", label: "Contratos" },
+    ...(me.data && podeTela(me.data, "/canais") ? [{ value: "equipe" as Aba, label: "Equipe" }] : []),
     ...(naoMkt ? [{ value: "pagamentos" as Aba, label: "Pagamentos" }, { value: "acesso" as Aba, label: "Acesso" }] : []),
   ];
   // o que precisa ser resolvido, cada aviso leva à aba onde se resolve
@@ -273,6 +275,7 @@ export default function ClientePage() {
           {ve("pagamentos") && me.data?.papel !== "marketing" && <PagamentosDaFicha clienteId={id} />}
       </>}
 
+      {aba === "equipe" && <ConversaEquipe canal={cl.id} className="h-[70dvh] min-h-[420px]" />}
       {aba === "acesso" && <div className="grid gap-4 lg:grid-cols-2">
           {ve("acesso") && <>
           {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
@@ -413,7 +416,7 @@ function PagamentosDaFicha({ clienteId }: { clienteId: string }) {
   );
 }
 
-type Aba = "geral" | "reunioes" | "plano" | "jornada" | "canais" | "contratos" | "pagamentos" | "acesso";
+type Aba = "geral" | "reunioes" | "plano" | "jornada" | "canais" | "contratos" | "pagamentos" | "acesso" | "equipe";
 interface AvisoT { titulo: string; texto: string; acao: string; aba: Aba }
 
 /** Aviso em âmbar: o que está errado, por que importa e onde resolver. */

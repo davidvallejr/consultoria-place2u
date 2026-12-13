@@ -96,6 +96,7 @@ export const TELAS: TelaPainel[] = [
   { id: "/placepay", label: "Cobranças", grupo: "Carteira", escrita: /^\/api\/placepay(\/|$)/ },
   { id: "/propostas", label: "Gerador de proposta", grupo: "Carteira", soVer: true },
   { id: "/clientes", label: "Clientes (todos)", grupo: "Clientes", escrita: /^\/api\/clientes(\/[0-9a-f-]{36})?\/?$/ },
+  { id: "/canais", label: "Conversa da equipe", grupo: "Equipe", api: /^\/api\/canais(\/|$)/ },
   { id: "/atendimento", label: "Fila de atendimento", grupo: "WhatsApp", api: /^\/api\/atendimento(?!\/sino)(\/|$)/ },
   { id: "/mensagens", label: "Conversas", grupo: "WhatsApp", api: /^\/api\/conversas(\/|$)/ },
   { id: "/gestao", label: "Central de entrega", grupo: "Gestão", soVer: true, api: /^\/api\/entrega(\/|$)/ },
@@ -119,7 +120,7 @@ export type MapaTelas = Record<string, NivelTela>;
 export type ConfigTelas = Partial<Record<TipoUsuario, MapaTelas>>;
 
 const E = "editar", V = "ver";
-const BASE: MapaTelas = { "/datas-importantes": V, "/aprender": E, "/financeiro": E };
+const BASE: MapaTelas = { "/canais": E, "/datas-importantes": V, "/aprender": E, "/financeiro": E };
 /** o que todo head de área tem: a agenda do time, datas, rituais e o acompanhamento da própria equipe */
 const HEAD: MapaTelas = { ...BASE, "/portal-cursos": E, "/agenda": E, "/agenda/mes": E, "/datas-importantes": E, "/rituais": E, "/desenvolvimento": E };
 /** o padrão da casa: cada tipo só com o que usa no dia. O que não está aqui = não vê. */
