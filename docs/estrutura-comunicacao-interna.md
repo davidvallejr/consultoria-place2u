@@ -17,7 +17,7 @@ Cinco regras:
 |---|---|---|---|
 | Assunto de um cliente | Conversa do cliente | Quem conduz a conta | Sem prazo. Se precisa de prazo, é pedido |
 | Alguém precisa fazer algo | Pedido | A pessoa escolhida | 2 horas úteis, 1 dia, 3 dias ou 1 semana |
-| Resposta para o cliente | WhatsApp, pela fila de atendimento | Consultor ou atendimento | Urgente em 30 minutos úteis; o resto em 2 horas úteis |
+| Resposta para o cliente | WhatsApp, pela fila de atendimento | Consultor ou atendimento | Urgente em 30 minutos úteis; o resto em 4 horas úteis |
 | Análise ou caso para uma venda | Análises para venda | Consultor do canal | 1 dia útil |
 | Regra de marketplace, erro, ferramenta | Dúvidas técnicas | Head do canal | 2 horas úteis |
 | Contrato ou cobrança de um cliente | Conversa do cliente | Administrativo ou financeiro | Pelo prazo do pedido |
