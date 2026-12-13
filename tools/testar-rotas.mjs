@@ -1,0 +1,118 @@
+// Testa a API de verdade, com Postgres descartável e dados fictícios: permissão de clientes, conflito de agenda, falha do
+// Google, limite de login e aviso de gravação. Rodar: npm run test:rotas (não toca em banco nem serviço de fora).
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import EmbeddedPostgres from "embedded-postgres";
+import { WebSocket } from "ws";
+
+const porta = () => new Promise((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const dir = mkdtempSync(join(tmpdir(), "p2u-rotas-")), pgPorta = await porta();
+const pg = new EmbeddedPostgres({ databaseDir: join(dir, "pg"), user: "place2u", password: "place2u", port: pgPorta, persistent: false, onLog: () => {}, onError: () => {} });
+const filhos = [];
+// só o necessário no ambiente: nenhuma chave real da máquina entra no teste
+const base = { PATH: process.env.PATH, HOME: dir, DATABASE_URL: `postgres://place2u:place2u@127.0.0.1:${pgPorta}/teste`, JOBS_ENABLED: "false" };
+const rodar = (arq, env) => { const p = spawn(process.execPath, ["--import", "tsx", `src/${arq}`], { cwd: "apps/api", env: { ...base, ...env } }); p.log = ""; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { p.log += d; }); filhos.push(p); return p; };
+async function subir(env = {}) {
+  const PORT = String(await porta()), B = `http://127.0.0.1:${PORT}`, p = rodar("server.ts", { PORT, PUBLIC_URL: B, ...env });
+  for (let i = 0; i < 120; i++) { if (await fetch(`${B}/api/health`).then((r) => r.ok, () => false)) return { B, p }; await new Promise((r) => setTimeout(r, 250)); }
+  throw new Error(`a API não subiu:\n${p.log.slice(-3000)}`);
+}
+const H = { "content-type": "application/json", "x-requested-with": "place2u" };
+const chamar = async (B, cookie, caminho, metodo = "GET", corpo, extra = {}) => { const r = await fetch(B + caminho, { method: metodo, headers: { ...H, ...extra, ...(cookie ? { cookie } : {}) }, body: corpo ? JSON.stringify(corpo) : undefined }); return { s: r.status, j: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] }; };
+const entrar = async (B, email) => { const r = await chamar(B, null, "/api/auth/login", "POST", { email, senha: "place2u2026" }); assert.equal(r.s, 200, `login ${email}`); return r.cookie; };
+let n = 0; const ok = (t) => { n++; console.log(`✓ ${t}`); };
+
+try {
+  await pg.initialise(); await pg.start(); await pg.createDatabase("teste");
+  const seed = rodar("seed-demo.ts", {});
+  assert.equal(await new Promise((r) => seed.on("close", r)), 0, seed.log);
+  const { B } = await subir();
+  const c = (...a) => chamar(B, ...a);
+  const adm = await entrar(B, "david@place2u.com.br"), con = await entrar(B, "ricardo@place2u.com.br"), mkt = await entrar(B, "marketing@place2u.com.br");
+
+  // ── clientes
+  const todos = (await c(adm, "/api/clientes")).j.items, meus = (await c(con, "/api/clientes")).j.items, ks = (await c(adm, "/api/contratos")).j.items;
+  const carteira = new Set(ks.filter((k) => k.especialista_nome === "Ricardo").map((k) => k.cliente_id));
+  assert.ok(carteira.size && carteira.size < todos.length);
+  assert.deepEqual(new Set(meus.map((x) => x.id)), carteira); assert.ok(meus.every((x) => x.link && x.telefone));
+  ok("consultor recebe só a própria carteira");
+  const semContato = (xs) => xs.every((x) => Object.keys(x).sort().join() === "empresa,id,nome");
+  assert.deepEqual((await c(mkt, "/api/clientes")).j.items, []); assert.deepEqual((await c(mkt, "/api/contratos")).j.items, []);
+  ok("Marketing não recebe clientes nem contratos");
+  const ricardo = (await c(adm, "/api/permissoes")).j.usuarios.find((u) => u.email === "ricardo@place2u.com.br"), tipo = async (t) => assert.equal((await c(adm, `/api/permissoes/usuarios/${ricardo.id}`, "PATCH", { tipo_uso: t })).s, 200);
+  await tipo("closer");
+  const visto = (await c(con, "/api/clientes")).j.items, fora = visto.filter((x) => !carteira.has(x.id));
+  assert.equal(visto.length, todos.length); assert.ok(fora.length && semContato(fora));
+  ok("vendedor escolhe qualquer cliente, mas fora da carteira só vê o nome");
+  const db = pg.getPgClient("teste"); await db.connect();
+  await db.query("INSERT INTO pp_pedidos (codigo, token, nome, produto, total_centavos, forma, cliente_id) VALUES ('T1', 'teste1', 'Cliente de fora', 'Teste', 10000, 'personalizado', $1)", [fora[0].id]); await db.end();
+  const link = async (quem) => (await c(quem, "/api/placepay/clientes")).j.itens.find((i) => i.cliente_id === fora[0].id);
+  assert.ok((await link(adm)).link_painel); assert.equal((await link(con)).link_painel, null); await tipo(null);
+  ok("Cobranças não entrega ao vendedor o link do painel de cliente dos outros");
+  const alvo = todos[0], velho = alvo.token_publico;
+  assert.equal((await c(con, `/api/clientes/${alvo.id}/novo-link`, "POST", {})).s, 403);
+  const novo = (await c(adm, `/api/clientes/${alvo.id}/novo-link`, "POST", {})).j.link.split("/c/")[1];
+  assert.equal((await c(null, `/api/public/c/${velho}`)).s, 404); assert.equal((await c(null, `/api/public/c/${novo}`)).s, 200);
+  ok("link trocado: o antigo para de abrir, o novo abre, e só quem gerencia clientes troca");
+
+  // ── agenda
+  const hoje = new Date().toISOString().slice(0, 10), k = (await c(adm, "/api/contratos")).j.items.find((x) => x.especialista_nome === "Ricardo");
+  const gente = (await c(adm, `/api/agenda?de=${hoje}&dias=31`)).j.especialistas, outro = gente.find((e) => e.id !== k.especialista_id);
+  const de = new Date(Date.now() + 18 * 864e5).toISOString().slice(0, 10), pub = `/api/public/c/${k.token_publico}`;
+  const livres = async () => (await c(null, `${pub}/slots?contrato=${k.id}&de=${de}`)).j.slots.map((s) => s.inicio);
+  const slots = await livres(), [h1] = slots, h2 = slots.at(-1), evento = (p) => c(adm, "/api/eventos", "POST", { tipo: "interno", titulo: "Teste", duracao_min: 60, ...p });
+  assert.ok(slots.length > 8);
+  const a = await evento({ especialista_id: outro.id, inicio: h1, participantes: [k.especialista_id] }); assert.equal(a.s, 201);
+  assert.ok(!(await livres()).includes(h1)); assert.equal((await c(null, `${pub}/marcar?contrato=${k.id}`, "POST", { inicio: h1 })).s, 409);
+  ok("cliente não marca em cima de reunião interna em que o consultor só participa");
+  assert.equal((await evento({ especialista_id: k.especialista_id, inicio: h2 })).s, 201);
+  const mv = await c(adm, `/api/eventos/${a.j.id}`, "PATCH", { inicio: h2 }); assert.equal(mv.s, 409); assert.match(mv.j.error, /Ricardo/);
+  ok("remarcar em cima de um participante é recusado e diz quem");
+  const meia = new Date(Date.parse(h1) + 30 * 6e4).toISOString();
+  assert.equal((await c(adm, `/api/eventos/${a.j.id}`, "PATCH", { inicio: meia, duracao_min: 30 })).s, 200);
+  ok("mover meia hora não conflita com o próprio evento");
+  assert.equal((await c(con, `/api/eventos/${a.j.id}`, "PATCH", { inicio: h2, forcar: true })).s, 409);
+  assert.equal((await c(adm, `/api/eventos/${a.j.id}`, "PATCH", { inicio: h2, forcar: true })).s, 200);
+  ok("só a gestão passa por cima do conflito");
+  const ocupado = (await c(con, `/api/agenda?de=${hoje}&dias=31`)).j.eventos.find((e) => e.titulo === "Ocupado");
+  assert.ok(ocupado); assert.equal(ocupado.sala, null); assert.equal((await c(mkt, `/api/eventos/${ocupado.id}`)).j.link_sala, null);
+  ok("compromisso dos outros não entrega o link da sala");
+
+  // ── limite de login
+  const tentar = async (h) => { const r = new Set(); for (let i = 0; i < 40; i++) r.add((await chamar(B, null, "/api/auth/login", "POST", { email: "x@x.com", senha: "a" }, h(i))).s); return r; };
+  assert.ok((await tentar((i) => ({ "x-forwarded-for": `8.8.${i}.1, 5.5.5.5` }))).has(429)); assert.ok((await tentar((i) => ({ "x-forwarded-for": `7.7.${i}.1, 10.0.0.${i}`, "cf-connecting-ip": "6.6.6.6" }))).has(429));
+  ok("inventar o endereço não escapa do limite de tentativas");
+
+  // ── aviso de gravação na sala
+  const [sala] = (await c(adm, `/api/agenda?de=${hoje}&dias=31`)).j.eventos.filter((e) => e.sala).map((e) => e.sala);
+  const entrarSala = (q, cookie) => new Promise((pronto, erro) => { const ws = new WebSocket(`${B.replace("http", "ws")}/api/public/sala/${sala}/sinal?${q}`, { headers: cookie ? { cookie } : {} }); ws.on("error", erro); ws.on("message", (d) => { const m = JSON.parse(d); if (m.t === "gravando") { ws.gravando = m.valor; pronto(ws); } }); });
+  const ate = async (f) => { for (let i = 0; i < 40; i++) { if (f()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
+  const eq = await entrarSala("pid=equipe01", adm), cli = await entrarSala("pid=cliente01&nome=Ana");
+  assert.equal(cli.gravando, false);
+  cli.send(JSON.stringify({ t: "gravando", valor: true })); assert.ok(!(await ate(() => eq.gravando)));
+  eq.send(JSON.stringify({ t: "gravando", valor: true })); assert.ok(await ate(() => cli.gravando));
+  const tarde = await entrarSala("pid=cliente02&nome=Bia"); assert.equal(tarde.gravando, true);
+  eq.send(JSON.stringify({ t: "tchau" })); assert.ok(await ate(() => cli.gravando === false && tarde.gravando === false));
+  for (const w of [eq, cli, tarde]) w.terminate();
+  ok("cliente vê o aviso quando a gravação começa, mesmo entrando depois, e ele some no fim");
+
+  // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+  const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));
+  const morto = "http://127.0.0.1:9", g = await subir({ GOOGLE_SA_JSON: chave, GOOGLE_AGENDA_HUB: "hub@exemplo.test", HTTPS_PROXY: morto, https_proxy: morto });
+  const r = await chamar(g.B, null, `${pub}/slots?contrato=${k.id}&de=${de}`); assert.equal(r.s, 503, JSON.stringify(r.j)); assert.match(r.j.error, /agenda de Ricardo/);
+  assert.equal((await chamar(g.B, null, `${pub}/marcar?contrato=${k.id}`, "POST", { inicio: slots[6] })).s, 503);
+  ok("Google fora do ar: o cliente não marca às cegas");
+  const ag = await chamar(g.B, adm, `/api/agenda?de=${hoje}&dias=31`); assert.equal(ag.s, 200); assert.ok(ag.j.sem_google.includes("Ricardo"));
+  const eqp = await chamar(g.B, adm, "/api/eventos", "POST", { tipo: "interno", titulo: "Teste", especialista_id: k.especialista_id, inicio: slots[6], duracao_min: 30 }); assert.equal(eqp.s, 201); assert.match(eqp.j.aviso, /Google/);
+  ok("Google fora do ar: a equipe marca, com aviso");
+  console.log(`\n${n} verificações passaram.`);
+} finally {
+  for (const p of filhos) p.kill("SIGKILL");
+  await pg.stop().catch(() => {}); rmSync(dir, { recursive: true, force: true });
+}

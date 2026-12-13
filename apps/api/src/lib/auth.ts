@@ -80,8 +80,11 @@ export async function destroySession(c: Context) {
   deleteCookie(c, COOKIE, { path: "/" });
 }
 
+/** IP de quem chamou. O começo do X-Forwarded-For vem do próprio visitante (dá para inventar); valem o da Cloudflare, que ela
+ *  sempre sobrescreve, ou o último da lista, escrito pelo nosso proxy.
+ *  ponytail: confia que o servidor só recebe pela Cloudflare/proxy; a porta 3110 aberta na internet fura isto (fechar no firewall). */
 export function clientIp(c: Context): string | null {
-  const h = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || c.req.header("x-real-ip");
+  const h = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim() || c.req.header("x-real-ip");
   if (h) return h;
   try { return getConnInfo(c).remote.address?.replace(/^::ffff:/, "") ?? null; } catch { return null; }
 }

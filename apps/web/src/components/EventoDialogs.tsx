@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Sparkles, Video } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { agendaDeTodos, useMe, podeTela } from "@/lib/session";
 import { TIPO, TIPOS, corDe, diaDe, hora, isoSP, type Especialista, type Evento, type TipoEvento } from "@/lib/agenda";
 import { fullDate } from "@/lib/format";
@@ -56,8 +56,10 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
   useEffect(() => { setMover(null); }, [e?.id]);
   const invalidar = () => { qc.invalidateQueries({ queryKey: ["agenda"] }); };
   const patch = useMutation({
-    mutationFn: (b: Record<string, unknown>) => api.patch(`/api/eventos/${e!.id}`, b),
-    onSuccess: () => { toast.success("Atualizado."); invalidar(); onClose(); }, onError: (x) => toast.error((x as Error).message),
+    mutationFn: (b: Record<string, unknown>) => api.patch<{ aviso?: string | null }>(`/api/eventos/${e!.id}`, b),
+    onSuccess: (r) => { if (r.aviso) toast.warning(r.aviso, { duration: 12_000 }); else toast.success("Atualizado."); invalidar(); onClose(); },
+    // conflito: quem cuida da agenda de todos pode mover assim mesmo (dois compromissos da mesma pessoa no sistema continuam barrados no banco)
+    onError: (x, b) => { const m = (x as Error).message; if (x instanceof ApiError && x.status === 409 && b.inicio && !b.forcar && agendaDeTodos(me.data) && confirm(`${m}\n\nMover mesmo assim?`)) patch.mutate({ ...b, forcar: true }); else toast.error(m); },
   });
   const cancelar = useMutation({
     mutationFn: () => api.del(`/api/eventos/${e!.id}`),
@@ -177,7 +179,7 @@ export function MarcarDialog({ aberto, inicial, especialistas, onClose }: { aber
   const criar = useMutation({
     mutationFn: () => api.post<{ id: string; aviso: string | null }>("/api/eventos", { especialista_id: f.especialista_id, tipo: f.tipo, inicio: inicioEscolhido, objetivo: f.objetivo || null, forcar: modo === "manual" && gestor && forcar ? true : undefined, duracao_min: f.duracao, titulo: f.titulo || undefined, contrato_id: (COM_CLIENTE.includes(f.tipo) || f.tipo === "escalacao") && f.contrato_id ? f.contrato_id : undefined, participantes: f.participantes, ...(f.tipo === "fechamento" ? { crm_link: f.crm_link?.trim() || undefined, crm_email: f.crm_email?.trim() || undefined } : {}),
       ...(f.tipo === "comercial" || f.tipo === "growth" ? { cliente_id: f.cliente_id || undefined, contato: f.cliente_id ? undefined : f.contato, descricao: f.descricao?.trim() || undefined } : {}) }),
-    onSuccess: (r) => { toast.success(r.aviso ? r.aviso : "Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
+    onSuccess: (r) => { if (r.aviso) toast.warning(r.aviso, { duration: 12_000 }); else toast.success("Marcado."); qc.invalidateQueries({ queryKey: ["agenda"] }); qc.invalidateQueries({ queryKey: ["slots"] }); onClose(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p, hora: null });
