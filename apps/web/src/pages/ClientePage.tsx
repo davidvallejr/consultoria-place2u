@@ -29,8 +29,9 @@ import { ContratoAssinatura } from "@/components/ContratoAssinatura";
 import { TarefaDialog, type Tarefa } from "@/components/PlanoAcao";
 import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
-import { AplicarTreinoDialog, type Treino } from "@/pages/TreinosPage";
-import { Dumbbell, Search, Send, ShieldCheck } from "lucide-react";
+import { MontarDoTexto, PlanoLista } from "@/components/PlanoRapido";
+import { BotaoHistorico } from "@/components/Historico";
+import { Search, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { FuncionariosCard, VideosAssistidos, type Funcionario } from "@/components/VideosCliente";
 import { JornadaEditor, RelatorioConsumo } from "@/components/Jornada";
@@ -65,10 +66,6 @@ export default function ClientePage() {
   const leiturasMv = (mv.data?.leituras ?? []).filter((l) => l.cliente_id === id);
   const [aberto, setAberto] = useState<Evento | null>(null);
   const [tarefaAberta, setTarefaAberta] = useState<string | null>(null);
-  const [escolherTreino, setEscolherTreino] = useState(false);
-  const [treinoAplicar, setTreinoAplicar] = useState<Treino | null>(null);
-  const [buscaTreino, setBuscaTreino] = useState("");
-  const treinos = useQuery({ queryKey: ["treinos"], enabled: escolherTreino, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
   const [onde, setOnde] = useState<string | null>(null);
   const mkt = useMarketplace(); // diagnóstico por canal e canais só para marketplace
   const { ve, botao } = usePersonalizar("ficha-cliente", [{ id: "numeros", label: "Números do topo" }, { id: "onde", label: "Onde paramos" }, { id: "perfil", label: "Perfil do cliente" }, { id: "evolucao", label: "Evolução da conta" }, { id: "reunioes", label: "Reuniões" }, { id: "jornada", label: "Jornada do cliente" }, { id: "consumo", label: "Relatório: o que foi visto" }, { id: "plano", label: "Plano do cliente" }, { id: "videos", label: "Vídeos: quem assistiu" }, { id: "pagamentos", label: "Pagamentos (PlacePay)" }, { id: "contratos", label: "Contratos" }, { id: "processo", label: "Processo de treinamento" }, { id: "acesso", label: "Acesso do cliente" }, { id: "diag", label: "Último diagnóstico" }]);
@@ -92,7 +89,7 @@ export default function ClientePage() {
   const passadas = reunioes.filter((r) => !proximas.includes(r));
   const feitas = tarefas.filter((t) => t.status === "feita").length, progresso = tarefas.length ? Math.round((100 * feitas) / tarefas.length) : null;
   const ultimo = [...diagnosticos].reverse()[0];
-  const naoMkt = me.data?.papel !== "marketing";
+  const naoMkt = me.data?.papel !== "marketing", recarregar = () => void qc.invalidateQueries({ queryKey: ["ficha-cliente", id] });
   const equipe = [...new Map(contratos.filter((k) => k.status === "ativo").map((k) => [k.especialista_id, { id: k.especialista_id, nome: k.especialista_nome, foto: k.especialista_foto }])).values()];
   const ABAS: { value: Aba; label: string; count?: number }[] = [
     { value: "geral", label: "Visão geral" },
@@ -232,14 +229,20 @@ export default function ClientePage() {
           <Card className="p-5">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <h2 className="mr-auto font-semibold">Plano do cliente <span className="text-sm font-normal text-ink-muted">· {feitas} de {tarefas.length} feitas</span></h2>
-              {me.data?.papel !== "marketing" && ativo?.status === "ativo" && <>
-                <Button size="sm" variant="outline" loading={enviarLicoes.isPending} onClick={() => enviarLicoes.mutate(ativo.id)} title="Manda os deveres de casa abertos para o WhatsApp do cliente"><Send className="h-4 w-4" />Enviar ao cliente</Button>
-                <Link to={`/treinos?contrato=${ativo.id}`} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-brand-600 px-3 text-xs font-semibold text-white" title="Buscar aulas, vídeos e treinos e montar o plano deste cliente"><Search className="h-4 w-4" />Montar plano com aulas</Link>
-                <Button size="sm" variant="outline" onClick={() => setEscolherTreino(true)}><Dumbbell className="h-4 w-4" />Treino da biblioteca</Button>
-                <Link to={`/contratos/${ativo.id}/dossie`} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line px-3 text-xs font-semibold text-ink-muted hover:bg-canvas" title="Linha do tempo com provas: orientado, enviado, visto, marcado, revisado"><ShieldCheck className="h-4 w-4" />Dossiê</Link>
+              {naoMkt && ativo && <>
+                <BotaoHistorico url={`/api/contratos/${ativo.id}/plano/historico`} onMudou={recarregar} />
+                <Menu>
+                  <MenuTrigger className="grid h-10 w-10 place-items-center rounded-full hover:bg-canvas" aria-label="Mais ações do plano"><MoreHorizontal className="h-5 w-5" /></MenuTrigger>
+                  <MenuContent>
+                    <Link to={`/treinos?contrato=${ativo.id}`}><MenuItem icon={Search}>Pôr aulas e treinos no plano</MenuItem></Link>
+                    {ativo.status === "ativo" && <MenuItem icon={Send} onSelect={() => enviarLicoes.mutate(ativo.id)}>Enviar ao WhatsApp do cliente</MenuItem>}
+                    <Link to={`/contratos/${ativo.id}/dossie`}><MenuItem icon={ShieldCheck}>Dossiê com as provas</MenuItem></Link>
+                  </MenuContent>
+                </Menu>
               </>}
             </div>
-            {ativo ? <PlanoVisoes tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
+            {naoMkt && ativo?.status === "ativo" && <div className="mb-5 rounded-2xl bg-canvas p-4"><MontarDoTexto key={ativo.id} contratoId={ativo.id} onFeito={recarregar} /></div>}
+            {ativo ? <PlanoVisoes lista={<PlanoLista contratoId={ativo.id} tarefas={tarefas.filter((t) => (t as { contrato_id?: string }).contrato_id === ativo.id)} onAbrir={(t) => setTarefaAberta(t.id)} onMudou={recarregar} podeEditar={naoMkt} />} tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
               : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
           </>}
@@ -288,13 +291,6 @@ export default function ClientePage() {
 
       {editar && <EditarCliente cl={cl} onClose={() => setEditar(false)} onSalvo={() => { setEditar(false); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />}
       <DetalheEvento e={aberto} onClose={() => { setAberto(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} />
-      <Dialog open={escolherTreino} onOpenChange={(v) => !v && setEscolherTreino(false)} size="md" title="Treino da biblioteca" description="Escolha um modelo: vira uma tarefa no plano com checklist e passo a passo.">
-        <Input value={buscaTreino} onChange={(e) => setBuscaTreino(e.target.value)} placeholder="Buscar…" className="mb-2 h-9" autoFocus />
-        <ul className="max-h-[60vh] divide-y divide-line overflow-y-auto">{(treinos.data?.items ?? []).filter((t) => !buscaTreino || `${t.titulo} ${t.frente ?? ""}`.toLowerCase().includes(buscaTreino.toLowerCase())).map((t) => (
-          <li key={t.id}><button type="button" onClick={() => { setEscolherTreino(false); setTreinoAplicar(t); }} className="flex w-full items-start gap-3 py-2 text-left hover:bg-canvas"><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{t.titulo}</span><span className="block text-xs text-ink-muted">{t.frente ?? "Geral"} · {t.passos.length} passos · {t.midias.length} mídias</span></span></button></li>))}</ul>
-        <Link to="/treinos" className="mt-2 block text-xs underline">Abrir a biblioteca</Link>
-      </Dialog>
-      <AplicarTreinoDialog treino={treinoAplicar} contratos={contratos.filter((k) => k.status === "ativo").map((k) => ({ id: k.id, label: `${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }))} onClose={() => setTreinoAplicar(null)} onFeito={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />
       <TarefaDialog tarefaId={tarefaAberta} onClose={() => { setTarefaAberta(null); qc.invalidateQueries({ queryKey: ["ficha-cliente", id] }); }} podeEditar={me.data?.papel !== "marketing"} />
     </div>
   );

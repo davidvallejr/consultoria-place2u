@@ -41,3 +41,4 @@ export { iconeDaData } from "./icones-datas.ts";
 export * as avaliacao from "./avaliacao.ts";
 export * from "./plataforma-curso.ts";
 export * as guia from "./guia.ts";
+export * as historico from "./historico.ts";

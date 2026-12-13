@@ -9,6 +9,7 @@
  *  GET  /:id/proposta[?montar=1]          a proposta desta reunião (salva; ou montada com a ficha + plano do copiloto)
  *  PUT  /:id/proposta                     salva a proposta ajustada
  */
+import { auditMudanca, historicoDe } from "../lib/audit.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { crm as CRM, fichaNegocio as F, proposta as PR, todaySP } from "@place2u/domain";
@@ -112,9 +113,16 @@ reunioesRoutes.patch("/:id", async (c) => {
     if (b.crm_link && !alvo?.deal_id) throw new AppError(422, "Cole o link do NEGÓCIO no CRM (…/deal/<id>).");
     await sql`UPDATE eventos SET crm = ${sql.json({ ...(ev.crm ?? {}), deal_id: alvo?.deal_id ?? undefined, lead_id: undefined, link: alvo ? CRM.linkCRM(env.CRM_URL, alvo) : undefined } as never)} WHERE id = ${ev.id}`;
   }
+  const rotulo = (id: string) => F.CAMPOS_FICHA.find((x) => x.k === id)?.rotulo ?? id, daFicha = (ler: (id: string) => unknown) => Object.fromEntries(Object.keys(b.ficha ?? {}).map((id) => [rotulo(id), ler(id) || null]));
+  await auditMudanca(sql, { userId: c.get("viewer").userId, entidade: "reuniao", entidadeId: ev.id,
+    antes: { ...ev, contato: b.contato && Object.fromEntries(Object.keys(b.contato).map((x) => [x, ev.contato?.[x] ?? ""])), crm_link: ev.crm?.link ?? null, ...daFicha((id) => ev.ficha?.[id]?.valor) },
+    depois: { resultado: b.resultado, resultado_obs: b.resultado_obs, anotacoes: b.anotacoes, contato: b.contato, crm_link: b.crm_link, ...daFicha((id) => b.ficha![id]) } });
   if (b.ficha || b.resultado || b.crm_link) void enviarFichaCRM(ev.id, { forcar: !!(b.resultado || b.crm_link) }).catch(() => undefined);
   return c.json({ ok: true });
 });
+
+/** Quem mudou resultado, ficha, anotações e proposta desta venda. */
+reunioesRoutes.get("/:id/historico", async (c) => { const ev = await carregar(c, c.req.param("id")); return c.json({ items: await historicoDe([{ entidade: "reuniao", ids: [ev.id] }]) }); });
 
 const SISTEMA_FICHA = `Você lê a transcrição de uma reunião de venda da Place2u (consultoria/assessoria de marketplaces) e responde as perguntas do CRM sobre o CLIENTE. ${F.INSTRUCAO_FICHA} Não invente: se não foi dito, omita. Devolva SOMENTE JSON: {"ficha":{}}`;
 reunioesRoutes.post("/:id/ficha/ia", async (c) => {
@@ -170,5 +178,6 @@ reunioesRoutes.put("/:id/proposta", async (c) => {
   const b = await body(c, z.object({ dados: z.record(z.string(), z.unknown()).nullable() }));
   if (b.dados && JSON.stringify(b.dados).length > 60_000) throw new AppError(400, "Proposta grande demais.");
   await sql`UPDATE eventos SET proposta = ${b.dados ? sql.json(b.dados as never) : null}, proposta_em = ${b.dados ? sql`now()` : null} WHERE id = ${ev.id}`;
+  await auditMudanca(sql, { userId: c.get("viewer").userId, entidade: "reuniao", entidadeId: ev.id, antes: { proposta: ev.proposta }, depois: { proposta: b.dados } });
   return c.json({ ok: true });
 });

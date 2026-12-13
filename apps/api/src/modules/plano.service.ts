@@ -4,7 +4,7 @@
  * quando o especialista aprova (aprovarPlano).
  */
 import Anthropic from "@anthropic-ai/sdk";
-import { addDaysIso, crm as CRM, todaySP, temas as T } from "@place2u/domain";
+import { addDaysIso, crm as CRM, historico as H, todaySP, temas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { AppError } from "../lib/http.ts";
@@ -12,6 +12,7 @@ import { avisar } from "./avisos.service.ts";
 import { guiaDaReuniao, guiaEmTexto } from "./guia.service.ts";
 import { registrarSemFalhar } from "./evidencias.service.ts";
 import { enviarLicoes } from "./licoes.service.ts";
+import { chamarJSON, gastoIAHoje, provedorVivo } from "./ao-vivo.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 
 type Row = Record<string, any>;
@@ -85,17 +86,27 @@ export async function gerarPlano(eventoId: string): Promise<Row> {
   if (ev.gravacao_status !== "pronta" || !ev.transcricao) throw new AppError(422, "A transcrição ainda não está pronta.");
   const canais: string[] = ev.canais ?? [], feitos: Record<string, string> = ev.temas_feitos ?? {};
   const catalogo = T.TEMAS.filter((t) => T.temaCabe(t, canais));
-  let plano: PlanoIA;
-  const ia = await chaveIA();
-  if (ia) {
+  let plano: PlanoIA | null = null;
+  // quem conduziu já escreveu em lista, uma tarefa por linha: é o plano, sem IA para reinterpretar
+  const lista = H.itensDeLista(String(ev.transcricao));
+  if (lista?.length) {
+    const item = (i: H.ItemCombinado) => ({ titulo: i.titulo.slice(0, 120), frente: T.frenteDe(i.titulo, ev.nivel, canais), passos: [] });
+    plano = { resumo: String(ev.transcricao).trim().slice(0, 2000), decisoes: [], licao_de_casa: lista.filter((i) => i.responsavel === "cliente").map(item),
+      proximos_passos: lista.filter((i) => i.responsavel !== "cliente").map((i) => ({ ...item(i), responsavel: i.responsavel as Responsavel, prazo_dias: 7 })), onde_paramos: "", pontos_positivos: [], pontos_atencao: [], temas_abordados: [], temas_proxima: [],
+      termometro: { nota: 50, leitura: "neutro", sinais: [], riscos: [], objecoes: [] } };
+  }
+  const ia = await chaveIA(), barata = ia ? null : await provedorVivo(), gasto = barata ? await gastoIAHoje() : null;
+  if (!plano && (ia || (barata && gasto!.usd < gasto!.teto))) {
     const abertas = await sql<{ titulo: string }[]>`SELECT titulo FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status = 'aberta'`;
-    const client = new Anthropic({ apiKey: ia.chave });
-    const r = await client.messages.create({
-      model: MODELO, max_tokens: 8000, system: adaptar(SYSTEM()),
-      messages: [{ role: "user", content: `Cliente: ${ev.empresa || ev.cliente_nome} · nível ${ev.nivel ?? "não informado"} · canais ${canais.join(", ") || "—"}\nEntregáveis padrão do contrato: ${JSON.stringify(ev.entregaveis_padrao ?? [])}\nTarefas já abertas: ${JSON.stringify(abertas.map((t) => t.titulo))}\n\nCatálogo de temas (id | nível | título):\n${catalogo.map((t) => `${t.id} | ${t.nivel} | ${t.titulo}${feitos[t.id] ? " (já abordado)" : ""}`).join("\n")}\n\nTranscrição:\n${String(ev.transcricao).slice(0, 120_000)}` }],
-    });
-    plano = extrairJson(r.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n"), catalogo.map((t) => t.id));
-  } else {
+    const pedido = `Cliente: ${ev.empresa || ev.cliente_nome} · nível ${ev.nivel ?? "não informado"} · canais ${canais.join(", ") || "—"}\nEntregáveis padrão do contrato: ${JSON.stringify(ev.entregaveis_padrao ?? [])}\nTarefas já abertas: ${JSON.stringify(abertas.map((t) => t.titulo))}\n\nCatálogo de temas (id | nível | título):\n${catalogo.map((t) => `${t.id} | ${t.nivel} | ${t.titulo}${feitos[t.id] ? " (já abordado)" : ""}`).join("\n")}\n\nTranscrição:\n${String(ev.transcricao).slice(0, 120_000)}`;
+    const ids = catalogo.map((t) => t.id);
+    if (ia) {
+      const r = await new Anthropic({ apiKey: ia.chave }).messages.create({ model: MODELO, max_tokens: 8000, system: adaptar(SYSTEM()), messages: [{ role: "user", content: pedido }] });
+      plano = extrairJson(r.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("\n"), ids);
+    } else try { plano = extrairJson(JSON.stringify(await chamarJSON(barata!, adaptar(SYSTEM()), pedido, 6000)), ids); }
+    catch (e) { console.error("[plano] IA econômica:", (e as Error).message); } // segue para as palavras-chave
+  }
+  if (!plano) {
     // ponytail: sem chave, a extração por palavras-chave da agenda do Matheus; o termômetro fica neutro
     const h = T.sintetizarHeuristico(String(ev.transcricao), ev.nivel, canais, feitos);
     plano = { resumo: h.resumo, decisoes: [], licao_de_casa: h.licao_de_casa.map((titulo) => ({ titulo: titulo.slice(0, 120), frente: T.frenteDe(titulo, ev.nivel, canais), passos: [] })), proximos_passos: h.proximos_passos.map((titulo) => ({ titulo: titulo.slice(0, 120), responsavel: "especialista" as Responsavel, prazo_dias: 7, frente: T.frenteDe(titulo, ev.nivel, canais), passos: [] })), onde_paramos: h.onde_paramos,

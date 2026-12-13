@@ -28,7 +28,7 @@ export interface DetalheReuniao {
 export const COM_FICHA = new Set(["fechamento", "comercial", "growth"]);
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
-export function FichaReuniao({ eventoId, aoVivo = false, comFicha = true }: { eventoId: string; aoVivo?: boolean; comFicha?: boolean }) {
+export function FichaReuniao({ eventoId, aoVivo = false, comFicha = true, semResultado = false }: { eventoId: string; /** a tela já mostra o resultado em cima */ semResultado?: boolean; aoVivo?: boolean; comFicha?: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["reuniao", eventoId], queryFn: () => api.get<DetalheReuniao>(`/api/reunioes/${eventoId}`), refetchInterval: aoVivo ? 15_000 : false });
   const inval = () => { qc.invalidateQueries({ queryKey: ["reuniao", eventoId] }); qc.invalidateQueries({ queryKey: ["reunioes-realizadas"] }); };
@@ -70,14 +70,7 @@ export function FichaReuniao({ eventoId, aoVivo = false, comFicha = true }: { ev
       )}
 
       {comFicha && (
-        <section className="space-y-2 border-t border-line pt-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Resultado da reunião</p>
-          <div className="flex flex-wrap gap-1.5">{d.resultados.map((r) => (
-            <button key={r.k} type="button" onClick={() => salvar.mutate({ resultado: d.resultado === r.k ? null : r.k })}
-              className={cn("h-8 rounded-full px-3 text-sm font-semibold ring-1 transition", d.resultado === r.k ? (r.k === "fechou" ? "bg-emerald-600 text-white ring-emerald-600" : "bg-brand-600 text-white ring-brand-600") : "bg-surface text-ink-muted ring-line hover:text-ink")}>{r.rotulo}</button>
-          ))}</div>
-          <ObsResultado valor={d.resultado_obs ?? ""} onSalvar={(v) => salvar.mutate({ resultado_obs: v || null })} />
-        </section>
+        !semResultado && <ResultadoVenda d={d} className="border-t border-line pt-3" />
       )}
 
       {comFicha && (
@@ -101,6 +94,22 @@ export function FichaReuniao({ eventoId, aoVivo = false, comFicha = true }: { ev
         </section>
       )}
     </div>
+  );
+}
+
+/** o resultado em um toque: fica no topo da reunião de venda e dentro da ficha */
+export function ResultadoVenda({ d, className }: { d: DetalheReuniao; className?: string }) {
+  const qc = useQueryClient();
+  const salvar = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/reunioes/${d.id}`, b), onSuccess: () => { for (const k of [["reuniao", d.id], ["reunioes-realizadas"], ["agenda"], ["hoje"]]) void qc.invalidateQueries({ queryKey: k }); }, onError: (e) => toast.error((e as Error).message) });
+  return (
+        <section className={cn("space-y-2", className)} data-resultado>
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{d.resultado ? "Resultado da reunião" : "Como terminou?"}</p>
+          <div className="flex flex-wrap gap-1.5">{d.resultados.map((r) => (
+            <button key={r.k} type="button" onClick={() => salvar.mutate({ resultado: d.resultado === r.k ? null : r.k })}
+              className={cn("h-8 rounded-full px-3 text-sm font-semibold ring-1 transition", d.resultado === r.k ? (r.k === "fechou" ? "bg-emerald-600 text-white ring-emerald-600" : "bg-brand-600 text-white ring-brand-600") : "bg-surface text-ink-muted ring-line hover:text-ink")}>{r.rotulo}</button>
+          ))}</div>
+          <ObsResultado valor={d.resultado_obs ?? ""} onSalvar={(v) => salvar.mutate({ resultado_obs: v || null })} />
+        </section>
   );
 }
 

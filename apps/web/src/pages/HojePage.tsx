@@ -3,7 +3,8 @@
  * Datas importantes → pendências (recolhidas) → abas (Agora · Próximas · Já aconteceram · Sem confirmação · Amanhã) em tabela com busca.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Video } from "lucide-react";
 import { api } from "@/lib/api";
@@ -35,18 +36,21 @@ export default function HojePage() {
   const [grupo, setGrupo] = useState<Grupo>("todos");
   const [aberto, setAberto] = useState<Evento | null>(null);
   // pendências do dia (o que o assistente da agenda do Matheus apontava)
-  const pend = useQuery({ queryKey: ["hoje", "pendencias"], enabled: me.data?.papel !== "marketing", refetchInterval: 60_000, queryFn: () => api.get<{ sem_transcricao: { id: string; titulo: string; inicio: string; empresa: string | null; cliente_nome: string }[]; sem_contato: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; consultor: string; ultima: string | null }[]; licao_atrasada: { id: string; titulo: string; prazo: string; cliente_id: string; empresa: string | null; cliente_nome: string }[]; diagnostico_velho: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; ultimo: string | null }[]; reuniao_perdendo?: { id: string; sala: string | null; titulo: string; empresa: string | null; cliente_nome: string | null; consultor: string; leitura_ao_vivo: { nota: number; leitura: string; riscos?: string[] } | null }[] }>("/api/hoje/pendencias") });
+  const pend = useQuery({ queryKey: ["hoje", "pendencias"], enabled: me.data?.papel !== "marketing", refetchInterval: 60_000, queryFn: () => api.get<{ sem_cliente?: { id: string; titulo: string; inicio: string }[]; sem_transcricao: { id: string; cliente_id: string; titulo: string; inicio: string; empresa: string | null; cliente_nome: string }[]; sem_contato: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; consultor: string; ultima: string | null }[]; licao_atrasada: { id: string; titulo: string; prazo: string; cliente_id: string; empresa: string | null; cliente_nome: string }[]; diagnostico_velho: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; ultimo: string | null }[]; reuniao_perdendo?: { id: string; sala: string | null; titulo: string; empresa: string | null; cliente_nome: string | null; consultor: string; leitura_ao_vivo: { nota: number; leitura: string; riscos?: string[] } | null }[] }>("/api/hoje/pendencias") });
   const [verPend, setVerPend] = useState(false);
-  const totalPend = pend.data ? pend.data.sem_transcricao.length + pend.data.sem_contato.length + pend.data.licao_atrasada.length + pend.data.diagnostico_velho.length + (pend.data.reuniao_perdendo?.length ?? 0) : 0;
+  const totalPend = pend.data ? (pend.data.sem_cliente?.length ?? 0) + pend.data.sem_transcricao.length + pend.data.sem_contato.length + pend.data.licao_atrasada.length + pend.data.diagnostico_velho.length + (pend.data.reuniao_perdendo?.length ?? 0) : 0;
+  const nav = useNavigate();
+  const abrirReuniao = (id: string) => api.get<Evento>(`/api/eventos/${id}`).then(setAberto, (e) => toast.error((e as Error).message));
   const pendencias = useMemo(() => {
     const p = pend.data; if (!p) return [];
     const c = (x: { empresa: string | null; cliente_nome: string | null }) => x.empresa || x.cliente_nome || "Cliente";
-    type Item = { id: string; cliente: string; falta: string; quem?: string; data?: string | null; link: string; urgente?: boolean };
+    type Item = { id: string; cliente: string; falta: string; quem?: string; data?: string | null; link?: string; urgente?: boolean };
     return [
       ...(p.reuniao_perdendo ?? []).map((x): Item => ({ id: `r${x.id}`, cliente: c(x), falta: `Reunião esfriando agora (${x.leitura_ao_vivo?.nota ?? "—"}/100)`, quem: x.consultor, link: x.sala ? `/sala/${x.sala}` : `/copiloto/${x.id}`, urgente: true })),
-      ...p.licao_atrasada.map((x): Item => ({ id: `l${x.id}`, cliente: c(x), falta: `Lição atrasada: ${x.titulo}`, data: x.prazo, link: `/clientes/${x.cliente_id}`, urgente: true })),
+      ...p.licao_atrasada.map((x): Item => ({ id: `l${x.id}`, cliente: c(x), falta: `Lição atrasada: ${x.titulo}`, data: x.prazo, link: `/clientes/${x.cliente_id}?aba=plano`, urgente: true })),
+      ...(p.sem_cliente ?? []).map((x): Item => ({ id: `s${x.id}`, cliente: x.titulo.replace(/^\[Place2u\]\s*/, ""), falta: "Dizer de qual cliente foi e montar o plano", data: x.inicio })),
       ...p.sem_contato.map((x): Item => ({ id: `c${x.contrato_id}`, cliente: c(x), falta: "Marcar reunião: 10 dias ou mais sem conversa", quem: x.consultor, data: x.ultima, link: `/clientes/${x.cliente_id}` })),
-      ...p.sem_transcricao.map((x): Item => ({ id: `t${x.id}`, cliente: c(x), falta: "Registrar a reunião e o plano", data: x.inicio, link: `/copiloto/${x.id}` })),
+      ...p.sem_transcricao.map((x): Item => ({ id: `t${x.id}`, cliente: c(x), falta: "Montar o plano da reunião", data: x.inicio, link: `/clientes/${x.cliente_id}?aba=plano` })),
       ...p.diagnostico_velho.map((x): Item => ({ id: `d${x.contrato_id}`, cliente: c(x), falta: "Refazer o diagnóstico: 30 dias ou mais", data: x.ultimo, link: `/clientes/${x.cliente_id}` })),
     ];
   }, [pend.data]);
@@ -115,7 +119,7 @@ export default function HojePage() {
             <div className="mt-4 rounded-2xl border border-line bg-surface">
               <button type="button" onClick={() => setVerPend(!verPend)} className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold">{totalPend} pendência{totalPend > 1 ? "s" : ""}<ChevronDown className={cn("ml-auto h-4 w-4 text-ink-muted transition", verPend && "rotate-180")} /></button>
               {verPend && pend.data && (
-                <div className="px-4 pb-4"><Tabela nome="Pendências" itens={pendencias} chave={(x) => x.id} texto={(x) => `${x.cliente} ${x.falta} ${x.quem}`} placeholder="Buscar cliente ou pendência" link={(x) => x.link}
+                <div className="px-4 pb-4"><Tabela nome="Pendências" itens={pendencias} chave={(x) => x.id} texto={(x) => `${x.cliente} ${x.falta} ${x.quem}`} placeholder="Buscar cliente ou pendência" aoAbrir={(x) => (x.link ? nav(x.link) : void abrirReuniao(x.id.slice(1)))}
                   colunas={[
                     { t: "Cliente", v: (x) => x.cliente, ord: (x) => x.cliente },
                     { t: "O que falta", v: (x) => <span className={cn(x.urgente && "font-semibold text-coral-700")}>{x.falta}</span>, ord: (x) => x.falta },

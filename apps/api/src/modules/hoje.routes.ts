@@ -11,8 +11,11 @@ hojeRoutes.get("/pendencias", async (c) => {
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
   const so = v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``;
   const soEv = v.papel === "especialista" ? sql`AND ev.especialista_id = ${v.especialistaId}` : sql``;
-  const sem_transcricao = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.especialista_id, cl.empresa, cl.nome AS cliente_nome FROM eventos ev JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id
-    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.origem <> 'google_sync' AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.id IS NULL AND coalesce(g.status, '') <> 'pronta' ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
+  const sem_transcricao = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.titulo, ev.inicio, ev.especialista_id, cl.empresa, cl.nome AS cliente_nome FROM eventos ev JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id
+    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.aprovado_em IS NULL AND NOT EXISTS (SELECT 1 FROM tarefas t WHERE t.evento_id = ev.id) ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
+  // reunião que veio do Google sem dizer de quem é: sem isso não dá para montar o plano (só as da própria pessoa)
+  const sem_cliente = v.especialistaId ? await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio FROM eventos ev WHERE ev.especialista_id = ${v.especialistaId} AND ev.contrato_id IS NULL AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria')
+    AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '7 days' AND EXISTS (SELECT 1 FROM contratos k WHERE k.especialista_id = ev.especialista_id AND k.status = 'ativo') ORDER BY ev.inicio DESC LIMIT 10` : [];
   const sem_contato = await sql<Row[]>`SELECT k.id AS contrato_id, k.cliente_id, k.especialista_id, cl.empresa, cl.nome AS cliente_nome, e.nome AS consultor,
       (SELECT max(ev.inicio) FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status IN ('marcado','realizado') AND ev.inicio <= now()) AS ultima
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
@@ -27,7 +30,7 @@ hojeRoutes.get("/pendencias", async (c) => {
     FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id JOIN especialistas e ON e.id = ev.especialista_id
     WHERE ev.status = 'marcado' AND ev.inicio <= now() AND ev.fim > now() - interval '15 minutes' AND ev.leitura_em > now() - interval '20 minutes'
       AND (ev.leitura_ao_vivo->>'leitura' = 'perdendo' OR (ev.leitura_ao_vivo->>'nota')::int < 40) ${soEv} ORDER BY ev.leitura_em DESC LIMIT 10`;
-  return c.json({ sem_transcricao, sem_contato, licao_atrasada, diagnostico_velho, reuniao_perdendo });
+  return c.json({ sem_cliente, sem_transcricao, sem_contato, licao_atrasada, diagnostico_velho, reuniao_perdendo });
 });
 
 /** Início: capacidade operacional por canal (como o app.place2u.com.br) — clientes e consultores do canal, contratos por tipo

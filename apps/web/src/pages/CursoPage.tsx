@@ -14,13 +14,14 @@ import { podeTela, useMe } from "@/lib/session";
 import { Dinheiro } from "@/components/proposta/Dinheiro";
 import { liberado } from "@/components/panel/menu";
 import { Badge, Button, Card, Dialog, Field, Input, LoadError, Select, Spinner, Switch, Textarea } from "@/components/ui";
-import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
+import AulaEditor from "@/components/AulaEditor";
+import { BotaoHistorico } from "@/components/Historico";
 import { cn } from "@/lib/cn";
 import { FiltrosConteudo } from "@/components/FiltrosConteudo";
 import type { Treino } from "@/pages/TreinosPage";
 
-interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean }
-interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicos?: string[]; produtos?: string[]; pode_editar?: boolean; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
+interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean; chave?: boolean }
+interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicos?: string[]; produtos?: string[]; pode_editar?: boolean; pode_gerir?: boolean; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
 
 interface AulaVenda { id: string; liberacao: "livre" | "paga" | null; preco_centavos: number | null }
 interface Portal { portal: boolean; preco_aula_centavos: number | null; preco_padrao_centavos: number; link: string | null; aulas: AulaVenda[] }
@@ -42,7 +43,7 @@ export default function CursoPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["curso", id], queryFn: () => api.get<Curso>(`/api/cursos/${id}`) });
   // monta o curso: a gestão ou quem coordena o setor dele (o servidor diz em pode_editar)
-  const gestao = !!q.data?.pode_editar;
+  const edita = !!q.data?.pode_editar, gestao = !!q.data?.pode_gerir; // edita: texto, capa, aulas e ordem · gestao: publicar, quem vê, apagar
   const ehGestao = !!me.data && (me.data.isAdmin || me.data.papel === "head");
   const produtos = useQuery({ queryKey: ["produtos-clientes"], enabled: gestao, queryFn: () => api.get<{ items: string[] }>("/api/cursos/produtos") });
   // portal: aula aberta ou paga, e o preço dela (só diretoria e heads)
@@ -52,7 +53,7 @@ export default function CursoPage() {
   const [titulo, setTitulo] = useState<string | null>(null);
   const [addEm, setAddEm] = useState<string | null>(null); // módulo recebendo aula
   const [aulaAberta, setAulaAberta] = useState<string | null>(null); // treino_id
-  const inval = () => { qc.invalidateQueries({ queryKey: ["curso", id] }); qc.invalidateQueries({ queryKey: ["cursos"] }); };
+  const inval = () => { qc.invalidateQueries({ queryKey: ["curso", id] }); qc.invalidateQueries({ queryKey: ["cursos"] }); qc.invalidateQueries({ queryKey: ["historico"] }); };
   const erro = (e: unknown) => toast.error((e as Error).message);
   const patch = useMutation({ mutationFn: (b: Record<string, unknown>) => api.patch(`/api/cursos/${id}`, b), onSuccess: inval, onError: erro });
   const capa = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post(`/api/cursos/${id}/capa`, fd); }, onSuccess: inval, onError: erro });
@@ -73,14 +74,14 @@ export default function CursoPage() {
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="space-y-4">
           <Card className="overflow-hidden">
-            <label className={gestao ? "group relative block cursor-pointer" : "block"}>
+            <label className={edita ? "group relative block cursor-pointer" : "block"}>
               {k.capa_url ? <img src={k.capa_url} alt="" className="aspect-[3/1] w-full object-cover" /> : <div className="flex aspect-[3/1] w-full items-center justify-center bg-canvas"><GraduationCap className="h-10 w-10 text-ink-soft" /></div>}
-              {gestao && <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white"><ImagePlus className="h-3.5 w-3.5" />{capa.isPending ? "enviando…" : k.capa_url ? "Trocar capa" : "Colocar capa"}</span>}
-              {gestao && <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) capa.mutate(f); }} />}
+              {edita && <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold text-white"><ImagePlus className="h-3.5 w-3.5" />{capa.isPending ? "enviando…" : k.capa_url ? "Trocar capa" : "Colocar capa"}</span>}
+              {edita && <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) capa.mutate(f); }} />}
             </label>
             <div className="space-y-3 p-5">
-              {gestao ? <Input value={titulo ?? k.titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={() => { if (titulo && titulo.trim() !== k.titulo) patch.mutate({ titulo: titulo.trim() }); }} className="h-11 border-transparent bg-transparent px-0 text-2xl font-bold hover:border-line" /> : <h1 className="text-2xl font-bold">{k.titulo}</h1>}
-              {gestao ? <Textarea value={desc ?? k.descricao ?? ""} onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null && desc !== (k.descricao ?? "")) patch.mutate({ descricao: desc || null }); }} placeholder="Para quem é o curso e o que a pessoa sai sabendo fazer." className="min-h-[60px]" /> : k.descricao && <p className="text-sm text-ink-muted">{k.descricao}</p>}
+              {edita ? <Input value={titulo ?? k.titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={() => { if (titulo && titulo.trim() !== k.titulo) patch.mutate({ titulo: titulo.trim() }); }} className="h-11 border-transparent bg-transparent px-0 text-2xl font-bold hover:border-line" /> : <h1 className="text-2xl font-bold">{k.titulo}</h1>}
+              {edita ? <Textarea value={desc ?? k.descricao ?? ""} onChange={(e) => setDesc(e.target.value)} onBlur={() => { if (desc != null && desc !== (k.descricao ?? "")) patch.mutate({ descricao: desc || null }); }} placeholder="Para quem é o curso e o que a pessoa sai sabendo fazer." className="min-h-[60px]" /> : k.descricao && <p className="text-sm text-ink-muted">{k.descricao}</p>}
               {gestao && (
                 <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
                   <label className="relative block w-20 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-line bg-canvas" title="Pôster vertical (2:3) da escola">
@@ -101,12 +102,12 @@ export default function CursoPage() {
           {k.modulos.map((m, mi) => (
             <Card key={m.id} className="p-4">
               <div className="mb-2 flex items-center gap-2">
-                {gestao ? <Input defaultValue={m.titulo} onBlur={(e) => { const t = e.target.value.trim(); if (t && t !== m.titulo) renomear.mutate({ mid: m.id, titulo: t }); }} className="h-9 flex-1 border-transparent bg-transparent px-1 font-semibold hover:border-line" /> : <h2 className="flex-1 font-semibold">{m.titulo}</h2>}
+                {edita ? <Input defaultValue={m.titulo} onBlur={(e) => { const t = e.target.value.trim(); if (t && t !== m.titulo) renomear.mutate({ mid: m.id, titulo: t }); }} className="h-9 flex-1 border-transparent bg-transparent px-1 font-semibold hover:border-line" /> : <h2 className="flex-1 font-semibold">{m.titulo}</h2>}
                 <span className="text-xs text-ink-soft">{m.aulas.length} aulas</span>
-                {gestao && <>
+                {edita && <>
                   <button type="button" aria-label="Subir módulo" onClick={() => { const n = mover(k.modulos, mi, -1); if (n) ordem.mutate({ modulos: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowUp className="h-4 w-4" /></button>
                   <button type="button" aria-label="Descer módulo" onClick={() => { const n = mover(k.modulos, mi, 1); if (n) ordem.mutate({ modulos: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowDown className="h-4 w-4" /></button>
-                  <button type="button" aria-label="Apagar módulo" onClick={() => { if (confirm(`Apagar o módulo "${m.titulo}"? As aulas continuam na biblioteca.`)) tirarModulo.mutate(m.id); }} className="rounded p-1 text-ink-soft hover:bg-canvas hover:text-coral-600"><Trash2 className="h-4 w-4" /></button>
+                  {gestao && <button type="button" aria-label="Apagar módulo" onClick={() => { if (confirm(`Apagar o módulo "${m.titulo}"? As aulas continuam na biblioteca, mas quem já assistiu perde o registro de visto.`)) tirarModulo.mutate(m.id); }} className="rounded p-1 text-ink-soft hover:bg-canvas hover:text-coral-600"><Trash2 className="h-4 w-4" /></button>}
                 </>}
               </div>
               <ol className="space-y-1">
@@ -114,26 +115,27 @@ export default function CursoPage() {
                   <li key={a.id} className="group flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2">
                     <span className="w-5 text-xs text-ink-soft">{ai + 1}</span>
                     <button type="button" onClick={() => setAulaAberta(a.treino_id)} className="min-w-40 flex-1 text-left text-sm font-medium hover:text-brand-800 hover:underline">{a.titulo}</button>
+                    {a.chave && <span className="text-xs font-semibold text-amber-400">Aula-chave</span>}
                     {a.tem_video && <Film className="h-3.5 w-3.5 text-ink-soft" />}
                     {!noPortal && <span className="text-[11px] text-ink-soft">{a.n_blocos} blocos</span>}
                     {noPortal && (() => { const v = portal.data!.aulas.find((x) => x.id === a.id); return v && <VendaDaAula a={v} aberta={m.id === k.modulos.find((x) => x.aulas.length)?.id} preco={portal.data!.preco_aula_centavos ?? portal.data!.preco_padrao_centavos} />; })()}
-                    {gestao && <span className="flex opacity-40 transition group-hover:opacity-100">
+                    {edita && <span className="flex opacity-40 transition group-hover:opacity-100">
                       <button type="button" aria-label="Subir aula" onClick={() => { const n = mover(m.aulas, ai, -1); if (n) ordem.mutate({ aulas: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowUp className="h-3.5 w-3.5" /></button>
                       <button type="button" aria-label="Descer aula" onClick={() => { const n = mover(m.aulas, ai, 1); if (n) ordem.mutate({ aulas: n }); }} className="rounded p-1 hover:bg-canvas"><ArrowDown className="h-3.5 w-3.5" /></button>
-                      <button type="button" aria-label="Tirar do curso" onClick={() => tirarAula.mutate(a.id)} className="rounded p-1 hover:bg-canvas hover:text-coral-600"><X className="h-3.5 w-3.5" /></button>
+                      {gestao && <button type="button" aria-label="Tirar do curso" onClick={() => { if (confirm(`Tirar "${a.titulo}" do curso? Ela continua na biblioteca, mas quem já assistiu perde o registro de visto.`)) tirarAula.mutate(a.id); }} className="rounded p-1 hover:bg-canvas hover:text-coral-600"><X className="h-3.5 w-3.5" /></button>}
                     </span>}
                   </li>
                 ))}
                 {!m.aulas.length && <li className="text-sm text-ink-muted">Sem aulas ainda.</li>}
               </ol>
-              {gestao && <Button size="sm" variant="outline" className="mt-2" onClick={() => setAddEm(m.id)}><Plus className="h-4 w-4" />Adicionar aula</Button>}
+              {edita && <Button size="sm" variant="outline" className="mt-2" onClick={() => setAddEm(m.id)}><Plus className="h-4 w-4" />Adicionar aula</Button>}
             </Card>
           ))}
-          {gestao && <Button variant="outline" loading={novoModulo.isPending} onClick={() => novoModulo.mutate()}><Plus className="h-4 w-4" />Novo módulo</Button>}
+          {edita && <Button variant="outline" loading={novoModulo.isPending} onClick={() => novoModulo.mutate()}><Plus className="h-4 w-4" />Novo módulo</Button>}
         </div>
         <div className="space-y-4">
           <Card className="space-y-3 p-5">
-            <h2 className="font-semibold">Publicação</h2>
+            <div className="flex items-center"><h2 className="mr-auto font-semibold">Publicação</h2>{edita && <BotaoHistorico url={`/api/cursos/${id}/historico`} onMudou={inval} />}</div>
             <Switch checked={k.publicado} disabled={!gestao} onChange={(v) => patch.mutate({ publicado: v })} label="Publicado" description="Rascunho não aparece para nenhum cliente." />
             <Switch checked={k.incluso_no_contrato} disabled={!gestao} onChange={(v) => patch.mutate({ incluso_no_contrato: v })} label="Incluso no contrato" description="Todo cliente com contrato ativo vê. Desligado, só quem for liberado avulso." />
             {gestao && <button type="button" onClick={() => { if (confirm(`Apagar o curso "${k.titulo}"? As aulas continuam na biblioteca.`)) apagar.mutate(); }} className="text-xs text-coral-600 underline">apagar curso</button>}
@@ -144,7 +146,7 @@ export default function CursoPage() {
         </div>
       </div>
       <AdicionarAula moduloId={addEm} onClose={() => setAddEm(null)} onFeito={(treinoId) => { setAddEm(null); inval(); if (treinoId) setAulaAberta(treinoId); }} />
-      <AulaEditor treinoId={aulaAberta} onClose={() => { setAulaAberta(null); inval(); }} podeEditar={gestao} />
+      <AulaEditor treinoId={aulaAberta} onClose={() => { setAulaAberta(null); inval(); }} podeEditar={edita} />
     </div>
   );
 }
@@ -166,32 +168,6 @@ function AdicionarAula({ moduloId, onClose, onFeito }: { moduloId: string | null
         <FiltrosConteudo f={filtro} onChange={(f) => setFiltro({ ...f, busca: filtro.busca })} erros={erros} />
         {treinos.isLoading ? <Spinner /> : <ul className="max-h-[40vh] space-y-1 overflow-y-auto">{itens.map((t) => <li key={t.id}><button type="button" disabled={add.isPending} onClick={() => add.mutate({ treino_id: t.id })} className="flex w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-left text-sm hover:border-brand-300"><span className="flex-1">{t.titulo}</span><span className="text-[11px] text-ink-soft">{t.frente ?? "Geral"}{t.blocos?.length ? ` · ${t.blocos.length} blocos` : ""}</span></button></li>)}{!itens.length && <li className="text-sm text-ink-muted">Nada com esses filtros.</li>}</ul>}
       </div>
-    </Dialog>
-  );
-}
-
-/** Conteúdo da aula (o treino): título, objetivo, blocos (vídeo com capa e transcrição → passo a passo) e checklist. */
-function AulaEditor({ treinoId, onClose, podeEditar }: { treinoId: string | null; onClose: () => void; podeEditar: boolean }) {
-  const qc = useQueryClient();
-  const treinos = useQuery({ queryKey: ["treinos"], enabled: !!treinoId, queryFn: () => api.get<{ items: Treino[] }>("/api/treinos") });
-  const t = treinos.data?.items.find((x) => x.id === treinoId);
-  const salvar = useMutation({ mutationFn: (b: Partial<Treino>) => api.patch(`/api/treinos/${treinoId}`, b), onSuccess: () => qc.invalidateQueries({ queryKey: ["treinos"] }), onError: (e) => toast.error((e as Error).message) });
-  const subir = (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<{ tipo: "imagem" | "video"; url: string }>(`/api/treinos/${treinoId}/arquivo`, fd); };
-  return (
-    <Dialog open={!!treinoId} onOpenChange={(v) => !v && onClose()} side size="lg" title={t?.titulo ?? "Aula"} description="Vídeo (envie o arquivo ou cole o link do player), capa, transcrição → passo a passo e checklist. A mesma aula fica na biblioteca de treinos.">
-      {!t ? <Spinner /> : (
-        <div className="space-y-4 text-sm">
-          <Field label="Título"><Input defaultValue={t.titulo} disabled={!podeEditar} onBlur={(e) => { const v = e.target.value.trim(); if (v.length > 2 && v !== t.titulo) salvar.mutate({ titulo: v }); }} /></Field>
-          <Field label="Objetivo da aula"><Textarea defaultValue={t.descricao ?? ""} disabled={!podeEditar} onBlur={(e) => { if (e.target.value !== (t.descricao ?? "")) salvar.mutate({ descricao: e.target.value || null }); }} className="min-h-[56px]" /></Field>
-          <section><p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Conteúdo</p>
-            <BlocosEditor chave={t.id} titulo={t.titulo} blocos={(t.blocos ?? []) as Bloco[]} subir={subir} onSalvar={(b) => salvar.mutate({ blocos: b })} onChecklist={(itens) => salvar.mutate({ passos: [...t.passos, ...itens].slice(0, 20) })} /></section>
-          <section><p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">Checklist · {t.passos.length}</p>
-            <ol className="space-y-1">{t.passos.map((p, i) => <li key={i} className="flex items-center gap-2"><span className="w-5 text-ink-soft">{i + 1}.</span><span className="flex-1">{p}</span>{podeEditar && <button type="button" aria-label="Remover" onClick={() => salvar.mutate({ passos: t.passos.filter((_, j) => j !== i) })} className="text-ink-soft hover:text-coral-600"><Trash2 className="h-3.5 w-3.5" /></button>}</li>)}</ol>
-            {podeEditar && <Input placeholder="Novo item (Enter adiciona)" className="mt-2 h-9" onKeyDown={(e) => { const v = (e.target as HTMLInputElement).value.trim(); if (e.key === "Enter" && v) { salvar.mutate({ passos: [...t.passos, v].slice(0, 20) }); (e.target as HTMLInputElement).value = ""; } }} />}
-          </section>
-          <p className="text-xs text-ink-muted">Para classificar (público, canais, tipo, erros), edite na <Link to="/treinos" className="underline">Biblioteca de treinos</Link>.</p>
-        </div>
-      )}
     </Dialog>
   );
 }

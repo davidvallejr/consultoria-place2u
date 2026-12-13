@@ -14,9 +14,10 @@ import { dayMonth } from "@/lib/format";
 import { useMe } from "@/lib/session";
 import { Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { MidiaView, RESP_TXT, type Midia, type Resp } from "@/components/PlanoAcao";
+import { Estrela } from "@/components/Estante";
 import { BlocosView, type Bloco } from "@/components/TarefaPagina";
 
-interface Achado { id: string; titulo: string; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; midias: Midia[]; blocos: Bloco[]; canais: string[]; curso_id: string | null; curso: string | null; modulo: string | null; modulo_id: string | null; video: boolean; frente: string | null }
+interface Achado { id: string; titulo: string; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; midias: Midia[]; blocos: Bloco[]; canais: string[]; curso_id: string | null; curso: string | null; modulo: string | null; modulo_id: string | null; video: boolean; frente: string | null; chave: boolean; favorito: boolean }
 interface Busca { total: number; aproximado: boolean; cursos: { id: string; titulo: string; n: number }[]; no_plano: string[]; itens: Achado[] }
 interface NoPlano { id: string; titulo: string; responsavel: Resp; obrigatorio: boolean; orientacao: string }
 interface Contrato { id: string; status: string; cliente_id: string; cliente_empresa: string | null; cliente_nome: string; especialista_nome: string; tipo: string }
@@ -47,19 +48,19 @@ export function MontarPlano({ onGerenciar }: { onGerenciar: () => void }) {
   const [q, setQ] = useState(params.get("q") ?? "");
   const termo = useDeferredValue(q.trim());
   const [para, setPara] = useState<"cliente" | "equipe">("cliente");
-  const [canal, setCanal] = useState(""); const [formato, setFormato] = useState(""); const [curso, setCurso] = useState("");
+  const [canal, setCanal] = useState(""); const [formato, setFormato] = useState(""); const [curso, setCurso] = useState(""); const [destaque, setDestaque] = useState("");
   const [limite, setLimite] = useState(24);
   const [plano, setPlano] = useState<NoPlano[]>(lerGuardado);
   const [ver, setVer] = useState<Achado | null>(null);
   const [aberto, setAberto] = useState(false);
   useEffect(() => { try { sessionStorage.setItem(GUARDA, JSON.stringify(plano)); } catch { /* sem armazenamento, o plano vale só nesta tela */ } }, [plano]);
-  useEffect(() => setLimite(24), [termo, para, canal, formato, curso]);
+  useEffect(() => setLimite(24), [termo, para, canal, formato, curso, destaque]);
 
   const contratos = useQuery({ queryKey: ["contratos"], queryFn: () => api.get<{ items: Contrato[] }>("/api/contratos") });
   const ativos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo");
   const busca = useQuery({
-    queryKey: ["busca-conteudo", termo, para, canal, formato, curso, contrato, limite], placeholderData: keepPreviousData,
-    queryFn: () => api.get<Busca>(`/api/treinos/busca?${new URLSearchParams(Object.entries({ q: termo, para, canal, formato, curso, contrato, limite: String(limite) }).filter(([, v]) => v))}`),
+    queryKey: ["busca-conteudo", termo, para, canal, formato, curso, contrato, limite, destaque], placeholderData: keepPreviousData,
+    queryFn: () => api.get<Busca>(`/api/treinos/busca?${new URLSearchParams(Object.entries({ q: termo, para, canal, formato, curso, destaque, contrato, limite: String(limite) }).filter(([, v]) => v))}`),
   });
   const d = busca.data;
   const jaTem = new Set(d?.no_plano ?? []), escolhidos = new Set(plano.map((p) => p.id));
@@ -83,6 +84,7 @@ export function MontarPlano({ onGerenciar }: { onGerenciar: () => void }) {
             <div className="inline-flex rounded-full bg-surface p-1 ring-1 ring-line">{([["cliente", "Para o cliente"], ["equipe", "Para a equipe"]] as const).map(([v, n]) => (
               <button key={v} type="button" aria-pressed={para === v} onClick={() => { setPara(v); setCurso(""); }} className={cn("h-9 rounded-full px-4 text-sm font-semibold transition", para === v ? "bg-brand-600 text-white" : "text-ink-muted hover:text-ink")}>{n}</button>))}
             </div>
+            <Select aria-label="Destaque" value={destaque} onChange={(e) => setDestaque(e.target.value)} className="h-10 w-auto"><option value="">Toda a biblioteca</option><option value="chave">Aulas-chave</option><option value="favorito">Minhas favoritas</option></Select>
             <Select aria-label="Canal" value={canal} onChange={(e) => setCanal(e.target.value)} className="h-10 w-auto"><option value="">Todos os canais</option>{CANAIS_CONTEUDO.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</Select>
             <Select aria-label="Formato" value={formato} onChange={(e) => setFormato(e.target.value)} className="h-10 w-auto"><option value="">Vídeo e leitura</option><option value="video">Só com vídeo</option><option value="leitura">Só leitura e tarefa</option></Select>
             {!!d?.cursos.length && <Select aria-label="Curso" value={curso} onChange={(e) => setCurso(e.target.value)} className="h-10 w-full sm:w-auto sm:max-w-[260px]"><option value="">Todos os cursos</option>{d.cursos.map((c) => <option key={c.id} value={c.id}>{c.titulo} ({c.n})</option>)}</Select>}
@@ -100,14 +102,15 @@ export function MontarPlano({ onGerenciar }: { onGerenciar: () => void }) {
                   <span className="min-w-0">
                     <span className="line-clamp-3 font-semibold leading-snug sm:line-clamp-2">{a.titulo}</span>
                     {a.descricao && <span className="mt-0.5 hidden text-sm text-ink-muted sm:line-clamp-2">{a.descricao}</span>}
-                    <span className="mt-1 line-clamp-1 text-xs text-ink-soft">{a.curso ? `${a.curso} · ${a.modulo}` : [a.frente, `faz: ${RESP_TXT[a.responsavel]}`].filter(Boolean).join(" · ")}</span>
+                    <span className="mt-1 line-clamp-1 text-xs text-ink-soft">{a.chave && <b className="text-amber-400">Aula-chave · </b>}{a.curso ? `${a.curso} · ${a.modulo}` : [a.frente, `faz: ${RESP_TXT[a.responsavel]}`].filter(Boolean).join(" · ")}</span>
                   </span>
                 </button>
+                <Estrela treinoId={a.id} titulo={a.titulo} favorito={a.favorito} />
                 {podeMontar && (tem ? <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-400"><CheckCircle2 className="h-4 w-4" />Já no plano</span>
                   : <button type="button" aria-pressed={on} aria-label={on ? `Tirar do plano: ${a.titulo}` : `Pôr no plano: ${a.titulo}`} onClick={() => por(a)} className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition", on ? "border-brand-600 bg-brand-600 text-white" : "border-line hover:border-brand-500")}>{on ? <Check className="h-5 w-5" /> : <Plus className="h-5 w-5" />}</button>)}
               </li>); })}
             </ul>
-            {!d.total && <p className="card p-6 text-center text-sm text-ink-muted">Nada encontrado. Tente outra palavra ou tire os filtros.</p>}
+            {!d.total && <p className="card p-6 text-center text-sm text-ink-muted">{destaque === "favorito" ? "Você ainda não favoritou nada aqui. Toque na estrela de um conteúdo." : destaque === "chave" ? "Nenhuma aula-chave marcada aqui ainda. Quem marca é a gestão, dentro da aula." : "Nada encontrado. Tente outra palavra ou tire os filtros."}</p>}
             {d.total > d.itens.length && limite < 200 && <div className="text-center"><Button variant="outline" loading={busca.isFetching} onClick={() => setLimite((l) => Math.min(200, l + 48))}>Ver mais</Button></div>}
           </>}
         </div>
@@ -155,7 +158,7 @@ function Plano({ plano, setPlano, contrato, setContrato, contratos, jaTem, onCri
       {feito.da_equipe > 0 && <p className="text-ink-muted">{feito.da_equipe === 1 ? "1 é tarefa" : `${feito.da_equipe} são tarefas`} da equipe, e não do cliente.</p>}
       {feito.sem_acesso > 0 && <p className="text-ink-muted">{feito.sem_acesso} ficaram de fora: são só para a equipe.</p>}
       {avisar && <p className="text-ink-muted">{feito.avisados > 0 ? "O aviso no WhatsApp está na fila." : "O aviso no WhatsApp não saiu: o cliente está sem número ou a automação está desligada."}</p>}
-      <div className="flex flex-wrap gap-2"><Link to={`/clientes/${feito.cliente_id}`} className="inline-flex h-10 items-center rounded-full bg-brand-600 px-4 font-semibold text-white">Abrir o cliente</Link><Button variant="ghost" onClick={() => setFeito(null)}>Montar outro</Button></div>
+      <div className="flex flex-wrap gap-2"><Link to={`/clientes/${feito.cliente_id}?aba=plano`} className="inline-flex h-10 items-center rounded-full bg-brand-600 px-4 font-semibold text-white">Abrir o cliente</Link><Button variant="ghost" onClick={() => setFeito(null)}>Montar outro</Button></div>
     </div>
   );
   return (

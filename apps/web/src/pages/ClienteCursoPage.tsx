@@ -1,23 +1,28 @@
 /** Curso para o cliente (/c/:token/curso/:id ou /meu/curso/:id) e para a equipe (/aprender/curso/:id, novatos): módulos e aulas à esquerda, aula com vídeo medido e passo a passo. */
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, Award, CheckCircle2, ChevronRight, Circle } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, ChevronRight, Circle, PenLine } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, LoadError, Spinner } from "@/components/ui";
 import { MidiaView, type Midia } from "@/components/PlanoAcao";
 import { BlocosView, type Bloco } from "@/components/TarefaPagina";
 import { cn } from "@/lib/cn";
 import { ClienteShell } from "@/components/ClienteShell";
+import { Estrela } from "@/components/Estante";
 import { Avaliar } from "@/components/Avaliar";
 
-interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; certificado?: string | null; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; concluida: boolean }[] }[] }
-interface AulaCliente { id: string; titulo: string; descricao: string | null; blocos: Bloco[]; passos: string[]; midias: Midia[]; concluida_em: string | null }
+/** só a equipe edita: o cliente nem baixa o editor */
+const AulaEditor = lazy(() => import("@/components/AulaEditor"));
+
+interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; certificado?: string | null; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; chave?: boolean; concluida: boolean }[] }[] }
+interface AulaCliente { id: string; treino_id?: string; chave?: boolean; favorito?: boolean; pode_editar?: boolean; titulo: string; descricao: string | null; blocos: Bloco[]; passos: string[]; midias: Midia[]; concluida_em: string | null }
 
 export default function ClienteCursoPage() {
   const { token = "", id = "" } = useParams();
   const [sp, setSp] = useSearchParams();
+  const [editando, setEditando] = useState(false);
   const qc = useQueryClient();
   const equipe = useLocation().pathname.startsWith("/aprender");
   const base = equipe ? "/api/aprender" : token ? `/api/public/c/${token}` : "/api/cliente";
@@ -59,7 +64,7 @@ export default function ClienteCursoPage() {
           </aside>
           <article className={equipe ? "card min-w-0 space-y-5 p-6" : "folha abrir min-w-0 space-y-6 p-5 sm:p-10"}>
             {!aulaId ? <p className="text-sm text-ink-muted">Este curso ainda não tem aulas.</p> : !a ? <Spinner /> : <>
-              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><h1 className={equipe ? "text-2xl font-bold tracking-tight" : "text-[26px] font-semibold leading-tight sm:text-[38px]"}>{a.titulo}</h1></div>
+              <div><p className="text-xs text-ink-soft">Aula {i + 1} de {ordem.length}</p><div className="flex items-start gap-1"><h1 className={equipe ? "min-w-0 flex-1 text-2xl font-bold tracking-tight" : "text-[26px] font-semibold leading-tight sm:text-[38px]"}>{a.titulo}</h1>{equipe && a.treino_id && <Estrela treinoId={a.treino_id} titulo={a.titulo} favorito={!!a.favorito} />}</div>{equipe && a.pode_editar && <Button size="sm" variant="ghost" className="-ml-3 mt-1" onClick={() => setEditando(true)}><PenLine className="h-4 w-4" />Editar a aula</Button>}</div>
               {a.descricao && <p className="whitespace-pre-wrap rounded-2xl bg-canvas p-3 text-sm">{a.descricao}</p>}
               <BlocosView blocos={a.blocos ?? []} medir={{ base, fonte: "aula", ref_id: a.id }} />
               {a.midias?.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{a.midias.map((m, j) => <MidiaView key={j} m={m} />)}</div>}
@@ -70,6 +75,7 @@ export default function ClienteCursoPage() {
               </div>
               {a.concluida_em && <Avaliar key={a.id} base={base} fonte="aula" refId={a.id} pergunta="Esta aula ajudou você?" className="border-t border-line pt-4" />}
             </>}
+            {editando && a?.treino_id && <Suspense fallback={<Spinner />}><AulaEditor treinoId={a.treino_id} podeEditar onClose={() => { setEditando(false); for (const x of ["cliente-aula", "cliente-curso", "aprender"]) void qc.invalidateQueries({ queryKey: [x] }); }} /></Suspense>}
           </article>
         </div>
       )}

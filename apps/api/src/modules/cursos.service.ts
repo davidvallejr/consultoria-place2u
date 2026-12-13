@@ -6,8 +6,13 @@ import { emitirCertificadoCurso } from "./jornada.service.ts";
 
 type Row = Record<string, any>;
 async function aulasDe(cursoIds: string[]) {
-  return cursoIds.length ? sql<Row[]>`SELECT a.id, a.treino_id, a.modulo_id, m.curso_id, t.titulo, t.tipo FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id
+  return cursoIds.length ? sql<Row[]>`SELECT a.id, a.treino_id, a.modulo_id, m.curso_id, t.titulo, t.tipo, t.chave FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id
     WHERE m.curso_id = ANY(${cursoIds}) ORDER BY m.ordem, a.ordem` : [];
+}
+/** a mesma aula pode estar em mais de um curso: na prateleira ela entra uma vez */
+export function prateleira(aulas: Row[], cursos: Row[], feitas: Set<string>, quais: (a: Row) => boolean) {
+  const ja = new Set<string>();
+  return aulas.filter((a) => quais(a) && !ja.has(a.treino_id) && ja.add(a.treino_id)).map((a) => ({ aula_id: a.id as string, curso_id: a.curso_id as string, titulo: a.titulo as string, curso: (cursos.find((k) => k.id === a.curso_id)?.titulo ?? "") as string, concluida: feitas.has(a.id) }));
 }
 /** cursos da biblioteca, se já começou cada um e onde a pessoa parou */
 export function comContinuar<K extends Row>(cursos: K[], aulas: Row[], feitas: Set<string>, mexidas: Row[]) {
@@ -27,7 +32,7 @@ export async function cursosDoCliente(clienteId: string, contratoAtivo: boolean,
   // aulas mexidas, da mais recente para a mais antiga: vídeo aberto por esta pessoa ou aula concluída
   const mexidas = await sql<Row[]>`SELECT id, max(em) AS em, max(posicao_s) AS posicao_s FROM (SELECT ref_id AS id, ultimo_em AS em, posicao_s FROM video_views WHERE fonte = 'aula' AND cliente_id = ${clienteId} AND quem = ${quem}
     UNION ALL SELECT aula_id, concluida_em, 0 FROM curso_progresso WHERE cliente_id = ${clienteId}) x GROUP BY id ORDER BY em DESC LIMIT 400`;
-  return comContinuar(vis.map(({ publicado, incluso_no_contrato, avulso, fixado, publicos, produtos, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) })), aulas, new Set(feitas), mexidas);
+  return { chaves: prateleira(aulas, vis, new Set(feitas), (a) => a.chave), ...comContinuar(vis.map(({ publicado, incluso_no_contrato, avulso, fixado, publicos, produtos, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) })), aulas, new Set(feitas), mexidas) };
 }
 export async function cursoDoCliente(clienteId: string, contratoAtivo: boolean, cursoId: string) {
   const [k] = await sql<Row[]>`SELECT k.*, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso, EXISTS (SELECT 1 FROM jornada_itens j JOIN curso_aulas a ON a.id = j.aula_id JOIN curso_modulos m ON m.id = a.modulo_id JOIN contratos kk ON kk.id = j.contrato_id WHERE m.curso_id = k.id AND kk.cliente_id = ${clienteId}) AS fixado FROM cursos k WHERE k.id = ${cursoId}`;
@@ -38,7 +43,7 @@ export async function cursoDoCliente(clienteId: string, contratoAtivo: boolean, 
   const feitas = new Set((await sql<Row[]>`SELECT aula_id FROM curso_progresso WHERE cliente_id = ${clienteId} AND aula_id = ANY(${aulas.map((a) => a.id)})`).map((r) => r.aula_id as string));
   const [cert] = await sql<Row[]>`SELECT codigo FROM certificados WHERE tipo = 'curso' AND curso_id = ${k.id} AND cliente_id = ${clienteId}`;
   return { id: k.id, titulo: k.titulo, descricao: k.descricao, capa_url: k.capa_url, progresso: progressoCurso(aulas.map((a) => a.id), feitas), certificado: (cert?.codigo as string) ?? null,
-    modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id).map((a) => ({ id: a.id, titulo: a.titulo, tipo: a.tipo, concluida: feitas.has(a.id) })) })) };
+    modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id).map((a) => ({ id: a.id, titulo: a.titulo, tipo: a.tipo, chave: a.chave, concluida: feitas.has(a.id) })) })) };
 }
 /** Conteúdo da aula (só se o curso dela está liberado para o cliente). */
 export async function aulaDoCliente(clienteId: string, contratoAtivo: boolean, aulaId: string) {

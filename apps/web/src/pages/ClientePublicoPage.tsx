@@ -3,10 +3,11 @@
  * livre do seu especialista → confirma → recebe o convite do Google com Meet. Abaixo: próximas reuniões (remarcar até 24 h
  * antes), planos de ação aprovados e as tarefas dele.
  */
+import { AulasFixas, Estante, type AulaFixa } from "@/components/Estante";
 import { PagamentosCliente, SituacaoCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { cobranca as C, FASE_TXT, porPlataforma, type Fase, type SituacaoCurso } from "@place2u/domain";
+import { cobranca as C, FASE_TXT, type Fase, type SituacaoCurso } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -295,7 +296,7 @@ export default function ClientePublicoPage() {
   );
 }
 
-const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
+const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ chaves: AulaFixa[]; items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
 
 /** Biblioteca (o cliente pode assistir tudo): cursos por seção, em pôster vertical como na escola da Kiwify. */
 function SuasAulas({ base, token }: { base: string; token: string }) {
@@ -303,25 +304,15 @@ function SuasAulas({ base, token }: { base: string; token: string }) {
   const [filtro, setFiltro] = useState<SituacaoCurso | null>(null);
   if (!q.data?.items.length) return null;
   const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar;
-  const secoes = porPlataforma(q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro));
+  const cursos = q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro);
   return (
     <section className="secao" id="aulas">
       <h2 className="titulo">Biblioteca de aulas</h2>
       <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você, por plataforma. Assista no seu ritmo.</p>
       {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
+      <AulasFixas titulo="Aulas-chave" texto="Comece por estas." aulas={q.data.chaves} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />
       <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} className="mb-6" />
-      {/* prateleira com um curso só divide a linha com a próxima */}
-      <div className="flex flex-wrap gap-x-5 gap-y-5">{secoes.map((sec) => (
-        <div key={sec.nome} className={cn("min-w-0 max-w-full", sec.cursos.length > 1 && "w-full sm:w-auto", sec.cursos.length === 1 && "w-[calc(50%-10px)] sm:w-auto")}>
-          <h3 className={cn("mb-4 text-xl font-semibold", sec.cursos.length === 1 && "truncate sm:max-w-[188px]")} title={sec.nome}>{sec.nome}</h3>
-          <div className="-mx-4 flex scroll-px-4 snap-x gap-4 overflow-x-auto px-4 pb-6 pt-1 sm:-mx-1 sm:px-1">{sec.cursos.map((k) => (
-            <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className={cn("objeto shrink-0 snap-start sm:w-[188px]", sec.cursos.length === 1 ? "w-full" : "w-[168px]")}>
-              <div className="aspect-[2/3] bg-canvas">{k.capa_vertical_url || k.capa_url ? <img src={(k.capa_vertical_url || k.capa_url)!} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center p-3 text-center text-sm font-semibold text-ink-muted">{k.titulo}</div>}</div>
-              <div className="space-y-1.5 p-2.5"><p className="line-clamp-2 text-sm font-semibold leading-snug">{k.titulo}</p><div className="flex items-center gap-2 text-[11px] text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-[var(--escola,#ff6f21)]" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div></div>
-            </Link>))}
-          </div>
-        </div>))}
-      </div>
+      <Estante cursos={cursos} para={(k) => `${raiz}/curso/${k.id}`} />
     </section>
   );
 }

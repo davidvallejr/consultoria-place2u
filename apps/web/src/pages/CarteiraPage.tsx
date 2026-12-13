@@ -3,7 +3,7 @@
  * lista só, para concluir sem abrir cliente por cliente. Quem precisa de atenção aparece primeiro.
  */
 import { useMemo } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { cobranca as C, prazoContrato } from "@place2u/domain";
@@ -67,7 +67,8 @@ export default function CarteiraPage() {
             { t: "Aulas vistas", v: (k) => k.aulas_vistas || "—", ord: (k) => k.aulas_vistas, a: "lg", direita: true },
             { t: "Contrato", v: (k) => <Prazo k={k} hoje={hoje} />, ord: (k) => k.fim, a: "sm" },
             { t: "Situação", v: (k) => k.pagamento ? <span className={k.pagamento === "suspenso" ? "font-semibold text-coral-700" : k.pagamento === "pendente" ? "font-semibold text-amber-300" : undefined}>{C.SITUACAO_CLIENTE_TXT[k.pagamento]}</span> : "—", ord: (k) => k.pagamento && ["suspenso", "pendente", "ativo"].indexOf(k.pagamento), a: "sm" },
-          ]} />
+          ]}
+          acoes={(k) => <Link to={`/clientes/${k.cliente_id}?aba=plano`} className="inline-flex h-9 items-center rounded-full border border-line px-4 text-sm font-semibold hover:bg-canvas">Plano</Link>} />
       ) : (
         <Tabela key="licoes" nome="Lições e tarefas" itens={l.data && licoes} chave={(t) => t.id} texto={(t) => `${t.titulo} ${t.cliente_empresa ?? ""} ${t.cliente_nome}`} placeholder="Buscar tarefa ou seller" link={(t) => `/tarefas/${t.id}`} erro={l.error} tentar={() => l.refetch()} vazio="Nada em aberto na sua carteira."
           colunas={[

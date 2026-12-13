@@ -4,8 +4,9 @@ import { z } from "zod";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { addDaysIso, buscarConteudo, canaisDoConteudo, clienteVeConteudo, equipeEdita, equipeVe, todaySP, TREINOS_PADRAO } from "@place2u/domain";
-import { pessoaDe } from "../lib/auth.ts";
+import { addDaysIso, buscarConteudo, canaisDoConteudo, clienteVeConteudo, equipeEdita, equipeEditaTexto, equipeVe, historico, todaySP, TREINOS_PADRAO } from "@place2u/domain";
+import { pessoaDe, podeNoContrato } from "../lib/auth.ts";
+import { audit, auditMudanca, historicoDe } from "../lib/audit.ts";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, query, AppError } from "../lib/http.ts";
@@ -37,9 +38,19 @@ const semMarketing = (c: any) => { if (c.get("viewer").papel === "marketing") th
 /** conteúdo por setor: cada um vê o "para quem" do(s) setor(es) dele (vazio = todo o time); edita quem coordena o setor, quem criou ou a gestão */
 async function editavel(c: any, id: string) {
   const v = c.get("viewer");
-  const [t] = await sql<Row[]>`SELECT publicos, criado_por FROM treinos WHERE id = ${id}`;
+  const [t] = await sql<Row[]>`SELECT * FROM treinos WHERE id = ${id}`;
   if (!t) throw notFound("Treino não encontrado.");
-  if (!equipeEdita(t.publicos, pessoaDe(v), t.criado_por === v.userId)) throw new AppError(403, "Este conteúdo é de outro setor: quem coordena o setor (ou a gestão) edita.");
+  if (!equipeEditaTexto(t.publicos, pessoaDe(v))) throw new AppError(403, "Este conteúdo é de outro setor.");
+  return { t, gere: equipeEdita(t.publicos, pessoaDe(v), t.criado_por === v.userId) };
+}
+/** mudam quem vê ou o destaque: só quem cuida do conteúdo */
+const DE_QUEM_GERE = ["ativo", "publicos", "chave"] as const;
+async function gravarTreino(c: any, antes: Row, b: Row, acao?: string) {
+  const campos: Row = { ...b, atualizado_em: sql`now()` };
+  for (const k of ["passos", "midias", "blocos"]) if (b[k]) campos[k] = sql.json(b[k] as never);
+  const [r] = await sql<Row[]>`UPDATE treinos SET ${sql(campos)} WHERE id = ${antes.id} RETURNING *`;
+  await auditMudanca(sql, { userId: c.get("viewer").userId, entidade: "treino", entidadeId: antes.id, antes, depois: b, acao });
+  return r!;
 }
 /** quem não é da gestão só marca setores que tem ou coordena (e "cliente") */
 function publicosPermitidos(c: any, publicos: string[] | undefined) {
@@ -51,8 +62,8 @@ function publicosPermitidos(c: any, publicos: string[] | undefined) {
 treinosRoutes.get("/", async (c) => {
   semMarketing(c);
   const v = c.get("viewer"), p = pessoaDe(v);
-  const items = await sql<Row[]>`SELECT * FROM treinos WHERE ativo ORDER BY frente NULLS LAST, usos DESC, titulo`;
-  return c.json({ items: items.filter((t) => equipeVe(t.publicos, p)).map((t) => ({ ...t, pode_editar: equipeEdita(t.publicos, p, t.criado_por === v.userId) })) });
+  const items = await sql<Row[]>`SELECT t.*, EXISTS (SELECT 1 FROM treino_favoritos f WHERE f.treino_id = t.id AND f.usuario_id = ${v.userId}) AS favorito FROM treinos t WHERE ativo ORDER BY chave DESC, frente NULLS LAST, usos DESC, titulo`;
+  return c.json({ items: items.filter((t) => equipeVe(t.publicos, p)).map((t) => ({ ...t, pode_editar: equipeEditaTexto(t.publicos, p), pode_gerir: equipeEdita(t.publicos, p, t.criado_por === v.userId) })) });
 });
 /**
  * Busca para montar o plano: acha aula, vídeo e treino pelo problema do cliente. `para=cliente` traz só o que pode ir para o
@@ -61,9 +72,9 @@ treinosRoutes.get("/", async (c) => {
 treinosRoutes.get("/busca", async (c) => {
   semMarketing(c);
   const q = query(c, z.object({ q: z.string().trim().max(120).default(""), para: z.enum(["cliente", "equipe"]).default("cliente"), canal: z.string().max(10).optional(), formato: z.enum(["video", "leitura"]).optional(),
-    curso: z.string().uuid().optional(), contrato: z.string().uuid().optional(), limite: z.coerce.number().int().min(1).max(200).default(24) }));
+    curso: z.string().uuid().optional(), contrato: z.string().uuid().optional(), destaque: z.enum(["chave", "favorito"]).optional(), limite: z.coerce.number().int().min(1).max(200).default(24) }));
   const v = c.get("viewer"), p = pessoaDe(v);
-  const linhas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.frente, t.passos, t.responsavel, t.prazo_dias, t.midias, t.blocos, t.erros, t.canais, t.publicos, t.tipo, t.usos,
+  const linhas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.frente, t.passos, t.responsavel, t.prazo_dias, t.midias, t.blocos, t.erros, t.canais, t.publicos, t.tipo, t.usos, t.chave, EXISTS (SELECT 1 FROM treino_favoritos f WHERE f.treino_id = t.id AND f.usuario_id = ${v.userId}) AS favorito,
       k.id AS curso_id, k.titulo AS curso, k.publicos AS curso_publicos, k.publicado, m.id AS modulo_id, m.titulo AS modulo
     FROM treinos t LEFT JOIN LATERAL (SELECT modulo_id, ordem FROM curso_aulas WHERE treino_id = t.id LIMIT 1) a ON true LEFT JOIN curso_modulos m ON m.id = a.modulo_id LEFT JOIN cursos k ON k.id = m.curso_id
     WHERE t.ativo ORDER BY k.ordem NULLS LAST, k.titulo, m.ordem, a.ordem, t.usos DESC, t.titulo`;
@@ -72,13 +83,15 @@ treinosRoutes.get("/busca", async (c) => {
     return { ...t, para: vaiParaCliente(t) ? "cliente" : "equipe", canais: canaisDoConteudo(t as never), texto: blocos.filter((b) => b.tipo !== "link").map((b) => b.texto ?? "").join(" ").slice(0, 6000),
       video: [...blocos, ...midias].some((b) => b.url && (b.tipo === "link" || b.tipo === "video")) } as unknown as Row & { titulo: string; canais: string[] };
   }).filter((t) => t.para === q.para);
-  const filtrados = base.filter((t) => (!q.canal || !t.canais.length || t.canais.includes(q.canal)) && (!q.formato || (q.formato === "video") === t.video) && (!q.curso || t.curso_id === q.curso));
+  const filtrados = base.filter((t) => (!q.canal || !t.canais.length || t.canais.includes(q.canal)) && (!q.formato || (q.formato === "video") === t.video) && (!q.curso || t.curso_id === q.curso) && (!q.destaque || !!t[q.destaque]));
+  // sem busca, as aulas-chave e as favoritas da pessoa abrem a lista
+  if (!q.q) filtrados.sort((a, z) => Number(!!z.chave || !!z.favorito) - Number(!!a.chave || !!a.favorito));
   const achados = buscarConteudo(filtrados, q.q);
   let noPlano: string[] = [];
   if (q.contrato) {
     const [k] = await sql<Row[]>`SELECT especialista_id FROM contratos WHERE id = ${q.contrato}`;
     if (!k) throw notFound("Contrato não encontrado.");
-    if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
+    if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro consultor.");
     noPlano = (await sql<Row[]>`SELECT DISTINCT treino_id FROM tarefas WHERE contrato_id = ${q.contrato} AND treino_id IS NOT NULL AND status <> 'cancelada'`).map((t) => t.treino_id);
   }
   const cursos = new Map<string, { id: string; titulo: string; n: number }>();
@@ -91,20 +104,30 @@ treinosRoutes.post("/", async (c) => {
   const b = await body(c, schema);
   publicosPermitidos(c, b.publicos);
   const [r] = await sql<Row[]>`INSERT INTO treinos ${sql({ ...b, id: randomUUID(), passos: sql.json(b.passos), midias: sql.json(b.midias ?? []), blocos: sql.json((b.blocos ?? []) as never), criado_por: c.get("viewer").userId } as Row)} RETURNING *`;
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "treino", entidadeId: r!.id, acao: "criar" });
   return c.json(r, 201);
 });
 treinosRoutes.patch("/:id", async (c) => {
   semMarketing(c);
-  await editavel(c, c.req.param("id"));
-  const b = await body(c, schema.partial());
-  publicosPermitidos(c, b.publicos);
-  const campos: Row = { ...b, atualizado_em: sql`now()` };
-  if (b.passos) campos.passos = sql.json(b.passos);
-  if (b.midias) campos.midias = sql.json(b.midias);
-  if (b.blocos) campos.blocos = sql.json(b.blocos as never);
-  const [r] = await sql<Row[]>`UPDATE treinos SET ${sql(campos)} WHERE id = ${c.req.param("id")} RETURNING *`;
-  if (!r) throw notFound("Treino não encontrado.");
-  return c.json(r);
+  const { t, gere } = await editavel(c, c.req.param("id"));
+  const b = await body(c, schema.partial().extend({ chave: z.boolean().optional() }));
+  const mexe = historico.mudancas(t, Object.fromEntries(DE_QUEM_GERE.map((k) => [k, b[k]])));
+  if (mexe.length && !gere) throw new AppError(403, "Tirar da biblioteca, mudar quem vê e marcar aula-chave: só a gestão ou quem coordena o setor.");
+  if (mexe.some((m) => m.campo === "publicos")) publicosPermitidos(c, b.publicos);
+  return c.json(await gravarTreino(c, t, b));
+});
+/** Quem mudou o quê neste conteúdo, e a volta a uma versão anterior. */
+treinosRoutes.get("/:id/historico", async (c) => { semMarketing(c); const { t } = await editavel(c, c.req.param("id")); return c.json({ items: await historicoDe([{ entidade: "treino", ids: [t.id] }]) }); });
+treinosRoutes.post("/:id/restaurar", async (c) => {
+  semMarketing(c);
+  const { t, gere } = await editavel(c, c.req.param("id"));
+  const b = await body(c, z.object({ historico_id: z.string().regex(/^\d+$/) }));
+  const [h] = await sql<Row[]>`SELECT antes FROM historico WHERE id = ${b.historico_id} AND entidade = 'treino' AND entidade_id = ${t.id} AND antes IS NOT NULL`;
+  if (!h) throw notFound("Versão não encontrada.");
+  // volta os campos daquela alteração; quem vê e o destaque só voltam pela mão de quem cuida do conteúdo
+  const campos = Object.fromEntries(Object.entries(h.antes as Row).filter(([k]) => k in t && (gere || !(DE_QUEM_GERE as readonly string[]).includes(k))));
+  if (!historico.mudancas(t, campos).length) throw new AppError(409, "O conteúdo já está como era antes desta alteração.");
+  return c.json(await gravarTreino(c, t, campos, "restaurar"));
 });
 /** Mídia do treino: multipart `arquivo` (imagem/vídeo) ou JSON { url, legenda }. Fica em /files/treinos/<id>/ (público, nome aleatório). */
 treinosRoutes.post("/:id/midias", async (c) => {
@@ -129,7 +152,7 @@ treinosRoutes.post("/:id/midias", async (c) => {
     const b = await body(c, z.object({ url: z.string().url().max(500), legenda: z.string().trim().max(200).nullable().optional() }));
     nova = { tipo: "link", url: b.url, legenda: b.legenda ?? null };
   }
-  await sql`UPDATE treinos SET midias = ${sql.json([...lista, nova] as never)}, atualizado_em = now() WHERE id = ${t.id}`;
+  await gravarTreino(c, t, { midias: [...lista, nova] });
   return c.json(nova, 201);
 });
 treinosRoutes.delete("/:id/midias/:i", async (c) => {
@@ -138,7 +161,7 @@ treinosRoutes.delete("/:id/midias/:i", async (c) => {
   const [t] = await sql<Row[]>`SELECT id, midias FROM treinos WHERE id = ${c.req.param("id")}`;
   if (!t) throw notFound("Treino não encontrado.");
   const lista: Row[] = (t.midias ?? []).filter((_: Row, i: number) => i !== Number(c.req.param("i")));
-  await sql`UPDATE treinos SET midias = ${sql.json(lista as never)}, atualizado_em = now() WHERE id = ${t.id}`;
+  await gravarTreino(c, t, { midias: lista });
   return c.json({ ok: true });
 });
 /** Aplicar a um contrato: vira tarefa com checklist e mídias copiadas (arquivos do treino continuam servidos pelo mesmo caminho). */
@@ -157,7 +180,7 @@ treinosRoutes.post("/:id/aplicar", async (c) => {
   if (!t || !equipeVe(t.publicos, pessoaDe(v))) throw notFound("Treino não encontrado.");
   const [k] = await sql<Row[]>`SELECT id, especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
   if (!k) throw notFound("Contrato não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
+  if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro consultor.");
   const tarefa_id = await aplicarTreino(t, k.id, { ...b, por: autorDe(v) });
   return c.json({ tarefa_id }, 201);
 });
@@ -177,7 +200,7 @@ tarefaParaTreinoRoutes.post("/:id/salvar-como-treino", async (c) => {
   const v = c.get("viewer"); semMarketing(c);
   const [t] = await sql<Row[]>`SELECT t.*, k.especialista_id, cl.nivel FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id WHERE t.id = ${c.req.param("id")}`;
   if (!t) throw notFound("Tarefa não encontrada.");
-  if (v.papel === "especialista" && v.especialistaId !== t.especialista_id) throw new AppError(403, "Tarefa de outro consultor.");
+  if (!podeNoContrato(v, t.especialista_id)) throw new AppError(403, "Tarefa de outro consultor.");
   const midias = await sql<Row[]>`SELECT tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ${t.id} ORDER BY ordem`;
   const [r] = await sql<Row[]>`INSERT INTO treinos (id, titulo, frente, descricao, passos, responsavel, prazo_dias, tema_id, nivel, midias, blocos, criado_por)
     VALUES (${randomUUID()}, ${t.titulo}, ${t.frente}, ${t.descricao}, ${sql.json((t.passos as { texto: string }[]).map((p) => p.texto))}, ${t.responsavel}, 7, ${t.tema_id}, ${t.nivel}, ${sql.json(midias as never)}, ${sql.json((t.blocos ?? []) as never)}, ${v.userId}) RETURNING *`;

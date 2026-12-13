@@ -2,11 +2,11 @@
 import { receberParte, finalizarGravacao } from "./gravacao-partes.service.ts";
 import { Hono } from "hono";
 import { z } from "zod";
-import { addDaysIso, crm as CRM, isIsoDate, reuniao as reuniaoD, todaySP } from "@place2u/domain";
+import { addDaysIso, crm as CRM, historico as H, isIsoDate, reuniao as reuniaoD, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
-import type { Viewer } from "../lib/auth.ts";
-import { audit } from "../lib/audit.ts";
+import { podeNoContrato, type Viewer } from "../lib/auth.ts";
+import { audit, auditMudanca } from "../lib/audit.ts";
 import { subirGravacao } from "./gravacoes.service.ts";
 import { aprovarPlano, gerarPlano } from "./plano.service.ts";
 import { gastoIAHoje, lerAoVivoPorObjetivo, MAX_IA_POR_REUNIAO, provedorVivo } from "./ao-vivo.service.ts";
@@ -25,7 +25,7 @@ async function eventoDe(v: Viewer, id: string) {
   const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${id}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
-  if (v.papel === "especialista" && v.especialistaId !== ev.especialista_id) throw new AppError(403, "Reunião de outro especialista.");
+  if (!podeNoContrato(v, ev.especialista_id)) throw new AppError(403, "Reunião de outro especialista.");
   return ev;
 }
 
@@ -35,6 +35,28 @@ posReuniaoRoutes.get("/:id/pos", async (c) => {
   const [plano] = await sql<Row[]>`SELECT * FROM planos WHERE evento_id = ${ev.id}`;
   const tarefas = ev.contrato_id ? await sql<Row[]>`SELECT * FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status <> 'cancelada' ORDER BY status = 'aberta' DESC, prazo NULLS LAST, criado_em` : [];
   return c.json({ contrato_id: ev.contrato_id, gravacao: gravacao ?? null, plano: plano ?? null, tarefas });
+});
+
+/**
+ * Liga a reunião ao cliente (as que vêm do Google chegam sem ele). Sem isso não há plano: é o único passo que faltava.
+ * Só reunião que já começou: a futura se marca pelo sistema, com convite. Com transcrição, o plano já sai montado.
+ */
+posReuniaoRoutes.post("/:id/cliente", async (c) => {
+  const v = c.get("viewer"), ev = await eventoDe(v, c.req.param("id"));
+  const b = await body(c, z.object({ contrato_id: z.string().uuid() }));
+  if (!["reuniao_cliente", "encontro_consultoria", "assessoria"].includes(ev.tipo)) throw new AppError(422, "Só reunião com cliente recebe plano.");
+  if (new Date(ev.inicio) > new Date()) throw new AppError(422, "A reunião ainda não aconteceu. Escolha o cliente depois que ela começar.");
+  if (ev.status === "cancelado") throw new AppError(409, "Esta reunião foi cancelada.");
+  const [k] = await sql<Row[]>`SELECT id, cliente_id, especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
+  if (!k) throw notFound("Contrato não encontrado.");
+  if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Cliente de outro consultor.");
+  const [usada] = await sql`SELECT 1 FROM planos WHERE evento_id = ${ev.id} UNION ALL SELECT 1 FROM tarefas WHERE evento_id = ${ev.id}`;
+  if (ev.contrato_id && ev.contrato_id !== k.id && usada) throw new AppError(409, "Esta reunião já gerou plano para outro cliente.");
+  await sql`UPDATE eventos SET contrato_id = ${k.id}, cliente_id = ${k.cliente_id}, status = CASE WHEN status = 'marcado' AND fim < now() THEN 'realizado' ELSE status END, atualizado_em = now() WHERE id = ${ev.id}`;
+  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "ligar_cliente", antes: { contrato_id: ev.contrato_id }, depois: { contrato_id: k.id } });
+  const [g] = await sql<Row[]>`SELECT 1 FROM gravacoes WHERE evento_id = ${ev.id} AND status = 'pronta' AND length(coalesce(transcricao, '')) > 40`;
+  if (!g) return c.json({ plano: false });
+  return c.json({ plano: await gerarPlano(ev.id).then(() => true, (e) => { console.error("[plano]", ev.id, (e as Error).message); return false; }) });
 });
 
 /** Guia da reunião (briefing + ao vivo) e o que o consultor edita nele: anotações da reunião, "onde paramos" e nível do cliente. */
@@ -177,11 +199,12 @@ const RESP = ["especialista", "cliente", "equipe", "sistema"] as const;
 const passo = z.object({ titulo: z.string().trim().min(1).max(120), responsavel: z.enum(RESP), prazo_dias: z.number().int().min(1).max(90).default(7), frente: z.string().max(40).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(5).optional() });
 planosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
-  const b = await body(c, z.object({ resumo: z.string().trim().min(1).max(4000).optional(), decisoes: z.array(z.string().trim().min(1).max(300)).max(20).optional(), proximos_passos: z.array(passo).max(12).optional(), licao_de_casa: z.array(z.union([z.string().trim().min(1).max(160), z.object({ titulo: z.string().trim().min(1).max(160), frente: z.string().max(40).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(5).optional() })])).max(12).optional(), onde_paramos: z.string().trim().max(600).nullable().optional(), pontos_positivos: z.array(z.string().trim().min(1).max(300)).max(12).optional(), pontos_atencao: z.array(z.string().trim().min(1).max(300)).max(12).optional() }));
+  const b = await body(c, z.object({ resumo: z.string().trim().min(1).max(4000).optional(), decisoes: z.array(z.string().trim().min(1).max(300)).max(20).optional(), proximos_passos: z.array(passo).max(30).optional(), licao_de_casa: z.array(z.union([z.string().trim().min(1).max(160), z.object({ titulo: z.string().trim().min(1).max(160), frente: z.string().max(40).nullable().optional(), passos: z.array(z.string().trim().min(1).max(200)).max(5).optional() })])).max(12).optional(), onde_paramos: z.string().trim().max(600).nullable().optional(), pontos_positivos: z.array(z.string().trim().min(1).max(300)).max(12).optional(), pontos_atencao: z.array(z.string().trim().min(1).max(300)).max(12).optional() }));
   const [p] = await sql<Row[]>`SELECT p.*, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
   if (!p) throw notFound("Plano não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== p.especialista_id) throw new AppError(403, "Plano de outro especialista.");
-  if (p.aprovado_em) throw new AppError(409, "Plano já aprovado; edite as tarefas.");
+  if (!podeNoContrato(v, p.especialista_id)) throw new AppError(403, "Plano de outro especialista.");
+  // depois de aprovado, o texto do registro continua editável; o que virou tarefa se edita na tarefa
+  if (p.aprovado_em && (b.proximos_passos || b.licao_de_casa)) throw new AppError(409, "Estas linhas já estão no plano do cliente: edite por lá.");
   const campos: Row = {};
   if (b.resumo) campos.resumo = b.resumo;
   if (b.decisoes) campos.decisoes = sql.json(b.decisoes);
@@ -192,6 +215,7 @@ planosRoutes.patch("/:id", async (c) => {
   if (b.pontos_atencao) campos.pontos_atencao = sql.json(b.pontos_atencao);
   if (!Object.keys(campos).length) throw new AppError(400, "Nada para alterar.");
   await sql`UPDATE planos SET ${sql(campos)}, versao = versao + 1 WHERE id = ${p.id}`;
+  await auditMudanca(sql, { userId: v.userId, entidade: "plano", entidadeId: p.id, antes: p, depois: b });
   return c.json({ ok: true });
 });
 
@@ -199,8 +223,7 @@ planosRoutes.post("/:id/aprovar", async (c) => {
   const v = c.get("viewer");
   const [p] = await sql<Row[]>`SELECT p.id, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
   if (!p) throw notFound("Plano não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== p.especialista_id) throw new AppError(403, "Plano de outro especialista.");
-  if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
+  if (!podeNoContrato(v, p.especialista_id)) throw new AppError(403, "Plano de outro especialista.");
   const n = await aprovarPlano(p.id, v.userId);
   await audit(sql, { userId: v.userId, entidade: "plano", entidadeId: p.id, acao: "aprovar", depois: { tarefas: n } });
   return c.json({ ok: true, tarefas: n });
@@ -219,7 +242,9 @@ tarefasRoutes.get("/", async (c) => {
 tarefasRoutes.post("/", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, z.object({ contrato_id: z.string().uuid(), titulo: z.string().trim().min(1).max(200), descricao: z.string().trim().max(2000).nullable().optional(), responsavel: z.enum(RESP).default("especialista"), prazo: date.nullable().optional() }));
-  if (v.papel === "especialista") { const [k] = await sql`SELECT 1 FROM contratos WHERE id = ${b.contrato_id} AND especialista_id = ${v.especialistaId}`; if (!k) throw new AppError(403, "Contrato de outro especialista."); }
+  const [k] = await sql<Row[]>`SELECT especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
+  if (!k) throw notFound("Contrato não encontrado.");
+  if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro especialista.");
   const [t] = await sql<Row[]>`INSERT INTO tarefas ${sql(b as Row)} RETURNING id`;
   await registrarSemFalhar(t.id, "criada", autorDe(v), { responsavel: b.responsavel, prazo: b.prazo ?? null });
   return c.json({ id: t.id }, 201);
@@ -227,12 +252,17 @@ tarefasRoutes.post("/", async (c) => {
 tarefasRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, z.object({ status: z.enum(["aberta", "feita", "cancelada"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), prazo: date.nullable().optional(), responsavel: z.enum(RESP).optional() }));
-  const [t] = await sql<Row[]>`SELECT t.id, t.status, t.passos, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")}`;
+  const [t] = await sql<Row[]>`SELECT t.id, t.status, t.passos, t.titulo, t.prazo, t.responsavel, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")}`;
   if (!t) throw notFound("Tarefa não encontrada.");
-  if (v.papel === "especialista" && v.especialistaId !== t.especialista_id) throw new AppError(403, "Tarefa de outro especialista.");
+  if (!podeNoContrato(v, t.especialista_id)) throw new AppError(403, "Tarefa de outro especialista.");
+  if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const campos: Row = { ...b };
   if (b.status) campos.concluida_em = b.status === "feita" ? sql`now()` : null;
   await sql`UPDATE tarefas SET ${sql(campos)} WHERE id = ${t.id}`;
-  if (b.status && b.status !== t.status && b.status !== "cancelada") await registrarSemFalhar(t.id, b.status === "feita" ? "concluida" : "reaberta", autorDe(v), { checklist: (t.passos ?? []).map((p: Row) => p.feito) });
+  const mudou = H.mudancas(t, { titulo: b.titulo, prazo: b.prazo, responsavel: b.responsavel });
+  if (mudou.length) await registrarSemFalhar(t.id, "editada", autorDe(v), { mudou });
+  if (b.status === "cancelada" && t.status !== "cancelada") await registrarSemFalhar(t.id, "excluida", autorDe(v));
+  else if (b.status === "aberta" && t.status === "cancelada") await registrarSemFalhar(t.id, "restaurada", autorDe(v));
+  else if (b.status && b.status !== t.status) await registrarSemFalhar(t.id, b.status === "feita" ? "concluida" : "reaberta", autorDe(v), { checklist: (t.passos ?? []).map((p: Row) => p.feito) });
   return c.json({ ok: true });
 });

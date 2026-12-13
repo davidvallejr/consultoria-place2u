@@ -4,7 +4,7 @@ import { z } from "zod";
 import { equipeVe, jornada as J } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { pessoaDe, type Viewer } from "../lib/auth.ts";
+import { pessoaDe, podeNoContrato, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
@@ -22,7 +22,7 @@ async function contratoDe(v: Viewer, id: string) {
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
   const [k] = await sql<{ id: string; especialista_id: string }[]>`SELECT id, especialista_id FROM contratos WHERE id = ${id}`;
   if (!k) throw notFound("Contrato não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
+  if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro consultor.");
   return k;
 }
 const FASE = z.enum(J.ETAPAS.map((e) => e.id) as [string, ...string[]]);

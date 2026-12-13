@@ -122,14 +122,14 @@ export function RelatorioPlano({ url, chave }: { url: string; chave: string }) {
 
 type Visao = "lista" | "quadro" | "kanban" | "tabela" | "relatorio";
 /** Abas do plano. `onMover` (só equipe) habilita arrastar no Kanban. */
-export function PlanoVisoes({ tarefas, onAbrir, onMover, relatorioUrl, chave, nomeConsultor, titulo, cliente }: { /** painel do cliente: abre em lista simples */ cliente?: boolean; tarefas: Tarefa[]; onAbrir: (t: Tarefa) => void; onMover?: (t: Tarefa, c: Coluna) => void; relatorioUrl: string; chave: string; nomeConsultor?: string; titulo?: string }) {
-  const guardado = cliente ? "plano-visao-cliente" : "plano-visao", padrao: Visao = cliente ? "lista" : "kanban";
+export function PlanoVisoes({ tarefas, onAbrir, onMover, relatorioUrl, chave, nomeConsultor, titulo, cliente, lista }: { /** equipe: a lista que se edita no lugar */ lista?: React.ReactNode; /** painel do cliente: abre em lista simples */ cliente?: boolean; tarefas: Tarefa[]; onAbrir: (t: Tarefa) => void; onMover?: (t: Tarefa, c: Coluna) => void; relatorioUrl: string; chave: string; nomeConsultor?: string; titulo?: string }) {
+  const guardado = cliente ? "plano-visao-cliente" : "plano-visao-equipe", padrao: Visao = "lista";
   const [v, setV] = useState<Visao>(() => { try { return (localStorage.getItem(guardado) as Visao) || padrao; } catch { return padrao; } });
   const mudar = (x: Visao) => { setV(x); try { localStorage.setItem(guardado, x); } catch { /* sem storage */ } };
   return (
     <div>
-      <Tabs value={v} onChange={mudar} className="mb-3 print:hidden" items={cliente ? [{ value: "lista", label: "Lista" }, { value: "kanban", label: "Quadro" }, { value: "relatorio", label: "Relatório" }] : [{ value: "kanban", label: "Kanban" }, { value: "tabela", label: "Tabela" }, { value: "quadro", label: "Por frente" }, { value: "relatorio", label: "Relatório" }]} />
-      {v === "lista" && <ListaTarefas tarefas={tarefas} onAbrir={onAbrir} nomeConsultor={nomeConsultor} />}
+      <Tabs value={v} onChange={mudar} className="mb-3 print:hidden" items={cliente ? [{ value: "lista", label: "Lista" }, { value: "kanban", label: "Quadro" }, { value: "relatorio", label: "Relatório" }] : [{ value: "lista", label: "Lista" }, { value: "kanban", label: "Quadro" }, { value: "tabela", label: "Tabela" }, { value: "quadro", label: "Por frente" }, { value: "relatorio", label: "Relatório" }]} />
+      {v === "lista" && (lista ?? <ListaTarefas tarefas={tarefas} onAbrir={onAbrir} nomeConsultor={nomeConsultor} />)}
       {v === "quadro" && <PlanoAcao tarefas={tarefas} onAbrir={onAbrir} titulo={titulo} />}
       {v === "kanban" && <Kanban tarefas={tarefas} onAbrir={onAbrir} onMover={onMover} />}
       {v === "tabela" && <Tabela tarefas={tarefas} onAbrir={onAbrir} nomeConsultor={nomeConsultor} />}

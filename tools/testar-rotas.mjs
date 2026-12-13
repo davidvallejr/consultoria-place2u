@@ -137,6 +137,63 @@ try {
   await c(adm, `/api/clientes/${nc.id}/acesso/ligar`, "POST", {}); assert.equal((await login("outro@exemplo.test", "senhaNova2026")).s, 200); await db2.end();
   ok("usuário desligado não volta sozinho, o link segue abrindo, e religar mantém a senha");
 
+  {
+  // ── plano numa tela só, com histórico
+  const meu = ks.find((x) => x.especialista_nome === "Ricardo" && x.status === "ativo"), alheio = ks.find((x) => x.especialista_nome !== "Ricardo" && x.status === "ativo"), P = `/api/contratos/${meu.id}/plano`;
+  const lido = (await c(con, `${P}/ler`, "POST", { texto: "- trocar as fotos\n- Consultor: revisar o Ads" })).j;
+  assert.deepEqual(lido.itens.map((i) => [i.titulo, i.responsavel]), [["Trocar as fotos", "cliente"], ["Revisar o Ads", "especialista"]]);
+  const criados = await c(con, `${P}/itens`, "POST", { itens: lido.itens }); assert.equal(criados.s, 201); const [t1, t2] = criados.j.ids;
+  assert.equal((await c(con, `/api/contratos/${alheio.id}/plano/itens`, "POST", { itens: lido.itens })).s, 403); assert.equal((await c(con, `/api/contratos/${alheio.id}/plano/historico`)).s, 403);
+  for (const quem of [mkt, cl1]) assert.equal((await c(quem, `${P}/ler`, "POST", { texto: "x y z" })).s, quem === mkt ? 403 : 401);
+  ok("consultor monta o plano do cliente dele pelo texto, e só o dele");
+  assert.equal((await c(con, `/api/tarefas/${t1}`, "PATCH", { titulo: "Trocar as 5 fotos", prazo: "2027-01-10" })).s, 200);
+  assert.equal((await c(con, `/api/tarefas/${t1}/mfit`, "PATCH", { passos: [{ texto: "abrir o anúncio", feito: false }] })).s, 200);
+  assert.equal((await c(con, `/api/tarefas/${t2}`, "PATCH", { status: "cancelada" })).s, 200);
+  const histPlano = (await c(con, `${P}/historico`)).j.items, sumiu = histPlano.find((x) => x.acao === "Excluiu");
+  assert.ok(histPlano.some((x) => x.acao === "Editou" && x.mudou.includes("Título: de “Trocar as fotos” para “Trocar as 5 fotos”") && x.quem)); assert.equal(sumiu.tarefa_id, t2);
+  const naFicha = async () => (await c(con, `/api/clientes/${meu.cliente_id}/ficha`)).j.tarefas.map((x) => x.id);
+  assert.ok(!(await naFicha()).includes(t2)); await c(con, `/api/tarefas/${t2}`, "PATCH", { status: "aberta" }); assert.ok((await naFicha()).includes(t2));
+  assert.equal((await c(con, `${P}/historico`)).j.items.find((x) => x.acao === "Excluiu").tarefa_id, null);
+  ok("editar e excluir tarefa fica no histórico com quem e o quê, e o excluído volta");
+  // reunião que veio do Google sem cliente
+  const db3 = pg.getPgClient("teste"); await db3.connect(); await db3.query("SET search_path TO public, extensoes");
+  const { rows: [doGoogle] } = await db3.query("INSERT INTO eventos (especialista_id, tipo, titulo, inicio, fim, origem) VALUES ($1, 'reuniao_cliente', 'Call', now() - interval '30 hours', now() - interval '29 hours', 'google_sync') RETURNING id", [meu.especialista_id]);
+  await db3.query("INSERT INTO gravacoes (evento_id, fonte, status, transcricao, transcricao_em) VALUES ($1, 'upload', 'pronta', $2, now())", [doGoogle.id, "Cliente: vou trocar as fotos dos anúncios até sexta. Consultor: eu vou revisar a campanha de Ads e mandar o relatório para você."]);
+  assert.ok((await c(con, "/api/hoje/pendencias")).j.sem_cliente.some((x) => x.id === doGoogle.id));
+  assert.equal((await c(con, `/api/eventos/${doGoogle.id}/cliente`, "POST", { contrato_id: alheio.id })).s, 403);
+  const ligou = await c(con, `/api/eventos/${doGoogle.id}/cliente`, "POST", { contrato_id: meu.id }); assert.equal(ligou.s, 200); assert.equal(ligou.j.plano, true);
+  const pos = (await c(con, `/api/eventos/${doGoogle.id}/pos`)).j; assert.equal(pos.contrato_id, meu.id); assert.ok(pos.plano);
+  assert.equal((await c(con, `/api/planos/${pos.plano.id}`, "PATCH", { proximos_passos: [{ titulo: "Revisar a campanha", responsavel: "especialista", prazo_dias: 3 }], licao_de_casa: [] })).s, 200);
+  assert.equal((await c(con, `/api/planos/${pos.plano.id}/aprovar`, "POST", {})).j.tarefas, 1);
+  assert.equal((await c(con, `/api/planos/${pos.plano.id}`, "PATCH", { resumo: "Resumo corrigido" })).s, 200); assert.equal((await c(con, `/api/planos/${pos.plano.id}`, "PATCH", { licao_de_casa: ["x"] })).s, 409);
+  assert.ok((await c(con, `${P}/historico`)).j.items.some((x) => x.titulo === "Registro da reunião"));
+  ok("reunião do Google ganha cliente num toque, o plano sai e continua editável com histórico");
+
+  // ── conteúdo: todos editam o texto, com volta atrás; destaque e exclusão são da gestão
+  const tr = (await c(adm, "/api/treinos", "POST", { titulo: "Aula de fotos", passos: ["a", "b"], prazo_dias: 12 })).j;
+  assert.equal((await c(con, `/api/treinos/${tr.id}`, "PATCH", { titulo: "Aula de fotos 2" })).s, 200);
+  const agora2 = (await c(con, "/api/treinos")).j.items.find((x) => x.id === tr.id); assert.deepEqual([agora2.titulo, agora2.passos, agora2.prazo_dias], ["Aula de fotos 2", ["a", "b"], 12]);
+  for (const b of [{ chave: true }, { ativo: false }, { publicos: ["comercial"] }]) assert.equal((await c(con, `/api/treinos/${tr.id}`, "PATCH", b)).s, 403, JSON.stringify(b));
+  const ht = (await c(con, `/api/treinos/${tr.id}/historico`)).j.items[0]; assert.deepEqual(ht.mudou, ["Título: de “Aula de fotos” para “Aula de fotos 2”"]);
+  assert.equal((await c(con, `/api/treinos/${tr.id}/restaurar`, "POST", { historico_id: ht.id })).j.titulo, "Aula de fotos");
+  assert.equal((await c(mkt, `/api/treinos/${tr.id}`, "PATCH", { titulo: "Outra" })).s, 403);
+  ok("consultor edita conteúdo, o histórico mostra o que mudou e dá para voltar; destacar e tirar é da gestão");
+  const curso = (await c(adm, "/api/cursos", "POST", { titulo: "Curso de fotos" })).j.id, mod = (await c(adm, `/api/cursos/${curso}`)).j.modulos[0].id;
+  assert.equal((await c(con, `/api/cursos/modulos/${mod}/aulas`, "POST", { treino_id: tr.id })).s, 403); await tipo("consultor"); // analista não monta curso; consultor, sim
+  assert.equal((await c(con, `/api/cursos/modulos/${mod}/aulas`, "POST", { treino_id: tr.id })).s, 201); assert.equal((await c(con, `/api/cursos/${curso}`, "PATCH", { descricao: "Fotos que vendem" })).s, 200);
+  assert.equal((await c(con, `/api/cursos/${curso}`, "PATCH", { publicado: true })).s, 403); assert.equal((await c(con, `/api/cursos/${curso}`, "DELETE")).s, 403); assert.equal((await c(con, `/api/cursos/modulos/${mod}`, "DELETE")).s, 403);
+  assert.ok((await c(adm, `/api/cursos/${curso}/historico`)).j.items.some((x) => x.acao === "Adicionou a aula" && x.titulo === "Aula de fotos"));
+  ok("consultor melhora o curso; publicar e apagar continuam com a gestão");
+  await c(adm, `/api/cursos/${curso}`, "PATCH", { publicado: true, incluso_no_contrato: true }); await c(adm, `/api/treinos/${tr.id}`, "PATCH", { chave: true });
+  assert.equal((await c(con, `/api/aprender/favoritos/${tr.id}`, "PUT", { favorito: true })).s, 200);
+  const doRic = (await c(con, "/api/aprender/cursos")).j, doAdm = (await c(adm, "/api/aprender/cursos")).j, so = (xs) => xs.map((x) => x.titulo);
+  assert.ok(so(doRic.chaves).includes("Aula de fotos")); assert.deepEqual(so(doRic.favoritas), ["Aula de fotos"]); assert.deepEqual(so(doAdm.favoritas), []);
+  const { rows: [tk] } = await db3.query("SELECT token_publico FROM clientes WHERE id = $1", [meu.cliente_id]); await db3.end();
+  assert.ok(so((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.chaves).includes("Aula de fotos"));
+  await tipo(null);
+  ok("aula-chave aparece para a equipe e para o cliente; favorita é de cada um");
+  }
+
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

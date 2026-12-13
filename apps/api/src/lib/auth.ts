@@ -58,6 +58,9 @@ export interface Viewer {
   /** a diretoria está vendo o painel como esta pessoa (só leitura): nome de quem está olhando */
   verComo?: { nome: string } | null;
 }
+/** mexe no plano deste contrato: o consultor dele, a gestão e os líderes que cuidam da agenda de todos */
+export const podeNoContrato = (v: Viewer, especialistaId: string | null | undefined) =>
+  v.papel !== "marketing" && v.papel !== "cliente" && (v.papel !== "especialista" || v.agendaDeTodos || v.especialistaId === especialistaId);
 /** a pessoa para as regras de conteúdo por setor: admin e head = gestão (veem e editam tudo) */
 export const pessoaDe = (v: Viewer) => ({ gestao: v.isAdmin || v.papel === "head", setores: v.setores ?? [], coordena: v.coordena ?? [] });
 

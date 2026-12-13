@@ -51,6 +51,7 @@ import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cada
 import { primeirosPassosRoutes } from "./modules/primeiros-passos.routes.ts";
 import { guiasRoutes } from "./modules/guias.routes.ts";
 import { permissoesRoutes, verComoRoutes } from "./modules/permissoes.routes.ts";
+import { planoClienteRoutes } from "./modules/plano-cliente.routes.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
 import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
@@ -136,6 +137,7 @@ panel.route("/conversas", conversasRoutes);
 panel.route("/slots", slotsRoutes);
 panel.route("/clientes", clientesRoutes);
 panel.route("/contratos", contratosRoutes);
+panel.route("/contratos", planoClienteRoutes); // plano do cliente: ler o combinado, salvar as linhas e o histórico
 // MFIT: ficha do cliente, diagnóstico por canal e carteira do consultor
 panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);

@@ -8,7 +8,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowDown, ArrowUp, BookmarkPlus, Captions, Wand2, CheckCircle2, Download, File as FileIcon, FileArchive, FileSpreadsheet, FileText, Film, Headphones, Paperclip, Heading2, Image as ImageIcon, Link2, ListOrdered, Maximize2, Pilcrow, Plus, ShieldCheck, Trash2, Upload } from "lucide-react";
-import { temas as T } from "@place2u/domain";
+import { historico, temas as T } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { Badge, Button, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
@@ -23,7 +23,7 @@ export interface Bloco { id: string; tipo: TipoBloco; texto?: string; url?: stri
 export type Andamento = "a_fazer" | "fazendo" | "revisar";
 export const ANDAMENTO_TXT: Record<Andamento, string> = { a_fazer: "A fazer", fazendo: "Fazendo", revisar: "Revisar" };
 export interface Registro { seq: number; tipo: string; por_tipo: string; por_nome: string | null; em: string; dados: Record<string, any>; hash: string }
-export const ROTULO_REGISTRO: Record<string, string> = { criada: "Orientação criada", conteudo: "Orientação atualizada", orientacao_enviada: "Orientação enviada ao cliente", vista: "Cliente abriu o passo a passo", passo: "Passo marcado", concluida: "Concluída", reaberta: "Reaberta", revisada: "Revisada no encontro", video_assistido: "Assistiu o vídeo (85%+)", video_incompleto: "Tentou concluir sem assistir o vídeo" };
+export const ROTULO_REGISTRO: Record<string, string> = { criada: "Orientação criada", conteudo: "Orientação atualizada", orientacao_enviada: "Orientação enviada ao cliente", vista: "Cliente abriu o passo a passo", passo: "Passo marcado", concluida: "Concluída", reaberta: "Reaberta", revisada: "Revisada no encontro", video_assistido: "Assistiu o vídeo (85%+)", video_incompleto: "Tentou concluir sem assistir o vídeo", editada: "Editada", excluida: "Excluída do plano", restaurada: "Voltou para o plano" };
 export const RESULTADO_TXT: Record<string, { t: string; tone: string; ic: string }> = {
   feito: { t: "feito", tone: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", ic: "✅" }, parcial: { t: "parcial", tone: "bg-amber-950/50 text-amber-300 ring-amber-900", ic: "◐" },
   nao_feito: { t: "não fez", tone: "bg-coral-950 text-coral-700 ring-coral-900", ic: "✗" }, revisitar: { t: "revisitar", tone: "bg-sky-950/50 text-sky-300 ring-sky-900", ic: "↺" },
@@ -189,6 +189,7 @@ export function HistoricoProvas({ registros }: { registros: Registro[] }) {
             <span className="absolute -left-[5px] mt-1 h-2.5 w-2.5 rounded-full bg-line" />
             <p className="flex flex-wrap items-center gap-1.5"><b className="text-ink">{ROTULO_REGISTRO[r.tipo] ?? r.tipo}</b>{res && <Badge tone={res.tone}>{res.ic} {res.t}</Badge>}{r.dados.simulado && <Badge>simulação</Badge>}<span className="text-ink-soft">{dataHora(r.em)} · {r.por_nome ?? r.por_tipo}</span></p>
             {r.tipo === "passo" && <p className="text-ink-muted">{r.dados.feito ? "✓" : "desmarcou"} passo {r.dados.passo}: {r.dados.texto}</p>}
+            {(r.dados.mudou ?? []).map((m: historico.Mudanca, i: number) => <p key={i} className="break-words text-ink-muted">{historico.descreverMudanca(m)}</p>)}
             {r.dados.observacao && <p className="text-ink-muted">“{r.dados.observacao}”</p>}
             {r.tipo === "orientacao_enviada" && <details className="text-ink-muted"><summary className="cursor-pointer">ver mensagem enviada para {r.dados.destino}</summary><p className="mt-1 whitespace-pre-wrap rounded-xl bg-canvas p-2">{r.dados.texto}</p></details>}
             <p className="font-mono text-[10px] text-ink-soft" title="Elo da corrente de provas (SHA-256)">#{r.seq} · {r.hash.slice(0, 16)}…</p>
@@ -258,7 +259,9 @@ export function TarefaEditor({ tarefaId, podeEditar, telaCheia }: { tarefaId: st
       {podeEditar && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
           <Button variant="ghost" className="mr-auto" loading={salvarTreino.isPending} onClick={() => salvarTreino.mutate()} title="Guardar como modelo reaproveitável"><BookmarkPlus className="h-4 w-4" />Salvar como treino</Button>
-          <Button variant={t.status === "feita" ? "outline" : "primary"} loading={geral.isPending} onClick={() => geral.mutate({ status: t.status === "feita" ? "aberta" : "feita" })}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluir"}</Button>
+          {t.status === "cancelada" ? <Button loading={geral.isPending} onClick={() => geral.mutate({ status: "aberta" })}>Restaurar</Button> : <>
+          <Button variant="ghost" className="text-coral-600" loading={geral.isPending} onClick={() => geral.mutate({ status: "cancelada" }, { onSuccess: () => toast.success("Tarefa excluída. O histórico continua guardado.") })}><Trash2 className="h-4 w-4" />Excluir</Button>
+          <Button variant={t.status === "feita" ? "outline" : "primary"} loading={geral.isPending} onClick={() => geral.mutate({ status: t.status === "feita" ? "aberta" : "feita" })}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluir"}</Button></>}
         </div>
       )}
       {t.prazo && <p className="text-[11px] text-ink-soft">{RESP_TXT[t.responsavel]} · até {dayMonth(String(t.prazo).slice(0, 10))}</p>}

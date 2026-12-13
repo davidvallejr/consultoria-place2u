@@ -4,14 +4,14 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { SETORES, equipeVe, progressoCurso, todaySP, trilhas as T } from "@place2u/domain";
+import { SETORES, equipeEdita, equipeEditaTexto, equipeVe, progressoCurso, todaySP, trilhas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
 import { pessoaDe, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { emitirCertificadoCurso } from "./jornada.service.ts";
-import { comContinuar } from "./cursos.service.ts";
+import { comContinuar, prateleira } from "./cursos.service.ts";
 import { avaliar, minhaAvaliacao } from "./avaliacao.service.ts";
 
 export const aprenderRoutes = new Hono();
@@ -20,7 +20,7 @@ const gestao = (v: Viewer) => v.isAdmin || v.papel === "head";
 const quem = (v: Viewer): Quem => ({ quem: v.userId, usuario_id: v.userId, nome: v.nome });
 /** a equipe vê os cursos publicados; a gestão também os rascunhos (para conferir antes de publicar) */
 const visivel = (v: Viewer) => (gestao(v) ? sql`true` : sql`k.publicado`);
-const aulasDe = (ids: string[]) => (ids.length ? sql<Row[]>`SELECT a.id, a.modulo_id, m.curso_id, t.titulo, t.tipo FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id WHERE m.curso_id = ANY(${ids}) ORDER BY m.ordem, a.ordem` : []);
+const aulasDe = (ids: string[]) => (ids.length ? sql<Row[]>`SELECT a.id, a.modulo_id, a.treino_id, m.curso_id, t.titulo, t.tipo, t.chave FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id WHERE m.curso_id = ANY(${ids}) ORDER BY m.ordem, a.ordem` : []);
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : String(d));
 
 // ── trilhas: a quem vale cada atribuição é calculado (domain/trilhas.ts), então o novato recebe as trilhas do setor e as de novato ao ganhar login
@@ -32,13 +32,15 @@ async function minhasTrilhas(v: Viewer) {
 /** vê o curso pelo setor ou porque ele foi atribuído à pessoa (a atribuição libera, mesmo fora do setor) */
 const veCurso = async (v: Viewer, cursoId: string, publicos: string[] | null) => equipeVe(publicos, pessoaDe(v)) || (await minhasTrilhas(v)).some((t) => t.curso_id === cursoId);
 const certificadoDe = async (uid: string, cursoId: string) => ((await sql<Row[]>`SELECT codigo FROM certificados WHERE tipo = 'curso' AND curso_id = ${cursoId} AND usuario_id = ${uid}`)[0]?.codigo as string) ?? null;
+const favoritosDe = async (uid: string) => new Set((await sql<Row[]>`SELECT treino_id FROM treino_favoritos WHERE usuario_id = ${uid}`).map((r) => r.treino_id as string));
 const feitasDe = async (uid: string) => new Set((await sql<Row[]>`SELECT aula_id FROM curso_progresso_equipe WHERE usuario_id = ${uid}`).map((r) => r.aula_id as string));
 
 async function aula(v: Viewer, id: string): Promise<Row> {
-  const [a] = await sql<Row[]>`SELECT a.id, m.curso_id, k.publicos, t.titulo, t.descricao, t.blocos, t.passos, t.midias, t.tipo FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id JOIN cursos k ON k.id = m.curso_id WHERE a.id = ${id} AND ${visivel(v)}`;
+  const [a] = await sql<Row[]>`SELECT a.id, a.treino_id, t.chave, t.publicos AS treino_publicos, t.criado_por, m.curso_id, k.publicos, t.titulo, t.descricao, t.blocos, t.passos, t.midias, t.tipo FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id JOIN cursos k ON k.id = m.curso_id WHERE a.id = ${id} AND ${visivel(v)}`;
   if (!a || !(await veCurso(v, a.curso_id, a.publicos))) throw notFound("Aula não encontrada.");
   const [p] = await sql<Row[]>`SELECT concluida_em FROM curso_progresso_equipe WHERE usuario_id = ${v.userId} AND aula_id = ${a.id}`;
-  return { ...a, blocos: ((a.blocos ?? []) as Row[]).map(({ transcricao, ...b }) => b), concluida_em: p?.concluida_em ?? null };
+  const { treino_publicos, criado_por, ...resto } = a;
+  return { ...resto, favorito: (await favoritosDe(v.userId)).has(a.treino_id), pode_editar: v.papel !== "marketing" && equipeEditaTexto(treino_publicos, pessoaDe(v)), pode_gerir: v.papel !== "marketing" && equipeEdita(treino_publicos, pessoaDe(v), criado_por === v.userId), blocos: ((a.blocos ?? []) as Row[]).map(({ transcricao, ...b }) => b), concluida_em: p?.concluida_em ?? null };
 }
 
 aprenderRoutes.get("/cursos", async (c) => {
@@ -49,7 +51,8 @@ aprenderRoutes.get("/cursos", async (c) => {
   const aulas = await aulasDe(ks.map((k) => k.id)), feitas = await feitasDe(v.userId);
   const mexidas = await sql<Row[]>`SELECT id, max(em) AS em, max(posicao_s) AS posicao_s FROM (SELECT ref_id AS id, ultimo_em AS em, posicao_s FROM video_views WHERE fonte = 'aula' AND cliente_id IS NULL AND quem = ${v.userId}
     UNION ALL SELECT aula_id, concluida_em, 0 FROM curso_progresso_equipe WHERE usuario_id = ${v.userId}) x GROUP BY id ORDER BY em DESC LIMIT 400`;
-  return c.json(comContinuar(ks.map((k) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), [...feitas]) })), aulas, feitas, mexidas));
+  const fav = await favoritosDe(v.userId);
+  return c.json({ chaves: prateleira(aulas, ks, feitas, (a) => a.chave), favoritas: prateleira(aulas, ks, feitas, (a) => fav.has(a.treino_id)), ...comContinuar(ks.map((k) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), [...feitas]) })), aulas, feitas, mexidas) });
 });
 aprenderRoutes.get("/cursos/:id", async (c) => {
   const v = c.get("viewer");
@@ -57,9 +60,18 @@ aprenderRoutes.get("/cursos/:id", async (c) => {
   if (!k || !(await veCurso(v, k.id, k.publicos))) throw notFound("Curso não encontrado.");
   const modulos = await sql<Row[]>`SELECT id, titulo FROM curso_modulos WHERE curso_id = ${k.id} ORDER BY ordem, titulo`;
   const aulas = await aulasDe([k.id]), feitas = await feitasDe(v.userId);
-  return c.json({ ...k, progresso: progressoCurso(aulas.map((a) => a.id), [...feitas]), certificado: await certificadoDe(v.userId, k.id), modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id).map((a) => ({ id: a.id, titulo: a.titulo, tipo: a.tipo, concluida: feitas.has(a.id) })) })) });
+  return c.json({ ...k, progresso: progressoCurso(aulas.map((a) => a.id), [...feitas]), certificado: await certificadoDe(v.userId, k.id), modulos: modulos.map((m) => ({ ...m, aulas: aulas.filter((a) => a.modulo_id === m.id).map((a) => ({ id: a.id, titulo: a.titulo, tipo: a.tipo, chave: a.chave, concluida: feitas.has(a.id) })) })) });
 });
 aprenderRoutes.get("/aulas/:id", async (c) => c.json(await aula(c.get("viewer"), c.req.param("id"))));
+/** a estrela de cada pessoa: aulas e conteúdos da biblioteca que ela quer à mão */
+aprenderRoutes.put("/favoritos/:treino", async (c) => {
+  const v = c.get("viewer"), b = await body(c, z.object({ favorito: z.boolean() })), id = c.req.param("treino");
+  const [t] = await sql<Row[]>`SELECT publicos FROM treinos WHERE id = ${id}`;
+  if (!t || !equipeVe(t.publicos, pessoaDe(v))) throw notFound("Conteúdo não encontrado.");
+  if (b.favorito) await sql`INSERT INTO treino_favoritos (usuario_id, treino_id) VALUES (${v.userId}, ${id}) ON CONFLICT DO NOTHING`;
+  else await sql`DELETE FROM treino_favoritos WHERE usuario_id = ${v.userId} AND treino_id = ${id}`;
+  return c.json({ ok: true });
+});
 aprenderRoutes.post("/aulas/:id/concluir", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, z.object({ feita: z.boolean() }));

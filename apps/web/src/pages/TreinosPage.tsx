@@ -17,9 +17,11 @@ import { BlocosEditor, type Bloco } from "@/components/TarefaPagina";
 import { Tabela } from "@/components/Tabela";
 import { Button, Dialog, Field, Input, PageHeader, Select, Textarea } from "@/components/ui";
 import { MidiaView, RESP_TXT, type Midia, type Resp } from "@/components/PlanoAcao";
+import { BotaoHistorico } from "@/components/Historico";
+import { Estrela } from "@/components/Estante";
 import { cn } from "@/lib/cn";
 
-export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number; fase: Fase | null; semana: number | null; nichos: string[] | null; ufs: string[] | null; faixas: FaixaFaturamento[] | null; fonte: string | null; blocos: Bloco[]; publicos: string[]; canais: string[]; tipo: string | null; erros: string[]; pode_editar?: boolean }
+export interface Treino { id: string; titulo: string; frente: string | null; descricao: string | null; passos: string[]; responsavel: Resp; prazo_dias: number; tema_id: string | null; canal: string | null; nivel: string | null; midias: Midia[]; padrao: boolean; ativo: boolean; usos: number; fase: Fase | null; semana: number | null; nichos: string[] | null; ufs: string[] | null; faixas: FaixaFaturamento[] | null; fonte: string | null; blocos: Bloco[]; publicos: string[]; canais: string[]; tipo: string | null; erros: string[]; pode_editar?: boolean; pode_gerir?: boolean; chave?: boolean; favorito?: boolean }
 const VAZIO: Omit<Treino, "id" | "padrao" | "ativo" | "usos"> = { titulo: "", frente: null, descricao: "", passos: [], responsavel: "cliente", prazo_dias: 7, tema_id: null, canal: null, nivel: null, midias: [], fase: null, semana: null, nichos: null, ufs: null, faixas: null, fonte: null, blocos: [], publicos: [], canais: [], tipo: null, erros: [] };
 
 /** Seletor "aplicar a um cliente" (usado aqui e na ficha do cliente) */
@@ -67,8 +69,8 @@ function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
   const [link, setLink] = useState("");
   const inval = () => qc.invalidateQueries({ queryKey: ["treinos"] });
   const salvar = useMutation({
-    mutationFn: (f: typeof VAZIO & { id?: string }) => { const b = { ...f, descricao: f.descricao || null }; return f.id ? api.patch(`/api/treinos/${f.id}`, b) : api.post("/api/treinos", b); },
-    onSuccess: () => { toast.success("Treino salvo."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message),
+    mutationFn: (f: typeof VAZIO & { id?: string }) => { const { chave: _c, favorito: _f, pode_editar: _e, pode_gerir: _g, ativo: _a, ...b } = { ...f, descricao: f.descricao || null } as Treino; return f.id ? api.patch(`/api/treinos/${f.id}`, b) : api.post("/api/treinos", b); },
+    onSuccess: () => { toast.success("Salvo."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message),
   });
   const desativar = useMutation({ mutationFn: (id: string) => api.patch(`/api/treinos/${id}`, { ativo: false }), onSuccess: () => { setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const subir = useMutation({ mutationFn: (f: File) => { const fd = new FormData(); fd.append("arquivo", f); return api.post<Midia>(`/api/treinos/${edit!.id}/midias`, fd); }, onSuccess: (m) => { setEdit((e) => e && { ...e, midias: [...e.midias, m] }); inval(); }, onError: (e) => toast.error((e as Error).message) });
@@ -76,11 +78,13 @@ function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
   const errosUsados = [...new Set((q.data?.items ?? []).flatMap((t) => t.erros ?? []))].sort();
   const itens = (q.data?.items ?? []).filter((t) => conteudoServe(t, filtro)).filter((t) => (!momento || serveMomento(t, momento)) && (!playbook || (t.publicos ?? []).includes(playbook)) && (!frente || t.frente === frente) && (!fase || (fase === "sem" ? !t.fase : t.fase === fase)) && (!quem || (quem === "cliente" ? t.responsavel === "cliente" : t.responsavel !== "cliente")) && (!busca || `${t.titulo} ${t.descricao ?? ""} ${t.frente ?? ""} ${(t.nichos ?? []).join(" ")} ${(t.ufs ?? []).join(" ")} ${t.fonte ?? ""}`.toLowerCase().includes(busca.toLowerCase())));
   const marketing = me.data?.papel === "marketing";
+  const doItem = edit?.id ? q.data?.items.find((t) => t.id === edit.id) : undefined;
+  const destacar = useMutation({ mutationFn: (chave: boolean) => api.patch(`/api/treinos/${edit!.id}`, { chave }), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
   const frentes = [...new Set((q.data?.items ?? []).map((t) => t.frente ?? "Geral"))];
   const contratosAtivos = (contratos.data?.items ?? []).filter((k) => k.status === "ativo").map((k) => ({ id: k.id, cliente_id: k.cliente_id, label: `${k.cliente_empresa || k.cliente_nome} · ${k.tipo} · ${k.especialista_nome.split(" ")[0]}` }));
   return (
     <div className="page py-6">
-      <PageHeader title="Biblioteca de treinos" subtitle="O processo de treinamento da Place2u em treinos: deveres de casa do cliente e rotina da equipe, por fase da jornada e segmentados por nicho, região e faixa de faturamento. Vieram dos playbooks e das vitórias; edite e crie os seus." actions={me.data?.papel !== "marketing" && <><Button variant="outline" onClick={onBuscar}><Search className="h-4 w-4" />Buscar e montar plano</Button><Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button></>} />
+      <PageHeader title="Biblioteca de conteúdo" subtitle="Clique em um conteúdo para editar. Toda alteração fica no histórico e dá para voltar atrás." actions={me.data?.papel !== "marketing" && <><Button variant="outline" onClick={onBuscar}><Search className="h-4 w-4" />Buscar e montar plano</Button><Button onClick={() => setEdit({ ...VAZIO })}><Plus className="h-4 w-4" />Novo treino</Button></>} />
       {/* simples por padrão: o momento do seller + busca; o resto mora em "Filtros avançados" */}
       <div className="mb-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -114,14 +118,14 @@ function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
       {fase && fase !== "sem" && <p className="mb-3 text-sm text-ink-muted">{FASES.find((f) => f.id === fase)?.descricao}</p>}
       <Tabela nome="Treinos" itens={q.data && itens} chave={(t) => t.id} erro={q.error} tentar={() => q.refetch()} vazio="Nenhum treino aqui." aoAbrir={(t) => (marketing || t.pode_editar === false ? setAplicar(t) : setEdit({ ...t }))}
         colunas={[
-          { t: "Treino", v: (t) => t.titulo, ord: (t) => t.titulo },
+          { t: "Conteúdo", v: (t) => <>{t.titulo}{t.chave && <span className="ml-2 text-xs font-semibold text-amber-400">chave</span>}</>, ord: (t) => t.titulo },
           { t: "Frente", v: (t) => t.frente ?? "Geral", ord: (t) => t.frente ?? "Geral", a: "md" },
           { t: "Etapa", v: (t) => FASES.find((f) => f.id === t.fase)?.curto ?? "—", ord: (t) => FASES.findIndex((f) => f.id === t.fase), a: "lg" },
           { t: "De quem", v: (t) => RESP_TXT[t.responsavel], ord: (t) => t.responsavel, a: "sm" },
           { t: "Canal", v: (t) => (t.canais?.length ? t.canais : t.canal ? [t.canal] : []).join(", ") || "todos", ord: (t) => t.canais?.join() || t.canal, a: "lg" },
           { t: "Usado", v: (t) => (t.usos ? `${t.usos}×` : "—"), ord: (t) => t.usos, a: "md", direita: true },
         ]}
-        acoes={(t) => <>{!marketing && <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={sel.has(t.id)} onChange={() => marcar(t)} aria-label={`Pôr “${t.titulo}” no plano do cliente`} />}<Button size="sm" variant="ghost" onClick={() => setAplicar(t)}>Aplicar</Button></>} />
+        acoes={(t) => <><Estrela treinoId={t.id} titulo={t.titulo} favorito={!!t.favorito} />{!marketing && <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={sel.has(t.id)} onChange={() => marcar(t)} aria-label={`Pôr “${t.titulo}” no plano do cliente`} />}<Button size="sm" variant="ghost" onClick={() => setAplicar(t)}>Aplicar</Button></>} />
       {sel.size > 0 && (
         <div className="fixed inset-x-0 bottom-24 z-40 flex justify-center px-4">
           <div className="flex flex-wrap items-center gap-2 rounded-full bg-ink px-4 py-2 text-sm text-canvas shadow-pop">
@@ -134,9 +138,13 @@ function Biblioteca({ onBuscar }: { onBuscar: () => void }) {
       <CriarPlanoDialog aberto={criarPlano} onClose={() => setCriarPlano(false)} onCriado={() => setSel(new Map())} contratos={contratosAtivos} selecionados={[...sel].map(([id, titulo]) => ({ id, titulo }))} />
       <AplicarTreinoDialog treino={aplicar} contratos={contratosAtivos} onClose={() => setAplicar(null)} />
       <Dialog open={!!edit} onOpenChange={(v) => !v && setEdit(null)} size="lg" title={edit?.id ? "Editar treino" : "Novo treino"} description="Título, frente, como fazer, checklist de passos e o passo a passo em imagens/vídeos."
-        footer={edit && <>{edit.id && !(q.data?.items.find((t) => t.id === edit.id)?.padrao) && <Button variant="ghost" className="mr-auto text-coral-600" onClick={() => { if (confirm("Tirar este treino da biblioteca?")) desativar.mutate(edit.id!); }}><Trash2 className="h-4 w-4" />Remover</Button>}<Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button loading={salvar.isPending} disabled={edit.titulo.trim().length < 3} onClick={() => salvar.mutate(edit)}>Salvar</Button></>}>
+        footer={edit && <>{edit.id && doItem?.pode_gerir && <Button variant="ghost" className="mr-auto text-coral-600" onClick={() => { if (confirm("Tirar este treino da biblioteca?")) desativar.mutate(edit.id!); }}><Trash2 className="h-4 w-4" />Remover</Button>}<Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button loading={salvar.isPending} disabled={edit.titulo.trim().length < 3} onClick={() => salvar.mutate(edit)}>Salvar</Button></>}>
         {edit && (
           <div className="space-y-3">
+            {doItem && <div className="flex flex-wrap items-center gap-2 text-sm">
+              {doItem.pode_gerir ? <label className="mr-auto flex min-h-10 items-center gap-2 font-semibold"><input type="checkbox" className="h-5 w-5 accent-brand-600" checked={!!doItem.chave} disabled={destacar.isPending} onChange={(e) => destacar.mutate(e.target.checked)} />Conteúdo-chave <span className="font-normal text-ink-muted">aparece em destaque para todos que o veem</span></label> : <span className="mr-auto">{doItem.chave && <b>Conteúdo-chave</b>}</span>}
+              <BotaoHistorico url={`/api/treinos/${doItem.id}/historico`} onMudou={() => { setEdit(null); inval(); }} />
+            </div>}
             <Field label="Título"><Input value={edit.titulo} onChange={(e) => setEdit({ ...edit, titulo: e.target.value })} autoFocus /></Field>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <Field label="Frente"><Select value={edit.frente ?? ""} onChange={(e) => setEdit({ ...edit, frente: e.target.value || null })}><option value="">Geral</option>{T.FRENTES.map((f) => <option key={f} value={f}>{f}</option>)}</Select></Field>

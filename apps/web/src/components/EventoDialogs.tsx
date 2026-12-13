@@ -125,8 +125,8 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
               )}
             </div>
           )}
-          {!ehOcupado(e) && e.tipo === "reuniao_cliente" && e.origem !== "google_sync" && me.data?.papel !== "marketing" && (e.status !== "marcado" || e.fim < new Date().toISOString()) &&
-            <PosReuniao eventoId={e.id} podeEditar={!!(me.data?.isAdmin || me.data?.especialistaId === e.especialista_id)} />}
+          {!ehOcupado(e) && ["reuniao_cliente", "encontro_consultoria", "assessoria"].includes(e.tipo) && e.status !== "cancelado" && me.data?.papel !== "marketing" && (e.status !== "marcado" || e.fim < new Date().toISOString()) &&
+            <PosReuniao key={e.id} eventoId={e.id} titulo={e.titulo} podeEditar={!!(agendaDeTodos(me.data) || me.data?.especialistaId === e.especialista_id)} />}
         </div>
       )}
     </Dialog>

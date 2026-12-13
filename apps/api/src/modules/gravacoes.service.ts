@@ -88,8 +88,11 @@ export async function subirGravacao(eventoId: string, arquivo: File | null, tran
 }
 
 /** Arquivo já salvo em uploads/gravacoes (upload inteiro ou montado das partes da sala) → linha, Drive, transcrição e plano. */
-export async function registrarGravacao(ev: Row, caminho: string | null, arquivo_url: string | null, mime: string, transcricaoColada: string | null) {
+export async function registrarGravacao(ev: Row, caminho: string | null, arquivo_url: string | null, mime: string, transcricaoNova: string | null) {
   const eventoId = ev.id as string;
+  // a sala já pode ter guardado a transcrição ao vivo: o arquivo que chega depois não a apaga nem marca "falhou"
+  const [jaTem] = transcricaoNova ? [] : await sql<Row[]>`SELECT transcricao FROM gravacoes WHERE evento_id = ${eventoId} AND length(coalesce(transcricao, '')) > 40`;
+  const transcricaoColada = transcricaoNova ?? (jaTem?.transcricao as string | undefined) ?? null;
   const pronta = !!transcricaoColada;
   const whisper = !pronta && (await transcricaoDisponivel());
   const status = pronta ? "pronta" : whisper ? "transcrevendo" : "falhou";

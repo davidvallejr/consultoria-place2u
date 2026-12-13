@@ -71,10 +71,10 @@ export function EncerrarFechamento({ eventoId, aberto, onClose, sugestaoProximo,
   });
   const precisaLink = !temLink && !cfg.data?.crm?.deal_id && !cfg.data?.crm?.lead_id;
   return (
-    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Encerrar o fechamento" description="Vira uma anotação no negócio do CRM com o termômetro, as objeções e o próximo passo."
+    <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="md" title="Como terminou?" description="Escolha o resultado e encerre. A anotação vai pronta para o CRM."
       footer={<><Button variant="ghost" onClick={onClose}>Voltar</Button>
-        <Button variant="outline" loading={salvar.isPending && salvar.variables === false} onClick={() => salvar.mutate(false)}>Salvar na fila</Button>
-        {cfg.data?.configurado && <Button loading={salvar.isPending && salvar.variables === true} onClick={() => salvar.mutate(true)}>Encerrar e enviar ao CRM</Button>}</>}>
+        {cfg.data && !cfg.data.configurado && <Button loading={salvar.isPending && salvar.variables === false} onClick={() => salvar.mutate(false)}>Encerrar</Button>}
+        {cfg.data?.configurado && <Button loading={salvar.isPending && salvar.variables === true} onClick={() => salvar.mutate(true)}>Encerrar</Button>}</>}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5">{(Object.entries(CRM.RESULTADOS_FECHAMENTO) as [CRM.ResultadoFechamento, string][]).map(([k, t]) => <button key={k} type="button" onClick={() => setF({ ...f, resultado: k })} className={cn("chip h-9 px-3 text-sm", f.resultado === k && "chip-on")}>{t}</button>)}</div>
         {precisaLink && <Field label="Negócio no CRM" hint="Cole o link do negócio (…/deal/…) ou do lead (…/lead/…)."><Input value={f.crm_link} placeholder="https://crm.place2u.com.br/deal/…" onChange={(e) => setF({ ...f, crm_link: e.target.value })} /></Field>}
@@ -84,7 +84,7 @@ export function EncerrarFechamento({ eventoId, aberto, onClose, sugestaoProximo,
           {(f.resultado === "proposta" || f.resultado === "retorno") && <Field label="Retorno em" hint="Vira atividade de follow-up no CRM."><Input type="datetime-local" value={f.retorno} onChange={(e) => setF({ ...f, retorno: e.target.value })} /></Field>}
           {f.resultado !== "perdido" && <Field label="Valor (R$)"><Input inputMode="decimal" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></Field>}
         </div>
-        {!!etapas.data?.funnels.length && <Field label="Mover o negócio para" hint="Opcional. Só para negócio (lead da Caixa não tem etapa)."><Select value={f.stage_id} onChange={(e) => setF({ ...f, stage_id: e.target.value })}><option value="">Não mexer na etapa</option>{etapas.data.funnels.map((fu) => <optgroup key={fu.id} label={fu.name}>{fu.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>)}</Select></Field>}
+        {!!etapas.data?.funnels.length && <details className="text-sm"><summary className="cursor-pointer font-semibold text-ink-muted">Mudar a etapa no CRM</summary><div className="mt-2"><Field label="Mover o negócio para" hint="Opcional. Só para negócio (lead da Caixa não tem etapa)."><Select value={f.stage_id} onChange={(e) => setF({ ...f, stage_id: e.target.value })}><option value="">Não mexer na etapa</option>{etapas.data.funnels.map((fu) => <optgroup key={fu.id} label={fu.name}>{fu.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>)}</Select></Field></div></details>}
         {f.resultado === "ganho" && <p className="rounded-xl bg-canvas px-3 py-2 text-xs text-ink-muted">A API do CRM ainda não marca o negócio como ganho: marque “Ganho” no CRM. A anotação já registra o fechamento.</p>}
         {cfg.data && !cfg.data.configurado && <p className="rounded-xl bg-amber-950/40 px-3 py-2 text-xs text-amber-300">O CRM ainda não está ligado neste servidor: tudo fica na fila e sai quando a chave for configurada.</p>}
       </div>

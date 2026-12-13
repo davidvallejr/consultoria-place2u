@@ -4,11 +4,11 @@ import { z } from "zod";
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { temas as T } from "@place2u/domain";
+import { historico as H, temas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import type { Viewer } from "../lib/auth.ts";
+import { podeNoContrato, type Viewer } from "../lib/auth.ts";
 import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { autorDe, hashConteudo, registrarSemFalhar, registrosDaTarefa } from "./evidencias.service.ts";
 
@@ -44,7 +44,7 @@ async function tarefaDe(v: Viewer, id: string) {
   const [t] = await sql<Row[]>`SELECT t.*, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${id}`;
   if (!t) throw notFound("Tarefa não encontrada.");
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
-  if (v.papel === "especialista" && v.especialistaId !== t.especialista_id) throw new AppError(403, "Tarefa de outro consultor.");
+  if (!podeNoContrato(v, t.especialista_id)) throw new AppError(403, "Tarefa de outro consultor.");
   return t;
 }
 export const midiasDe = (ids: string[]) => sql<Row[]>`SELECT id, tarefa_id, tipo, url, legenda, ordem FROM tarefa_midias WHERE tarefa_id = ANY(${ids}) ORDER BY ordem, criado_em`;
@@ -68,6 +68,10 @@ tarefasMfitRoutes.patch("/:id/mfit", async (c) => {
   if (b.andamento) campos.andamento = b.andamento;
   if (!Object.keys(campos).length) throw new AppError(400, "Nada para alterar.");
   const [novo] = await sql<Row[]>`UPDATE tarefas SET ${sql(campos)} WHERE id = ${t.id} RETURNING *`;
+  // quem mudou o quê (marcar um item do checklist como feito não é edição)
+  const textos = (ps: Row[] | undefined) => ps?.map((p) => p.texto);
+  const mudou = H.mudancas({ ...t, passos: textos(t.passos ?? []) }, { frente: b.frente, prioridade: b.prioridade, descricao: b.descricao, passos: textos(b.passos) });
+  if (mudou.length) await registrarSemFalhar(t.id, "editada", autorDe(c.get("viewer")), { mudou });
   // a orientação mudou → prova do novo conteúdo (hash), no máximo uma por minuto
   if ((b.blocos || b.passos || b.descricao !== undefined) && hashConteudo(novo) !== hashConteudo(t) && Date.now() - (ultimoConteudo.get(t.id) ?? 0) > 60_000) {
     ultimoConteudo.set(t.id, Date.now());

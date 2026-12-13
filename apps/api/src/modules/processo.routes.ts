@@ -9,6 +9,7 @@ import { z } from "zod";
 import { FASES, addDaysIso, faixaFaturamento, faseDoContrato, normalizarNicho, regiaoDe, todaySP, treinoServe, type Fase } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
+import { podeNoContrato } from "../lib/auth.ts";
 import { aplicarTreino } from "./treinos.routes.ts";
 import { autorDe, relatorio } from "./evidencias.service.ts";
 import { enviarLicoes } from "./licoes.service.ts";
@@ -24,7 +25,7 @@ async function contratoDoViewer(c: any) {
   if (v.papel === "marketing") throw new AppError(403, "Sem acesso.");
   const [k] = await sql<Row[]>`SELECT k.id, k.inicio, k.canais, k.especialista_id, cl.nicho, cl.uf, cl.faturamento_medio, cl.nivel FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.id = ${c.req.param("id")}`;
   if (!k) throw notFound("Contrato não encontrado.");
-  if (v.papel === "especialista" && v.especialistaId !== k.especialista_id) throw new AppError(403, "Contrato de outro consultor.");
+  if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro consultor.");
   return k;
 }
 const perfilDe = (k: Row) => ({ nicho: k.nicho, nicho_canonico: normalizarNicho(k.nicho), uf: k.uf, regiao: regiaoDe(k.uf), faturamento_medio: k.faturamento_medio == null ? null : Number(k.faturamento_medio), faixa: faixaFaturamento(k.faturamento_medio == null ? null : Number(k.faturamento_medio)), nivel: k.nivel, canais: (k.canais ?? []) as string[] });

@@ -30,7 +30,9 @@ export const equipeVe = (publicos: string[] | null | undefined, p: Pessoa) => {
   const eq = daEquipe(publicos);
   return p.gestao || !eq.length || eq.some((x) => p.setores.includes(x) || p.coordena.includes(x));
 };
-/** constrói/edita: gestão; ou quem coordena um dos setores do conteúdo; conteúdo de todo o time, só a gestão (ou quem criou) */
+/** edita o texto, o vídeo e a ordem: toda a operação que vê o conteúdo. Cada mudança fica no histórico e dá para voltar atrás */
+export const equipeEditaTexto = equipeVe;
+/** cuida do conteúdo (apagar, publicar, quem vê, aula-chave): gestão; ou quem coordena um dos setores do conteúdo; conteúdo de todo o time, só a gestão (ou quem criou) */
 export const equipeEdita = (publicos: string[] | null | undefined, p: Pessoa, criouEu = false) =>
   p.gestao || criouEu || daEquipe(publicos).some((x) => p.coordena.includes(x));
 /** o cliente só recebe curso que é para cliente (vazio ou com "cliente") e, se o curso pede produto, só quem tem o produto */

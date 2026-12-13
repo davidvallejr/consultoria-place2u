@@ -13,7 +13,8 @@ import { abrirHTML } from "@/lib/proposta";
 import { cn } from "@/lib/cn";
 import { Button, Spinner } from "@/components/ui";
 import { LinkProposta, PropostaNaSala, baixarProposta, copiarResumo } from "@/components/proposta/PropostaNaSala";
-import { FichaReuniao, ResumoReuniao, type DetalheReuniao } from "./FichaReuniao";
+import { FichaReuniao, ResultadoVenda, ResumoReuniao, type DetalheReuniao } from "./FichaReuniao";
+import { BotaoHistorico } from "@/components/Historico";
 import { BotaoNegocioMais } from "./NegocioMais";
 
 /** avaliação do copiloto: nota, objetivo, como foi cada pilar (com a orientação), riscos, o que faltou e o próximo passo */
@@ -49,9 +50,11 @@ export function PainelVendaEvento({ eventoId }: { eventoId: string }) {
   if (!d) return <Spinner />;
   return (
     <div className="space-y-4 border-t border-line pt-4" data-painel-venda>
+      {new Date(d.inicio) < new Date() && <ResultadoVenda d={d} />}
       <ResumoReuniao d={d} semContato />
       <PropostaReuniao d={d} />
-      <details className="rounded-2xl border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">Ficha do CRM, anotações e resultado</summary><div className="mt-3"><FichaReuniao eventoId={eventoId} comFicha /></div></details>
+      <details className="rounded-2xl border border-line p-3"><summary className="cursor-pointer text-sm font-semibold">Ficha do CRM e anotações</summary><div className="mt-3"><FichaReuniao eventoId={eventoId} comFicha semResultado={new Date(d.inicio) < new Date()} /></div></details>
+      <BotaoHistorico url={`/api/reunioes/${eventoId}/historico`} />
     </div>
   );
 }
