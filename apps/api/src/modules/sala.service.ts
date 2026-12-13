@@ -13,6 +13,6 @@ export const linkSala = (sala: string | null | undefined) => (sala ? `${urlBase(
 /** Token para entrar na sala `codigo` como `nome`. Equipe = pode gravar/admin; cliente = publica e assiste. */
 export async function tokenSala(codigo: string, identidade: string, nome: string, equipe: boolean): Promise<string> {
   const at = new AccessToken(env.LIVEKIT_API_KEY!, env.LIVEKIT_API_SECRET!, { identity: identidade, name: nome, ttl: "4h" });
-  at.addGrant({ room: codigo, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, roomAdmin: equipe, roomRecord: equipe });
+  at.addGrant({ room: codigo, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, roomAdmin: equipe, roomRecord: equipe, canUpdateOwnMetadata: equipe }); // metadata: avisar a sala de que está gravando
   return at.toJwt();
 }

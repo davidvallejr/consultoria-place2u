@@ -7,7 +7,8 @@
 import { feriados } from "./datas-importantes.service.ts";
 import { addDaysIso, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
-import { criarEventoHub, freeBusy } from "./google.service.ts";
+import { criarEventoHub, semResposta, type Falhas } from "./google.service.ts";
+import { ocupadosDe } from "./agenda.routes.ts";
 import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
@@ -37,9 +38,9 @@ export async function preAgendarEncontros(contratoId: string, criadoPor: string 
   for (const alvo of alvos) {
     const ate = addDaysIso(alvo, 13) <= k.fim ? addDaysIso(alvo, 13) : k.fim;
     const deIso = new Date(`${alvo}T00:00:00-03:00`).toISOString(), ateIso = new Date(`${addDaysIso(ate, 1)}T00:00:00-03:00`).toISOString();
-    const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${k.especialista_id} AND status = 'marcado' AND inicio < ${ateIso} AND fim > ${deIso}`;
-    const fb = await freeBusy([k.email_google], deIso, ateIso);
-    const ocupados = [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(fb[k.email_google] ?? []), ...ocupadosExtra];
+    const falhas: Falhas = new Map();
+    const ocupados = [...(await ocupadosDe({ id: k.especialista_id, email_google: k.email_google }, deIso, ateIso, undefined, falhas)), ...ocupadosExtra];
+    if (semResposta(falhas).length) { sem.push(alvo); continue; } // sem ler o Google não marca às cegas: o gestor marca depois
     const slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de: alvo, ate, ocupados, feriados: (await feriados(alvo, ate)).keys(), agora: new Date().toISOString(), antecedenciaMinH: 24 });
     // ponytail: pega o primeiro horário livre da manhã ou da tarde mais próximo das 10h (bom para cliente) — primeiro slot já serve
     const s = slots.find((x) => x.inicio.slice(0, 7) === alvo.slice(0, 7)) ?? slots[0];

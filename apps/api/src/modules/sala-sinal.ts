@@ -4,6 +4,7 @@
  *  ws://…/api/public/sala/<codigo>/sinal?nome=…   (equipe: cookie de sessão identifica)
  *  mensagens: {t:"bem-vindo", eu, pares:[{id,nome,equipe,consente}]} · {t:"entrou", par} · {t:"saiu", id} · {t:"sinal", de, dados}
  *  leitura ao vivo: ?consente=1 = o convidado autorizou a leitura automática (fala, voz e expressão);
+ *   {t:"gravando", valor} → só da equipe; a sala toda recebe e mostra o aviso (quem entra depois também)
  *   {t:"fala", texto} → só para a equipe, e só de quem consentiu · {t:"consente", valor} → muda e avisa a sala
  *  PlacePay: o servidor empurra {t:"placepay", token|null} aos convidados (abre/fecha o checkout por cima do vídeo) e
  *   {t:"placepay-status", token, status, msg} a todos (pago, "já paguei"). Quem entra depois recebe o checkout aberto.
@@ -25,7 +26,7 @@ let gravando: Promise<unknown> = Promise.resolve();
 import { sql } from "../db.ts";
 import { loadViewer, COOKIE } from "../lib/auth.ts";
 
-interface Par { id: string; nome: string; equipe: boolean; consente: boolean; /** conduz a reunião (dono da agenda, quem marcou ou a gestão): constrói o plano */ conduz?: boolean; ws: WebSocket; adeus?: ReturnType<typeof setTimeout> | null; vivo?: number }
+interface Par { id: string; nome: string; equipe: boolean; consente: boolean; /** está gravando o áudio: a sala inteira vê o aviso */ gravando?: boolean; /** conduz a reunião (dono da agenda, quem marcou ou a gestão): constrói o plano */ conduz?: boolean; ws: WebSocket; adeus?: ReturnType<typeof setTimeout> | null; vivo?: number }
 const ESPERA_VOLTA_MS = 60_000;
 /** salas com gente agora (para não publicar versão nova no meio de uma reunião) */
 export const salasAtivas = () => [...salas.entries()].map(([codigo, s]) => ({ codigo, pessoas: s.size }));
@@ -120,6 +121,8 @@ export function ligarSinalizacao(server: HttpServer) {
       const salvarPlano = () => { const alvo = est.plano!; gravando = gravando.then(() => (est.plano === alvo ? guardarPlano(codigo, alvo) : undefined)).catch((e) => console.error("[sala] plano:", (e as Error).message)); };
       envia(ws, { t: "sala-estado", chat: est.chat, checklist: est.checklist, plano: est.plano, lado: eu.conduz ? "equipe" : "convidado" });
       const todos = (m: unknown) => { for (const p of sala.values()) envia(p.ws, m); };
+      const gravacao = () => ({ t: "gravando", valor: [...sala.values()].some((p) => p.gravando) });
+      envia(ws, gravacao());
       ws.on("message", (raw) => {
         let msg: any; try { msg = JSON.parse(String(raw)); } catch { return; }
         eu.vivo = Date.now();
@@ -144,13 +147,14 @@ export function ligarSinalizacao(server: HttpServer) {
           if (!r.ok) envia(ws, { t: "plano-erro", erro: r.erro, perguntas: r.perguntas ?? [] });
           else { est.plano = r.plano; est.toque = Date.now(); todos({ t: "plano", plano: est.plano }); salvarPlano(); }
         }
+        else if (msg?.t === "gravando" && typeof msg.valor === "boolean" && eu.equipe) { eu.gravando = msg.valor; todos(gravacao()); }
         else if (msg?.t === "tchau") { (ws as any).tchau = true; ws.close(); }
         else if (msg?.t === "consente" && typeof msg.valor === "boolean") { eu.consente = msg.valor; for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "consente", id: eu.id, valor: eu.consente }); }
       });
       ws.on("pong", () => { eu.vivo = Date.now(); });
       ws.on("close", () => {
         if (eu.ws !== ws) return; // já voltou por outra conexão
-        const sair = () => { if (sala.get(eu.id) !== eu || eu.ws !== ws) return; sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (!sala.size) { salas.delete(codigo); checkoutAberto.delete(codigo); propostaAberta.delete(codigo); } };
+        const sair = () => { if (sala.get(eu.id) !== eu || eu.ws !== ws) return; sala.delete(eu.id); for (const p of sala.values()) envia(p.ws, { t: "saiu", id: eu.id }); if (eu.gravando) todos(gravacao()); if (!sala.size) { salas.delete(codigo); checkoutAberto.delete(codigo); propostaAberta.delete(codigo); } };
         // {t:"tchau"} = saiu de verdade (botão Sair): libera na hora; senão segura o lugar para a volta
         if ((ws as any).tchau) sair(); else { for (const p of sala.values()) if (p !== eu) envia(p.ws, { t: "instavel", id: eu.id }); eu.adeus = setTimeout(sair, ESPERA_VOLTA_MS); }
       });

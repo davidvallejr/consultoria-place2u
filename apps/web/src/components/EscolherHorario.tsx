@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
 import { diaDe, hora } from "@/lib/agenda";
-import { Button, Spinner } from "@/components/ui";
+import { Button, LoadError, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 const addDia = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -35,7 +35,7 @@ export function EscolherHorario({ base, escolhido, onEscolher }: { base: string;
         {g && <span className="text-sm text-ink-muted">{g.de.slice(8, 10)}/{g.de.slice(5, 7)} – {g.ate.slice(8, 10)}/{g.ate.slice(5, 7)}</span>}
         {q.isFetching && <Spinner className="h-4 w-4" />}
       </div>
-      {!g ? <Spinner /> : g.encerrado ? <p className="rounded-2xl bg-canvas p-4 text-sm text-ink-muted">O contrato termina antes deste período.</p> : (
+      {!g && q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !g ? <Spinner /> : g.encerrado ? <p className="rounded-2xl bg-canvas p-4 text-sm text-ink-muted">O contrato termina antes deste período.</p> : (
         <>
           {g.meses_esgotados?.length ? <p className="rounded-2xl bg-amber-950/50 px-4 py-2 text-sm text-amber-300">Cota do mês usada em {g.meses_esgotados.map((m) => MES[Number(m.slice(5, 7)) - 1]).join(", ")}; o próximo mês abre dia 01.{depois && !g.slots.length && <button type="button" onClick={() => setDe(depois)} className="ml-1.5 inline-flex min-h-9 items-center font-semibold underline underline-offset-2">Ver {MES[Number(depois.slice(5, 7)) - 1]}</button>}</p> : null}
           {/* celular: primeiro o dia, depois a hora, em botões grandes */}

@@ -3,6 +3,7 @@
  *  Painel (/api/placepay): config (gestor), simular/criar pedido (vendedor), mostrar na sala, reenviar WhatsApp, "Recebi", banco de imagens.
  *  Público (/api/public/placepay): o checkout pelo token, "já paguei", pagar no cartão e o webhook do Mercado Pago.
  */
+import { veTodosClientes } from "./clientes.routes.ts";
 import { ehLideranca } from "./portal-cursos.routes.ts";
 import { randomBytes } from "node:crypto";
 import { Hono } from "hono";
@@ -262,7 +263,13 @@ placepayRoutes.get("/cobrancas", async (c) => {
   const d = (x?: string) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
   return c.json(await extrato({ semPortal: semPortal(c.get("viewer")), situacao: q.situacao || null, de: d(q.de), ate: d(q.ate), q: q.q?.slice(0, 80) || null, pedido: q.pedido && /^[0-9a-f-]{36}$/.test(q.pedido) ? q.pedido : null, cliente: q.cliente?.slice(0, 80) || null, campo: q.campo === "pago_em" ? "pago_em" : "vencimento", criadoPor: soMeus(c.get("viewer")) }));
 });
-placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca(soMeus(c.get("viewer")), semPortal(c.get("viewer"))) }));
+placepayRoutes.get("/clientes", async (c) => {
+  const v = c.get("viewer"), itens = await clientesComCobranca(soMeus(v), semPortal(v));
+  if (veTodosClientes(v)) return c.json({ itens });
+  // o link abre o painel do cliente sem senha: só o de quem é da carteira da pessoa ou comprou com ela
+  const dele = new Set((await sql<{ id: string }[]>`SELECT cliente_id AS id FROM contratos WHERE especialista_id = ${v.especialistaId} UNION SELECT cliente_id FROM pp_pedidos WHERE criado_por = ${v.userId} AND cliente_id IS NOT NULL`).map((r) => r.id));
+  return c.json({ itens: itens.map((i) => (i.cliente_id && dele.has(i.cliente_id) ? i : { ...i, link_painel: null })) });
+});
 /** Pagamentos de um cliente cadastrado (ficha do cliente na equipe). */
 placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => {
   const v = c.get("viewer"); naoCloser(v);

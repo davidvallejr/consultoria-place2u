@@ -6,7 +6,8 @@ import { Field, Input, Select, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 export interface Contato { nome?: string; email?: string; telefone?: string; empresa?: string; site?: string; origem?: string }
-interface Cliente { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null }
+/** fora da própria carteira vem só o nome (sem e-mail e telefone) */
+interface Cliente { id: string; nome: string; empresa: string | null; email?: string | null; telefone?: string | null }
 
 export function ContatoReuniao({ clienteId, contato, descricao, onCliente, onContato, onDescricao }: {
   clienteId: string; contato: Contato; descricao: string;
@@ -35,7 +36,7 @@ export function ContatoReuniao({ clienteId, contato, descricao, onCliente, onCon
             <option value="">Escolha o cliente</option>
             {lista.map((c) => <option key={c.id} value={c.id}>{c.empresa ? `${c.empresa} · ${c.nome}` : c.nome}</option>)}
           </Select>
-          {cli && <p className="text-xs text-ink-muted" data-dados-cliente>{[cli.email, cli.telefone].filter(Boolean).join(" · ") || "Sem e-mail e telefone no cadastro."}{cli.email ? " — recebe o convite." : ""}</p>}
+          {cli && <p className="text-xs text-ink-muted" data-dados-cliente>{cli.email === undefined ? "O convite usa o e-mail e o telefone do cadastro." : [cli.email, cli.telefone].filter(Boolean).join(" · ") || "Sem e-mail e telefone no cadastro."}{cli.email ? " — recebe o convite." : ""}</p>}
         </>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">

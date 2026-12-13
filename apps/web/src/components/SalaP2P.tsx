@@ -65,6 +65,10 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const [planoErro, setPlanoErro] = useState<{ erro: string; perguntas: { id: string; texto: string }[] } | null>(null);
   const [planoAberto, setPlanoAberto] = useState(() => typeof window !== "undefined" && window.innerWidth >= 1024);
   const painelRef = useRef(painel); painelRef.current = painel;
+  // alguém está gravando: a sala inteira vê (euGravo = sou eu; reenviado ao reconectar)
+  const [gravando, setGravando] = useState(false);
+  const euGravo = useRef(false);
+  const avisarGravacao = useCallback((g: boolean) => { euGravo.current = g; const w = ws.current; if (w?.readyState === WebSocket.OPEN) w.send(JSON.stringify({ t: "gravando", valor: g })); }, []);
 
   useEffect(() => {
     let vivo = true;
@@ -104,7 +108,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
               else { atual.instavel = false; if (quebrado(atual.pc)) await reiniciarIce(p.id); }
             }
             atualizar();
+            if (equipe) sock.send(JSON.stringify({ t: "gravando", valor: euGravo.current }));
           }
+          else if (m.t === "gravando") setGravando(!!m.valor);
           else if (m.t === "entrou") { if (paresRef.current[m.par.id]) fecharPar(m.par.id); await criarPar(m.par, false); }
           else if (m.t === "voltou") {
             const atual = paresRef.current[m.par.id];
@@ -239,7 +245,9 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
   const cols = n <= 1 ? "grid-cols-1" : n <= 4 ? "grid-cols-2" : "grid-cols-3";
   const faixasAudio = [...(localRef.current?.getAudioTracks() ?? []), ...lista.flatMap((p) => p.stream.getAudioTracks())];
   return (
-    <div className="relative flex h-full flex-col">
+    <div className="flex h-full flex-col">
+    {gravando && <AvisoGravando />}
+    <div className="relative flex min-h-0 flex-1 flex-col">
       {proposta && !equipe && !propMin && (
         <div className="absolute inset-0 z-30 flex flex-col bg-[#0B1020]">
           <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-sm text-white">
@@ -284,11 +292,17 @@ export function SalaP2P({ codigo, nome, ice, eventoId, equipe, consente = false,
         <BotaoPainel ativo={planoAberto} onClick={() => setPlanoAberto((x) => !x)} Icon={ListChecks} label="Plano ao vivo" badge={plano.itens.length} discreto />
         <BotaoPainel ativo={painel === "chat"} onClick={() => abrirPainel("chat")} Icon={MessageCircle} label="Mensagens" badge={naoLidas} />
         <BotaoPainel ativo={painel === "check"} onClick={() => abrirPainel("check")} Icon={ClipboardList} label="Entregáveis" badge={itens.filter((i) => !i.feito).length} discreto />
-        {equipe && <GravadorAudio eventoId={eventoId} faixas={faixasAudio} />}
+        {equipe && <GravadorAudio eventoId={eventoId} faixas={faixasAudio} onGravando={avisarGravacao} />}
         <Button variant="danger" size="sm" className="h-10" onClick={sair}><PhoneOff className="h-4 w-4" />Sair</Button>
       </div>
     </div>
+    </div>
   );
+}
+
+/** faixa fixa no topo, fora do vídeo: proposta e checkout abertos não cobrem */
+export function AvisoGravando() {
+  return <p role="status" data-gravando className="flex shrink-0 items-center justify-center gap-2 bg-[#b91c1c] px-3 py-1.5 text-center text-sm font-semibold text-white"><Circle className="h-3 w-3 shrink-0 animate-pulse fill-current" />Esta reunião está sendo gravada (áudio) para a transcrição e o plano de ação.</p>;
 }
 
 function Botao({ on, onClick, Icon, IconOff, label }: { on: boolean; onClick: () => void; Icon: typeof Mic; IconOff: typeof Mic; label: string }) {
@@ -329,8 +343,9 @@ async function encerrarGravacao(evento: string, r: Gravacao, aoMudar?: (faltam: 
   catch (e) { toast.error(`A gravação subiu, mas não montou agora (${(e as Error).message}). O servidor monta sozinho em até 20 min.`, { duration: 20_000 }); }
 }
 
-export function GravadorAudio({ eventoId, faixas }: { eventoId: string; faixas: MediaStreamTrack[] }) {
+export function GravadorAudio({ eventoId, faixas, onGravando }: { eventoId: string; faixas: MediaStreamTrack[]; /** avisa a sala inteira (função estável) */ onGravando: (g: boolean) => void }) {
   const [gravando, setGravando] = useState(false);
+  useEffect(() => onGravando(gravando), [gravando, onGravando]);
   const [salvando, setSalvando] = useState(false);
   const [faltam, setFaltam] = useState(0);
   const [, setTique] = useState(0);
@@ -367,7 +382,7 @@ export function GravadorAudio({ eventoId, faixas }: { eventoId: string; faixas: 
     mr.onerror = () => toast.error("O gravador do navegador parou. Clique em Gravar de novo: o que já foi gravado está salvo.");
     rec.current = r;
     mr.start(5_000); setGravando(true);
-    toast.message("Gravando o áudio da reunião (salvo a cada 5 s). Avise os participantes.");
+    toast.message("Gravando o áudio da reunião (salvo a cada 5 s). Todos na sala estão vendo o aviso.");
   }
   async function parar() {
     const r = rec.current; if (!r) return;

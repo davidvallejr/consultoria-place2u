@@ -11,6 +11,7 @@
     "dev:web": "npm run dev -w @place2u/web",
     "build": "npm run build -w @place2u/api && npm run build -w @place2u/web",
     "test": "vitest run",
+    "test:rotas": "node tools/testar-rotas.mjs",
     "typecheck": "tsc -p packages/domain && tsc -p apps/api && tsc -p apps/web",
     "migrate": "npm run migrate -w @place2u/api",
     "seed:demo": "npm run seed:demo -w @place2u/api",

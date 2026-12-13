@@ -5,11 +5,11 @@
  * mixado no navegador) que, ao encerrar, vira a gravação do evento → transcrição → plano de ação.
  *  ponytail: gravação de VÍDEO composto fica para o Egress do LiveKit (precisa de armazenamento S3); o áudio já resolve transcrição e análise.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { LiveKitRoom, VideoConference, useLocalParticipant, useTracks } from "@livekit/components-react";
+import { LiveKitRoom, VideoConference, useLocalParticipant, useParticipants, useTracks } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import "@livekit/components-styles";
 import { api } from "@/lib/api";
@@ -17,7 +17,7 @@ import { hora } from "@/lib/agenda";
 import { fullDate, cap } from "@/lib/format";
 import { Button, Field, Input, Spinner } from "@/components/ui";
 import { Copiloto } from "@/pages/CopilotoPage";
-import { SalaP2P, GravadorAudio as GravadorSeguro } from "@/components/SalaP2P";
+import { AvisoGravando, SalaP2P, GravadorAudio as GravadorSeguro } from "@/components/SalaP2P";
 import { VenderPlacePay } from "@/components/placepay/VenderPlacePay";
 import { COM_FICHA, FichaReuniao } from "@/components/reunioes/FichaReuniao";
 import { PropostaNaSala } from "@/components/proposta/PropostaNaSala";
@@ -61,6 +61,7 @@ export default function SalaPage() {
       <div className="min-h-0 flex-1">
         {p2p ? <SalaP2P codigo={codigo} nome={d.eu ? null : nome} ice={d.ice} eventoId={e.id} equipe={equipe} consente={!d.eu && consente} onSair={() => setSaiu(true)} /> : (
           <LiveKitRoom serverUrl={d.url!} token={token!} connect video audio onDisconnected={() => setSaiu(true)} data-lk-theme="default" style={{ height: "100%" }}>
+            <AvisoGravandoLK />
             <VideoConference />
             {equipe && <GravadorAudio eventoId={e.id} />}
           </LiveKitRoom>
@@ -102,10 +103,16 @@ function Tela({ children }: { children: React.ReactNode }) {
   return <div className="flex min-h-dvh items-center justify-center bg-canvas px-6"><div className="card w-full max-w-md p-8">{children}</div></div>;
 }
 
+/** Modo LiveKit: quem grava marca o próprio participante; todo mundo na sala lê a marca (quem entra depois também). */
+function AvisoGravandoLK() {
+  return useParticipants().some((p) => p.attributes.gravando === "1") ? <div className="absolute inset-x-0 top-0 z-20"><AvisoGravando /></div> : null;
+}
+
 /** Modo LiveKit: mesmas faixas de microfone, mesmo gravador à prova de queda do PlaceMeet (trechos de 5 s → servidor). */
 function GravadorAudio({ eventoId }: { eventoId: string }) {
   const tracks = useTracks([Track.Source.Microphone], { onlySubscribed: true });
-  const { microphoneTrack } = useLocalParticipant();
+  const { microphoneTrack, localParticipant } = useLocalParticipant();
+  const avisar = useCallback((g: boolean) => { void localParticipant.setAttributes({ gravando: g ? "1" : "" }).catch((e) => console.warn("[sala] aviso de gravação:", (e as Error).message)); }, [localParticipant]);
   const faixas = [...tracks.map((t) => t.publication?.track?.mediaStreamTrack), microphoneTrack?.track?.mediaStreamTrack].filter(Boolean) as MediaStreamTrack[];
-  return <div className="pointer-events-auto absolute left-3 top-3 z-20"><GravadorSeguro eventoId={eventoId} faixas={faixas} /></div>;
+  return <div className="pointer-events-auto absolute left-3 top-3 z-20"><GravadorSeguro eventoId={eventoId} faixas={faixas} onGravando={avisar} /></div>;
 }
