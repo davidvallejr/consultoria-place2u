@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nivelCobranca, temSenha, vencimento } from "./canais.ts";
+import { PASSAGENS, PRAZOS, passagensDe, nivelCobranca, temSenha, vencimento } from "./canais.ts";
 
 const sp = (s: string) => new Date(`${s}:00-03:00`);
 describe("conversa da equipe", () => {
@@ -17,5 +17,12 @@ describe("conversa da equipe", () => {
   it("recusa senha e deixa passar o que só parece", () => {
     for (const t of ["senha: abc123", "Senha = 12345", "a senha é loja", "acesso da shopee Loja2026@ ok", "usuario / Cliente@123"]) expect(temSenha(t), t).toBe(true);
     for (const t of ["a senha dele não funciona", "pedi a senha ontem", "contato2@empresa.com.br", "https://meet.google.com/abc-defg-hij?x=1@2", "MLB5427220055 está pausado", "@ana123 consegue ver?", "R$1.200,00 em 3x"]) expect(temSenha(t), t).toBe(false);
+  });
+  it("passagens prontas: prazo existe, texto passa pela trava de senha e cada conversa recebe só as suas", () => {
+    for (const p of PASSAGENS) { expect(PRAZOS.some((x) => x.horas === p.horas)).toBe(true); expect(temSenha(p.texto)).toBe(false); }
+    expect(new Set(PASSAGENS.map((p) => p.id)).size).toBe(PASSAGENS.length);
+    expect(passagensDe("vendas").every((p) => p.canal === "vendas")).toBe(true);
+    expect(passagensDe("a1f57899-a69e-4364-81e0-8b55ed311b65")[0]!.id).toBe("contrato");
+    expect(passagensDe("geral")).toEqual([]);
   });
 });

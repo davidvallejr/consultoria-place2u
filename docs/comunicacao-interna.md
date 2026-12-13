@@ -3,6 +3,8 @@
 Hoje a comunicação interna da consultoria acontece no Discord. Este documento diz o que foi medido lá, o que isso exige do
 sistema, como a primeira versão funciona e o que vem depois.
 
+Quem fala com quem, prazos, reuniões e o plano de implantação: `docs/estrutura-comunicacao-interna.md`.
+
 Fonte: leitura do Discord em 12/12/2026, somente leitura. Foram 107 canais de consultoria (9.293 mensagens; nos canais longos,
 só as ~130 mais recentes) e 173 solicitações. Nenhum nome, telefone, documento ou acesso foi copiado para cá.
 
@@ -37,6 +39,7 @@ só as ~130 mais recentes) e 173 solicitações. Nenhum nome, telefone, document
 |---|---|---|
 | Mensagem | Conversar | Conta como não lida para quem abre a lista |
 | Pedido | Alguém precisa fazer algo | Escolhe quem faz e o prazo (2 h, 1, 3 ou 5 dias úteis). A pessoa recebe no sininho |
+| Passagem pronta | Contrato, consultor, boas-vindas, acessos, 1ª reunião… | Preenche o texto e o prazo do pedido |
 | Decisão | O que ficou combinado | Fica em "Em aberto e combinados", no topo |
 
 **Vida de um pedido**
@@ -98,7 +101,5 @@ histórico e o isolamento por consultoria do white label.
 
 ## 6. Passagem do Discord
 
-1. **Piloto:** uma carteira de consultoria, 2 semanas. Os pedidos passam a ser feitos só no sistema; o Discord continua aberto.
-2. **Medir:** pedidos resolvidos no prazo, pedidos vencidos e dias da venda até a 1ª reunião, contra os números da seção 1.
-3. **Todas as consultorias**, se o piloto melhorar esses números. Os robôs que escrevem nos canais são desligados um a um.
-4. **Só depois:** assessoria, arquivos na conversa, aviso no celular e mensagem ao vivo, se a equipe sentir falta.
+Piloto com uma carteira, comparação com os números da seção 1 e depois uma carteira por semana. Datas e responsáveis em
+`docs/estrutura-comunicacao-interna.md`, seção 8. Assessoria, arquivos na conversa, aviso no celular e mensagem ao vivo ficam para depois.

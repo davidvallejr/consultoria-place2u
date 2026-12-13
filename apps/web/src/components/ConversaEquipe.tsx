@@ -42,11 +42,21 @@ export function ConversaEquipe({ canal, className }: { canal: string; className?
   const [texto, setTexto] = useState("");
   const [dono, setDono] = useState("");
   const [horas, setHoras] = useState(9);
+  const prontas = C.passagensDe(canal);
+  const [pronta, setPronta] = useState("");
+  const usarPronta = (id: string) => {
+    setPronta(id);
+    const p = prontas.find((x) => x.id === id);
+    if (!p) return;
+    setHoras(p.horas);
+    // o que a pessoa já digitou não se perde: vai para o fim
+    setTexto((t) => (!t.trim() || prontas.some((x) => x.texto === t) ? p.texto : `${p.texto}\n${t}`));
+  };
   const pessoas = useQuery({ queryKey: ["canais-pessoas"], enabled: tipo === "pedido", staleTime: 300_000, queryFn: () => api.get<{ items: { id: string; nome: string; cargo: string | null }[] }>("/api/canais/pessoas") });
   const erro = (e: unknown) => toast.error((e as Error).message);
   const enviar = useMutation({
     mutationFn: () => api.post(`/api/canais/${canal}/mensagens`, tipo === "pedido" ? { tipo, texto, dono_id: dono, horas } : { tipo, texto }),
-    onSuccess: () => { setTexto(""); setTipo("mensagem"); setDono(""); atualizar(); }, onError: erro,
+    onSuccess: () => { setTexto(""); setTipo("mensagem"); setDono(""); setPronta(""); setHoras(9); atualizar(); }, onError: erro,
   });
   const maisAntigas = useMutation({
     mutationFn: () => api.get<Dados>(`/api/canais/${canal}/mensagens?antes=${encodeURIComponent((antigas[0] ?? q.data!.items[0]!).criado_em)}`),
@@ -86,12 +96,13 @@ export function ConversaEquipe({ canal, className }: { canal: string; className?
         </div>
         {tipo === "pedido" && (
           <div className="grid grid-cols-2 gap-2">
+            {prontas.length > 0 && <Select aria-label="Passagem pronta" className="col-span-2" value={pronta} onChange={(e) => usarPronta(e.target.value)}><option value="">Escrever do zero ou usar uma passagem pronta</option>{prontas.map((p) => <option key={p.id} value={p.id}>{p.label} ({p.quem})</option>)}</Select>}
             <Select aria-label="Quem faz" required value={dono} onChange={(e) => setDono(e.target.value)}><option value="">Quem faz?</option>{pessoas.data?.items.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.cargo ? ` (${p.cargo})` : ""}</option>)}</Select>
             <Select aria-label="Prazo" value={horas} onChange={(e) => setHoras(Number(e.target.value))}>{C.PRAZOS.map((p) => <option key={p.horas} value={p.horas}>{p.label}</option>)}</Select>
           </div>
         )}
         <div className="flex items-end gap-2">
-          <Textarea rows={2} aria-label={TIPO[tipo].dica} placeholder={TIPO[tipo].dica} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} className="min-h-0 flex-1"
+          <Textarea rows={texto.includes("\n") ? 5 : 2} aria-label={TIPO[tipo].dica} placeholder={TIPO[tipo].dica} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} className="min-h-0 flex-1"
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }} />
           <Button type="submit" loading={enviar.isPending} disabled={!texto.trim() || !!me.verComo}>{tipo === "pedido" ? "Pedir" : "Enviar"}</Button>
         </div>

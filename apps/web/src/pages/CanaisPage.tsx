@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
+import { canais as C } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMe } from "@/lib/session";
@@ -63,6 +64,10 @@ export default function CanaisPage() {
             <Tabs value={aba} onChange={setAba} items={[{ value: "mim", label: "Com você", count: mim.length }, { value: "pedi", label: "Você pediu", count: pedi.length }, { value: "venceu", label: gestao ? "Vencidos da equipe" : "Vencidos", count: vencidos.length }]} />
             {lista.map((m) => <div key={m.id} className="rounded-xl bg-surface shadow-card"><Mensagem m={m} eu={eu} gestao={gestao} admin={me.isAdmin} comCanal /><Link to={`/canais?c=${m.cliente_id ?? m.assunto}`} className="inline-block px-3 py-2 text-sm font-medium text-brand-600 hover:underline">Abrir a conversa</Link></div>)}
             {!lista.length && <p className="rounded-xl bg-surface p-6 text-[15px] text-ink-muted shadow-card">{{ mim: "Nada esperando por você. Para pedir algo a alguém, abra a conversa do cliente e escolha Pedido.", pedi: "Você não tem pedidos em aberto.", venceu: "Nenhum pedido vencido." }[aba]}</p>}
+            <details className="rounded-xl bg-surface p-4 shadow-card">
+              <summary className="cursor-pointer text-[15px] font-semibold">Onde falar o quê</summary>
+              <dl className="mt-3 divide-y divide-line">{C.GUIA.map((g) => <div key={g.quando} className="grid gap-x-4 py-2 text-[15px] sm:grid-cols-2"><dt className="font-medium">{g.quando}</dt><dd className="text-ink-muted">{g.onde}</dd></div>)}</dl>
+            </details>
           </section>
         )}
       </div>
