@@ -1,5 +1,5 @@
 /** Cursos do lado do cliente: quais ele vê (publicado + incluso no contrato ativo ou liberado avulso) e o progresso dele. */
-import { clienteVeConteudo, podeVerCurso, progressoCurso } from "@place2u/domain";
+import { clienteVeConteudo, ondeParou, podeVerCurso, progressoCurso } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { notFound } from "../lib/http.ts";
 import { emitirCertificadoCurso } from "./jornada.service.ts";
@@ -9,7 +9,13 @@ async function aulasDe(cursoIds: string[]) {
   return cursoIds.length ? sql<Row[]>`SELECT a.id, a.treino_id, a.modulo_id, m.curso_id, t.titulo, t.tipo FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id
     WHERE m.curso_id = ANY(${cursoIds}) ORDER BY m.ordem, a.ordem` : [];
 }
-export async function cursosDoCliente(clienteId: string, contratoAtivo: boolean) {
+/** cursos da biblioteca, se já começou cada um e onde a pessoa parou */
+export function comContinuar<K extends Row>(cursos: K[], aulas: Row[], feitas: Set<string>, mexidas: Row[]) {
+  const vistas = new Set(mexidas.map((m) => m.id as string)), a = ondeParou(aulas as { id: string; curso_id: string; titulo: string }[], feitas, mexidas.find((m) => aulas.some((x) => x.id === m.id))?.id ?? null);
+  return { items: cursos.map((k) => ({ ...k, comecou: aulas.some((x) => x.curso_id === k.id && vistas.has(x.id)) })),
+    continuar: a ? { curso_id: a.curso_id, aula_id: a.id, titulo: a.titulo, curso: cursos.find((k) => k.id === a.curso_id)?.titulo as string, posicao_s: feitas.has(a.id) ? 0 : Number(mexidas.find((m) => m.id === a.id)?.posicao_s ?? 0) } : null };
+}
+export async function cursosDoCliente(clienteId: string, contratoAtivo: boolean, quem: string) {
   const todos = await sql<Row[]>`SELECT k.id, k.titulo, k.descricao, k.capa_url, k.capa_vertical_url, k.secao, k.publicado, k.incluso_no_contrato, k.publicos, k.produtos, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso,
     EXISTS (SELECT 1 FROM jornada_itens j JOIN curso_aulas a ON a.id = j.aula_id JOIN curso_modulos m ON m.id = a.modulo_id JOIN contratos kk ON kk.id = j.contrato_id WHERE m.curso_id = k.id AND kk.cliente_id = ${clienteId}) AS fixado
     FROM cursos k ORDER BY k.ordem, k.criado_em`;
@@ -18,7 +24,10 @@ export async function cursosDoCliente(clienteId: string, contratoAtivo: boolean)
   const vis = todos.filter((k) => k.fixado || (podeVerCurso(k as never, { contrato_ativo: contratoAtivo, avulso: k.avulso }) && (k.avulso || clienteVeConteudo(k, cl?.produtos))));
   const aulas = await aulasDe(vis.map((k) => k.id));
   const feitas = (await sql<Row[]>`SELECT aula_id FROM curso_progresso WHERE cliente_id = ${clienteId}`).map((r) => r.aula_id as string);
-  return vis.map(({ publicado, incluso_no_contrato, avulso, fixado, publicos, produtos, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) }));
+  // aulas mexidas, da mais recente para a mais antiga: vídeo aberto por esta pessoa ou aula concluída
+  const mexidas = await sql<Row[]>`SELECT id, max(em) AS em, max(posicao_s) AS posicao_s FROM (SELECT ref_id AS id, ultimo_em AS em, posicao_s FROM video_views WHERE fonte = 'aula' AND cliente_id = ${clienteId} AND quem = ${quem}
+    UNION ALL SELECT aula_id, concluida_em, 0 FROM curso_progresso WHERE cliente_id = ${clienteId}) x GROUP BY id ORDER BY em DESC LIMIT 400`;
+  return comContinuar(vis.map(({ publicado, incluso_no_contrato, avulso, fixado, publicos, produtos, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) })), aulas, new Set(feitas), mexidas);
 }
 export async function cursoDoCliente(clienteId: string, contratoAtivo: boolean, cursoId: string) {
   const [k] = await sql<Row[]>`SELECT k.*, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso, EXISTS (SELECT 1 FROM jornada_itens j JOIN curso_aulas a ON a.id = j.aula_id JOIN curso_modulos m ON m.id = a.modulo_id JOIN contratos kk ON kk.id = j.contrato_id WHERE m.curso_id = k.id AND kk.cliente_id = ${clienteId}) AS fixado FROM cursos k WHERE k.id = ${cursoId}`;

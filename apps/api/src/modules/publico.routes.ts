@@ -19,6 +19,7 @@ import { clientIp } from "../lib/auth.ts";
 import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.ts";
 import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
+import { avaliar, minhaAvaliacao, reuniaoParaAvaliar } from "./avaliacao.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
 import { feriados } from "./datas-importantes.service.ts";
@@ -207,7 +208,7 @@ app.post(`${p}/tarefa/:id/vista`, async (c) => {
   return c.json({ ok: true });
 });
 /** Aulas e cursos liberados para o cliente (incluso no contrato ativo ou liberado avulso). */
-app.get(`${p}/cursos`, async (c) => { const r = await resolver(c); return c.json({ items: await cursosDoCliente(r.cliente.id, !!r.contrato) }); });
+app.get(`${p}/cursos`, async (c) => { const r = await resolver(c); return c.json(await cursosDoCliente(r.cliente.id, !!r.contrato, quemDe(c, r).quem)); });
 app.get(`${p}/cursos/:id`, async (c) => { const r = await resolver(c); return c.json(await cursoDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))); });
 app.get(`${p}/aulas/:id`, async (c) => { const r = await resolver(c); return c.json(await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))); });
 app.post(`${p}/aulas/:id/concluir`, async (c) => {
@@ -233,6 +234,16 @@ app.post(`${p}/video`, rateLimit("video", 40, 60_000), async (c) => {
   const b = await body(c, fonteRef.extend({ bloco_id: z.string().min(1).max(80), duracao: z.number().min(0).max(86400), posicao: z.number().min(0).max(86400), velocidade: z.number().min(0.25).max(4).default(1),
     trechos: z.array(z.tuple([z.number().min(0).max(86400), z.number().min(0).max(86400)])).max(200).default([]) }));
   return c.json(await batimento(r.cliente.id, quemDe(c, r), b.fonte, b.ref_id, await blocosDe(c, r, b.fonte, b.ref_id), b));
+});
+/** Nota de 1 a 5 da reunião ou da aula. */
+const fonteAvaliacao = z.object({ fonte: z.enum(["reuniao", "aula"]), ref_id: z.string().uuid() });
+app.get(`${p}/avaliacao`, async (c) => { const r = await resolver(c); const q = query(c, fonteAvaliacao); return c.json(await minhaAvaliacao(r.cliente.id, quemDe(c, r), q.fonte, q.ref_id)); });
+app.get(`${p}/avaliacao/pendente`, async (c) => { const r = await resolver(c); return c.json(await reuniaoParaAvaliar(r.cliente.id, quemDe(c, r))); });
+app.post(`${p}/avaliacao`, rateLimit("avaliacao", 20, 10 * 60_000), async (c) => {
+  const r = await resolver(c);
+  const b = await body(c, fonteAvaliacao.extend({ nota: z.number().int().min(1).max(5), comentario: z.string().trim().max(1000).nullish() }));
+  if (b.fonte === "aula") await aulaDoCliente(r.cliente.id, !!r.contrato, b.ref_id); // confere o acesso
+  return c.json(await avaliar(r.cliente.id, quemDe(c, r), b));
 });
 /** Jornada do cliente (o caminho que o consultor montou) e a escola (capa, logo, cor) — a área de membros dele. */
 app.get(`${p}/jornada`, async (c) => {

@@ -10,6 +10,8 @@ import { AlertTriangle, CalendarClock, Copy, MessageCircle, TrendingDown, Trendi
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useMe } from "@/lib/session";
+import { Avaliacoes } from "@/components/Avaliacoes";
 import { Badge, Empty, LoadError, PageHeader, Spinner, Stat, Tabs } from "@/components/ui";
 
 type Sinal = "verde" | "amarelo" | "vermelho" | "cinza";
@@ -56,10 +58,11 @@ const wa = (tel: string | null, texto: string) => {
 export default function EntregaPage() {
   const [sp, setSp] = useSearchParams();
   const dias = ([30, 60, 90] as const).find((d) => String(d) === sp.get("dias")) ?? 30;
-  const [aba, setAba] = useState<"prestadores" | "estimular" | "consumo" | "todos">("prestadores");
+  const [aba, setAba] = useState<"prestadores" | "estimular" | "consumo" | "todos" | "avaliacoes">(sp.get("aba") === "avaliacoes" ? "avaliacoes" : "prestadores");
   const [aberto, setAberto] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["entrega", dias], queryFn: () => api.get<Entrega>(`/api/entrega?dias=${dias}`) });
   const d = q.data;
+  const me = useMe().data, veNotas = !!me && (me.isAdmin || me.papel === "head");
 
   const prestadores = useMemo(() => [...(d?.prestadores ?? [])].sort((a, b) => SINAL[a.sinal].ordem - SINAL[b.sinal].ordem || b.carteira - a.carteira || a.nome.localeCompare(b.nome)), [d]);
   const estimular = useMemo(() => (d?.clientes ?? []).filter((c) => c.situacao === "estimular").sort((a, b) => (b.dias_sem_encontro ?? 999) - (a.dias_sem_encontro ?? 999)), [d]);
@@ -101,6 +104,7 @@ export default function EntregaPage() {
             { value: "estimular", label: "Estimular", count: estimular.length },
             { value: "consumo", label: "Consumo alto", count: consumo.length },
             { value: "todos", label: "Todos os clientes", count: todos.length },
+            ...(veNotas ? [{ value: "avaliacoes" as const, label: "Avaliações" }] : []),
           ]} />
 
           {aba === "prestadores" && (
@@ -132,6 +136,7 @@ export default function EntregaPage() {
           )}
           {aba === "estimular" && <ListaClientes lista={estimular} vazio="Ninguém parado: todo cliente ativo tem encontro marcado ou está dentro da cota." acao />}
           {aba === "consumo" && <ListaClientes lista={consumo} vazio="Nenhum cliente acima da cota no período." />}
+          {aba === "avaliacoes" && veNotas && <Avaliacoes dias={dias} />}
           {aba === "todos" && <ListaClientes lista={todos} vazio="Nenhum contrato ativo." acao />}
 
           <p className="text-xs text-ink-soft">

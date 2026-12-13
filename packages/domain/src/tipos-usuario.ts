@@ -111,7 +111,8 @@ export const TELAS: TelaPainel[] = [
   { id: "/portal-cursos", label: "Portal de cursos (leads e vendas)", grupo: "Capacitação", soVer: true, so: ["diretoria", "head", "head_marketing", "head_produto", "head_canais", "head_cs", "head_comercial"], api: /^\/api\/portal-cursos(\/|$)/ },
   { id: "/aprender", label: "Minhas aulas", grupo: "Capacitação", soVer: true },
   { id: "/duvidas", label: "Dúvidas dos clientes", grupo: "Capacitação", api: /^\/api\/duvidas(\/|$)/ },
-  { id: "/financeiro", label: "Finanças (pessoal, de cada um)", grupo: "Finanças", soVer: true },
+  // desligada para a equipe por decisão da diretoria (dez/2026); na Place2u quem usa é marcado em usuarios.financas (lib/auth.ts)
+  { id: "/financeiro", label: "Finanças (pessoal)", grupo: "Finanças", soVer: true, so: ["diretoria"], api: /^\/api\/financas\/(entrar|acesso)\/?$/ },
 ];
 const POR_ID = new Map(TELAS.map((t) => [t.id, t]));
 
@@ -177,7 +178,7 @@ export function telaDaRota(caminho: string): string | null {
   const c = caminho.replace(/\/+$/, "") || "/";
   if (c === "/agenda/equipe") return "/agenda";
   if (c === "/agenda") return null; // sem multicalendário, /agenda mostra a agenda simples
-  if (c.startsWith("/financeiro/")) return "/financeiro";
+  if (c.startsWith("/financeiro/") || c === "/minhas-financas") return "/financeiro";
   if (/^\/cursos\/[^/]+$/.test(c)) return "/cursos";
   if (c.startsWith("/portal-cursos/")) return "/portal-cursos";
   return POR_ID.has(c) ? c : null;

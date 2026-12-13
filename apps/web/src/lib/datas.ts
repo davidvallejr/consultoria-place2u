@@ -7,7 +7,7 @@ import { addDays } from "@/lib/format";
 export type Alcance = D.Alcance;
 export interface PessoaData { id: string; nome: string; foto_url: string | null; cor: string; papel: "responsavel" | "envolvido" }
 export interface DataImportante {
-  id: string; titulo: string; descricao: string | null;
+  id: string; titulo: string; descricao: string | null; link?: string | null;
   /** ocorrência (as anuais/mensais já vêm abertas no período pedido) */
   data: string; data_fim: string | null; data_base?: string;
   hora: string | null; hora_fim: string | null;

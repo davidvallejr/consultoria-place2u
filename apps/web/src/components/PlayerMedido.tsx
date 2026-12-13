@@ -1,6 +1,6 @@
 /**
  * Player medido (vídeo ou áudio enviado, YouTube, Vimeo). Uma máscara cobre o vídeo (o áudio não tem controle nativo na tela): dá para dar play, pausar, acelerar até 1,5x
- * e voltar ao que já foi visto — pular para a frente não. A cada 10 s (e ao pausar/sair) manda os trechos realmente
+ * e ir a qualquer ponto já visto pela barra; pular o que falta, não. Quem chegou ao fim já viu tudo, então anda livre. A cada 10 s (e ao pausar/sair) manda os trechos realmente
  * assistidos; o servidor confere contra o relógio e só deixa concluir com 85%.
  *  ponytail: Loom, Drive, Panda e Bunny abrem sem medição (sem API de player aqui); Panda/Bunny têm API — ligar quando usarem.
  */
@@ -110,19 +110,32 @@ export function PlayerMedido({ bloco, medir }: { bloco: { id: string; url: strin
 
   function alternar() { const c = ctl.current; if (!c) return; if (c.tocando()) { c.pause(); void bater(); } else c.play(); }
   function velocidade(v: number) { ctl.current?.vel(v); r.current.vel = v; setUi((u) => ({ ...u, vel: v })); }
+  /** vai a um ponto do que já foi assistido; além disso, para no limite */
+  function irPara(t: number) {
+    const c = ctl.current; if (!c) return;
+    const limite = r.current.alcance, alvoT = Math.max(0, Math.min(t, limite));
+    if (t > limite + 2) toast(`Você pode voltar e rever até ${V.mmss(limite)}. O resto libera conforme ${audio ? "ouvir" : "assistir"}.`);
+    c.ir(alvoT); r.current.ultimo = alvoT; setUi((u) => ({ ...u, t: alvoT }));
+  }
   const pctVisto = ui.d ? Math.min(100, (100 * r.current.alcance) / ui.d) : 0;
 
   const hv = audio ? "hover:bg-canvas" : "hover:bg-white/10";
   const barra = (
-    <div className={cn("h-1.5 w-full overflow-hidden rounded-full", audio ? "bg-line" : "bg-white/20")} title={audio ? "Só avança ouvindo" : "Só avança assistindo"}>
-      <div className={cn("h-full", audio ? "bg-ink-soft/40" : "bg-white/35")} style={{ width: `${pctVisto}%` }} />
-      <div className="-mt-1.5 h-full bg-brand-500" style={{ width: `${ui.d ? Math.min(100, (100 * ui.t) / ui.d) : 0}%` }} />
+    <div role="slider" tabIndex={0} aria-label={`Posição do ${nome}`} aria-valuemin={0} aria-valuemax={Math.round(r.current.alcance)} aria-valuenow={Math.round(ui.t)} aria-valuetext={`${V.mmss(ui.t)} de ${V.mmss(ui.d)}`}
+      title={`Clique para voltar a um trecho que já ${audio ? "ouviu" : "assistiu"}`} data-barra
+      onClick={(e) => { e.stopPropagation(); const c = e.currentTarget.getBoundingClientRect(); if (ui.d) irPara(((e.clientX - c.left) / c.width) * ui.d); }}
+      onKeyDown={(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); irPara(Math.min(r.current.alcance, ui.t + (e.key === "ArrowLeft" ? -10 : 10))); } }}
+      className="group/barra -my-2 cursor-pointer py-3">
+      <div className={cn("relative h-1.5 w-full rounded-full transition-[height] group-hover/barra:h-2.5", audio ? "bg-line" : "bg-white/20")}>
+        <div className={cn("absolute inset-y-0 left-0 rounded-full", audio ? "bg-ink-soft/40" : "bg-white/45")} style={{ width: `${pctVisto}%` }} />
+        <div className="absolute inset-y-0 left-0 rounded-full bg-brand-500" style={{ width: `${ui.d ? Math.min(100, (100 * ui.t) / ui.d) : 0}%` }} />
+      </div>
     </div>
   );
   const controles = (
     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
       {!audio && <button type="button" onClick={alternar} aria-label={ui.tocando ? "Pausar" : "Tocar"} className={cn("rounded p-1", hv)}>{ui.tocando ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}</button>}
-      <button type="button" onClick={() => { const c = ctl.current; if (c) { const t = Math.max(0, c.tempo() - 10); c.ir(t); r.current.ultimo = t; } }} className={cn("rounded px-1.5 py-0.5", hv)} title="Voltar 10 segundos">↺ 10s</button>
+      <button type="button" onClick={() => irPara((ctl.current?.tempo() ?? 0) - 10)} className={cn("rounded px-1.5 py-0.5", hv)} title="Voltar 10 segundos">↺ 10s</button>
       <span className="tabular-nums">{V.mmss(ui.t)} / {ui.d ? V.mmss(ui.d) : "--:--"}</span>
       <span className="ml-auto flex gap-0.5">{V.VELOCIDADES.map((v) => <button key={v} type="button" onClick={() => velocidade(v)} className={cn("rounded px-1.5 py-0.5", ui.vel === v ? (audio ? "bg-brand-700 text-white" : "bg-white text-black") : hv)}>{v}x</button>)}</span>
       {!audio && <button type="button" aria-label="Tela cheia" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : caixa.current?.requestFullscreen())} className={cn("rounded p-1", hv)}><Maximize className="h-4 w-4" /></button>}

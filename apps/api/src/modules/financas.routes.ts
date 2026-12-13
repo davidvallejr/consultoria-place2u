@@ -20,7 +20,8 @@ import { ehCasa, tenantAtual } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { clientIp, checkPassword } from "../lib/auth.ts";
+import { getCookie } from "hono/cookie";
+import { clientIp, checkPassword, COOKIE, loadViewer } from "../lib/auth.ts";
 import { body } from "../lib/http.ts";
 import { sql } from "../db.ts";
 
@@ -33,7 +34,7 @@ export const financasRoutes = new Hono();
 
 financasRoutes.get("/status", (c) => {
   const v = c.get("viewer");
-  return c.json({ ligado: financasLigado() && liberado(), pode: v.papel !== "cliente" && !v.verComo, modulos: P.modulosFinanceiro(tenantAtual().modulos) });
+  return c.json({ ligado: financasLigado() && liberado(), pode: v.papel !== "cliente" && !v.verComo && v.financas, modulos: P.modulosFinanceiro(tenantAtual().modulos) });
 });
 
 /** id da pessoa no Financeiro: na Place2u o próprio id; nas consultorias, com o slug na frente */
@@ -48,7 +49,9 @@ async function financeiro(caminho: string, corpo: unknown): Promise<{ status: nu
     throw new AppError(503, "O Financeiro não respondeu. Tente de novo em instantes.");
   }
 }
-function podeAbrir(v: { papel: string; verComo?: unknown }) {
+/** o closer, o prestador e a diretoria não passam pela trava de telas, então confere aqui */
+function podeAbrir(v: { papel: string; financas: boolean; verComo?: unknown }) {
+  if (!v.financas) throw new AppError(403, "Minhas finanças está desligada por enquanto.");
   if (!liberado()) throw new AppError(403, "Minhas finanças não faz parte do plano desta consultoria.", "modulo_bloqueado");
   if (v.papel === "cliente") throw new AppError(403, "Minhas finanças é para a equipe.");
   if (v.verComo) throw new AppError(403, "As finanças são pessoais: não abrem no modo \"ver como\".");
@@ -232,7 +235,7 @@ export async function conferirSenhaInterno(c: Context) {
   const h = (x: string) => createHash("sha256").update(x).digest();
   if (seg.length < 32 || !ehCasa() || !timingSafeEqual(h(enviado), h(seg))) return c.json({ error: "Não autorizado." }, 401);
   const b = await body(c, z.object({ id: z.string().uuid(), senha: z.string().min(1).max(200) }));
-  const [u] = await sql<{ id: string; senha_hash: string | null; ativo: boolean; papel: string; bloqueado_ate: Date | null }[]>`SELECT id, senha_hash, ativo, papel, bloqueado_ate FROM usuarios WHERE id = ${b.id}`;
+  const [u] = await sql<{ id: string; senha_hash: string | null; ativo: boolean; papel: string; bloqueado_ate: Date | null }[]>`SELECT id, senha_hash, ativo, papel, bloqueado_ate FROM usuarios WHERE id = ${b.id} AND financas`;
   if (!u || !u.ativo || u.papel === "cliente") return c.json({ ok: false });
   if (u.bloqueado_ate && u.bloqueado_ate > new Date()) return c.json({ ok: false, error: "bloqueado" }, 429);
   const ok = await checkPassword(b.senha, u.senha_hash);
@@ -248,6 +251,11 @@ const MAX_CORPO = 12 * 1024 * 1024; // NF em PDF/XML até 5 MB + folga
 /** /financas/* → Financeiro (mesmo caminho; ele tira o prefixo). Passa o corpo e a resposta como vieram (gzip incluso). */
 export async function proxyFinanceiro(c: Context): Promise<Response> {
   if (!liberado() || !env.FINANCEIRO_URL) return c.text("Não encontrado.", 404);
+  // quem está no painel sem a liberação não entra nem pelo endereço direto (arquivos estáticos passam)
+  if (ehCasa() && !/\.(js|css|png|svg|ico|woff2?|webmanifest)$/.test(c.req.path)) {
+    const token = getCookie(c, COOKIE), v = token ? await loadViewer(token) : null;
+    if (v && !v.financas) return c.req.path.includes("/api/") ? c.json({ error: "Minhas finanças está desligada por enquanto." }, 403) : c.redirect("/hoje");
+  }
   const alvo = new URL(env.FINANCEIRO_URL);
   const req = c.req.raw;
   const headers: Record<string, string> = {};

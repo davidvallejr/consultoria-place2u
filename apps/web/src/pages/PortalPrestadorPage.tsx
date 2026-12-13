@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckCircle2, Copy, FileUp, KeyRound } from "lucide-react";
+import { podeTela, useMe } from "@/lib/session";
 import { api } from "@/lib/api";
 import { Logo } from "@/components/Logo";
 import { Badge, Button, Card, Field, Input, LoadError, SectionTitle, Select, Spinner } from "@/components/ui";
@@ -32,8 +33,9 @@ export default function PortalPrestadorPage() {
 
 /** a mesma área, dentro do painel, para o prestador logado (sem precisar do link) */
 export function MinhasNotasPJPage() {
+  const me = useMe().data;
   const q = useQuery({ queryKey: ["minha-pj"], queryFn: () => api.get<{ token: string; nome: string }>("/api/minha-pj"), retry: false });
-  return <div className="page max-w-2xl py-6"><div className="mb-3 flex justify-end"><Link to="/minhas-financas" className="text-sm text-ink-muted underline hover:text-ink">Minhas finanças (pessoal e CNPJ)</Link></div>{q.error ? <LoadError error={q.error} /> : !q.data ? <Spinner /> : <PortalConteudo token={q.data.token} />}</div>;
+  return <div className="page max-w-2xl py-6">{podeTela(me, "/financeiro") && <div className="mb-3 flex justify-end"><Link to="/minhas-financas" className="text-sm text-ink-muted underline hover:text-ink">Minhas finanças (pessoal e CNPJ)</Link></div>}{q.error ? <LoadError error={q.error} /> : !q.data ? <Spinner /> : <PortalConteudo token={q.data.token} />}</div>;
 }
 
 function PortalConteudo({ token }: { token: string }) {

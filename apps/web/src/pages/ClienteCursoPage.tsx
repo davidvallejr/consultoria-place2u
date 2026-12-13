@@ -10,6 +10,7 @@ import { MidiaView, type Midia } from "@/components/PlanoAcao";
 import { BlocosView, type Bloco } from "@/components/TarefaPagina";
 import { cn } from "@/lib/cn";
 import { ClienteShell } from "@/components/ClienteShell";
+import { Avaliar } from "@/components/Avaliar";
 
 interface CursoCliente { id: string; titulo: string; descricao: string | null; capa_url: string | null; progresso: { feitas: number; total: number; pct: number; proxima: string | null }; certificado?: string | null; modulos: { id: string; titulo: string; aulas: { id: string; titulo: string; concluida: boolean }[] }[] }
 interface AulaCliente { id: string; titulo: string; descricao: string | null; blocos: Bloco[]; passos: string[]; midias: Midia[]; concluida_em: string | null }
@@ -29,7 +30,7 @@ export default function ClienteCursoPage() {
   const i = ordem.findIndex((a) => a.id === aulaId), proxima = ordem[i + 1];
   const concluir = useMutation({
     mutationFn: (feita: boolean) => api.post<{ certificado?: string | null }>(`${base}/aulas/${aulaId}/concluir`, { feita }),
-    onSuccess: (r, feita) => { if (feita && r?.certificado && !k?.certificado) toast.success("Curso concluído! Seu certificado está pronto."); qc.invalidateQueries({ queryKey: ["cliente-curso", base, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", base, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", base] }); if (feita) { toast.success("Aula concluída! 🎉"); if (proxima) setSp({ aula: proxima.id }); } },
+    onSuccess: (r, feita) => { if (feita && r?.certificado && !k?.certificado) toast.success("Curso concluído! Seu certificado está pronto."); qc.invalidateQueries({ queryKey: ["cliente-curso", base, id] }); qc.invalidateQueries({ queryKey: ["cliente-aula", base, aulaId] }); qc.invalidateQueries({ queryKey: ["cliente-cursos", base] }); qc.invalidateQueries({ queryKey: ["aprender"] }); if (feita && aulaId) setSp({ aula: aulaId }, { replace: true }); if (feita) toast.success(proxima ? `Aula concluída. A próxima é “${proxima.titulo}”.` : "Aula concluída."); },
     onError: (e) => toast.error((e as Error).message),
   });
   const a = aula.data, k = q.data;
@@ -67,6 +68,7 @@ export default function ClienteCursoPage() {
                 <Button variant={a.concluida_em ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate(!a.concluida_em)}><CheckCircle2 className="h-4 w-4" />{a.concluida_em ? "Marcar como não vista" : "Concluí esta aula"}</Button>
                 {proxima && <Button variant="ghost" className="h-auto min-h-11 whitespace-normal text-left sm:ml-auto" onClick={() => setSp({ aula: proxima.id })}>Próxima: {proxima.titulo}<ChevronRight className="h-4 w-4" /></Button>}
               </div>
+              {a.concluida_em && <Avaliar key={a.id} base={base} fonte="aula" refId={a.id} pergunta="Esta aula ajudou você?" className="border-t border-line pt-4" />}
             </>}
           </article>
         </div>

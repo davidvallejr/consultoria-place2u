@@ -25,6 +25,7 @@ import { BarraLateral, SeletorSecao, type Contexto } from "@/components/panel/Ba
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { PAPEL_TXT } from "@/lib/session";
 import { Merovingio } from "@/components/Merovingio";
+import { PasseioEquipe } from "@/components/PasseioEquipe";
 
 
 export default function PanelLayout() {
@@ -34,7 +35,7 @@ export default function PanelLayout() {
   const me = useMe();
   // Finanças progressivo: a jornada da pessoa no Financeiro diz quais telas já aparecem (sem sessão lá → mostra tudo)
   const jornadaFin = useQuery({
-    queryKey: ["financas", "jornada"], staleTime: 60_000, retry: false, enabled: !!me.data && me.data.papel !== "cliente",
+    queryKey: ["financas", "jornada"], staleTime: 60_000, retry: false, enabled: !!me.data && me.data.papel !== "cliente" && podeTela(me.data, "/financeiro"),
     queryFn: async () => { const r = await fetch("/financas/api/v1/eu/jornada", { credentials: "same-origin" }); return r.ok ? ((await r.json()) as { libera: Record<string, boolean> }).libera : null; },
   });
   const loc = useLocation();
@@ -47,7 +48,7 @@ export default function PanelLayout() {
   if (!me.data) return <Navigate to={`/entrar?volta=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.data.papel === "cliente") return <Navigate to="/meu" replace />;
   // closer e prestador têm área própria; "Minhas finanças" vale para todo mundo da equipe
-  const financas = loc.pathname === "/minhas-financas" || loc.pathname === "/financeiro" || loc.pathname.startsWith("/financeiro/");
+  const financas = podeTela(me.data, "/financeiro") && (loc.pathname === "/minhas-financas" || loc.pathname === "/financeiro" || loc.pathname.startsWith("/financeiro/"));
   if (me.data.papel === "closer" && !financas) return <Navigate to="/cobrar" replace />;
   if (me.data.papel === "prestador" && loc.pathname !== "/minhas-notas-pj" && !financas) return <Navigate to="/minhas-notas-pj" replace />;
   const grupos = gruposDo(me.data, jornadaFin.data);
@@ -115,6 +116,7 @@ export default function PanelLayout() {
       </main>
       </div>
       <Merovingio />
+      {loc.pathname === "/hoje" && <PasseioEquipe verComo={!!me.data.verComo} />}
 
       {/* barra inferior no celular: 4 módulos e o menu completo */}
       <nav aria-label="Módulos" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden">

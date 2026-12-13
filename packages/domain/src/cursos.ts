@@ -62,3 +62,10 @@ export function passosDaTranscricao(texto: string): { passos: string[]; checklis
   const escolhidas = (frases.filter((f) => acao.test(f)).length >= 3 ? frases.filter((f) => acao.test(f)) : frases).slice(0, 12);
   return { passos: escolhidas, checklist: escolhidas.slice(0, 8).map((f) => (f.length > 120 ? `${f.slice(0, 117)}…` : f)) };
 }
+
+/** quanto do contrato já passou e quantos dias faltam (negativo = venceu) */
+export function prazoContrato(inicio: string, fim: string, hoje: string): { faltam: number; pct: number } {
+  const n = (a: string, b: string) => Math.round((Date.parse(`${b.slice(0, 10)}T12:00:00Z`) - Date.parse(`${a.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
+  const total = Math.max(1, n(inicio, fim));
+  return { faltam: n(hoje, fim), pct: Math.max(0, Math.min(100, Math.round((100 * n(inicio, hoje)) / total))) };
+}

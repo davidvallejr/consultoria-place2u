@@ -11,6 +11,8 @@ import { pessoaDe, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { emitirCertificadoCurso } from "./jornada.service.ts";
+import { comContinuar } from "./cursos.service.ts";
+import { avaliar, minhaAvaliacao } from "./avaliacao.service.ts";
 
 export const aprenderRoutes = new Hono();
 type Row = Record<string, any>;
@@ -45,7 +47,9 @@ aprenderRoutes.get("/cursos", async (c) => {
   const meus = new Set((await minhasTrilhas(v)).map((t) => t.curso_id));
   const ks = todos.filter((k) => equipeVe(k.publicos, pessoaDe(v)) || meus.has(k.id));
   const aulas = await aulasDe(ks.map((k) => k.id)), feitas = await feitasDe(v.userId);
-  return c.json({ items: ks.map((k) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), [...feitas]) })) });
+  const mexidas = await sql<Row[]>`SELECT id, max(em) AS em, max(posicao_s) AS posicao_s FROM (SELECT ref_id AS id, ultimo_em AS em, posicao_s FROM video_views WHERE fonte = 'aula' AND cliente_id IS NULL AND quem = ${v.userId}
+    UNION ALL SELECT aula_id, concluida_em, 0 FROM curso_progresso_equipe WHERE usuario_id = ${v.userId}) x GROUP BY id ORDER BY em DESC LIMIT 400`;
+  return c.json(comContinuar(ks.map((k) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), [...feitas]) })), aulas, feitas, mexidas));
 });
 aprenderRoutes.get("/cursos/:id", async (c) => {
   const v = c.get("viewer");
@@ -130,6 +134,15 @@ aprenderRoutes.post("/video", async (c) => {
   const b = await body(c, fonteRef.extend({ bloco_id: z.string().min(1).max(80), duracao: z.number().min(0).max(86400), posicao: z.number().min(0).max(86400), velocidade: z.number().min(0.25).max(4).default(1),
     trechos: z.array(z.tuple([z.number().min(0).max(86400), z.number().min(0).max(86400)])).max(200).default([]) }));
   return c.json(await batimento(null, quem(v), "aula", b.ref_id, (await aula(v, b.ref_id)).blocos as never, b));
+});
+
+const avaliacaoDaAula = z.object({ fonte: z.literal("aula"), ref_id: z.string().uuid() });
+aprenderRoutes.get("/avaliacao", async (c) => { const v = c.get("viewer"); const q = query(c, avaliacaoDaAula); return c.json(await minhaAvaliacao(null, quem(v), "aula", q.ref_id)); });
+aprenderRoutes.post("/avaliacao", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, avaliacaoDaAula.extend({ nota: z.number().int().min(1).max(5), comentario: z.string().trim().max(1000).nullish() }));
+  await aula(v, b.ref_id); // confere o acesso
+  return c.json(await avaliar(null, quem(v), b));
 });
 
 /** Gestão: como cada pessoa da equipe está nas aulas — aulas concluídas e cada vídeo (quanto viu de verdade, onde parou). */

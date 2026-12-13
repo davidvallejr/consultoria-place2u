@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowUpRight, ChevronLeft, Copy, FileSignature, MoreHorizontal, LineChart, Video } from "lucide-react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { podeTela, useMe } from "@/lib/session";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
@@ -404,11 +404,12 @@ function AcessoCard({ clienteId, email, acesso, onMudou }: { clienteId: string; 
 
 /** Pagamentos do PlacePay deste cliente: o mesmo que ele vê no painel dele, com todas as parcelas. */
 function PagamentosDaFicha({ clienteId }: { clienteId: string }) {
-  const q = useQuery({ queryKey: ["pp-pagamentos-cliente", clienteId], queryFn: () => api.get<{ itens: PagamentoCliente[] }>(`/api/placepay/clientes/${clienteId}/pagamentos`), staleTime: 30_000 });
+  const me = useMe().data;
+  const q = useQuery({ queryKey: ["pp-pagamentos-cliente", clienteId], queryFn: () => api.get<{ itens: PagamentoCliente[]; situacao: "em_atraso" | "em_dia" | null; so_situacao?: boolean }>(`/api/placepay/clientes/${clienteId}/pagamentos`), staleTime: 30_000 });
   return (
     <Card className="p-5">
-      <div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">Pagamentos</h2><Link to={`/placepay?aba=vender`} className="text-xs font-semibold text-brand-700 hover:underline">Nova cobrança</Link></div>
-      {!q.data ? <Spinner /> : <PagamentosCliente itens={q.data.itens} equipe />}
+      <div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">Pagamentos</h2>{podeTela(me, "/placepay") && <Link to={`/placepay?aba=vender`} className="text-xs font-semibold text-brand-700 hover:underline">Nova cobrança</Link>}</div>
+      {!q.data ? <Spinner /> : q.data.so_situacao ? <p className="text-sm" data-situacao-pagamento>{q.data.situacao === "em_atraso" ? <><b className="text-coral-700">Em atraso.</b> Confirme com o financeiro antes de seguir com as entregas.</> : q.data.situacao === "em_dia" ? <><b>Em dia.</b> Pode seguir com as entregas.</> : <span className="text-ink-muted">Nenhuma cobrança deste cliente no sistema.</span>}</p> : <PagamentosCliente itens={q.data.itens} equipe />}
     </Card>
   );
 }

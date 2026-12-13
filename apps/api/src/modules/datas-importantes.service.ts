@@ -60,7 +60,7 @@ const PESSOAS = sql`(SELECT coalesce(json_agg(json_build_object('id', e.id, 'nom
 
 // ═══════════════ datas ═══════════════
 
-const CAMPOS = sql`d.id, d.titulo, d.descricao, to_char(d.data, 'YYYY-MM-DD') AS data, to_char(d.data_fim, 'YYYY-MM-DD') AS data_fim, d.tipo, d.cor, d.recorrente, d.origem,
+const CAMPOS = sql`d.id, d.titulo, d.descricao, d.link, to_char(d.data, 'YYYY-MM-DD') AS data, to_char(d.data_fim, 'YYYY-MM-DD') AS data_fim, d.tipo, d.cor, d.recorrente, d.origem,
   d.alcance, d.dono_id, d.reservada, to_char(d.hora, 'HH24:MI') AS hora, to_char(d.hora_fim, 'HH24:MI') AS hora_fim, d.ocupa, d.lembretes, d.criado_por`;
 const NO_PERIODO = (de: string, ate: string) => sql`(d.recorrente IS NOT NULL OR (d.data <= ${ate} AND coalesce(d.data_fim, d.data) >= ${de}))`;
 const abrir = (rows: Row[], de: string, ate: string) => rows.flatMap((d) => ocorrencias(d as any, de, ate).map((o): Row => ({ ...d, ...o, data_base: d.data })))
@@ -95,7 +95,7 @@ async function datasVisiveis(v: Viewer, filtro: PendingQuery<any>, vejo?: Awaite
     const p = quem.get(d.dono_id)!, eu = p.relacao === "eu";
     const saida = { ...d, relacao: p.relacao, dono: { id: d.dono_id, nome: p.nome, foto_url: p.foto_url, cor: p.cor }, pode_editar: eu && !v.verComo };
     // reservada: a liderança (e a diretoria olhando o painel como a pessoa) vê o dia e a hora, não o motivo
-    return d.reservada && (!eu || v.verComo) ? { ...saida, titulo: "Compromisso reservado", descricao: null, tipo: "pessoal", cor: D.tipoDeData("pessoal").cor, oculta: true } : saida;
+    return d.reservada && (!eu || v.verComo) ? { ...saida, titulo: "Compromisso reservado", descricao: null, link: null, tipo: "pessoal", cor: D.tipoDeData("pessoal").cor, oculta: true } : saida;
   });
 }
 
@@ -131,7 +131,7 @@ export async function quemVeAsMinhas(v: Viewer): Promise<string[]> {
   return eu ? todos.filter((p) => p.id !== eu.id && D.relacaoDatas(p, eu)).map((p) => p.nome) : [];
 }
 
-export interface DadosData { titulo: string; descricao?: string | null; data: string; data_fim?: string | null; tipo?: string; cor?: string; recorrente?: "anual" | "mensal" | null;
+export interface DadosData { titulo: string; descricao?: string | null; /** site do evento ou compra do ingresso */ link?: string | null; data: string; data_fim?: string | null; tipo?: string; cor?: string; recorrente?: "anual" | "mensal" | null;
   hora?: string | null; hora_fim?: string | null; ocupa?: boolean; lembretes?: number[]; reservada?: boolean }
 export interface Destino { alcance?: D.Alcance; donoId?: string | null; todos?: boolean; pessoas?: string[]; /** quem cria já entra como responsável (equipe) */ responsavelId?: string | null }
 
@@ -145,8 +145,8 @@ export async function criarData(b: DadosData, userId: string, destino: Destino =
   validar(b);
   const alcance = destino.alcance ?? "empresa", tipo = b.tipo ?? (alcance === "pessoal" ? "pessoal" : "evento");
   const id = await sql.begin(async (tx) => {
-    const [d] = await tx<Row[]>`INSERT INTO datas_importantes (titulo, descricao, data, data_fim, tipo, cor, recorrente, origem, criado_por, alcance, dono_id, reservada, hora, hora_fim, ocupa, lembretes)
-      VALUES (${b.titulo.trim()}, ${b.descricao?.trim() || null}, ${b.data}, ${b.data_fim || null}, ${tipo}, ${b.cor ?? D.tipoDeData(tipo).cor}, ${b.recorrente ?? null}, 'manual', ${userId},
+    const [d] = await tx<Row[]>`INSERT INTO datas_importantes (titulo, descricao, link, data, data_fim, tipo, cor, recorrente, origem, criado_por, alcance, dono_id, reservada, hora, hora_fim, ocupa, lembretes)
+      VALUES (${b.titulo.trim()}, ${b.descricao?.trim() || null}, ${b.link || null}, ${b.data}, ${b.data_fim || null}, ${tipo}, ${b.cor ?? D.tipoDeData(tipo).cor}, ${b.recorrente ?? null}, 'manual', ${userId},
         ${alcance}, ${alcance === "pessoal" ? destino.donoId! : null}, ${alcance === "pessoal" && !!b.reservada}, ${b.hora || null}, ${b.hora_fim || null}, ${alcance !== "empresa" && !!b.ocupa}, ${b.lembretes ?? []}::smallint[])
       RETURNING id`;
     if (alcance === "empresa" && destino.todos) await tx`INSERT INTO datas_pessoas (data_id, especialista_id, papel) SELECT ${d!.id}, id, 'envolvido' FROM especialistas WHERE ativo`;
@@ -168,7 +168,7 @@ export async function atualizarData(id: string, b: Partial<DadosData>) {
   if (atual.origem === "ical") throw new AppError(409, "Esta data vem de um calendário importado: altere lá.");
   const n = { ...atual, ...Object.fromEntries(Object.entries(b).filter(([, x]) => x !== undefined)) } as Row;
   validar(n as any);
-  await sql`UPDATE datas_importantes SET titulo = ${String(n.titulo).trim()}, descricao = ${n.descricao?.trim?.() || null}, data = ${n.data}, data_fim = ${n.data_fim || null},
+  await sql`UPDATE datas_importantes SET titulo = ${String(n.titulo).trim()}, descricao = ${n.descricao?.trim?.() || null}, link = ${n.link || null}, data = ${n.data}, data_fim = ${n.data_fim || null},
     tipo = ${n.tipo}, cor = ${n.cor}, recorrente = ${n.recorrente ?? null}, hora = ${n.hora || null}, hora_fim = ${n.hora_fim || null}, ocupa = ${atual.alcance !== "empresa" && !!n.ocupa},
     reservada = ${atual.alcance === "pessoal" && !!n.reservada}, lembretes = ${n.lembretes ?? []}::smallint[], atualizado_em = now() WHERE id = ${id}`;
 }
@@ -284,6 +284,7 @@ export function textoPadrao(d: Row) {
     d.descricao?.trim() || null,
     `📅 ${quando(d)}`,
     resp.length ? `👤 Responsável: ${resp.join(", ")}` : null,
+    d.link ? `🔗 ${d.link}` : null,
     "",
     "Coloquem na agenda e preparem as ações de vocês e dos clientes para essa data.",
   ].filter((x) => x !== null).join("\n");

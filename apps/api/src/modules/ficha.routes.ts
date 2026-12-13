@@ -13,6 +13,7 @@ import { randomBytes } from "node:crypto";
 import { env } from "../env.ts";
 import { linkPublico } from "./clientes.routes.ts";
 import { linkSala } from "./sala.service.ts";
+import { pagamentosDoCliente, situacaoPagamento } from "./cobrancas.service.ts";
 import { videosDoCliente } from "./video.service.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { audit } from "../lib/audit.ts";
@@ -179,8 +180,11 @@ carteiraRoutes.get("/:id/carteira", async (c) => {
   const contratos = await sql<Row[]>`SELECT k.id, k.cliente_id, k.tipo, k.inicio, k.fim, k.status, k.reunioes_por_mes, k.canais, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa, ${PROGRESSO},
     (SELECT min(ev.inicio) FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status = 'marcado' AND ev.inicio > now()) AS proxima_reuniao,
     (SELECT max(ev.inicio) FROM eventos ev WHERE ev.contrato_id = k.id AND ev.status IN ('marcado','realizado') AND ev.inicio <= now()) AS ultima_reuniao,
+    (SELECT count(*)::int FROM curso_progresso cp WHERE cp.cliente_id = k.cliente_id) AS aulas_vistas,
     (SELECT d.nota FROM diagnosticos d WHERE d.contrato_id = k.id ORDER BY d.registrado_em DESC, d.criado_em DESC LIMIT 1) AS ultima_nota
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.especialista_id = ${id} AND k.status = 'ativo' ORDER BY cl.nome`;
+  // em dia ou atrasado, sem valores. ponytail: duas consultas por cliente; a carteira tem poucas dezenas
+  for (const k of contratos) k.pagamento = situacaoPagamento(await pagamentosDoCliente(k.cliente_id).catch(() => []));
   const proximas = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.tipo, ev.confirmacao, ev.sala, cl.empresa AS cliente_empresa, cl.nome AS cliente_nome FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id
     WHERE (ev.especialista_id = ${id} OR ${id} = ANY(ev.participantes)) AND ev.status = 'marcado' AND ev.inicio > now() AND ev.tipo <> 'pessoal' ORDER BY ev.inicio LIMIT 12`;
   const atrasadas = await sql<Row[]>`SELECT t.id, t.titulo, t.prazo, t.responsavel, t.contrato_id, cl.empresa AS cliente_empresa, cl.nome AS cliente_nome FROM tarefas t JOIN contratos k ON k.id = t.contrato_id JOIN clientes cl ON cl.id = k.cliente_id

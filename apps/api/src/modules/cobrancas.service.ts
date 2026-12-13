@@ -249,6 +249,10 @@ export async function pagamentosDoCliente(clienteId: string) {
   });
 }
 
+/** só a situação, sem valores: é o que o consultor precisa para saber se segue ou pausa */
+export const situacaoPagamento = (itens: { situacao: string }[]): "em_atraso" | "em_dia" | null =>
+  itens.some((p) => p.situacao === "em_atraso") ? "em_atraso" : itens.some((p) => p.situacao === "em_dia" || p.situacao === "quitado") ? "em_dia" : null;
+
 /* ═══════════════ Ações numa cobrança ═══════════════ */
 
 async function cobrancaComPedido(id: string) {

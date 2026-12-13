@@ -1,14 +1,16 @@
 /** Minhas aulas (/aprender): a equipe assiste as aulas com o vídeo medido; a gestão vê o andamento de cada pessoa (novatos). */
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { trilhas as T } from "@place2u/domain";
+import { plataformaDoCurso, porPlataforma, trilhas as T, type SituacaoCurso } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { Tabela } from "@/components/Tabela";
 import { Badge, Card, PageHeader } from "@/components/ui";
+import { ContinuarAula, FiltroCursos, situacaoDe, type Continuar } from "@/components/FiltroCursos";
 import { TabelaVideos, type Visto } from "@/components/VideosCliente";
 
-interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; publicado: boolean; progresso: { feitas: number; total: number; pct: number } }
+interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; publicado: boolean; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }
 interface Pessoa { id: string; nome: string; papel: string; cargo: string | null; aulas_feitas: number; ultimo_acesso: string | null; trilhas: { total: number; concluidas: number; atrasadas: number; status: T.StatusTrilha | null } }
 interface Trilha { id: string; titulo: string; obrigatorio: boolean; prazo: string | null; progresso: { feitas: number; total: number; pct: number }; status: T.StatusTrilha; certificado: string | null }
 const TOM: Record<T.StatusTrilha, string> = { em_dia: "bg-surface text-ink-muted ring-line", atrasado: "bg-coral-950 text-coral-700 ring-coral-900", concluido: "bg-emerald-950/50 text-emerald-300 ring-emerald-900" };
@@ -17,9 +19,11 @@ const dm = (d: string) => d.split("-").reverse().join("/");
 export default function AprenderPage() {
   const me = useMe();
   const gestao = !!(me.data?.isAdmin || me.data?.papel === "head");
-  const q = useQuery({ queryKey: ["aprender"], queryFn: () => api.get<{ items: Curso[] }>("/api/aprender/cursos") });
+  const q = useQuery({ queryKey: ["aprender"], queryFn: () => api.get<{ items: Curso[]; continuar: Continuar | null }>("/api/aprender/cursos") });
   const minhas = useQuery({ queryKey: ["aprender-minhas"], queryFn: () => api.get<{ items: Trilha[] }>("/api/aprender/minhas") });
   const eq = useQuery({ queryKey: ["aprender-equipe"], enabled: gestao, queryFn: () => api.get<{ pessoas: Pessoa[]; videos: Visto[] }>("/api/aprender/equipe") });
+  const [filtro, setFiltro] = useState<SituacaoCurso | null>(null), c = q.data?.continuar;
+  const cursos = q.data && porPlataforma(q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro)).flatMap((g) => g.cursos);
   return (
     <div className="page py-6">
       <PageHeader title="Minhas aulas" subtitle="As mesmas aulas dos clientes. O vídeo conta só o que for assistido: sem pular, até 1,5x, e a aula só conclui com 85% visto." />
@@ -36,9 +40,11 @@ export default function AprenderPage() {
             acoes={(t) => t.certificado && <Link to={`/certificado/${t.certificado}`} className="text-sm font-semibold underline">Certificado</Link>} />
         </section>
       )}
-      <Tabela nome="Cursos" itens={q.data?.items} chave={(k) => k.id} texto={(k) => `${k.titulo} ${k.descricao ?? ""}`} placeholder="Buscar curso" link={(k) => `/aprender/curso/${k.id}`} erro={q.error} tentar={() => q.refetch()} vazio="Nenhum curso publicado ainda."
+      {c && <ContinuarAula c={c} para={`/aprender/curso/${c.curso_id}?aula=${c.aula_id}`} />}
+      <Tabela nome="Cursos" itens={cursos} chave={(k) => k.id} filtros={q.data && <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} />} texto={(k) => `${k.titulo} ${k.descricao ?? ""} ${plataformaDoCurso(k)}`} placeholder="Buscar curso" link={(k) => `/aprender/curso/${k.id}`} erro={q.error} tentar={() => q.refetch()} vazio="Nenhum curso publicado ainda."
         colunas={[
           { t: "Curso", v: (k) => k.titulo, ord: (k) => k.titulo },
+          { t: "Plataforma", v: plataformaDoCurso, ord: plataformaDoCurso, a: "sm", className: "text-ink-muted" },
           { t: "Aulas vistas", v: (k) => `${k.progresso.feitas} de ${k.progresso.total}`, ord: (k) => k.progresso.pct, direita: true },
         ]} />
       {gestao && eq.data && (

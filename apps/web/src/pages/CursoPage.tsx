@@ -93,7 +93,7 @@ export default function CursoPage() {
                   {(!(k.publicos ?? []).length || (k.publicos ?? []).includes("cliente")) && <Field label="Só clientes com o produto" hint="Vazio = todo cliente com contrato. Ex.: só quem tem gestão empresarial.">
                     <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">{(produtos.data?.items ?? []).map((x) => { const on = (k.produtos ?? []).includes(x); return <button key={x} type="button" onClick={() => patch.mutate({ produtos: on ? (k.produtos ?? []).filter((y) => y !== x) : [...(k.produtos ?? []), x] })} className={cn("chip h-7 px-2 text-[11px]", on && "chip-on")}>{x}</button>; })}</div>
                   </Field>}
-                  <Field label="Seção na escola" hint="Agrupa os cursos na área do cliente, como na Kiwify (ex.: A Rota do Sucesso do E-commerce)."><Input defaultValue={k.secao ?? ""} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (k.secao ?? "")) patch.mutate({ secao: v || null }); }} className="h-9 w-72" /></Field>
+                  <Field label="Seção na escola" hint="Vazio: agrupa pela plataforma do título (Mercado Livre, Shopee, ERP…). Escreva aqui para usar outro nome."><Input defaultValue={k.secao ?? ""} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (k.secao ?? "")) patch.mutate({ secao: v || null }); }} className="h-9 w-72" /></Field>
                 </div>
               )}
             </div>

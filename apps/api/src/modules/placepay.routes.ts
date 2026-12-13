@@ -23,7 +23,7 @@ import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from ".
 import { mostrarPropostaNaSala } from "./sala-sinal.ts";
 import { contratoAssinado, contratoGerado, liberarAssinatura, pedirAjuste } from "./contrato-fluxo.service.ts";
 import { hashChave } from "./integracao.routes.ts";
-import { cancelarCobranca, clientesComCobranca, pagamentosDoCliente, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
+import { cancelarCobranca, clientesComCobranca, pagamentosDoCliente, situacaoPagamento, decidirAprovacao, editarCobranca, escolherModalidade, extrato, iniciarAprovacao, lembrarAgora } from "./cobrancas.service.ts";
 
 type Row = Record<string, any>;
 export const placepayRoutes = new Hono();
@@ -264,7 +264,12 @@ placepayRoutes.get("/cobrancas", async (c) => {
 });
 placepayRoutes.get("/clientes", async (c) => c.json({ itens: await clientesComCobranca(soMeus(c.get("viewer")), semPortal(c.get("viewer"))) }));
 /** Pagamentos de um cliente cadastrado (ficha do cliente na equipe). */
-placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => { naoCloser(c.get("viewer")); return c.json({ itens: await pagamentosDoCliente(c.req.param("clienteId")) }); });
+placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => {
+  const v = c.get("viewer"); naoCloser(v);
+  const itens = await pagamentosDoCliente(c.req.param("clienteId")), situacao = situacaoPagamento(itens);
+  // quem executa (consultor, analista, CS) e não tem a tela Cobranças recebe só a situação, nunca os valores
+  return c.json(v.papel === "especialista" && v.telas?.["/placepay"] === "nao" ? { itens: [], situacao, so_situacao: true } : { itens, situacao });
+});
 
 /* ───────── closers: acesso só ao gerador de cobranças (/cobrar) ───────── */
 placepayRoutes.get("/closers", admin, async (c) => c.json({ itens: await sql`SELECT u.id, u.nome, u.email, u.ativo, u.criado_em,

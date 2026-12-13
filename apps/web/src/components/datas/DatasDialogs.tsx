@@ -26,8 +26,8 @@ const FORA = new Set(["medico", "viagem", "ferias"]);
 const LEMBRETES_PADRAO: Record<Alcance, number[]> = { pessoal: [1, 0], equipe: [7, 1], empresa: [7] };
 const primeiroTipo = (a: Alcance) => TIPOS_DATA.find((t) => t.em.includes(a) && (a !== "empresa" || t.id === "evento"))!;
 
-type Form = { alcance: Alcance; titulo: string; descricao: string; data: string; data_fim: string; hora: string; hora_fim: string; tipo: string; cor: string; recorrente: "" | "anual" | "mensal"; ocupa: boolean; reservada: boolean; lembretes: number[]; todos: boolean; pessoas: string[] };
-const novo = (alcance: Alcance, dia: string): Form => { const t = primeiroTipo(alcance); return { alcance, titulo: "", descricao: "", data: dia, data_fim: "", hora: "", hora_fim: "", tipo: t.id, cor: t.cor, recorrente: "", ocupa: alcance === "pessoal" && FORA.has(t.id), reservada: false, lembretes: LEMBRETES_PADRAO[alcance], todos: true, pessoas: [] }; };
+type Form = { alcance: Alcance; titulo: string; descricao: string; link: string; data: string; data_fim: string; hora: string; hora_fim: string; tipo: string; cor: string; recorrente: "" | "anual" | "mensal"; ocupa: boolean; reservada: boolean; lembretes: number[]; todos: boolean; pessoas: string[] };
+const novo = (alcance: Alcance, dia: string): Form => { const t = primeiroTipo(alcance); return { alcance, titulo: "", descricao: "", link: "", data: dia, data_fim: "", hora: "", hora_fim: "", tipo: t.id, cor: t.cor, recorrente: "", ocupa: alcance === "pessoal" && FORA.has(t.id), reservada: false, lembretes: LEMBRETES_PADRAO[alcance], todos: true, pessoas: [] }; };
 
 export function DataDialog({ aberto, data, inicial, onClose }: { aberto: boolean; data?: DataImportante | null; inicial?: { alcance?: Alcance; dia?: string }; onClose: () => void }) {
   const qc = useQueryClient();
@@ -40,7 +40,7 @@ export function DataDialog({ aberto, data, inicial, onClose }: { aberto: boolean
   const [f, setF] = useState<Form>(() => novo("pessoal", hoje));
   useEffect(() => {
     if (!aberto) return;
-    setF(data ? { alcance: data.alcance, titulo: data.titulo, descricao: data.descricao ?? "", data: data.data_base ?? data.data, data_fim: data.data_fim && data.data_base ? shift(data.data_base, data.data, data.data_fim) : data.data_fim ?? "", hora: data.hora ?? "", hora_fim: data.hora_fim ?? "",
+    setF(data ? { alcance: data.alcance, titulo: data.titulo, descricao: data.descricao ?? "", link: data.link ?? "", data: data.data_base ?? data.data, data_fim: data.data_fim && data.data_base ? shift(data.data_base, data.data, data.data_fim) : data.data_fim ?? "", hora: data.hora ?? "", hora_fim: data.hora_fim ?? "",
       tipo: data.tipo, cor: data.cor, recorrente: data.recorrente ?? "", ocupa: data.ocupa, reservada: data.reservada, lembretes: data.lembretes, todos: false, pessoas: [] } : novo(inicial?.alcance ?? (temPessoa ? "pessoal" : "empresa"), inicial?.dia ?? hoje));
   }, [aberto, data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const pessoal = f.alcance === "pessoal";
@@ -50,7 +50,7 @@ export function DataDialog({ aberto, data, inicial, onClose }: { aberto: boolean
   const tipos = TIPOS_DATA.filter((t) => t.em.includes(f.alcance) || t.id === data?.tipo);
   const escolher = (id: string) => setF({ ...f, tipo: id, cor: tipoDe(id).cor, ...(editar ? {} : { ocupa: f.alcance !== "empresa" && FORA.has(id), recorrente: id === "aniversario" ? "anual" as const : f.recorrente }) });
   const trocarAlcance = (a: Alcance) => { const t = tipoDe(f.tipo).em.includes(a) ? tipoDe(f.tipo) : primeiroTipo(a); setF({ ...f, alcance: a, tipo: t.id, cor: t.cor, lembretes: LEMBRETES_PADRAO[a], ocupa: a !== "empresa" && FORA.has(t.id) }); };
-  const corpo = () => ({ titulo: f.titulo.trim() || tipoDe(f.tipo).label, descricao: f.descricao || null, data: f.data, data_fim: f.data_fim && f.data_fim !== f.data ? f.data_fim : null, hora: f.hora || null, hora_fim: f.hora && f.hora_fim ? f.hora_fim : null,
+  const corpo = () => ({ titulo: f.titulo.trim() || tipoDe(f.tipo).label, descricao: f.descricao || null, link: f.link.trim() ? (/^https?:\/\//i.test(f.link.trim()) ? f.link.trim() : `https://${f.link.trim()}`) : null, data: f.data, data_fim: f.data_fim && f.data_fim !== f.data ? f.data_fim : null, hora: f.hora || null, hora_fim: f.hora && f.hora_fim ? f.hora_fim : null,
     tipo: f.tipo, cor: f.cor, recorrente: f.recorrente || null, lembretes: f.lembretes, ...(f.alcance !== "empresa" ? { ocupa: f.ocupa } : {}), ...(pessoal ? { reservada: f.reservada } : {}) });
   const salvar = useMutation({
     mutationFn: () => editar ? api.patch(`${base}/${data!.id}`, corpo()) : api.post(base, { ...corpo(), ...(pessoal ? {} : { alcance: f.alcance, todos: f.todos, pessoas: f.pessoas }) }),
@@ -101,6 +101,7 @@ export function DataDialog({ aberto, data, inicial, onClose }: { aberto: boolean
               </div>
               {!editar && f.alcance === "empresa" && <Switch checked={f.todos} onChange={(v) => setF({ ...f, todos: v })} label="Pôr na agenda do celular de toda a equipe" />}
               <Field label="Explicação"><Textarea rows={3} maxLength={2000} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder={f.alcance === "empresa" ? "O que fazer e o que preparar. Vai também no aviso do Discord." : "Endereço, o que levar, o que preparar."} /></Field>
+              <Field label="Site ou compra de ingresso"><Input type="url" value={f.link} maxLength={500} onChange={(e) => setF({ ...f, link: e.target.value })} placeholder="https://" /></Field>
               <Field label="Repetir">
                 <Select value={f.recorrente} onChange={(e) => setF({ ...f, recorrente: e.target.value as Form["recorrente"] })}><option value="">Não repete</option><option value="anual">Todo ano</option><option value="mensal">Todo mês</option></Select>
               </Field>

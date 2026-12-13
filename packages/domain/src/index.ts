@@ -37,3 +37,5 @@ export * from "./busca-conteudo.ts";
 export * as datas from "./datas.ts";
 export * as portalCursos from "./portal-cursos.ts";
 export { iconeDaData } from "./icones-datas.ts";
+export * as avaliacao from "./avaliacao.ts";
+export * from "./plataforma-curso.ts";

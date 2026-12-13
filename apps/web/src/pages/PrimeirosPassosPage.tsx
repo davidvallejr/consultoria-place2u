@@ -26,7 +26,8 @@ export default function PrimeirosPassosPage() {
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Primeiros <span className="text-brand-700">passos</span></h1>
       <p className="mt-2 text-ink-muted">{n === passos.length ? "Você fez tudo. Volte aqui quando quiser rever." : `${n} de ${passos.length} feitos. Marque cada um conforme terminar.`}</p>
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Passos feitos" aria-valuenow={n} aria-valuemin={0} aria-valuemax={passos.length}><div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${passos.length ? (100 * n) / passos.length : 0}%` }} /></div>
-      <ul className="mt-6 space-y-2">
+      <Link to="/hoje?passeio=1" className="chip mt-5 min-h-11">Fazer o passeio guiado pelo painel</Link>
+      <ul className="mt-4 space-y-2">
         {passos.map((p) => {
           const feito = feitos.has(p.id), esta = atual === p.id;
           return (

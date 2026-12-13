@@ -20,6 +20,7 @@ const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora inválida (HH:M
 const esquema = z.object({
   titulo: z.string().trim().min(1).max(200),
   descricao: z.string().max(2000).nullish(),
+  link: z.string().trim().max(500).url("Cole o endereço completo, com https://").regex(/^https?:\/\//i, "Cole o endereço completo, com https://").nullish(),
   data: dataIso,
   data_fim: dataIso.nullish(),
   tipo: z.enum(svc.TIPOS_DATA).optional(),

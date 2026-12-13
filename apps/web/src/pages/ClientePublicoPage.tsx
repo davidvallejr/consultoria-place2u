@@ -4,14 +4,14 @@
  * antes), planos de ação aprovados e as tarefas dele.
  */
 import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FASE_TXT, type Fase } from "@place2u/domain";
+import { FASE_TXT, porPlataforma, type Fase, type SituacaoCurso } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
-import { BookOpen, CalendarDays, CreditCard, Home, ListChecks, Video } from "lucide-react";
+import { BookOpen, CalendarDays, CircleHelp, CreditCard, Home, ListChecks, Video } from "lucide-react";
 import { BarraCliente, TextoResumo, irPara } from "@/components/cliente/BarraCliente";
 import { ProximasReunioes, ReunioesAnteriores, type ReuniaoCliente } from "@/components/cliente/Reunioes";
 import { api } from "@/lib/api";
@@ -25,7 +25,14 @@ import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
 import { ClienteShell, Selo } from "@/components/ClienteShell";
 import { JornadaCliente, type JornadaJ } from "@/components/Jornada";
+import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
+import { Avaliar } from "@/components/Avaliar";
+import { ContinuarAula, FiltroCursos, situacaoDe, type Continuar } from "@/components/FiltroCursos";
+import { Passeio, PASSEIO_CLIENTE, useAbrirQuandoLivre } from "@/components/Passeio";
+
+const MARCA = "passeio-cliente";
+const lerMarca = () => { try { return localStorage.getItem(MARCA) === "1"; } catch { return true; } };
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -58,6 +65,11 @@ export default function ClientePublicoPage() {
   // área de membros: a escola (capa, logo, cor) e a jornada que o consultor montou para este cliente
   const escola = useQuery({ queryKey: ["cliente-escola"], queryFn: () => api.get<{ nome: string; capa_url: string | null; logo_url: string | null; cor: string }>(`${base}/escola`), staleTime: 300_000 });
   const jornada = useQuery({ queryKey: ["cliente-jornada", token], queryFn: () => api.get<JornadaJ | null>(`${base}/jornada`) });
+  const pedirNota = useQuery({ queryKey: ["avaliacao-pendente", base], queryFn: () => api.get<{ id: string; inicio: string; consultor: string } | null>(`${base}/avaliacao/pendente`) });
+  // na primeira visita deste aparelho o passeio abre sozinho (o link não tem login, então a marca fica no navegador)
+  const [passeio, setPasseio] = useState(false);
+  useAbrirQuandoLivre(!!q.data?.contrato && !lerMarca(), () => setPasseio(true));
+  const fimPasseio = useCallback(() => { setPasseio(false); try { localStorage.setItem(MARCA, "1"); } catch { /* navegador sem armazenamento */ } scrollTo({ top: 0 }); }, []);
   const temAulas = !!useQuery(cursosDoCliente(base)).data?.items.length;
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
@@ -92,7 +104,7 @@ export default function ClientePublicoPage() {
   const passadas = d.reunioes.filter((r) => !proximas.includes(r));
   const j = jornada.data, prox = d.processo?.proximo_passo ?? null;
   return (
-    <ClienteShell base={base} acoes={<>{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
+    <ClienteShell base={base} acoes={<>{k && <button type="button" data-refazer-passeio aria-label="Como usar" onClick={() => setPasseio(true)} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-ink-muted hover:text-ink"><CircleHelp className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Como usar</span></button>}{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
       <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
         {/* a abertura: a folha que sobe uma vez — quem é você aqui, o próximo passo e o selo do que é essencial */}
         <section className="folha abrir overflow-hidden" id="inicio">
@@ -153,6 +165,12 @@ export default function ClientePublicoPage() {
             </div>
           )}
         </section>
+
+        {pedirNota.data && (
+          <section className="rounded-[22px] bg-surface p-5 ring-1 ring-line sm:p-6" data-pedir-nota>
+            <Avaliar base={base} fonte="reuniao" refId={pedirNota.data.id} pergunta={`Como foi a reunião de ${dayMonth(diaDe(pedirNota.data.inicio))} com ${pedirNota.data.consultor.split(" ")[0]}?`} />
+          </section>
+        )}
 
         {d.implantacao && d.implantacao.faltam.length > 0 && (
           <section className="secao">
@@ -251,6 +269,7 @@ export default function ClientePublicoPage() {
       <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(ve("reunioes") && k ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
         ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
+      <Passeio paradas={PASSEIO_CLIENTE} aberto={passeio} onFim={fimPasseio} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>
         {feito && (
           <div className="space-y-3 text-sm">
@@ -265,22 +284,27 @@ export default function ClientePublicoPage() {
   );
 }
 
-const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; progresso: { feitas: number; total: number; pct: number } }[] }>(`${base}/cursos`) });
+const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
 
 /** Biblioteca (o cliente pode assistir tudo): cursos por seção, em pôster vertical como na escola da Kiwify. */
 function SuasAulas({ base, token }: { base: string; token: string }) {
   const q = useQuery(cursosDoCliente(base));
+  const [filtro, setFiltro] = useState<SituacaoCurso | null>(null);
   if (!q.data?.items.length) return null;
-  const secoes = [...new Set(q.data.items.map((k) => k.secao || "Cursos"))];
+  const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar;
+  const secoes = porPlataforma(q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro));
   return (
     <section className="secao" id="aulas">
       <h2 className="titulo">Biblioteca de aulas</h2>
-      <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você. Assista no seu ritmo.</p>
-      <div className="space-y-5">{secoes.map((sec) => (
-        <div key={sec}>
-          <p className="mb-4 text-xl font-semibold">{sec}</p>
-          <div className="-mx-4 flex scroll-px-4 snap-x gap-4 overflow-x-auto px-4 pb-6 pt-1 sm:-mx-1 sm:px-1">{q.data!.items.filter((k) => (k.secao || "Cursos") === sec).map((k) => (
-            <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className="objeto w-[168px] shrink-0 snap-start sm:w-[188px]">
+      <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você, por plataforma. Assista no seu ritmo.</p>
+      {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
+      <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} className="mb-6" />
+      {/* prateleira com um curso só divide a linha com a próxima */}
+      <div className="flex flex-wrap gap-x-5 gap-y-5">{secoes.map((sec) => (
+        <div key={sec.nome} className={cn("min-w-0 max-w-full", sec.cursos.length > 1 && "w-full sm:w-auto", sec.cursos.length === 1 && "w-[calc(50%-10px)] sm:w-auto")}>
+          <h3 className={cn("mb-4 text-xl font-semibold", sec.cursos.length === 1 && "truncate sm:max-w-[188px]")} title={sec.nome}>{sec.nome}</h3>
+          <div className="-mx-4 flex scroll-px-4 snap-x gap-4 overflow-x-auto px-4 pb-6 pt-1 sm:-mx-1 sm:px-1">{sec.cursos.map((k) => (
+            <Link key={k.id} to={token ? `/c/${token}/curso/${k.id}` : `/meu/curso/${k.id}`} className={cn("objeto shrink-0 snap-start sm:w-[188px]", sec.cursos.length === 1 ? "w-full" : "w-[168px]")}>
               <div className="aspect-[2/3] bg-canvas">{k.capa_vertical_url || k.capa_url ? <img src={(k.capa_vertical_url || k.capa_url)!} alt="" className="h-full w-full object-cover" loading="lazy" /> : <div className="flex h-full items-center justify-center p-3 text-center text-sm font-semibold text-ink-muted">{k.titulo}</div>}</div>
               <div className="space-y-1.5 p-2.5"><p className="line-clamp-2 text-sm font-semibold leading-snug">{k.titulo}</p><div className="flex items-center gap-2 text-[11px] text-ink-muted"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-[var(--escola,#ff6f21)]" style={{ width: `${k.progresso.pct}%` }} /></div>{k.progresso.feitas}/{k.progresso.total}</div></div>
             </Link>))}

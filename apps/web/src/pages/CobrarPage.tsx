@@ -8,7 +8,7 @@ import { Link, Navigate, useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { podeTela, useMe } from "@/lib/session";
 import { Button, Spinner, Tabs } from "@/components/ui";
 import { CartaoPedido, VenderPlacePay, type PedidoPP } from "@/components/placepay/VenderPlacePay";
 import { ExtratoCobrancas } from "@/components/placepay/Extrato";
@@ -28,7 +28,7 @@ export default function CobrarPage() {
     <div className="mx-auto min-h-dvh max-w-2xl px-4 py-6">
       <header className="mb-4 flex items-center justify-between">
         <div><h1 className="text-xl font-bold">Place<span className="text-brand-600">Pay</span> <span className="text-base font-normal text-ink-muted">· cobranças</span></h1><p className="text-xs text-ink-muted">{me.data.nome}</p></div>
-        <div className="flex items-center gap-1"><Link to="/minhas-financas" className="rounded-full px-3 py-1.5 text-sm text-ink-muted hover:text-ink">Minhas finanças</Link><Button variant="ghost" size="sm" onClick={() => sair.mutate()}><LogOut className="h-4 w-4" />Sair</Button></div>
+        <div className="flex items-center gap-1">{podeTela(me.data, "/financeiro") && <Link to="/minhas-financas" className="rounded-full px-3 py-1.5 text-sm text-ink-muted hover:text-ink">Minhas finanças</Link>}<Button variant="ghost" size="sm" onClick={() => sair.mutate()}><LogOut className="h-4 w-4" />Sair</Button></div>
       </header>
       <Tabs value={aba} onChange={(v) => { setAba(v as "nova"); if (v === "nova") setBase(null); }} items={[{ value: "nova", label: "Nova cobrança" }, { value: "links", label: "Meus links" }, { value: "extrato", label: "Extrato" }]} className="mb-4" />
       {aba === "nova" && <div className="card p-4 sm:p-5"><VenderPlacePay key={base ?? "nova"} basePedidoId={base} /></div>}

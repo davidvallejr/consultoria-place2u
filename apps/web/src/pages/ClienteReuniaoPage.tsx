@@ -13,6 +13,7 @@ import { LoadError, Spinner } from "@/components/ui";
 import { TextoResumo } from "@/components/cliente/BarraCliente";
 import { ClienteShell } from "@/components/ClienteShell";
 import { cn } from "@/lib/cn";
+import { Avaliar } from "@/components/Avaliar";
 
 interface Reuniao {
   id: string; titulo: string; inicio: string; fim: string; status: string; consultor: string;
@@ -42,6 +43,7 @@ export default function ClienteReuniaoPage() {
             <p className="text-sm text-ink-muted">{fullDate(dia(r.inicio))} · com {r.consultor.split(" ")[0]}</p>
             <h1 className="mt-1 text-[26px] font-semibold leading-tight sm:text-[38px]">{r.titulo}</h1>
           </header>
+          {(r.status === "realizado" || (r.status === "marcado" && Date.parse(r.fim) < Date.now())) && <Avaliar base={base} fonte="reuniao" refId={r.id} pergunta="Como foi esta reunião?" className="rounded-2xl border border-line p-4" />}
           <nav className="flex gap-1 rounded-full bg-ink/5 p-1 text-sm" role="tablist">
             {abas.map(({ k, t, Icon }) => (
               <button key={k} type="button" role="tab" aria-selected={atual === k} onClick={() => setAba(k)} className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-2.5 font-medium sm:px-3 transition", atual === k ? "bg-surface text-ink shadow" : "text-ink-muted hover:text-ink")}>

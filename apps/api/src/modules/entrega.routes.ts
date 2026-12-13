@@ -13,12 +13,21 @@ import { sql } from "../db.ts";
 import { query, AppError } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { feriados } from "./datas-importantes.service.ts";
+import { listarAvaliacoes } from "./avaliacao.service.ts";
 import { freeBusy, googleAtivo } from "./google.service.ts";
 
 export const entregaRoutes = new Hono();
 type Row = Record<string, any>;
 const ENCONTRO = sql`ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria')`;
 const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+
+/** Notas dos clientes e da equipe: só a gestão lê (o consultor não vê a própria nota por aqui). */
+entregaRoutes.get("/avaliacoes", async (c) => {
+  const v = c.get("viewer");
+  if (!v.isAdmin && v.papel !== "head") throw new AppError(403, "Só a gestão vê as avaliações.");
+  const q = query(c, z.object({ dias: z.coerce.number().int().min(1).max(365).default(30) }));
+  return c.json(await listarAvaliacoes(`${addDaysIso(todaySP(), -(q.dias - 1))}T00:00:00-03:00`));
+});
 
 entregaRoutes.get("/", async (c) => {
   const v = c.get("viewer");

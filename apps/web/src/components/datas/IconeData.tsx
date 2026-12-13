@@ -1,6 +1,6 @@
 /** As peças visuais das datas importantes: ícone por situação, etiqueta e o cartão de detalhes que abre ao clicar. */
 import { useState } from "react";
-import { AlarmClock, Baby, Backpack, BadgePercent, Bell, BookOpen, Briefcase, Building2, Cake, CalendarDays, CalendarHeart, Church, Clock, Drama, Egg, Flag, Flame, Flower, Flower2, Gift, Globe, GraduationCap, HandFist, Handshake, Heart, HeartHandshake, Landmark, Laptop, Lock, MapPin, Martini, Megaphone, Mic, Network, Package, PackageCheck, Palmtree, PartyPopper, Pencil, Plane, Presentation, Rocket, ScrollText, Send, Shield, ShoppingBag, ShoppingCart, SquarePlay, Stethoscope, Store, Sun, Sunrise, Tag, Target, ToyBrick, TreePine, TrendingUp, Truck, Users, Video, Watch, Zap, type LucideIcon } from "lucide-react";
+import { AlarmClock, ArrowUpRight, Baby, Backpack, BadgePercent, Bell, BookOpen, Briefcase, Building2, Cake, CalendarDays, CalendarHeart, Church, Clock, Drama, Egg, Flag, Flame, Flower, Flower2, Gift, Globe, GraduationCap, HandFist, Handshake, Heart, HeartHandshake, Landmark, Laptop, Lock, MapPin, Martini, Megaphone, Mic, Network, Package, PackageCheck, Palmtree, PartyPopper, Pencil, Plane, Presentation, Rocket, ScrollText, Send, Shield, ShoppingBag, ShoppingCart, SquarePlay, Stethoscope, Store, Sun, Sunrise, Tag, Target, ToyBrick, TreePine, TrendingUp, Truck, Users, Video, Watch, Zap, type LucideIcon } from "lucide-react";
 import { iconeDaData } from "@place2u/domain";
 import { deQuem, horaTxt, naturezaDe, periodoCurto, rotuloFalta, tipoDe, tipoTxt, type DataImportante, type Natureza } from "@/lib/datas";
 import { todayISO } from "@/lib/format";
@@ -46,6 +46,7 @@ function Conteudo({ d, onEditar, onEnviar }: { d: DataImportante; onEditar: () =
       {d.ocupa && <p className="text-xs text-ink-muted">Agenda fechada nesse período: ninguém marca reunião.</p>}
       {d.relacao === "eu" && d.lembretes.length > 0 && <p className="flex items-center gap-2 text-xs text-ink-muted"><Bell className="h-3.5 w-3.5" />Lembrete no sininho</p>}
       {d.descricao && <p className="max-h-40 overflow-y-auto whitespace-pre-line text-ink-muted">{d.descricao}</p>}
+      {d.link && <a href={d.link} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-sm font-semibold text-canvas" data-link-evento>{naturezaDe(d) === "presencial" ? "Site e ingressos" : "Abrir o site"}<ArrowUpRight className="h-4 w-4" /></a>}
       {d.alcance !== "pessoal" && d.pessoas.length > 0 && (
         <div className="flex flex-wrap gap-1">{d.pessoas.slice(0, 12).map((p) => <span key={p.id} title={p.nome + (p.papel === "responsavel" ? " · responsável" : "")} className={cn("flex items-center gap-1 rounded-full bg-canvas py-0.5 pl-0.5 pr-2 text-[11px]", p.papel === "responsavel" && "ring-1 ring-amber-400")}><Avatar name={p.nome} src={p.foto_url} className="h-5 w-5 text-[8px]" />{p.nome.split(" ")[0]}</span>)}{d.pessoas.length > 12 && <span className="self-center text-[11px] text-ink-soft">+{d.pessoas.length - 12}</span>}</div>
       )}
