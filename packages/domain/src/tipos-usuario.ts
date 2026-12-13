@@ -95,7 +95,7 @@ export const TELAS: TelaPainel[] = [
   { id: "/contratos", label: "Contratos", grupo: "Carteira", escrita: /^\/api\/contratos(\/(config|[0-9a-f-]{36}))?\/?$/ },
   { id: "/placepay", label: "Cobranças", grupo: "Carteira", escrita: /^\/api\/placepay(\/|$)/ },
   { id: "/propostas", label: "Gerador de proposta", grupo: "Carteira", soVer: true },
-  { id: "/clientes", label: "Clientes (todos)", grupo: "Clientes", escrita: /^\/api\/clientes(\/[0-9a-f-]{36})?\/?$/ },
+  { id: "/clientes", label: "Clientes (todos)", grupo: "Clientes", escrita: /^\/api\/clientes(\/[0-9a-f-]{36}(\/novo-link)?)?\/?$/ },
   { id: "/canais", label: "Conversa da equipe", grupo: "Equipe", api: /^\/api\/canais(\/|$)/ },
   { id: "/atendimento", label: "Fila de atendimento", grupo: "WhatsApp", api: /^\/api\/atendimento(?!\/sino)(\/|$)/ },
   { id: "/mensagens", label: "Conversas", grupo: "WhatsApp", api: /^\/api\/conversas(\/|$)/ },

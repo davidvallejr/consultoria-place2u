@@ -14,7 +14,7 @@ npm run dev:api             # http://127.0.0.1:3110 (migrations rodam sozinhas)
 npm run dev:web             # http://localhost:5183
 ```
 
-`npm test` · `npm run typecheck` · `npm run build` (API em `apps/api/dist`, site em `apps/web/dist`, sirva com `WEB_DIST`).
+`npm test` · `npm run test:rotas` (API de verdade com banco descartável: permissão, agenda, Google fora do ar, gravação) · `npm run typecheck` · `npm run build` (API em `apps/api/dist`, site em `apps/web/dist`, sirva com `WEB_DIST`).
 
 ## Google
 

@@ -11,7 +11,7 @@ const dec = (s: string | undefined) => { if (!s) return null; try { return decod
 export function geoDe(c: Context): Geo {
   const h = (n: string) => c.req.header(n) || undefined;
   const pais = h("cf-ipcountry"); const lat = Number(h("cf-iplatitude")), lon = Number(h("cf-iplongitude"));
-  return { ip: h("cf-connecting-ip") ?? clientIp(c), pais: pais && pais !== "XX" ? pais : null, regiao: dec(h("cf-region") ?? h("cf-region-code")), cidade: dec(h("cf-ipcity")),
+  return { ip: clientIp(c), pais: pais && pais !== "XX" ? pais : null, regiao: dec(h("cf-region") ?? h("cf-region-code")), cidade: dec(h("cf-ipcity")),
     lat: Number.isFinite(lat) && h("cf-iplatitude") ? lat : null, lon: Number.isFinite(lon) && h("cf-iplongitude") ? lon : null };
 }
 /** registra um acesso (login, código, Google ou o cliente abrindo o link). Link do cliente: no máximo 1 por hora. */

@@ -5,7 +5,7 @@ import { entregaveis as E, implantacao as IM, isIsoDate, todaySP, permissoes as 
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { requirePode } from "../lib/auth.ts";
+import { requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
@@ -29,9 +29,25 @@ const clienteSchema = z.object({
   telefone: z.string().trim().max(30).nullable().optional(),
 });
 
+/** vê o cadastro de todos os clientes; os demais, só os da própria carteira */
+export const veTodosClientes = (v: Viewer) => v.agendaDeTodos || PM.veTudo(v.papel, "clientes");
+/** quem vende escolhe qualquer cliente da base para marcar reunião ou cobrar, e quem coordena setor, para liberar curso: fora da carteira recebe só o nome */
+const escolheCliente = (v: Viewer) => v.coordena.length > 0 || v.papel === "especialista" && ["/placepay", "/reunioes-realizadas"].some((t) => (v.telas?.[t] ?? "nao") !== "nao");
+
 clientesRoutes.get("/", async (c) => {
-  const rows = await sql<Row[]>`SELECT cl.*, (SELECT count(*)::int FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo') AS contratos_ativos FROM clientes cl ORDER BY cl.nome`;
-  return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });
+  const v = c.get("viewer");
+  const dele = veTodosClientes(v) ? sql`true` : v.papel === "especialista" ? sql`EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.especialista_id = ${v.especialistaId})` : sql`false`;
+  const rows = await sql<Row[]>`SELECT cl.*, ${dele} AS dele, (SELECT count(*)::int FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo') AS contratos_ativos FROM clientes cl ${escolheCliente(v) ? sql`` : sql`WHERE ${dele}`} ORDER BY cl.nome`;
+  return c.json({ items: rows.map(({ dele, ...r }) => (dele ? { ...r, link: linkPublico(r.token_publico) } : { id: r.id, nome: r.nome, empresa: r.empresa })) });
+});
+
+/** Troca o link do painel do cliente (vazou, mudou o contato…): o antigo para de abrir na hora. */
+clientesRoutes.post("/:id/novo-link", async (c) => {
+  const v = c.get("viewer"); requirePode(v, "clientes");
+  const [r] = await sql<Row[]>`UPDATE clientes SET token_publico = DEFAULT WHERE id = ${c.req.param("id")} RETURNING id, token_publico`;
+  if (!r) throw notFound("Cliente não encontrado.");
+  await audit(sql, { userId: v.userId, entidade: "cliente", entidadeId: r.id, acao: "trocar_link" });
+  return c.json({ link: linkPublico(r.token_publico) });
 });
 
 clientesRoutes.post("/", async (c) => {
@@ -85,6 +101,7 @@ const FROM = sql`contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN espec
 
 contratosRoutes.get("/", async (c) => {
   const v = c.get("viewer");
+  if (!v.agendaDeTodos && !PM.ve(v.papel, "contratos")) return c.json({ items: [] }); // Marketing não vê contrato nem link de cliente
   const so = (v.papel === "especialista" && !v.agendaDeTodos) ? sql`WHERE k.especialista_id = ${v.especialistaId}` : sql``;
   const rows = await sql<Row[]>`SELECT ${CONTRATO} FROM ${FROM} ${so} ORDER BY k.status = 'ativo' DESC, cl.nome`;
   return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });

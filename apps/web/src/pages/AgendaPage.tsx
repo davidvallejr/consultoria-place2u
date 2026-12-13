@@ -96,6 +96,7 @@ export default function AgendaPage() {
   const cal = useQueries({ queries: meses.map((m) => agendaQuery(m)) });
   const primeiro = cal.find((x) => x.data)?.data;
   const erro = cal.find((x) => x.error)?.error;
+  const semGoogle = [...new Set(cal.flatMap((x) => x.data?.sem_google ?? []))];
   const carregando = cal.some((x) => x.isFetching);
   const dados = useMemo(() => {
     const prontos = cal.map((x) => x.data).filter(Boolean) as Agenda[];
@@ -440,6 +441,7 @@ export default function AgendaPage() {
   return (
     <div className="flex h-[calc(100dvh-112px)] flex-col md:h-[calc(100dvh-var(--topo))]">
       {barra}
+      {semGoogle.length > 0 && <p role="status" className="bg-amber-950/50 px-4 py-2 text-sm text-amber-300">O Google não respondeu sobre a agenda de {semGoogle.join(", ")}. O que aparece vazio pode estar ocupado: confira antes de marcar.</p>}
       {erro && !pronto ? <div className="p-6"><LoadError error={erro} retry={() => cal.forEach((x) => x.refetch())} /></div> : !pronto ? <div className="flex flex-1 items-center justify-center"><Spinner className="h-7 w-7" /></div> : visao === "dia" ? visaoDia : visaoColunas}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />
       <Dialog open={!!lista} onOpenChange={(v) => !v && setLista(null)} size="sm" title={lista ? `${dados.especialistas.find((p) => p.id === lista.eid)?.nome} · ${parseDate(lista.d).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}` : ""}>

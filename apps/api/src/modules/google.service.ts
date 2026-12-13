@@ -79,12 +79,21 @@ export async function calendarioDaPessoa(email: string): Promise<calendar_v3.Cal
 
 // ── free/busy com cache em memória de 60 s por (email, de, ate)
 const cache = new Map<string, { em: number; v: Intervalo[] }>();
+/** e-mail → motivo de o Google não ter respondido sobre aquela agenda. "notFound" = agenda que o sistema nunca alcançou. */
+export type Falhas = Map<string, string>;
+/** agendas que deveriam responder e não responderam: não dá para dizer que a pessoa está livre */
+export const semResposta = (f: Falhas) => [...f].filter(([, motivo]) => motivo !== "notFound").map(([email]) => email);
+/** tira de `busy` o trecho [inicio, fim] do evento que está sendo movido (o convite dele também aparece no Google da pessoa) */
+export const semEste = (busy: Intervalo[], inicio: string, fim: string): Intervalo[] => busy.flatMap((g) => (g.fim <= inicio || g.inicio >= fim ? [g] : [{ inicio: g.inicio, fim: inicio }, { inicio: fim, fim: g.fim }].filter((x) => x.inicio < x.fim)));
+/** o Google devolve com fuso (-03:00); o resto do sistema compara em UTC */
+const intervalos = (busy: calendar_v3.Schema$TimePeriod[] | undefined): Intervalo[] => (busy ?? []).filter((b) => b.start && b.end).map((b) => ({ inicio: new Date(b.start!).toISOString(), fim: new Date(b.end!).toISOString() }));
 /**
  * Ocupados de cada e-mail entre `de` e `ate` (ISO): agenda Google (pessoal/OAuth + hub) + agendas iCal de fora que a pessoa colou
- * (Configurações da pessoa › Agendas de fora). Falha de rede/banco = só o que deu para ler + log (não trava a agenda).
+ * (Configurações da pessoa › Agendas de fora). Falha = só o que deu para ler + log; quem decide
+ * horário passa `falhas` e confere com semResposta() (vazio por falha não é "livre").
  */
-export async function freeBusy(emails: string[], de: string, ate: string): Promise<Record<string, Intervalo[]>> {
-  const out = await freeBusyGoogle(emails, de, ate);
+export async function freeBusy(emails: string[], de: string, ate: string, falhas: Falhas = new Map()): Promise<Record<string, Intervalo[]>> {
+  const out = await freeBusyGoogle(emails, de, ate, falhas);
   if (!emails.length) return out;
   try {
     const { ocupadosExternos } = await import("./agenda-ical.service.ts");
@@ -99,7 +108,7 @@ export async function freeBusy(emails: string[], de: string, ate: string): Promi
 }
 
 /** Só Google: agendas pessoais (OAuth) + hub, com cache de 60 s */
-async function freeBusyGoogle(emails: string[], de: string, ate: string): Promise<Record<string, Intervalo[]>> {
+async function freeBusyGoogle(emails: string[], de: string, ate: string, falhas: Falhas): Promise<Record<string, Intervalo[]>> {
   const out: Record<string, Intervalo[]> = Object.fromEntries(emails.map((e) => [e, []]));
   if (!emails.length) return out;
   let faltam = emails.filter((e) => { const k = `${e}|${de}|${ate}`, c = cache.get(k); if (c && Date.now() - c.em < 60_000) { out[e] = c.v; return false; } return true; });
@@ -110,19 +119,22 @@ async function freeBusyGoogle(emails: string[], de: string, ate: string): Promis
     faltam = faltam.filter((x) => x !== e);
     try {
       const r = await proprio.freebusy.query({ requestBody: { timeMin: de, timeMax: ate, timeZone: "America/Sao_Paulo", items: [{ id: "primary" }] } });
-      const v = (r.data.calendars?.primary?.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ inicio: b.start!, fim: b.end! }));
+      const erro = r.data.calendars?.primary?.errors?.[0]?.reason; if (erro) throw new Error(erro);
+      const v = intervalos(r.data.calendars?.primary?.busy);
       out[e] = v; cache.set(`${e}|${de}|${ate}`, { em: Date.now(), v });
-    } catch (err) { console.error(`[google] freebusy oauth ${e}:`, (err as Error).message); }
+    } catch (err) { falhas.set(e, (err as Error).message); console.error(`[google] freebusy oauth ${e}:`, (err as Error).message); }
   }
   const cal = calendario(env.GOOGLE_AGENDA_HUB);
   if (!cal || !faltam.length) return out;
   try {
     const r = await cal.freebusy.query({ requestBody: { timeMin: de, timeMax: ate, timeZone: "America/Sao_Paulo", items: faltam.map((id) => ({ id })) } });
     for (const e of faltam) {
-      const v = (r.data.calendars?.[e]?.busy ?? []).filter((b) => b.start && b.end).map((b) => ({ inicio: b.start!, fim: b.end! }));
+      const erro = r.data.calendars?.[e]?.errors?.[0]?.reason;
+      if (erro) { falhas.set(e, erro); if (erro !== "notFound") console.error(`[google] freebusy ${e}:`, erro); continue; }
+      const v = intervalos(r.data.calendars?.[e]?.busy);
       out[e] = v; cache.set(`${e}|${de}|${ate}`, { em: Date.now(), v });
     }
-  } catch (e) { console.error("[google] freebusy:", (e as Error).message); }
+  } catch (e) { for (const x of faltam) falhas.set(x, (e as Error).message); console.error("[google] freebusy:", (e as Error).message); }
   return out;
 }
 

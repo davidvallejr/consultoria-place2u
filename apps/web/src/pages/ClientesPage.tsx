@@ -19,6 +19,11 @@ export default function ClientesPage() {
     onSuccess: () => { toast.success("Salvo."); setEdit(null); qc.invalidateQueries({ queryKey: ["clientes"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
+  const trocar = useMutation({
+    mutationFn: (id: string) => api.post<{ link: string }>(`/api/clientes/${id}/novo-link`, {}),
+    onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ["clientes"] }); void navigator.clipboard.writeText(r.link).then(() => toast.success("Link novo copiado. O antigo parou de abrir."), () => toast.success("Link trocado. O antigo parou de abrir.")); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const copiar = (link: string) => navigator.clipboard.writeText(link).then(() => toast.success("Link copiado."));
   return (
     <div className="page py-6">
@@ -30,7 +35,7 @@ export default function ClientesPage() {
           { t: "E-mail", v: (c) => c.email ?? "—", ord: (c) => c.email, a: "md", className: "text-ink-muted" },
           { t: "Contratos", v: (c) => c.contratos_ativos || "—", ord: (c) => c.contratos_ativos, direita: true },
         ]}
-        acoes={(c) => <><Button size="sm" variant="ghost" onClick={() => setEdit({ id: c.id, nome: c.nome, empresa: c.empresa ?? "", email: c.email ?? "", telefone: c.telefone ?? "" })}>Editar</Button><Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => copiar(c.link)}>Copiar link</Button></>} />
+        acoes={(c) => <><Button size="sm" variant="ghost" onClick={() => setEdit({ id: c.id, nome: c.nome, empresa: c.empresa ?? "", email: c.email ?? "", telefone: c.telefone ?? "" })}>Editar</Button><Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => copiar(c.link)}>Copiar link</Button><Button size="sm" variant="ghost" className="hidden sm:inline-flex" loading={trocar.isPending && trocar.variables === c.id} onClick={() => confirm(`Trocar o link de ${c.empresa || c.nome}?\n\nO link que o cliente já tem para de funcionar na hora. Você precisa mandar o novo.`) && trocar.mutate(c.id)}>Trocar link</Button></>} />
       <Dialog open={!!edit} onOpenChange={(v) => !v && setEdit(null)} size="sm" title={edit?.id ? "Editar cliente" : "Novo cliente"}
         footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Cancelar</Button><Button loading={salvar.isPending} disabled={!edit?.nome} onClick={() => edit && salvar.mutate(edit)}>Salvar</Button></>}>
         {edit && (

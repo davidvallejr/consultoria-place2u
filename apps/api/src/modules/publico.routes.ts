@@ -12,7 +12,8 @@ import { checklistDoContrato } from "./entregaveis.service.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { audit } from "../lib/audit.ts";
-import { cancelarEventoHub, criarEventoHub, freeBusy, moverEventoHub } from "./google.service.ts";
+import { cancelarEventoHub, criarEventoHub, moverEventoHub, semResposta, type Falhas } from "./google.service.ts";
+import { ocupadosDe } from "./agenda.routes.ts";
 import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { clientIp } from "../lib/auth.ts";
@@ -68,10 +69,10 @@ async function usadasNoMes(contratoId: string, mes: string) {
 }
 
 async function slotsDoContrato(k: Row, de: string, ate: string, ignorar?: string): Promise<{ slots: Intervalo[]; meses_esgotados: string[] }> {
-  const deIso = horaSP(de, "00:00"), ateIso = horaSP(addDaysIso(ate, 1), "00:00");
-  const rows = await sql<Intervalo[]>`SELECT inicio, fim FROM eventos WHERE especialista_id = ${k.especialista_id} AND status = 'marcado' AND inicio < ${ateIso} AND fim > ${deIso} ${ignorar ? sql`AND id <> ${ignorar}` : sql``}`;
-  const fb = await freeBusy([k.email_google], deIso, ateIso);
-  const ocupados = [...rows.map((r) => ({ inicio: new Date(r.inicio).toISOString(), fim: new Date(r.fim).toISOString() })), ...(fb[k.email_google] ?? [])];
+  const falhas: Falhas = new Map();
+  const ocupados = await ocupadosDe({ id: k.especialista_id, email_google: k.email_google }, horaSP(de, "00:00"), horaSP(addDaysIso(ate, 1), "00:00"), ignorar, falhas);
+  // o cliente marca sozinho, sem ninguém conferindo: sem resposta do Google não dá para oferecer horário
+  if (semResposta(falhas).length) throw new AppError(503, `Não consegui conferir a agenda de ${String(k.especialista_nome).split(" ")[0]} agora. Tente de novo em alguns minutos ou fale com a gente pelo WhatsApp.`);
   let slots = slotsLivres({ janelas: (k.janelas ?? {}) as Janelas, tipo: "reuniao_cliente", duracaoMin: k.duracao_min, de, ate, ocupados, feriados: (await feriados(de, ate)).keys(), agora: new Date().toISOString(), antecedenciaMinH: ANTECEDENCIA_H });
   // cota mensal: mês com reunioes_por_mes usadas some da lista
   const meses = [...new Set(slots.map((s) => diaSP(s.inicio).slice(0, 7)))];
@@ -318,8 +319,8 @@ app.post(`${p}/remarcar/:eventoId`, rateLimit("publico-remarcar", 10, 10 * 60_00
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
   // a reunião movida continua contando na cota do mês de origem? Não: conta no mês novo (ignorar = ela mesma)
   await confirmarSlot(k, inicio, ev.id);
-  if (ev.google_event_id) { try { await moverEventoHub(ev.google_event_id, inicio, fim); } catch (e) { console.error("[google] remarcar:", (e as Error).message); } }
   await sql`UPDATE eventos SET inicio = ${inicio}, fim = ${fim}, confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${ev.id}`;
+  if (ev.google_event_id) { try { await moverEventoHub(ev.google_event_id, inicio, fim); } catch (e) { console.error("[google] remarcar:", (e as Error).message); } }
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: ev.id, acao: "remarcar", antes: { inicio: ev.inicio }, depois: { inicio } });
   void emitir("reuniao.remarcada", ev.id);
   void avisarCSAgendaCliente(ev.id, "remarcou").catch(() => undefined);
