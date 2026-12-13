@@ -129,7 +129,7 @@ export const GUIAS: Guia[] = [
   // ───────── Clientes
   { id: "clientes", rota: r("/clientes"), paradas: [
     { alvo: "=Novo cliente", titulo: "Novo cliente", texto: "Nome, empresa, e-mail e telefone. O e-mail recebe os convites das reuniões." },
-    { alvo: ["table", "main ul"], titulo: "Todos os clientes", texto: `Clique no nome para abrir a ficha. ${TABELA}`, itens: [["Buscar cliente", "Procura por nome ou empresa."], ["Contratos", "Quantos contratos ele tem."], ["Editar", "Muda nome, e-mail e telefone."], ["Copiar link", "O painel do cliente, que abre sem senha."], ["Contato", "A pessoa responsável."]] },
+    { alvo: ["table", "main ul"], titulo: "Todos os clientes", texto: `Clique no nome para abrir a ficha. ${TABELA}`, itens: [["Buscar cliente", "Procura por nome ou empresa."], ["Contratos", "Quantos contratos ele tem."], ["Editar", "Muda nome, e-mail e telefone."], ["Copiar link", "O painel do cliente, que abre sem senha."], ["Trocar link", "Cria um link novo. O antigo para de abrir na hora: mande o novo ao cliente."], ["Contato", "A pessoa responsável."]] },
   ] },
   { id: "cliente", rota: r("/clientes/:id"), volta: "Visão geral", paradas: [
     { alvo: "main h1", titulo: "A ficha do cliente", itens: [["Copiar link do cliente", "O painel dele, que abre sem senha."], ["Editar", "Muda os dados de contato."], ["Mais ações", "Abrir o painel como o cliente vê e o dossiê do contrato."], ["Personalizar tela", "Esconda os blocos que você não usa."]] },
