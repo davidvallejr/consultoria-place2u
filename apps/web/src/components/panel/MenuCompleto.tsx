@@ -9,7 +9,8 @@ import { ChevronDown, Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Me } from "@/lib/session";
 import { Aviso } from "./BarraLateral";
-import { buscarNoMenu, ondeEstou } from "./menu";
+import { Pastas } from "./Pastas";
+import { buscarNoMenu, ondeEstou, type Aba } from "./menu";
 
 export function MenuCompleto({ me, avisos, aberto, fechar }: { me: Me; avisos: Record<string, number>; aberto: boolean; fechar: () => void }) {
   return aberto ? createPortal(<Corpo me={me} avisos={avisos} fechar={fechar} />, document.body) : null;
@@ -32,6 +33,8 @@ function Corpo({ me, avisos, fechar }: { me: Me; avisos: Record<string, number>;
     return () => { document.removeEventListener("keydown", tecla); document.body.style.overflow = antes; foco?.focus?.(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const grupos = useMemo(() => buscarNoMenu(me, busca), [me, busca]), procurando = !!busca.trim();
+  const linhaAba = (a: Aba) => <Link key={a.to + a.label} to={a.to} onClick={fechar} aria-current={a.to === aqui?.aba.to ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] hover:bg-canvas", a.to === aqui?.aba.to && "bg-brand-50 font-semibold text-brand-800")}>
+                    <a.icon className="h-5 w-5 shrink-0 text-ink-muted" strokeWidth={1.75} /><span className="min-w-0 flex-1 truncate">{a.label}</span><Aviso n={avisos[a.to]} /></Link>;
   return (
     <div className="fixed inset-0 z-[60]">
       <div className="absolute inset-0 bg-black/40" onClick={fechar} />
@@ -53,8 +56,7 @@ function Corpo({ me, avisos, fechar }: { me: Me; avisos: Record<string, number>;
                   : unica ? <Link to={abas[0]!.to} onClick={fechar} className={linha}><g.icon className="h-5 w-5 text-brand-700" strokeWidth={1.75} /><span className="flex-1">{g.label}</span></Link>
                   : <button type="button" onClick={() => setGrupo(mostra ? null : g.id)} aria-expanded={mostra} className={linha}><g.icon className="h-5 w-5 text-brand-700" strokeWidth={1.75} /><span className="flex-1">{g.label}</span>{!mostra && <Aviso n={abas.reduce((s, a) => s + (avisos[a.to] ?? 0), 0)} />}<ChevronDown className={cn("h-5 w-5 text-ink-muted transition-transform", !mostra && "-rotate-90")} /></button>}
                 {mostra && <div className={cn("pb-2", !procurando && "ml-5 border-l border-line pl-2")}>
-                  {abas.map((a) => <Link key={a.to + a.label} to={a.to} onClick={fechar} aria-current={a.to === aqui?.aba.to ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-lg px-3 text-[15px] hover:bg-canvas", a.to === aqui?.aba.to && "bg-brand-50 font-semibold text-brand-800")}>
-                    <a.icon className="h-5 w-5 shrink-0 text-ink-muted" strokeWidth={1.75} /><span className="min-w-0 flex-1 truncate">{a.label}</span><Aviso n={avisos[a.to]} /></Link>)}
+                  {!procurando && g.pastas ? <Pastas abas={abas} icones={g.pastas} atual={aqui?.aba.to} avisos={avisos} item={linhaAba} altura="min-h-11 text-[15px]" /> : abas.map(linhaAba)}
                 </div>}
               </section>
             );

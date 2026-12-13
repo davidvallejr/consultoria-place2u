@@ -1,7 +1,7 @@
 /**
  * O menu do painel numa estrutura só, no padrão do sistema Place2u: entradas diretas no topo, com submenu quando
  * a entrada tem mais de uma tela.
- *   Início · Agenda ▾ · Carteira ▾ · Clientes · WhatsApp ▾ · Gestão ▾ · Treinamentos ▾
+ *   Início · Agenda ▾ · Mensagens ▾ · Gestão ▾ (pastas: Clientes, Carteira, Parceiros, Capacitação) · Finanças ▾
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
@@ -10,7 +10,7 @@ import { plataforma as P, permissoes as PM, tiposUsuario as TU } from "@place2u/
 import { podeTela, visaoEquipe, type Me } from "@/lib/session";
 
 export interface Aba { to: string; label: string; icon: LucideIcon; ve: (me: Me) => boolean; end?: boolean; /** uma linha: o que se resolve nesta tela (aparece no submenu) */ dica?: string; /** palavras extras para a busca do menu */ busca?: string; /** white label: só aparece se o plano libera o módulo */ modulo?: string; /** título da seção dentro do submenu (aparece quando muda) */ secao?: string; /** Finanças: só aparece quando a jornada da pessoa libera (ex.: "orcamento") */ trava?: string }
-export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean }
+export interface Grupo { id: string; label: string; icon: LucideIcon; abas: Aba[]; /** some da barra do celular (fica no menu lateral) */ soDesktop?: boolean; /** as seções viram pastas que abrem e fecham: seção → ícone */ pastas?: Record<string, LucideIcon> }
 
 /** o painel da equipe (o prestador avulso e o closer têm área própria) */
 const todos = (me: Me) => me.papel !== "prestador" && me.papel !== "closer";
@@ -28,7 +28,7 @@ const gestao = (me: Me) => me.isAdmin || me.papel === "head";
 /** Finanças (Financeiro dentro do painel): o dia a dia, os resultados e os módulos que o plano liberar */
 const fin = (me: Me) => me.papel !== "cliente";
 const FIN = "financas";
-export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Wallet, soDesktop: true, abas: [
+export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Wallet, soDesktop: true, pastas: { "Dia a dia": LayoutGrid, "Analisar e planejar": Gauge, "Patrimônio e fiscal": ShieldCheck, Ajustes: Settings2 }, abas: [
   // Dia a dia
   { secao: "Dia a dia", to: "/financeiro", label: "Painel", icon: LayoutGrid, ve: fin, modulo: FIN, end: true, dica: "O que fazer agora, saldo, vencimentos e próximos passos", busca: "painel visão geral saldo resultado destinação reserva próximos passos" },
   { secao: "Dia a dia", to: "/financeiro/pagar", label: "Contas a pagar", icon: Receipt, ve: fin, modulo: FIN, dica: "Boletos por código, PDF ou foto", busca: "pagar boleto despesa vencimento foto pdf" },
@@ -68,39 +68,32 @@ export const GRUPOS: Grupo[] = [
     { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: operacao, dica: "Horário com um especialista para um cliente", busca: "escalação especialista problema do cliente" },
     { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, dica: "Gravação sem bater em reunião", busca: "gravação marketing reels pauta" },
   ] },
-  { id: "carteira", label: "Carteira", icon: FileSignature, abas: [
-    { to: "/carteira", label: "Minha carteira", icon: Briefcase, ve: (me) => operacao(me) && !!me.especialistaId, dica: "Seus sellers e as lições de casa", busca: "sellers clientes lições de casa tarefas próxima última reunião" },
-    { to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
-    { to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
-    { to: "/propostas", label: "Gerador de proposta", icon: FileText, ve: todos, dica: "História + valores → página com aceite", busca: "proposta comercial orçamento closer fechamento natal condição especial parcelas aceite método place ccr html" },
-  ] },
-  { id: "clientes", label: "Clientes", icon: Users, abas: [
-    { to: "/clientes", label: "Clientes", icon: Users, ve: areaToda("clientes"), busca: "cadastro empresa telefone notion ficha" },
-  ] },
-  { id: "canais", label: "Equipe", icon: MessagesSquare, soDesktop: true, abas: [
-    { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },
-  ] },
-  { id: "whatsapp", label: "WhatsApp", icon: Inbox, abas: [
+  { id: "whatsapp", label: "Mensagens", icon: MessagesSquare, abas: [
     { to: "/atendimento", label: "Fila de atendimento", icon: ListChecks, ve: area("whatsapp"), dica: "Cada mensagem de cliente com dono e prazo", busca: "sla prazo atrasado sem resposta urgente pedido escalonamento triagem grupos clientes", modulo: "whatsapp" },
     { to: "/mensagens", label: "Conversas", icon: Inbox, ve: area("whatsapp"), end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
+    { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },
     { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, dica: "Lembretes e avisos que saem sozinhos", busca: "lembretes fila fluxos simulação envio real", modulo: "whatsapp" },
     { to: "/whatsapp", label: "Conexão", icon: MessageCircle, ve: admin, dica: "Parear o número pelo QR", busca: "qr code parear conexão número", modulo: "whatsapp" },
   ] },
-  { id: "equipe", label: "Gestão", icon: UserRound, soDesktop: true, abas: [
-    { to: "/gestao", label: "Central de entrega", icon: Gauge, ve: (me) => gestao(me) || me.papel === "especialista", dica: "Entrega × cota, buracos na agenda, quem estimular", busca: "retorno prestador entrega cota buracos agenda ociosa horas livres clientes consomem reuniões estimular parados faltas" },
-    { to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: operacao, dica: "Horas por pessoa e por tipo", busca: "consultor especialista escalação treinamento carteira" },
-    { to: "/especialistas", label: "Parceiros", icon: UserRound, ve: areaToda("equipe"), dica: "Função contratada, janelas de atendimento e capacidade", busca: "pessoas equipe janelas horários função cargo canais telefone" },
-    { to: "/desenvolvimento", label: "Acompanhamento", icon: TrendingUp, ve: areaToda("desenvolvimento"), dica: "Ocorrências, alinhamentos e requisitos de cada contrato", busca: "desenvolvimento ocorrência alinhamento escopo requisitos técnicos ajuste acordado qualidade da entrega carteira capacidade 1:1 feedback disc" },
-    { to: "/rituais", label: "Rituais", icon: Repeat, ve: (me) => gestao(me) || !!me.lider, dica: "Alinhamentos e capacitações recorrentes", busca: "recorrentes alinhamento reunião de liderança capacitação treinamento 1:1" },
-    { to: "/prestadores", label: "Prestadores PJ", icon: Briefcase, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), end: true, dica: "Cadastro, valor e portal de cada PJ", busca: "pj cnpj mei contrata pj cadastro avulsos freelancer consultor analista" },
-    { to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
-  ] },
-  { id: "treinamentos", label: "Capacitação", icon: GraduationCap, soDesktop: true, abas: [
-    { to: "/treinos", label: "Montar plano", icon: Dumbbell, ve: naoMkt, dica: "Buscar aulas e vídeos e montar o plano do cliente", busca: "biblioteca de treinos montar plano buscar aula conteúdo modelos de tarefa passo a passo checklist vídeos mfit" },
-    { to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, dica: "Conteúdo gravado para clientes e parceiros", busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
-    { to: "/portal-cursos", label: "Portal de cursos", icon: Store, ve: (me) => gestao(me) || !!me.lider, dica: "Página pública, cadastros e vendas de aulas", busca: "portal cursos lead cadastro landing page venda aula aluno hora consultoria divulgação" },
-    { to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novos parceiros integração capacitação treinamento assistir aula onboarding aprender trilhas" },
-    { to: "/duvidas", label: "Dúvidas dos clientes", icon: MessageCircleQuestion, ve: naoMkt, dica: "O que mais perguntam nos grupos", busca: "grupos whatsapp atendimento perguntas frequentes ranking o que criar de aula", modulo: "duvidas" },
+  // quatro pastas: quem compra, o que foi vendido, quem entrega e o que se ensina
+  { id: "gestao", label: "Gestão", icon: UserRound, pastas: { Clientes: Users, Carteira: FileSignature, Parceiros: UserRound, "Capacitação": GraduationCap }, abas: [
+    { secao: "Clientes", to: "/clientes", label: "Clientes", icon: Users, ve: areaToda("clientes"), busca: "cadastro empresa telefone notion ficha" },
+    { secao: "Carteira", to: "/carteira", label: "Minha carteira", icon: Briefcase, ve: (me) => operacao(me) && !!me.especialistaId, dica: "Seus sellers e as lições de casa", busca: "sellers clientes lições de casa tarefas próxima última reunião" },
+    { secao: "Carteira", to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
+    { secao: "Carteira", to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
+    { secao: "Carteira", to: "/propostas", label: "Gerador de proposta", icon: FileText, ve: todos, dica: "História + valores → página com aceite", busca: "proposta comercial orçamento closer fechamento natal condição especial parcelas aceite método place ccr html" },
+    { secao: "Parceiros", to: "/especialistas", label: "Todos os parceiros", icon: UserRound, ve: areaToda("equipe"), dica: "Função contratada, janelas de atendimento e capacidade", busca: "parceiros pessoas equipe janelas horários função cargo canais telefone" },
+    { secao: "Parceiros", to: "/gestao", label: "Central de entrega", icon: Gauge, ve: (me) => gestao(me) || me.papel === "especialista", dica: "Entrega × cota, buracos na agenda, quem estimular", busca: "retorno prestador entrega cota buracos agenda ociosa horas livres clientes consomem reuniões estimular parados faltas" },
+    { secao: "Parceiros", to: "/dinamica", label: "Dinâmica", icon: Workflow, ve: operacao, dica: "Horas por pessoa e por tipo", busca: "consultor especialista escalação treinamento carteira" },
+    { secao: "Parceiros", to: "/desenvolvimento", label: "Acompanhamento", icon: TrendingUp, ve: areaToda("desenvolvimento"), dica: "Ocorrências, alinhamentos e requisitos de cada contrato", busca: "desenvolvimento ocorrência alinhamento escopo requisitos técnicos ajuste acordado qualidade da entrega carteira capacidade 1:1 feedback disc" },
+    { secao: "Parceiros", to: "/rituais", label: "Rituais", icon: Repeat, ve: (me) => gestao(me) || !!me.lider, dica: "Alinhamentos e capacitações recorrentes", busca: "recorrentes alinhamento reunião de liderança capacitação treinamento 1:1" },
+    { secao: "Parceiros", to: "/prestadores", label: "Prestadores PJ", icon: Briefcase, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), end: true, dica: "Cadastro, valor e portal de cada PJ", busca: "pj cnpj mei contrata pj cadastro avulsos freelancer consultor analista" },
+    { secao: "Parceiros", to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
+    { secao: "Capacitação", to: "/treinos", label: "Montar plano", icon: Dumbbell, ve: naoMkt, dica: "Buscar aulas e vídeos e montar o plano do cliente", busca: "biblioteca de treinos montar plano buscar aula conteúdo modelos de tarefa passo a passo checklist vídeos mfit" },
+    { secao: "Capacitação", to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, dica: "Conteúdo gravado para clientes e parceiros", busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
+    { secao: "Capacitação", to: "/portal-cursos", label: "Portal de cursos", icon: Store, ve: (me) => gestao(me) || !!me.lider, dica: "Página pública, cadastros e vendas de aulas", busca: "portal cursos lead cadastro landing page venda aula aluno hora consultoria divulgação" },
+    { secao: "Capacitação", to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novos parceiros integração capacitação treinamento assistir aula onboarding aprender trilhas" },
+    { secao: "Capacitação", to: "/duvidas", label: "Dúvidas dos clientes", icon: MessageCircleQuestion, ve: naoMkt, dica: "O que mais perguntam nos grupos", busca: "grupos whatsapp atendimento perguntas frequentes ranking o que criar de aula", modulo: "duvidas" },
   ] },
   FINANCAS,
 ];
@@ -158,6 +151,6 @@ export function ondeEstou(caminho: string): { grupo: Grupo; aba: Aba } | null {
 /** Busca do menu lateral: grupos e abas que casam com o texto (sem acento), já filtrados pelo papel. */
 export function buscarNoMenu(me: Me, busca: string): { grupo: Grupo; abas: Aba[] }[] {
   const q = semAcento(busca.trim());
-  return TODOS.map((g) => ({ grupo: g, abas: abasDo(g, me).filter((a) => !q || semAcento(`${a.label} ${a.busca ?? ""} ${g.label}`).includes(q)) })).filter((x) => x.abas.length);
+  return TODOS.map((g) => ({ grupo: g, abas: abasDo(g, me).filter((a) => !q || semAcento(`${a.label} ${a.busca ?? ""} ${a.secao ?? ""} ${g.label}`).includes(q)) })).filter((x) => x.abas.length);
 }
 const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();

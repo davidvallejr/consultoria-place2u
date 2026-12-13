@@ -36,7 +36,7 @@ export function Busca({ me }: { me: Me }) {
       .map((c): Item => ({ to: `/clientes/${c.id}`, titulo: c.empresa || c.nome, sub: c.empresa ? c.nome : "Cliente", tipo: "cliente" }));
     const ps = (pessoas.data?.items ?? []).filter((p) => p.ativo && casa(`${p.nome} ${p.cargo ?? ""}`)).slice(0, 4)
       .map((p): Item => ({ to: `/especialistas/${p.id}`, titulo: p.nome, sub: p.cargo ?? "Equipe", tipo: "pessoa", foto: p.foto_url }));
-    const telas = t ? buscarNoMenu(me, q).flatMap((g) => g.abas.map((a): Item => ({ to: a.to, titulo: a.label, sub: g.grupo.label, tipo: "tela" }))).slice(0, 5) : [];
+    const telas = t ? buscarNoMenu(me, q).flatMap((g) => g.abas.map((a): Item => ({ to: a.to, titulo: a.label, sub: a.secao && a.secao !== a.label ? `${g.grupo.label}, ${a.secao}` : g.grupo.label, tipo: "tela" }))).slice(0, 5) : [];
     return [...cl, ...ps, ...telas];
   }, [q, clientes.data, pessoas.data, me]);
   const ir = (to: string) => { setAberta(false); setQ(""); nav(to); };

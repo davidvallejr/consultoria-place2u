@@ -61,10 +61,15 @@ export default function PanelLayout() {
   const config = abasDo(CONFIGURACOES, me.data), conta = abasDo(CONTA, me.data), noConfig = grupoAtivo === "configuracoes";
   const grupo = aqui && (grupos.find((g) => g.id === aqui.grupo.id) ?? { ...aqui.grupo, abas: abasDo(aqui.grupo, me.data) });
   // telas do módulo aberto: lateral da liderança e da diretoria; no celular, a linha de todo mundo
-  const modulo: Contexto | null = !semTela && grupo && grupo.abas.length > 1 ? { id: grupo.id, titulo: grupo.label, abas: grupo.abas, atual: aqui?.aba.to, recolhida: ["agenda", "whatsapp"].includes(grupo.id), avisos } : null;
-  const lateral: Contexto | null = simples ? { id: "menu", titulo: "Menu", abas: listaCurta(grupos, grupoAtivo, conta), atual: aqui?.aba.to, avisos } : modulo;
-  const baixo = grupos.filter((g) => !g.soDesktop).slice(0, 4), baixoAtivo = baixo.some((g) => g.id === grupoAtivo);
+  const modulo: Contexto | null = !semTela && grupo && grupo.abas.length > 1 ? { id: grupo.id, titulo: grupo.label, abas: grupo.abas, atual: aqui?.aba.to, recolhida: ["agenda", "whatsapp"].includes(grupo.id), avisos, pastas: grupo.pastas } : null;
   const total = (g: { id: string }) => (g.id === "whatsapp" ? badge : 0);
+  const curta = simples ? listaCurta(grupos, grupoAtivo, conta) : [];
+  const lateral: Contexto | null = simples ? { id: "menu", titulo: "Menu", abas: curta, atual: aqui?.aba.to, avisos } : modulo;
+  // barra do celular: a liderança vê os módulos; quem executa, as telas que mais usa
+  const baixo = simples
+    ? ["/hoje", "/agenda", "/carteira", "/atendimento", "/canais", "/aprender"].flatMap((to) => curta.filter((a) => a.to === to)).slice(0, 4).map((a) => ({ id: a.to, to: a.to, icon: a.icon, label: NOME_CURTO[a.to] ?? a.label, ativo: a.to === aqui?.aba.to, ponto: !!avisos[a.to as "/atendimento"] }))
+    : grupos.filter((g) => !g.soDesktop).slice(0, 4).map((g) => ({ id: g.id, to: g.to, icon: g.icon, label: g.label, ativo: g.id === grupoAtivo, ponto: total(g) > 0 }));
+  const baixoAtivo = baixo.some((b) => b.ativo);
 
   return (
     <div className={cn("min-h-dvh bg-canvas [--rodape:calc(64px+env(safe-area-inset-bottom))] md:[--rodape:0px] md:[--secao:0px]", modulo ? "[--secao:49px]" : "[--secao:0px]")} style={{ ["--topo" as string]: me.data.verComo ? "104px" : "64px" }}>
@@ -122,7 +127,7 @@ export default function PanelLayout() {
       {/* barra inferior no celular: 4 módulos e o menu completo */}
       <nav aria-label="Módulos" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden">
         <div className="flex h-[63px] px-1">
-          {baixo.map((g) => <Link key={g.id} to={g.to} aria-current={g.id === grupoAtivo ? "page" : undefined} className="flex-1"><ItemBaixo icon={g.icon} label={g.label} ativo={g.id === grupoAtivo} ponto={total(g) > 0} /></Link>)}
+          {baixo.map((b) => <Link key={b.id} to={b.to} aria-current={b.ativo ? "page" : undefined} className="min-w-0 flex-1"><ItemBaixo icon={b.icon} label={b.label} ativo={b.ativo} ponto={b.ponto} /></Link>)}
           <button type="button" onClick={() => setMenu(true)} aria-haspopup="dialog" className="flex-1"><ItemBaixo icon={MenuIcon} label="Menu" ativo={!baixoAtivo} /></button>
         </div>
       </nav>
@@ -131,14 +136,17 @@ export default function PanelLayout() {
   );
 }
 
+/** nomes que cabem embaixo do ícone no celular */
+const NOME_CURTO: Record<string, string> = { "/agenda": "Agenda", "/carteira": "Carteira", "/atendimento": "Atender", "/canais": "Equipe", "/aprender": "Aulas" };
+
 function ItemBaixo({ icon: Icon, label, ativo, ponto }: { icon: typeof MenuIcon; label: string; ativo: boolean; ponto?: boolean }) {
   return <span className={cn("flex h-full flex-col items-center justify-center gap-1 text-xs", ativo ? "font-semibold text-brand-800" : "font-medium text-ink-muted")}><span className="relative"><Icon className="h-6 w-6" strokeWidth={ativo ? 2.1 : 1.75} />{ponto && <span className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full bg-coral-600 ring-2 ring-surface" />}</span>{label}</span>;
 }
 
 /** quem executa vê todas as telas dele numa lista só: a carteira logo depois da agenda; Finanças é uma entrada e abre as telas dela quando está lá */
 function listaCurta(grupos: ReturnType<typeof gruposDo>, atual: string | undefined, conta: Aba[]): Aba[] {
-  const carteira = grupos.find((g) => g.id === "carteira")?.abas ?? [], semSecao = (l: Aba[]) => l.map((a) => ({ ...a, secao: undefined }));
-  const l = grupos.filter((g) => g.id !== "carteira").flatMap((g): Aba[] => g.id === "agenda" ? semSecao([...g.abas.slice(0, 1), ...carteira, ...g.abas.slice(1)])
+  const daCarteira = (a: Aba) => a.secao === "Carteira", carteira = grupos.flatMap((g) => g.abas.filter(daCarteira)), semSecao = (l: Aba[]) => l.map((a) => ({ ...a, secao: undefined }));
+  const l = grupos.map((g) => ({ ...g, abas: g.abas.filter((a) => !daCarteira(a)) })).filter((g) => g.abas.length).flatMap((g): Aba[] => g.id === "agenda" ? semSecao([...g.abas.slice(0, 1), ...carteira, ...g.abas.slice(1)])
     : g.id !== "financas" ? semSecao(g.abas) : atual === "financas" ? g.abas.map((a) => ({ ...a, secao: "Finanças" })) : [{ ...g.abas[0]!, label: "Finanças", icon: g.icon, secao: undefined }]);
   return [...(grupos.some((g) => g.id === "agenda") ? [] : carteira), ...l, ...conta.filter((a) => a.to === "/primeiros-passos").map((a) => ({ ...a, secao: "Ajuda" }))];
 }
