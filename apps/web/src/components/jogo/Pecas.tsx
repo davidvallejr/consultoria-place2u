@@ -1,4 +1,4 @@
-/** Equipamento e medalhas: o que o personagem já tem e o que falta para a próxima. */
+/** Medalhas e barra de nível: o que o seller já conquistou e o que falta. */
 import { Award, Boxes, Compass, Crown, Flag, Footprints, Handshake, Hourglass, Lamp, Megaphone, Mountain, Shield, Shirt, Swords, type LucideIcon } from "lucide-react";
 import { jogo as J } from "@place2u/domain";
 import { cn } from "@/lib/cn";
@@ -6,20 +6,7 @@ import { cn } from "@/lib/cn";
 const ICONE: Record<J.PecaId, LucideIcon> = { armadura: Shirt, lanterna: Lamp, bussola: Compass, botas: Footprints, escudo: Shield, capa: Megaphone };
 export const IconePeca = ({ id, className }: { id: J.PecaId; className?: string }) => { const I = ICONE[id]; return <I className={className} aria-hidden />; };
 
-export function Equipamento({ pecas, className }: { pecas: J.Jogo["pecas"]; className?: string }) {
-  return (
-    <ul className={cn("grid gap-x-8 sm:grid-cols-2", className)}>
-      {pecas.map((p) => (
-        <li key={p.id} className={cn("flex items-center gap-3.5 border-b border-line py-3", !p.total && "opacity-55")}>
-          <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-xl", ["bg-canvas text-ink-soft", "bg-[#93a4b5] text-[#131c27]", "bg-[var(--escola,#ff6f21)] text-white", "bg-[#ffc857] text-[#3c2a05]"][p.nivel])}><IconePeca id={p.id} className="h-5 w-5" /></span>
-          <span className="min-w-0 flex-1"><span className="block font-semibold">{p.nome}: {p.poder.toLowerCase()}</span><span className="block text-sm text-ink-muted">{!p.total ? "Nenhuma missão desta peça na sua trilha." : `${J.NIVEL_PECA[p.nivel]}, ${p.feitas} de ${p.total} ${p.total === 1 ? "missão" : "missões"}.${p.nivel === 3 ? "" : ` ${p.texto}`}`}</span></span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const DESENHO: Record<string, LucideIcon> = { primeira: Footprints, reuniao: Handshake, prazo: Hourglass, voz: Megaphone, dez: Boxes, equipado: Swords, certificado: Crown, personagens: Flag, validadas: Shield, etapas: Mountain, missoes: Boxes, ouvido: Megaphone };
+const DESENHO: Record<string, LucideIcon> = { primeira: Footprints, reuniao: Handshake, prazo: Hourglass, voz: Megaphone, dez: Flag, equipado: Swords, cinto: Boxes, dominio: Award, formador: Award, certificado: Crown, personagens: Flag, validadas: Shield, etapas: Mountain, missoes: Boxes, ouvido: Megaphone };
 export function Medalhas({ medalhas, className }: { medalhas: J.Medalha[]; className?: string }) {
   const lista = [...medalhas].sort((a, b) => Number(b.ganha) - Number(a.ganha) || b.feito / b.total - a.feito / a.total);
   return (

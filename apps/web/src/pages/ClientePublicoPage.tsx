@@ -151,11 +151,11 @@ export default function ClientePublicoPage() {
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Sua próxima missão</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{missao.titulo}</span></span>
                   <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Ver na trilha</span>
                 </button>
-              ) : trilha && !trilha.personagem ? <p className="mt-6 max-w-xl text-ink-muted sm:mt-9">Escolha o seu personagem, responda cinco perguntas logo abaixo e receba a sua trilha de missões.</p> : <p className="mt-6 sm:mt-9 max-w-xl text-ink-muted">Nenhum dever de casa aberto. {k.especialista.nome.split(" ")[0]} manda o próximo depois da reunião.</p>)}
+              ) : trilha && !trilha.personagem ? <p className="mt-6 max-w-xl text-ink-muted sm:mt-9">Responda cinco perguntas logo abaixo e receba a sua trilha de vendedor a empresário do e-commerce.</p> : <p className="mt-6 sm:mt-9 max-w-xl text-ink-muted">Nenhuma missão aberta. {k.especialista.nome.split(" ")[0]} manda a próxima depois da reunião.</p>)}
             </div>
             {trilha?.personagem && !j?.certificado ? (
-              <button type="button" onClick={() => irPara("trilha")} className="flex items-center gap-5 text-left lg:block lg:text-center" aria-label={`Seu personagem, nível ${trilha.nivel}, ${trilha.titulo}. Ver a trilha`}>
-                <Heroi avatar={trilha.avatar} forma={trilha.forma} pecas={trilha.pecas} className="h-28 w-24 shrink-0 sm:h-52 sm:w-44" /><span className="block sm:mt-2"><span className="block font-semibold">Nível {trilha.nivel}, {trilha.titulo}</span><span className="block text-sm text-ink-muted">{trilha.feitas} de {trilha.total} missões</span></span>
+              <button type="button" onClick={() => irPara("trilha")} className="flex items-center gap-5 text-left lg:block lg:text-center" aria-label={`Você é ${trilha.titulo}, nível ${trilha.nivel}. Ver a trilha`}>
+                <Heroi avatar={trilha.avatar} forma={trilha.forma} pecas={trilha.pecas} className="h-28 w-24 shrink-0 sm:h-52 sm:w-44" /><span className="block sm:mt-2"><span className="block font-semibold">{trilha.titulo}</span><span className="block text-sm text-ink-muted">{trilha.feitas} de {trilha.total} missões</span></span>
               </button>
             ) : j && j.resumo.obrigatorios > 0 && (
               <div className="flex items-center gap-5 lg:flex-col lg:text-center">

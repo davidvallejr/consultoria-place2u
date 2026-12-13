@@ -1,12 +1,12 @@
 /** O jogo do cliente visto pela equipe: o progresso da carteira, a trilha de cada cliente e a conferência da estratégia. */
 import { Hono } from "hono";
 import { z } from "zod";
-import { jogo as J, jornada as Jo, normalizarNicho, UFS } from "@place2u/domain";
+import { evolucao as Ev, jogo as J, jornada as Jo, normalizarNicho, UFS } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { podeNoContrato, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
-import { jogoDaEquipe, missoesParaPor, porMissao, progresso, salvarPersonagem, tirarMissao } from "./jogo.service.ts";
+import { jogoDaEquipe, missoesParaPor, porMissao, progresso, reconhecer, salvarPersonagem, tirarMissao, treinar } from "./jogo.service.ts";
 
 export const jogoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -18,6 +18,7 @@ export const personagemSchema = z.object({
   modelo: z.enum(chaves(J.MODELOS)), estrutura: z.enum(chaves(J.ESTRUTURAS)), momento: z.enum(chaves(J.MOMENTOS_JOGO)), estilo: z.enum(chaves(J.ESTILOS)),
   canais: z.array(z.enum(J.CANAIS_JOGO)).min(1, "Escolha ao menos um canal.").max(4), uf: z.enum(UFS as [string, ...string[]]).nullable(), nicho: z.string().trim().max(60).nullable(),
 }).transform((p) => ({ ...p, nicho: normalizarNicho(p.nicho) ?? (p.nicho || null) }));
+export const treinandoSchema = z.object({ habilidade: z.enum(Ev.HABILIDADES).nullable() });
 const FASE = z.enum(Jo.ETAPAS.map((e) => e.id) as [string, ...string[]]);
 /** quem ajuda a estruturar: especialistas e liderança técnica */
 const CARGO_APOIO = "(especialista|supervisor|head|gerente|diretor)";
@@ -68,6 +69,24 @@ jogoRoutes.post("/contrato/:id/missao", async (c) => {
 jogoRoutes.delete("/contrato/:id/missao/:treino", async (c) => {
   const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id"));
   await tirarMissao(k.id, c.req.param("treino"), k.confere); await anotar(v, k.id, "missao_tirada", { treino_id: c.req.param("treino") });
+  return c.json(await completo(v, k));
+});
+/** a equipe confirma o que viu o cliente fazer; quem escreveu (ou a gestão) pode tirar */
+jogoRoutes.post("/contrato/:id/reconhecer", async (c) => {
+  const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id")), b = await body(c, z.object({ habilidade: z.enum(Ev.HABILIDADES), motivo: z.string().trim().min(Ev.MOTIVO_MIN, "Conte o que ele fez, com pelo menos 10 letras.").max(400) }));
+  await reconhecer(k.id, b, { id: v.userId, nome: v.nome }); await anotar(v, k.id, "reconheceu", b);
+  return c.json(await completo(v, k), 201);
+});
+jogoRoutes.delete("/contrato/:id/reconhecer/:rid", async (c) => {
+  const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id")), rid = c.req.param("rid");
+  const [r] = z.string().uuid().safeParse(rid).success ? await sql<Row[]>`DELETE FROM jogo_reconhecimentos WHERE id = ${rid} AND contrato_id = ${k.id} AND (por = ${v.userId} OR ${gestao(v)}) RETURNING habilidade, motivo` : [];
+  if (!r) throw new AppError(403, "Só quem reconheceu ou a gestão pode tirar.");
+  await anotar(v, k.id, "reconhecimento_tirado", r);
+  return c.json(await completo(v, k));
+});
+jogoRoutes.put("/contrato/:id/treinando", async (c) => {
+  const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id")), b = await body(c, treinandoSchema);
+  await treinar(k.id, b.habilidade, false); await anotar(v, k.id, "treinando", b);
   return c.json(await completo(v, k));
 });
 /** abre uma etapa antes da hora (o cliente já tem aquilo resolvido) */

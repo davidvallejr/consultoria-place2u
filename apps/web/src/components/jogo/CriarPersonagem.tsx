@@ -1,4 +1,4 @@
-/** As perguntas que criam o personagem. Das respostas sai a trilha, então cada uma muda alguma coisa no caminho. */
+/** As perguntas que montam a trilha e a imagem do seller. Das respostas sai a trilha, então cada uma muda alguma coisa no caminho. */
 import { useState } from "react";
 import { jogo as J, NICHOS, UFS } from "@place2u/domain";
 import { Button, Field, Select } from "@/components/ui";
@@ -25,7 +25,7 @@ export function CriarPersonagem({ jogo, salvando, onSalvar, onDesistir, equipe, 
   const nichos = p.nicho && !NICHOS.includes(p.nicho) ? [p.nicho, ...NICHOS] : NICHOS;
   return (
     <form className="space-y-7" onSubmit={(e) => { e.preventDefault(); if (!falta) onSalvar({ modelo: p.modelo!, estrutura: p.estrutura!, momento: p.momento!, estilo: p.estilo!, canais, uf: p.uf ?? null, nicho: p.nicho ?? null, avatar }); }} data-criar-personagem>
-      <fieldset><legend className="font-semibold">{equipe ? "Quem o cliente quer ser?" : "Quem você quer ser?"}</legend><p className="mb-3 text-sm text-ink-muted">{equipe ? "Pode deixar em branco: ele escolhe no painel dele." : "Dá para trocar quando quiser, sem perder nada."}</p><EscolherHeroi valor={avatar} onChange={onAvatar} forma={jogo.forma} pecas={jogo.pecas} /></fieldset>
+      <fieldset><legend className="font-semibold">{equipe ? "Quem o cliente quer ser?" : "Qual é a sua imagem?"}</legend><p className="mb-3 text-sm text-ink-muted">{equipe ? "Pode deixar em branco: ele escolhe no painel dele." : "Dá para trocar quando quiser, sem perder nada."}</p><EscolherHeroi valor={avatar} onChange={onAvatar} forma={jogo.forma} pecas={jogo.pecas} /></fieldset>
       <Opcoes pergunta="Em que ponto você está?" opcoes={J.MOMENTOS_JOGO} valor={p.momento ? [p.momento] : []} onChange={(momento) => por({ momento })} />
       <Opcoes pergunta="Onde você vende ou quer vender?" dica="Pode marcar mais de um." opcoes={CANAL} valor={canais} onChange={(c) => por({ canais: canais.includes(c) ? canais.filter((x) => x !== c) : [...canais, c] })} />
       <Opcoes pergunta="Como é o seu negócio?" opcoes={J.MODELOS} valor={p.modelo ? [p.modelo] : []} onChange={(modelo) => por({ modelo })} />
@@ -35,7 +35,7 @@ export function CriarPersonagem({ jogo, salvando, onSalvar, onDesistir, equipe, 
         <Field label="De que estado você envia?"><Select value={p.uf ?? ""} onChange={(e) => por({ uf: e.target.value || null })}><option value="">Escolher</option>{UFS.map((u) => <option key={u}>{u}</option>)}</Select></Field>
         <Field label="O que você vende?"><Select value={p.nicho ?? ""} onChange={(e) => por({ nicho: e.target.value || null })}><option value="">Escolher</option>{nichos.map((n) => <option key={n}>{n}</option>)}</Select></Field>
       </div>
-      <div className="flex flex-wrap items-center gap-3"><Button type="submit" className="h-12 rounded-full px-7 text-[15px]" disabled={falta} loading={salvando}>{jogo.personagem ? "Salvar respostas" : "Criar personagem"}</Button>
+      <div className="flex flex-wrap items-center gap-3"><Button type="submit" className="h-12 rounded-full px-7 text-[15px]" disabled={falta} loading={salvando}>{jogo.personagem ? "Salvar respostas" : equipe ? "Montar a trilha" : "Montar minha trilha"}</Button>
         {onDesistir && <Button variant="ghost" onClick={onDesistir}>Cancelar</Button>}{falta && <span className="text-sm text-ink-muted">{semHeroi ? "Escolha o personagem e responda as cinco perguntas." : "Responda as cinco perguntas para continuar."}</span>}</div>
     </form>
   );

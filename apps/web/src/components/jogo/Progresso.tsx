@@ -20,10 +20,11 @@ export function ClientesEmJogo({ itens, erro, tentar, comConsultor }: { itens: C
   return (
     <Tabela nome="Progresso dos clientes" itens={itens && [...itens].sort((a, b) => peso(a) - peso(b) || a.nome.localeCompare(b.nome))} chave={(c) => c.contrato_id} texto={(c) => `${c.nome} ${c.consultor} ${c.etapa}`} placeholder="Buscar cliente" link={(c) => `/trilhas/${c.contrato_id}`} erro={erro} tentar={tentar} vazio="Nenhum cliente ativo por aqui."
       colunas={[
-        { t: "Cliente", v: (c) => <span className="flex items-center gap-2.5"><Heroi avatar={c.avatar} forma={c.forma} pecas={c.pecas} className="h-11 w-9 shrink-0" /><span className="min-w-0"><span className="block">{c.nome}</span><span className="block text-xs font-normal text-ink-muted">{c.tem_personagem ? `nível ${c.nivel}, ${c.titulo}` : "sem personagem"}</span></span></span>, ord: (c) => c.nome },
+        { t: "Cliente", v: (c) => <span className="flex items-center gap-2.5"><Heroi avatar={c.avatar} forma={c.forma} pecas={c.pecas} className="h-11 w-9 shrink-0" /><span className="min-w-0"><span className="block">{c.nome}</span><span className="block text-xs font-normal text-ink-muted">{c.tem_personagem ? c.titulo : "trilha por montar"}</span></span></span>, ord: (c) => c.nome },
         ...(comConsultor ? [{ t: "Consultor", v: (c: ClienteP) => c.consultor, ord: (c: ClienteP) => c.consultor, a: "lg" as const }] : []),
         { t: "Etapa", v: (c) => <>{c.etapa}<span className="block text-xs text-ink-muted">{c.etapa_total ? `${c.etapa_feitas} de ${c.etapa_total}` : "sem missões"}</span><Barra feitas={c.etapa_feitas} total={c.etapa_total} /></>, ord: (c) => c.pct },
         { t: "Trilha", v: (c) => (c.total ? `${c.pct}%` : "—"), ord: (c) => c.pct, a: "md", direita: true },
+        { t: "Competências", v: (c) => <>{c.praticando} de 12 em prática<span className="block text-xs text-ink-muted">{c.dominadas} {c.dominadas === 1 ? "dominada" : "dominadas"}{c.treinando ? `, quer ${c.treinando.toLowerCase()}` : ""}</span></>, ord: (c) => c.praticando + c.dominadas, a: "md" },
         { t: "Última missão", v: (c) => <>{c.ultima_missao ? dayMonth(c.ultima_missao) : "nenhuma"}{c.parado && <span className="ml-1.5 font-semibold text-coral-700">parado</span>}</>, ord: (c) => c.ultima_missao, a: "sm" },
         { t: "Atrasadas", v: (c) => (c.atrasadas ? <span className="font-semibold text-coral-700">{c.atrasadas}</span> : "—"), ord: (c) => c.atrasadas, a: "md", direita: true },
         { t: "Semana", v: (c) => (c.semana ? <span title={c.semana.comentario ?? undefined}><Estrelas nota={c.semana.nota} /></span> : "—"), ord: (c) => c.semana?.nota, a: "md" },
@@ -35,9 +36,9 @@ function Placar({ p, meu }: { p: ConsultorP; meu?: boolean }) {
   return (
     <section className="card mb-4 grid gap-6 p-5 lg:grid-cols-[auto_minmax(0,1fr)]">
       <div className="flex min-w-0 items-center gap-4"><Heroi forma={p.forma} pecas={[{ id: "armadura", nivel: 1 }, { id: "lanterna", nivel: Math.min(3, p.forma) }, { id: "bussola", nivel: 1 }]} className="h-28 w-[88px] shrink-0 sm:h-32 sm:w-28" />
-        <div className="min-w-0 flex-1 lg:w-60"><p className="text-lg font-semibold">{meu ? p.titulo : p.nome}, nível {p.nivel}</p><p className="mb-3 text-sm text-ink-muted">{meu ? "Você cresce quando os seus clientes avançam." : p.titulo}</p><BarraForca jogo={p} />
+        <div className="min-w-0 flex-1 lg:w-60"><p className="text-lg font-semibold">{meu ? p.titulo : p.nome}, nível {p.nivel}</p><p className="mb-3 text-sm text-ink-muted">{meu ? "Você cresce quando os seus clientes evoluem como empresários." : p.titulo}</p><BarraForca jogo={p} />
           <p className="mt-3 text-sm text-ink-muted">{p.missoes_30} {p.missoes_30 === 1 ? "missão concluída" : "missões concluídas"} em 30 dias, {p.parados} {p.parados === 1 ? "cliente parado" : "clientes parados"}.</p></div></div>
-      <Medalhas medalhas={p.medalhas} className="!grid-cols-2 sm:!grid-cols-3 lg:!grid-cols-5" />
+      <Medalhas medalhas={p.medalhas} className="!grid-cols-2 sm:!grid-cols-3 xl:!grid-cols-6" />
     </section>
   );
 }

@@ -2,7 +2,7 @@
  * O jogo do cliente: junta tarefas, aulas fixadas, reuniões e respostas da semana e entrega o estado do personagem.
  * As missões da trilha só viram tarefa quando o cliente começa; até lá são só o caminho. As regras estão em domain/jogo.ts.
  */
-import { avaliacao as A, faseDoContrato, jogo as J, jornada as Jo, todaySP, type Fase } from "@place2u/domain";
+import { avaliacao as A, faseDoContrato, evolucao as Ev, jogo as J, jornada as Jo, todaySP, type Fase } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { avisarNotaBaixa } from "./avaliacao.service.ts";
@@ -19,7 +19,7 @@ const ENCONTROS = sql`('reuniao_cliente','encontro_consultoria','assessoria')`;
 export async function estados(ids: string[]) {
   if (!ids.length) return [];
   const hoje = todaySP();
-  const [ks, jogos, tarefas, aulas, encontros, semanas, certs] = await Promise.all([
+  const [ks, jogos, tarefas, aulas, encontros, semanas, certs, recs, vistas] = await Promise.all([
     sql<Row[]>`SELECT k.id, k.inicio, k.fim, k.status, k.tipo, k.especialista_id, k.cliente_id, k.canais, e.nome AS consultor, cl.nome AS cliente, cl.empresa, cl.uf, cl.nicho, cl.faturamento_medio
       FROM contratos k JOIN especialistas e ON e.id = k.especialista_id JOIN clientes cl ON cl.id = k.cliente_id WHERE k.id = ANY(${ids})`,
     sql<Row[]>`SELECT j.*, u.nome AS validada_por_nome, a.nome AS apoio FROM jogos j LEFT JOIN usuarios u ON u.id = j.validada_por LEFT JOIN especialistas a ON a.id = j.apoio_id WHERE j.contrato_id = ANY(${ids})`,
@@ -32,9 +32,11 @@ export async function estados(ids: string[]) {
       FROM eventos ev WHERE ev.contrato_id = ANY(${ids}) AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado' GROUP BY 1`,
     sql<Row[]>`SELECT contrato_id, semana, nota, comentario FROM jogo_semanas WHERE contrato_id = ANY(${ids}) ORDER BY semana DESC`,
     sql<Row[]>`SELECT contrato_id FROM certificados WHERE contrato_id = ANY(${ids}) AND tipo = 'consultoria'`,
+    sql<Row[]>`SELECT id, contrato_id, habilidade, motivo, por_nome, por, criado_em FROM jogo_reconhecimentos WHERE contrato_id = ANY(${ids}) ORDER BY criado_em DESC`,
+    sql<Row[]>`SELECT k.id AS contrato_id, count(*)::int AS n FROM contratos k JOIN curso_progresso cp ON cp.cliente_id = k.cliente_id WHERE k.id = ANY(${ids}) GROUP BY 1`,
   ]);
   const por = (xs: Row[]) => { const m = new Map<string, Row[]>(); for (const x of xs) m.set(x.contrato_id, [...(m.get(x.contrato_id) ?? []), x]); return m; };
-  const tPor = por(tarefas), aPor = por(aulas), sPor = por(semanas);
+  const tPor = por(tarefas), aPor = por(aulas), sPor = por(semanas), rPor = por(recs);
   return ks.map((k) => {
     const g = jogos.find((x) => x.contrato_id === k.id) ?? null, quando = (d: unknown) => faseDoContrato(dia(k.inicio), diaBR(d)), atual = Jo.etapaDoItem(null, faseDoContrato(dia(k.inicio), hoje));
     const reais: J.Real[] = [
@@ -44,7 +46,8 @@ export async function estados(ids: string[]) {
         obrigatorio: a.obrigatorio, feita: a.feita, feita_em: a.concluida_em ? diaBR(a.concluida_em) : null, prazo: null })),
     ];
     const enc = encontros.find((e) => e.contrato_id === k.id), sem = sPor.get(k.id) ?? [];
-    const jogo = J.montarJogo({ inicio: g?.inicio ?? atual, aberta_ate: g?.aberta_ate ?? null, trilha: g?.trilha ?? [], comecadas: g?.comecadas ?? [], reais, reunioes: enc?.n ?? 0, notas_reuniao: enc?.notas ?? 0, semanas: sem.map((s) => dia(s.semana)), hoje, certificado: certs.some((c) => c.contrato_id === k.id) });
+    const jogo = J.montarJogo({ inicio: g?.inicio ?? atual, aberta_ate: g?.aberta_ate ?? null, trilha: g?.trilha ?? [], comecadas: g?.comecadas ?? [], reais, reunioes: enc?.n ?? 0, notas_reuniao: enc?.notas ?? 0, semanas: sem.map((s) => dia(s.semana)), hoje, certificado: certs.some((c) => c.contrato_id === k.id),
+      reconhecimentos: (rPor.get(k.id) ?? []).map((r) => ({ id: r.id, habilidade: r.habilidade, motivo: r.motivo, por: r.por_nome, por_id: r.por, em: diaBR(r.criado_em) })), treinando: g?.treinando ?? null, aulas_feitas: vistas.find((x) => x.contrato_id === k.id)?.n ?? 0, estagio: g?.estagio ?? 1 });
     return { k, g, jogo, reunioes: (enc?.n ?? 0) as number, semanas: sem.map((s) => ({ semana: dia(s.semana), nota: s.nota as number, comentario: s.comentario as string | null })) };
   });
 }
@@ -55,27 +58,30 @@ async function estado(contratoId: string): Promise<Estado> {
   if (!e) throw notFound("Contrato não encontrado.");
   // etapa que abriu fica aberta, mesmo que o consultor acrescente algo nas anteriores
   if (e.g && Jo.ordemEtapa(e.jogo.aberta_ate) > Jo.ordemEtapa(e.g.aberta_ate)) await sql`UPDATE jogos SET aberta_ate = ${e.jogo.aberta_ate} WHERE contrato_id = ${contratoId}`;
+  if (e.g && e.jogo.estagio > e.g.estagio) await sql`UPDATE jogos SET estagio = ${e.jogo.estagio} WHERE contrato_id = ${contratoId}`;
   return e;
 }
 
 /** quem ele escolheu ser, com o título concordando */
-const visual = (e: Estado) => ({ avatar: (e.g?.avatar ?? null) as string | null, titulo: J.tituloDe(e.jogo.nivel, e.g?.avatar) });
+const visual = (e: Estado) => ({ avatar: (e.g?.avatar ?? null) as string | null, titulo: J.tituloDe(e.jogo.estagio, e.g?.avatar) });
 
 /** o que o cliente vê */
 export async function jogoDoCliente(contratoId: string) {
   const e = await estado(contratoId), hoje = todaySP(), semana = J.semanaParaContar(hoje), ativo = e.k.status === "ativo";
   // pergunta da semana: só de semana em que o contrato já existia havia alguns dias
   const perguntar = ativo && Date.parse(`${semana}T12:00:00Z`) + 2 * 86_400_000 >= Date.parse(`${dia(e.k.inicio)}T12:00:00Z`);
+  // a orientação de como conduzir é da equipe: não vai para o cliente
+  const { desenvolver: _, ...resto } = e.jogo, jogo = { ...resto, habilidades: resto.habilidades.map((h) => ({ ...h, reconhecimentos: h.reconhecimentos.map((r) => ({ ...r, por_id: null })) })) };
   return { contrato_id: e.k.id as string, nome: (e.k.cliente as string).split(" ")[0]!, ativo, personagem: (e.g?.personagem ?? null) as J.Personagem | null,
     sugestao: { canais: (e.k.canais ?? []).filter((c: string) => (J.CANAIS_JOGO as readonly string[]).includes(c)) as string[], uf: (e.k.uf ?? null) as string | null, nicho: (e.k.nicho ?? null) as string | null },
     aliados: { consultor: e.k.consultor as string, especialista: (e.g?.apoio ?? null) as string | null, validada: e.g?.validacao === "validada" },
-    semana: perguntar ? { semana, resposta: e.semanas.find((s) => s.semana === semana) ?? null } : null, ...e.jogo, ...visual(e) };
+    semana: perguntar ? { semana, resposta: e.semanas.find((s) => s.semana === semana) ?? null } : null, ...jogo, ...visual(e) };
 }
 
 /** o que a equipe vê na ficha do cliente */
 export async function jogoDaEquipe(contratoId: string) {
   const e = await estado(contratoId);
-  return { ...(await jogoDoCliente(contratoId)), consultor_id: e.k.especialista_id as string, cliente: (e.k.empresa || e.k.cliente) as string, semanas: e.semanas.slice(0, 8),
+  return { ...(await jogoDoCliente(contratoId)), consultor_id: e.k.especialista_id as string, cliente: (e.k.empresa || e.k.cliente) as string, semanas: e.semanas.slice(0, 8), desenvolver: e.jogo.desenvolver, habilidades: e.jogo.habilidades,
     dica: e.g ? J.DICA_ESTILO[(e.g.personagem as J.Personagem).estilo] : null,
     validacao: e.g ? { situacao: e.g.validacao as "montando" | "pedida" | "validada", apoio_id: e.g.apoio_id as string | null, apoio: e.g.apoio as string | null, por: e.g.validada_por_nome as string | null, em: e.g.validada_em as string | null } : null };
 }
@@ -101,6 +107,22 @@ export async function salvarPersonagem(contratoId: string, { avatar, ...p }: J.P
 export async function trocarAvatar(contratoId: string, avatar: J.AvatarId) {
   const r = await sql`UPDATE jogos SET avatar = ${avatar}, atualizado_em = now() WHERE contrato_id = ${contratoId}`;
   if (!r.count) throw new AppError(409, "Responda as perguntas primeiro: é delas que sai a sua trilha.");
+}
+
+/** o que ele quer desenvolver agora; quem conduz fica sabendo */
+export async function treinar(contratoId: string, habilidade: string | null, avisar: boolean) {
+  const [r] = await sql<Row[]>`UPDATE jogos j SET treinando = ${habilidade}, atualizado_em = now() FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id, (SELECT treinando FROM jogos WHERE contrato_id = ${contratoId}) antes
+    WHERE j.contrato_id = ${contratoId} AND k.id = j.contrato_id RETURNING k.especialista_id, k.cliente_id, coalesce(cl.empresa, cl.nome) AS cliente, antes.treinando AS antes`;
+  if (!r) throw new AppError(409, "Primeiro responda as perguntas: é delas que sai a trilha.");
+  if (avisar && habilidade && habilidade !== r.antes) await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT id, 'trilha', ${`${r.cliente} quer desenvolver: ${Ev.nomeHabilidade(habilidade)}`.slice(0, 200)}, 'Leve isso para a próxima reunião.', ${`/clientes/${r.cliente_id}?aba=jornada`} FROM especialistas WHERE id = ${r.especialista_id} AND ativo`;
+}
+/** alguém da equipe viu o cliente fazer e confirma, com o motivo */
+export async function reconhecer(contratoId: string, b: { habilidade: string; motivo: string }, por: { id: string; nome: string }) {
+  if (!Ev.reconhecivel(b.habilidade)) throw new AppError(422, "Esta o sistema mede sozinho, pelo que o cliente faz.");
+  const [k] = await sql<Row[]>`SELECT status FROM contratos WHERE id = ${contratoId}`;
+  if (k?.status !== "ativo") throw new AppError(409, "Este contrato não está ativo.");
+  const r = await sql`INSERT INTO jogo_reconhecimentos (contrato_id, habilidade, motivo, por, por_nome) VALUES (${contratoId}, ${b.habilidade}, ${b.motivo}, ${por.id}, ${por.nome}) ON CONFLICT DO NOTHING`;
+  if (!r.count) throw new AppError(409, "Esta competência já foi reconhecida hoje.");
 }
 
 /** o cliente começa uma missão destrancada: ela vira tarefa do plano, com prazo e passo a passo */
@@ -158,10 +180,11 @@ export async function missoesParaPor(contratoId: string) {
 // ── as listas: clientes da carteira e consultores do time
 const resumo = (e: Estado, hoje: string) => {
   const etapa = e.jogo.etapas.find((x) => x.id === e.jogo.etapa_atual)!, desde = e.jogo.ultima_missao ?? dia(e.g?.criado_em ?? e.k.inicio);
+  const tec = (nivel: number) => e.jogo.habilidades.filter((h) => h.tipo === "tecnica" && h.nivel >= nivel).length;
   return { contrato_id: e.k.id as string, cliente_id: e.k.cliente_id as string, nome: (e.k.empresa || e.k.cliente) as string, consultor_id: e.k.especialista_id as string, consultor: e.k.consultor as string, tem_personagem: !!e.g,
     nivel: e.jogo.nivel, ...visual(e), forma: e.jogo.forma, pecas: e.jogo.pecas.map((p) => ({ id: p.id, nivel: p.nivel })), etapa: etapa.nome, etapa_feitas: etapa.feitas, etapa_total: etapa.total, feitas: e.jogo.feitas, total: e.jogo.total, pct: e.jogo.pct,
     etapas_vencidas: e.jogo.etapas.filter((x) => x.estado === "vencida").length, medalhas: e.jogo.medalhas.filter((m) => m.ganha).length, atrasadas: e.jogo.atrasadas, proxima: e.jogo.proxima?.titulo ?? null, ultima_missao: e.jogo.ultima_missao,
-    parado: J.estaParado({ faltam: e.jogo.total - e.jogo.feitas, desde, hoje }), semana: e.semanas[0] ?? null, validacao: (e.g?.validacao ?? null) as string | null, apoio_id: (e.g?.apoio_id ?? null) as string | null, apoio: (e.g?.apoio ?? null) as string | null };
+    estagio: e.jogo.estagio, dominadas: tec(3), praticando: tec(2), treinando: e.jogo.treinando ? Ev.nomeHabilidade(e.jogo.treinando) : null, parado: J.estaParado({ faltam: e.jogo.total - e.jogo.feitas, desde, hoje }), semana: e.semanas[0] ?? null, validacao: (e.g?.validacao ?? null) as string | null, apoio_id: (e.g?.apoio_id ?? null) as string | null, apoio: (e.g?.apoio ?? null) as string | null };
 };
 export type ResumoCliente = ReturnType<typeof resumo>;
 /** clientes ativos: de uma pessoa (consultor ou especialista de apoio) ou de todos */
@@ -176,7 +199,8 @@ async function lerTime(es: Estado[], hoje: string) {
   return [...por].map(([id, xs]) => {
     const rs = xs.map((x) => resumo(x, hoje)), soma = (f: (r: ResumoCliente) => number) => rs.reduce((s, r) => s + f(r), 0), notas = xs.flatMap((x) => x.semanas);
     const d: J.DadosConsultor = { clientes: xs.length, com_personagem: rs.filter((r) => r.tem_personagem).length, validadas: rs.filter((r) => r.validacao === "validada").length, missoes: soma((r) => r.feitas), etapas: soma((r) => r.etapas_vencidas), reunioes: xs.reduce((s, x) => s + x.reunioes, 0),
-      entregas: entregas.filter((t) => xs.some((x) => x.k.id === t.contrato_id)).reduce((s, t) => s + t.n, 0), semanas: notas.length, semanas_boas: notas.filter((n) => n.nota >= 4).length, parados: rs.filter((r) => r.parado).length };
+      entregas: entregas.filter((t) => xs.some((x) => x.k.id === t.contrato_id)).reduce((s, t) => s + t.n, 0), semanas: notas.length, semanas_boas: notas.filter((n) => n.nota >= 4).length, parados: rs.filter((r) => r.parado).length,
+      reconhecidas: xs.reduce((s, x) => s + x.jogo.habilidades.reduce((n, h) => n + h.reconhecimentos.length, 0), 0), estagios: soma((r) => r.estagio - 1) };
     return { id, nome: xs[0]!.k.consultor as string, ...d, ...J.lerConsultor(d), missoes_30: xs.flatMap((x) => x.jogo.etapas.flatMap((t) => t.missoes)).filter((m) => m.feita_em && m.feita_em >= corte).length,
       pct_medio: rs.length ? Math.round(soma((r) => r.pct) / rs.length) : 0, nota_semana: A.media(notas.slice(0, 40).map((n) => n.nota)), atrasadas: soma((r) => r.atrasadas) };
   });

@@ -12,6 +12,7 @@ import { RESULTADO_TXT } from "@/components/TarefaPagina";
 import { TarefaDialog } from "@/components/PlanoAcao";
 import { usePersonalizar } from "@/components/PersonalizarTela";
 import { temas as T } from "@place2u/domain";
+import { DesenvolverNaReuniao } from "@/components/jogo/Desenvolver";
 import { api } from "@/lib/api";
 import { dayMonth } from "@/lib/format";
 import { diaDe } from "@/lib/agenda";
@@ -49,7 +50,7 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
   const [obs, setObs] = useState<Record<string, string>>({});
   const [aberta, setAberta] = useState<string | null>(null);
   const mkt = useMarketplace(); // temas sugeridos são de marketplace
-  const { ve, botao } = usePersonalizar("guia-reuniao", [{ id: "onde", label: "Onde paramos" }, { id: "anotacoes", label: "Anotações" }, { id: "anterior", label: "O que ficou da última" }, { id: "revisao", label: "Revisão da lição de casa" }, { id: "pauta", label: "Pauta de hoje" }, { id: "temas", label: "Temas sugeridos" }, { id: "diag", label: "Último diagnóstico" }]);
+  const { ve, botao } = usePersonalizar("guia-reuniao", [{ id: "desenvolver", label: "Desenvolver neste cliente" }, { id: "onde", label: "Onde paramos" }, { id: "anotacoes", label: "Anotações" }, { id: "anterior", label: "O que ficou da última" }, { id: "revisao", label: "Revisão da lição de casa" }, { id: "pauta", label: "Pauta de hoje" }, { id: "temas", label: "Temas sugeridos" }, { id: "diag", label: "Último diagnóstico" }]);
   // ao vivo: temas detectados na fala
   const falados = useMemo(() => (texto.length > 40 && g?.cliente ? new Set(T.detectarTemas(texto, g.cliente.nivel, g.cliente.canais).map((t) => t.id)) : new Set<string>()), [texto, g?.cliente]);
   if (q.error) return null;
@@ -59,6 +60,7 @@ export function GuiaReuniao({ eventoId, texto = "", compacto, podeEditar = true 
   return (
     <div className={cn("space-y-3 text-sm", compacto && "text-[13px]")}>
       <div className="flex justify-end">{botao}</div>
+      {ve("desenvolver") && g.evento.contrato_id && <DesenvolverNaReuniao contratoId={g.evento.contrato_id} podeEditar={!!podeEditar} />}
       {ve("onde") && g.cliente && (
         <Bloco icon={MapPin} titulo={<>Onde paramos {podeEditar && <Select value={g.cliente.nivel ?? ""} onChange={(e) => salvar.mutate({ nivel: e.target.value || null })} className="ml-auto h-6 w-auto px-1 py-0 text-[11px] normal-case"><option value="">nível?</option>{T.NIVEIS.map((n) => <option key={n} value={n}>{T.NIVEL_TXT[n].split(" ·")[0]}</option>)}</Select>}</>} cor="bg-amber-950/50">
           {podeEditar ? <Textarea value={onde ?? g.cliente.onde_paramos ?? ""} onChange={(e) => setOnde(e.target.value)} onBlur={() => { if (onde != null && onde !== (g.cliente!.onde_paramos ?? "")) salvar.mutate({ onde_paramos: onde }); }} placeholder="Em que ponto da consultoria o cliente está. Ex.: anúncios revisados; falta Mercado Ads e precificação." className="min-h-[52px] bg-surface text-[13px]" />

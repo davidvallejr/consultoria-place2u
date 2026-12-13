@@ -187,7 +187,7 @@ try {
     const ele = { modelo: "revenda", estrutura: "sozinho", momento: "zero", estilo: "passo", canais: ["ML"], uf: "SP", nicho: "Pet" };
     assert.equal((await c(null, `${pub}/jogo${qk}`)).j.personagem, null);
     assert.equal((await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, canais: [] })).s, 422);
-    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, avatar: "yara" })).j; assert.equal(j.avatar, "yara"); assert.equal(j.titulo, "Recém-chegada");
+    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, avatar: "yara" })).j; assert.equal(j.avatar, "yara"); assert.equal(j.titulo, "Vendedora iniciante"); assert.equal(j.desenvolver, undefined);
     const missoes = (est) => j.etapas.flatMap((e) => e.missoes).filter((m) => m.tipo === "modelo" && m.estado === est), tranc = missoes("trancada")[0], livre = missoes("disponivel")[0];
     assert.ok(tranc && livre);
     assert.equal((await c(null, `${pub}/jogo/missao/${tranc.ref_id}${qk}`, "POST")).s, 409);
@@ -204,6 +204,12 @@ try {
     // trocar de personagem muda só a aparência; salvar as respostas sem escolher não apaga a escolha
     assert.equal((await c(null, `${pub}/jogo/avatar${qk}`, "PUT", { avatar: "ninguem" })).s, 422); await c(adm, `${E}/validacao`, "POST", { acao: "validar" });
     { const x = (await c(null, `${pub}/jogo/avatar${qk}`, "PUT", { avatar: "dante" })).j; assert.equal(x.avatar, "dante"); assert.equal(x.aliados.validada, true); assert.equal((await c(con, `${E}/personagem`, "PUT", ele)).j.avatar, "dante"); }
+    // competências: a equipe reconhece uma vez por dia, com motivo; o que o sistema mede ninguém dá; o cliente escolhe a prioridade e não vê a orientação da equipe
+    { const R = `${E}/reconhecer`, ok1 = { habilidade: "margem", motivo: "Refez o preço sozinho" }; assert.equal((await c(con, R, "POST", { ...ok1, motivo: "bom" })).s, 422); assert.equal((await c(con, R, "POST", { ...ok1, habilidade: "constancia" })).s, 422);
+      const rs = await Promise.all([1, 2].map(() => c(con, R, "POST", ok1))); assert.deepEqual(rs.map((x) => x.s).sort(), [201, 409]); assert.equal((await c(mkt, R, "POST", ok1)).s, 403); assert.equal((await c(con, `/api/jogo/contrato/${deFora.id}/reconhecer`, "POST", ok1)).s, 403);
+      const x = (await c(null, `${pub}/jogo/treinando${qk}`, "PUT", { habilidade: "foco" })).j, h = x.habilidades.find((y) => y.id === "margem"); assert.equal(x.treinando, "foco"); assert.equal(h.reconhecimentos[0].motivo, ok1.motivo); assert.equal(h.reconhecimentos[0].por_id, null); assert.equal(x.desenvolver, undefined);
+      const eq = (await c(con, E)).j; assert.ok(eq.desenvolver.some((y) => y.id === "foco" && y.escolhida)); assert.ok((await dbj.query("SELECT 1 FROM notificacoes WHERE titulo LIKE '%quer desenvolver: Foco'")).rowCount === 1);
+      const rid = h.reconhecimentos[0].id; assert.equal((await c(con, `${R}/${rid}`, "DELETE")).s, 200); assert.equal((await c(con, `${R}/${rid}`, "DELETE")).s, 403); }
     // a estratégia: quem montou não confere; mexer depois pede nova conferência
     assert.equal((await c(con, `${E}/validacao`, "POST", { acao: "validar" })).s, 403); assert.equal((await c(adm, `${E}/validacao`, "POST", { acao: "validar" })).j.validacao.situacao, "validada");
     const sobra = (await c(con, `${E}/missoes`)).j.items[0]; assert.equal((await c(con, `${E}/missao`, "POST", { treino_id: sobra.id, fase: "continuo" })).j.validacao.situacao, "montando");

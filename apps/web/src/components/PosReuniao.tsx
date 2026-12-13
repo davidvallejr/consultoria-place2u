@@ -14,6 +14,7 @@ import { BotaoHistorico } from "@/components/Historico";
 import { achar, semAcento } from "@/components/Tabela";
 import { cn } from "@/lib/cn";
 import { temas as T } from "@place2u/domain";
+import { DesenvolverNaReuniao } from "@/components/jogo/Desenvolver";
 import { RegistrarDiagnostico } from "@/components/Diagnostico";
 
 type Resp = "especialista" | "cliente" | "equipe" | "sistema";
@@ -155,6 +156,7 @@ export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: st
             </div>}
           </div>); })()}
       </div>
+      <DesenvolverNaReuniao contratoId={q.data.contrato_id} podeEditar={podeEditar} />
       {/* diagnóstico da conta por canal (MFIT): só reuniões de contrato */}
       {podeEditar && q.data.contrato_id && <RegistrarDiagnostico eventoId={eventoId} contratoId={q.data.contrato_id} />}
       {/* tarefas do contrato */}

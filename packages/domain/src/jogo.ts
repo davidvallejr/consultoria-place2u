@@ -1,9 +1,11 @@
 /**
- * A trilha do cliente em forma de jogo. O cliente é o personagem principal: ele diz como é o negócio dele, a trilha sai
- * daí, cada missão feita fortalece uma peça do personagem e uma etapa só abre quando a anterior está completa.
+ * A trilha do cliente em forma de jogo. Quem evolui é o seller, até virar empresário do e-commerce (evolucao.ts); o
+ * personagem é só a imagem dele. Ele diz como é o negócio, a trilha sai daí, cada missão desenvolve uma competência e
+ * fortalece um pilar do negócio, e uma etapa só abre quando a anterior está completa.
  * Nada aqui olha faturamento conquistado: a força vem do que foi feito no processo. Funções puras; a API só traz os dados.
  */
 import { ETAPAS, ordemEtapa } from "./jornada.ts";
+import { COMPORTAMENTOS, desenvolverAgora, lerComportamento, lerEstagio, lerTecnica, nomeEstagio, tecnicaDe, TECNICAS, type Medida, type Reconhecimento } from "./evolucao.ts";
 import { treinoServe, type Fase, type FaixaFaturamento } from "./treinos.ts";
 
 // ── quem é o personagem
@@ -34,32 +36,27 @@ export const AVATARES = [
 export type AvatarId = (typeof AVATARES)[number]["id"];
 export const avatarDe = (id?: string | null) => AVATARES.find((a) => a.id === id) ?? null;
 
-// ── as seis peças: cada frente de trabalho fortalece uma
+// ── os seis pilares do negócio, que o personagem veste como peças
 export const PECAS = [
-  { id: "armadura", nome: "Armadura", poder: "Casa em ordem", frentes: ["Conta", "Gestão"], texto: "Conta, documentos e rotina organizados." },
-  { id: "lanterna", nome: "Lanterna", poder: "Vitrine", frentes: ["Anúncios"], texto: "Anúncios que o comprador encontra e entende." },
-  { id: "bussola", nome: "Bússola", poder: "Preço certo", frentes: ["Preço & Margem", "Promoções"], texto: "Preço, margem e promoção calculados." },
-  { id: "botas", nome: "Botas", poder: "Entrega", frentes: ["Logística"], texto: "Estoque e envio em dia." },
-  { id: "escudo", nome: "Escudo", poder: "Confiança", frentes: ["Reputação & Atendimento"], texto: "Reputação e atendimento protegidos." },
-  { id: "capa", nome: "Capa", poder: "Alcance", frentes: ["Marketing & Ads", "Estratégia"], texto: "Plano e divulgação para chegar mais longe." },
+  { id: "armadura", nome: "Armadura", poder: "Conta e gestão", frentes: ["Conta", "Gestão"], texto: "Conta, documentos e rotina organizados." },
+  { id: "lanterna", nome: "Lanterna", poder: "Anúncios", frentes: ["Anúncios"], texto: "Anúncios que o comprador encontra e entende." },
+  { id: "bussola", nome: "Bússola", poder: "Preço e margem", frentes: ["Preço & Margem", "Promoções"], texto: "Preço, margem e promoção calculados." },
+  { id: "botas", nome: "Botas", poder: "Estoque e envio", frentes: ["Logística"], texto: "Estoque e envio em dia." },
+  { id: "escudo", nome: "Escudo", poder: "Atendimento e reputação", frentes: ["Reputação & Atendimento"], texto: "Reputação e atendimento protegidos." },
+  { id: "capa", nome: "Capa", poder: "Divulgação e estratégia", frentes: ["Marketing & Ads", "Estratégia"], texto: "Plano e divulgação para chegar mais longe." },
 ] as const;
 export type PecaId = (typeof PECAS)[number]["id"];
-export const pecaDaFrente = (f: string | null | undefined): PecaId => PECAS.find((p) => (p.frentes as readonly string[]).includes(f ?? ""))?.id ?? "armadura";
 export const NIVEL_PECA = ["Por conquistar", "Primeiro nível", "Segundo nível", "Nível máximo"] as const;
 /** 0 nada feito, 1 começou, 2 metade ou mais, 3 tudo */
 export const nivelDaPeca = (feitas: number, total: number): 0 | 1 | 2 | 3 => (!feitas ? 0 : feitas >= total ? 3 : feitas / total >= 0.5 ? 2 : 1);
 
 // ── força e nível
-export const FORCA = { missao: 10, aula: 5, reuniao: 8, nota_reuniao: 3, semana: 5, etapa: 20 } as const;
+export const FORCA = { missao: 10, aula: 5, reuniao: 8, nota_reuniao: 3, semana: 5, etapa: 20, reconhecimento: 8 } as const;
 /** força para chegar ao nível n: 0, 20, 60, 120, 200, 300… */
 export const forcaDoNivel = (n: number) => 10 * n * (n - 1);
 export const nivelDe = (forca: number) => { let n = 1; while (forcaDoNivel(n + 1) <= forca) n++; return n; };
-export const TITULOS = [{ desde: 1, nome: "Recém-chegado" }, { desde: 3, nome: "Desperto" }, { desde: 5, nome: "Construtor" }, { desde: 7, nome: "Comandante" }, { desde: 9, nome: "O Escolhido" }] as const;
-const TITULO_ELA: Record<string, string> = { "Recém-chegado": "Recém-chegada", Desperto: "Desperta", Construtor: "Construtora", "O Escolhido": "A Escolhida" };
-/** o título acompanha o personagem escolhido: "O Escolhido" ou "A Escolhida" */
-export const tituloDe = (nivel: number, avatar?: string | null): string => { const t = [...TITULOS].reverse().find((x) => nivel >= x.desde)!.nome; return avatarDe(avatar)?.ela ? TITULO_ELA[t] ?? t : t; };
-/** 1 a 5: o desenho do personagem muda junto com o título */
-export const formaDe = (nivel: number) => TITULOS.filter((t) => nivel >= t.desde).length;
+/** o título é o estágio do seller, concordando com o personagem escolhido */
+export const tituloDe = (estagio: number, avatar?: string | null) => nomeEstagio(estagio, avatarDe(avatar)?.ela);
 
 // ── montar a trilha
 export interface TreinoJogo { id: string; titulo: string; frente: string | null; fase: string | null; semana: number | null; canal: string | null; nivel: string | null; nichos: string[] | null; ufs: string[] | null; faixas: FaixaFaturamento[] | null }
@@ -101,6 +98,19 @@ export function montarTrilha(p: Personagem, biblioteca: TreinoJogo[], inicio: Fa
     daqui.sort((a, b) => (a.semana ?? 99) - (b.semana ?? 99) || melhor(a, b));
     for (const t of daqui) { usados.add(t.id); trilha.push({ treino_id: t.id, fase: et.id, titulo: t.titulo, frente: t.frente }); }
   }
+  // empresário não pula competência: a que ficou sem missão entra, no lugar da que menos pesa entre as repetidas
+  const saber = (t: { treino_id: string; frente: string | null }) => tecnicaDe(t.treino_id, t.frente).id, ponto = new Map(serve.map((t) => [t.id, pontos(t)])), novas = new Set<string>();
+  const base = (t: TreinoJogo) => { const i = ESSENCIAIS.indexOf(t.id); return i < 0 ? ESSENCIAIS.length : i; };
+  for (const tec of TECNICAS) {
+    if (trilha.some((t) => saber(t) === tec.id)) continue;
+    const t = serve.filter((x) => tecnicaDe(x.id, x.frente).id === tec.id).sort((a, b) => base(a) - base(b) || ordemEtapa(b.fase!) - ordemEtapa(a.fase!) || a.titulo.localeCompare(b.titulo))[0];
+    if (!t) continue;
+    const fase = ETAPAS[Math.max(ordemEtapa(t.fase!), ordemEtapa(inicio))]!.id, daFase = trilha.filter((x) => x.fase === fase);
+    const sai = daFase.length < max ? null : daFase.filter((x) => !novas.has(x.treino_id) && trilha.filter((y) => saber(y) === saber(x)).length > 1).sort((a, b) => ponto.get(a.treino_id)! - ponto.get(b.treino_id)!)[0];
+    if (sai) trilha.splice(trilha.indexOf(sai), 1);
+    const passo = { treino_id: t.id, fase, titulo: t.titulo, frente: t.frente }, depois = trilha.filter((x) => ordemEtapa(x.fase) <= ordemEtapa(fase)).length;
+    novas.add(t.id); trilha.splice(depois, 0, passo);
+  }
   return trilha;
 }
 
@@ -110,9 +120,11 @@ export interface Real { tipo: "tarefa" | "aula"; id: string; curso_id?: string |
 export interface DadosJogo {
   inicio: Fase; aberta_ate: Fase | null; trilha: PassoTrilha[]; comecadas: string[]; reais: Real[];
   reunioes: number; notas_reuniao: number; semanas: string[]; hoje: string; certificado?: boolean;
+  /** o que a equipe viu e confirmou, o que ele quer desenvolver e o maior estágio a que já chegou */
+  reconhecimentos?: Reconhecimento[]; treinando?: string | null; aulas_feitas?: number; estagio?: number;
 }
 export type EstadoMissao = "feita" | "aberta" | "disponivel" | "trancada";
-export interface Missao { chave: string; tipo: "tarefa" | "aula" | "modelo"; ref_id: string; curso_id: string | null; titulo: string; peca: PecaId; fase: Fase; obrigatoria: boolean; estado: EstadoMissao; prazo: string | null; feita_em: string | null; atrasada: boolean }
+export interface Missao { chave: string; tipo: "tarefa" | "aula" | "modelo"; ref_id: string; curso_id: string | null; titulo: string; peca: PecaId; tecnica: string; fase: Fase; obrigatoria: boolean; estado: EstadoMissao; prazo: string | null; feita_em: string | null; atrasada: boolean }
 export interface EtapaJogo { id: Fase; nome: string; estado: "vencida" | "atual" | "trancada" | "anterior"; feitas: number; total: number; faltam: number; missoes: Missao[] }
 export interface Medalha { id: string; nome: string; como: string; ganha: boolean; feito: number; total: number }
 
@@ -139,14 +151,15 @@ export const NOME_ETAPA: Record<string, string> = { kickoff: "Partida", implanta
 
 export function montarJogo(d: DadosJogo) {
   const ini = ordemEtapa(d.inicio), reaisVivos = d.reais.filter((r) => !r.cancelada);
-  const missaoDe = (r: Real, fase: Fase): Missao => ({ chave: `${r.tipo}:${r.id}`, tipo: r.tipo, ref_id: r.id, curso_id: r.curso_id ?? null, titulo: r.titulo, peca: pecaDaFrente(r.frente), fase, obrigatoria: r.obrigatorio, estado: r.feita ? "feita" : "aberta",
+  const saber = (treino: string | null, frente: string | null) => { const t = tecnicaDe(treino, frente); return { peca: t.pilar as PecaId, tecnica: t.id }; };
+  const missaoDe = (r: Real, fase: Fase): Missao => ({ chave: `${r.tipo}:${r.id}`, tipo: r.tipo, ref_id: r.id, curso_id: r.curso_id ?? null, titulo: r.titulo, ...saber(r.treino_id, r.frente), fase, obrigatoria: r.obrigatorio, estado: r.feita ? "feita" : "aberta",
     prazo: r.prazo, feita_em: r.feita_em, atrasada: !r.feita && !!r.prazo && r.prazo < d.hoje });
   const usados = new Set<string>(), porEtapa = new Map<Fase, Missao[]>(ETAPAS.map((e) => [e.id, []]));
   for (const t of d.trilha) {
     const r = reaisVivos.find((x) => x.tipo === "tarefa" && x.treino_id === t.treino_id && !usados.has(x.id));
     if (r) { usados.add(r.id); porEtapa.get(t.fase)!.push(missaoDe(r, t.fase)); }
     // começada e depois cancelada pelo consultor: saiu do caminho
-    else if (!d.comecadas.includes(t.treino_id)) porEtapa.get(t.fase)!.push({ chave: `modelo:${t.treino_id}`, tipo: "modelo", ref_id: t.treino_id, curso_id: null, titulo: t.titulo, peca: pecaDaFrente(t.frente), fase: t.fase, obrigatoria: true, estado: "trancada", prazo: null, feita_em: null, atrasada: false });
+    else if (!d.comecadas.includes(t.treino_id)) porEtapa.get(t.fase)!.push({ chave: `modelo:${t.treino_id}`, tipo: "modelo", ref_id: t.treino_id, curso_id: null, titulo: t.titulo, ...saber(t.treino_id, t.frente), fase: t.fase, obrigatoria: true, estado: "trancada", prazo: null, feita_em: null, atrasada: false });
   }
   // o que o consultor combinou fora da trilha também é missão, e nunca fica trancado
   for (const r of reaisVivos) if (!usados.has(r.id)) porEtapa.get(r.fase)!.push(missaoDe(r, r.fase));
@@ -164,13 +177,21 @@ export function montarJogo(d: DadosJogo) {
   });
   const todas = etapas.flatMap((e) => e.missoes), feitas = todas.filter((m) => m.estado === "feita"), vencidas = etapas.filter((e) => e.estado === "vencida");
   const pecas = PECAS.map((p) => { const ms = todas.filter((m) => m.peca === p.id), f = ms.filter((m) => m.estado === "feita").length; return { id: p.id as PecaId, nome: p.nome as string, poder: p.poder as string, texto: p.texto as string, feitas: f, total: ms.length, nivel: nivelDaPeca(f, ms.length) }; });
-  const nSemanas = new Set(d.semanas).size;
-  const forca = feitas.reduce((s, m) => s + (m.tipo === "aula" ? FORCA.aula : FORCA.missao), 0) + d.reunioes * FORCA.reuniao + d.notas_reuniao * FORCA.nota_reuniao + nSemanas * FORCA.semana + vencidas.length * FORCA.etapa;
+  const nSemanas = new Set(d.semanas).size, recs = d.reconhecimentos ?? [];
+  const forca = feitas.reduce((s, m) => s + (m.tipo === "aula" ? FORCA.aula : FORCA.missao), 0) + d.reunioes * FORCA.reuniao + d.notas_reuniao * FORCA.nota_reuniao + nSemanas * FORCA.semana + vencidas.length * FORCA.etapa + recs.length * FORCA.reconhecimento;
   const nivel = nivelDe(forca), piso = forcaDoNivel(nivel), teto = forcaDoNivel(nivel + 1);
   // próxima missão: a atrasada, depois a já começada, depois a que está livre, na ordem do caminho
   const ordem = (m: Missao) => (m.atrasada ? 0 : m.estado === "aberta" ? 1 : 2);
   const proxima = todas.filter((m) => m.estado === "aberta" || m.estado === "disponivel").sort((a, b) => ordem(a) - ordem(b) || ordemEtapa(a.fase) - ordemEtapa(b.fase))[0] ?? null;
   const noPrazo = feitas.filter((m) => m.prazo && m.feita_em && m.feita_em <= m.prazo).length, maior = maiorSequencia(d.semanas);
+  const medida: Record<Medida, number> = { semanas_seguidas: maior, no_prazo: noPrazo, reunioes: d.reunioes, opinioes: nSemanas + d.notas_reuniao, aulas: Math.max(d.aulas_feitas ?? 0, feitas.filter((m) => m.tipo === "aula").length), iniciativas: d.comecadas.length };
+  const habilidades = [
+    ...TECNICAS.map((t) => { const ms = todas.filter((m) => m.tecnica === t.id); return lerTecnica(t, { feitas: ms.filter((m) => m.estado === "feita").length, total: ms.length }, recs); }),
+    ...COMPORTAMENTOS.map((c) => lerComportamento(c, c.medida ? medida[c.medida] : 0, recs)),
+  ];
+  const tecnicas = habilidades.filter((h) => h.tipo === "tecnica"), lido = lerEstagio(habilidades);
+  // estágio alcançado não se perde quando entra missão nova
+  const estagio = Math.max(lido.estagio, d.estagio ?? 1);
   const med = (id: string, nome: string, como: string, feito: number, total: number): Medalha => ({ id, nome, como, feito: Math.min(feito, total), total, ganha: feito >= total });
   const medalhas: Medalha[] = [
     med("primeira", "Primeiro passo", "Conclua a primeira missão.", feitas.length, 1),
@@ -179,26 +200,31 @@ export function montarJogo(d: DadosJogo) {
     med("prazo", "Palavra dada", "Entregue 5 missões dentro do prazo.", noPrazo, 5),
     med("voz", "Voz ativa", "Conte como foi a semana 4 vezes seguidas.", maior, 4),
     med("dez", "Dez missões", "Conclua 10 missões.", feitas.length, 10),
-    med("equipado", "Equipamento completo", "Comece as seis peças do personagem.", pecas.filter((p) => p.nivel > 0).length, PECAS.length),
+    med("equipado", "Negócio inteiro", "Comece os seis pilares do negócio.", pecas.filter((p) => p.nivel > 0).length, PECAS.length),
+    med("cinto", "Cinto cheio", "Abra 6 ferramentas do cinto.", tecnicas.filter((h) => h.nivel > 0).length, 6),
+    med("dominio", "Primeiro domínio", "Domine uma competência técnica.", tecnicas.filter((h) => h.nivel === 3).length, 1),
     med("certificado", "Jornada completa", "Receba o certificado da consultoria.", d.certificado ? 1 : 0, 1),
   ];
   return { etapas, aberta_ate: ETAPAS[aberta]!.id, etapa_atual: ETAPAS[iAtual]!.id, feitas: feitas.length, total: todas.length, pct: todas.length ? Math.round((100 * feitas.length) / todas.length) : 0, atrasadas: todas.filter((m) => m.atrasada).length,
-    forca, nivel, titulo: tituloDe(nivel), forma: formaDe(nivel), no_nivel: { feito: forca - piso, total: teto - piso }, pecas, medalhas, proxima, sequencia: sequencia(d.semanas, d.hoje), ultima_missao: feitas.map((m) => m.feita_em).filter((x): x is string => !!x).sort().at(-1) ?? null };
+    forca, nivel, estagio, titulo: tituloDe(estagio), forma: estagio, falta_estagio: lido.estagio < estagio ? [] : lido.falta, no_nivel: { feito: forca - piso, total: teto - piso }, pecas, habilidades, treinando: d.treinando ?? null, desenvolver: desenvolverAgora(habilidades, { treinando: d.treinando ?? null, tecnica_da_vez: proxima?.tecnica ?? null }), medalhas, proxima, sequencia: sequencia(d.semanas, d.hoje), ultima_missao: feitas.map((m) => m.feita_em).filter((x): x is string => !!x).sort().at(-1) ?? null };
 }
 export type Jogo = ReturnType<typeof montarJogo>;
 
-// ── o consultor também é personagem: a força dele vem do progresso dos clientes
-export const FORCA_CONSULTOR = { missao_cliente: 2, etapa_cliente: 15, reuniao: 5, entrega_propria: 5, trilha_validada: 10, semana_boa: 3 } as const;
-export interface DadosConsultor { clientes: number; com_personagem: number; validadas: number; missoes: number; etapas: number; reunioes: number; entregas: number; semanas: number; semanas_boas: number; parados: number }
+// ── o consultor cresce com os clientes: a força dele vem do progresso deles
+export const ESTAGIOS_CONSULTOR = [{ desde: 1, nome: "Primeiros clientes" }, { desde: 3, nome: "Guia" }, { desde: 5, nome: "Guia experiente" }, { desde: 7, nome: "Referência" }, { desde: 9, nome: "Formador de empresários" }] as const;
+export const FORCA_CONSULTOR = { missao_cliente: 2, etapa_cliente: 15, reuniao: 5, entrega_propria: 5, trilha_validada: 10, semana_boa: 3, reconhecimento: 3, estagio_cliente: 20 } as const;
+export interface DadosConsultor { clientes: number; com_personagem: number; validadas: number; missoes: number; etapas: number; reunioes: number; entregas: number; semanas: number; semanas_boas: number; parados: number; reconhecidas: number; estagios: number }
 export function lerConsultor(d: DadosConsultor) {
-  const F = FORCA_CONSULTOR, forca = d.missoes * F.missao_cliente + d.etapas * F.etapa_cliente + d.reunioes * F.reuniao + d.entregas * F.entrega_propria + d.validadas * F.trilha_validada + d.semanas_boas * F.semana_boa;
+  const F = FORCA_CONSULTOR, forca = d.missoes * F.missao_cliente + d.etapas * F.etapa_cliente + d.reunioes * F.reuniao + d.entregas * F.entrega_propria + d.validadas * F.trilha_validada + d.semanas_boas * F.semana_boa + d.reconhecidas * F.reconhecimento + d.estagios * F.estagio_cliente;
   const nivel = nivelDe(forca), piso = forcaDoNivel(nivel), teto = forcaDoNivel(nivel + 1);
   const med = (id: string, nome: string, como: string, feito: number, total: number): Medalha => ({ id, nome, como, feito: Math.min(feito, total), total, ganha: total > 0 && feito >= total });
-  return { forca, nivel, titulo: tituloDe(nivel), forma: formaDe(nivel), no_nivel: { feito: forca - piso, total: teto - piso }, medalhas: [
-    med("personagens", "Todos em jogo", "Todos os clientes com personagem criado.", d.com_personagem, d.clientes),
+  const i = ESTAGIOS_CONSULTOR.filter((t) => nivel >= t.desde).length;
+  return { forca, nivel, titulo: ESTAGIOS_CONSULTOR[i - 1]!.nome as string, forma: i, no_nivel: { feito: forca - piso, total: teto - piso }, medalhas: [
+    med("personagens", "Todos na trilha", "Todos os clientes com a trilha montada.", d.com_personagem, d.clientes),
     med("validadas", "Estratégia conferida", "Todas as trilhas validadas por um especialista.", d.validadas, d.clientes),
     med("etapas", "Guia de etapa", "Leve clientes a vencer 5 etapas.", d.etapas, 5),
     med("missoes", "Cinquenta missões", "Clientes com 50 missões concluídas.", d.missoes, 50),
+    med("formador", "Formador", "Reconheça 10 competências dos seus clientes.", d.reconhecidas, 10),
     med("ouvido", "Bom ouvinte", "Receba 10 semanas com nota 4 ou 5.", d.semanas_boas, 10),
   ] };
 }
