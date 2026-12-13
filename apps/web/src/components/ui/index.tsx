@@ -100,13 +100,12 @@ export function SectionTitle({ title, action, subtitle, className }: { title: Re
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
-  // explicação comprida não ocupa a tela: fica atrás do "?"
+  // explicação comprida não ocupa a tela: quem explica é o guia, no "?" do topo
   const longa = typeof subtitle === "string" && subtitle.length > 60;
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-7">
       <div className="min-w-0">
-        <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">{title}</h1>
-          {longa && <Popover><PopoverTrigger asChild><button type="button" aria-label="Como funciona esta tela" className="grid h-7 w-7 place-items-center rounded-full border border-line text-xs font-semibold text-ink-muted hover:text-ink">?</button></PopoverTrigger><PopoverContent className="w-80 text-sm text-ink-muted" align="start">{subtitle}</PopoverContent></Popover>}</div>
+        <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">{title}</h1></div>
         {subtitle && !longa && <p className="mt-1 text-[15px] text-ink-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

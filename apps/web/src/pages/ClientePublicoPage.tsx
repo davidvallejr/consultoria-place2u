@@ -4,14 +4,14 @@
  * antes), planos de ação aprovados e as tarefas dele.
  */
 import { PagamentosCliente, SituacaoCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { cobranca as C, FASE_TXT, porPlataforma, type Fase, type SituacaoCurso } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
-import { BookOpen, CalendarDays, CircleHelp, CreditCard, Home, ListChecks, Video } from "lucide-react";
+import { BookOpen, CalendarDays, CreditCard, Home, ListChecks, Video } from "lucide-react";
 import { BarraCliente, TextoResumo, irPara } from "@/components/cliente/BarraCliente";
 import { ProximasReunioes, ReunioesAnteriores, type ReuniaoCliente } from "@/components/cliente/Reunioes";
 import { api } from "@/lib/api";
@@ -29,10 +29,7 @@ import { cn } from "@/lib/cn";
 import { useMarketplace } from "@/lib/consultoria";
 import { Avaliar } from "@/components/Avaliar";
 import { ContinuarAula, FiltroCursos, situacaoDe, type Continuar } from "@/components/FiltroCursos";
-import { Passeio, PASSEIO_CLIENTE, useAbrirQuandoLivre } from "@/components/Passeio";
 
-const MARCA = "passeio-cliente";
-const lerMarca = () => { try { return localStorage.getItem(MARCA) === "1"; } catch { return true; } };
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
@@ -72,10 +69,6 @@ export default function ClientePublicoPage() {
   const escola = useQuery({ queryKey: ["cliente-escola"], queryFn: () => api.get<{ nome: string; capa_url: string | null; logo_url: string | null; cor: string }>(`${base}/escola`), staleTime: 300_000 });
   const jornada = useQuery({ queryKey: ["cliente-jornada", token, contratoId], queryFn: () => api.get<JornadaJ | null>(no(`${base}/jornada`)) });
   const pedirNota = useQuery({ queryKey: ["avaliacao-pendente", base], queryFn: () => api.get<{ id: string; inicio: string; consultor: string } | null>(`${base}/avaliacao/pendente`) });
-  // na primeira visita deste aparelho o passeio abre sozinho (o link não tem login, então a marca fica no navegador)
-  const [passeio, setPasseio] = useState(false);
-  useAbrirQuandoLivre(!!q.data?.contrato && !lerMarca(), () => setPasseio(true));
-  const fimPasseio = useCallback(() => { setPasseio(false); try { localStorage.setItem(MARCA, "1"); } catch { /* navegador sem armazenamento */ } scrollTo({ top: 0 }); }, []);
   const temAulas = !!useQuery(cursosDoCliente(base)).data?.items.length;
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
@@ -113,7 +106,7 @@ export default function ClientePublicoPage() {
   const j = jornada.data && !ativo ? { ...jornada.data, etapas: jornada.data.etapas.map((e) => ({ ...e, estado: "passada" as const, itens: e.itens.filter((i) => i.tipo === "tarefa") })) } : jornada.data;
   const prox = d.processo?.proximo_passo ?? null;
   return (
-    <ClienteShell base={base} acoes={<>{k && <button type="button" data-refazer-passeio aria-label="Como usar" onClick={() => setPasseio(true)} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-ink-muted hover:text-ink"><CircleHelp className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Como usar</span></button>}{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
+    <ClienteShell base={base} acoes={<>{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
       <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
         {/* a abertura: a folha que sobe uma vez — quem é você aqui, o próximo passo e o selo do que é essencial */}
         <section className="folha abrir overflow-hidden" id="inicio">
@@ -286,7 +279,6 @@ export default function ClientePublicoPage() {
       <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(ve("reunioes") && k && (ativo || passadas.length) ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
         ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
-      <Passeio paradas={PASSEIO_CLIENTE} aberto={passeio} onFim={fimPasseio} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>
         {feito && (
           <div className="space-y-3 text-sm">

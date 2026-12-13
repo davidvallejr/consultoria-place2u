@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { podeTela, useMe } from "@/lib/session";
 import { Button, Spinner, Tabs } from "@/components/ui";
 import { CartaoPedido, VenderPlacePay, type PedidoPP } from "@/components/placepay/VenderPlacePay";
+import { GuiaEquipe } from "@/components/GuiaTela";
 import { ExtratoCobrancas } from "@/components/placepay/Extrato";
 
 export default function CobrarPage() {
@@ -26,6 +27,7 @@ export default function CobrarPage() {
   if (me.data.papel === "cliente") return <Navigate to="/meu" replace />;
   return (
     <div className="mx-auto min-h-dvh max-w-2xl px-4 py-6">
+      <GuiaEquipe me={me.data} />
       <header className="mb-4 flex items-center justify-between">
         <div><h1 className="text-xl font-bold">Place<span className="text-brand-600">Pay</span> <span className="text-base font-normal text-ink-muted">· cobranças</span></h1><p className="text-xs text-ink-muted">{me.data.nome}</p></div>
         <div className="flex items-center gap-1">{podeTela(me.data, "/financeiro") && <Link to="/minhas-financas" className="rounded-full px-3 py-1.5 text-sm text-ink-muted hover:text-ink">Minhas finanças</Link>}<Button variant="ghost" size="sm" onClick={() => sair.mutate()}><LogOut className="h-4 w-4" />Sair</Button></div>

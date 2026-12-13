@@ -6,7 +6,7 @@
 import { Suspense, useLayoutEffect, useState } from "react";
 import { Outlet, Navigate, useLocation, useNavigate, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ChevronDown, KeyRound, LogOut, Menu as MenuIcon, Settings } from "lucide-react";
+import { CalendarDays, ChevronDown, CircleHelp, KeyRound, LogOut, Menu as MenuIcon, Settings } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { logout, painelSimples, podeTela, useMe } from "@/lib/session";
@@ -25,7 +25,7 @@ import { BarraLateral, SeletorSecao, type Contexto } from "@/components/panel/Ba
 import { permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { PAPEL_TXT } from "@/lib/session";
 import { Merovingio } from "@/components/Merovingio";
-import { PasseioEquipe } from "@/components/PasseioEquipe";
+import { GuiaEquipe, abrirGuia, temGuia } from "@/components/GuiaTela";
 
 
 export default function PanelLayout() {
@@ -83,6 +83,7 @@ export default function PanelLayout() {
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-0.5 md:ml-0">
             <Busca me={me.data} />
+            {!semTela && temGuia(loc.pathname) && <Dica texto="Explicar esta tela" lado="baixo"><button type="button" aria-label="Explicar esta tela" onClick={abrirGuia} className="grid h-11 w-11 place-items-center rounded-lg text-ink-muted transition hover:bg-canvas hover:text-ink"><CircleHelp className="h-5 w-5" strokeWidth={1.75} /></button></Dica>}
             <AvisosSino />
             {config.length > 0 && <Dica texto="Configurações" lado="baixo" className="hidden sm:inline-flex"><Link to="/configuracoes" aria-label="Configurações" aria-current={noConfig ? "page" : undefined} className={cn("grid h-11 w-11 place-items-center rounded-lg transition", noConfig ? "bg-brand-50 text-brand-800" : "text-ink-muted hover:bg-canvas hover:text-ink")}><Settings className="h-5 w-5" strokeWidth={1.75} /></Link></Dica>}
             <Menu>
@@ -116,7 +117,7 @@ export default function PanelLayout() {
       </main>
       </div>
       <Merovingio />
-      {loc.pathname === "/hoje" && <PasseioEquipe verComo={!!me.data.verComo} />}
+      {!semTela && <GuiaEquipe me={me.data} />}
 
       {/* barra inferior no celular: 4 módulos e o menu completo */}
       <nav aria-label="Módulos" className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden">
