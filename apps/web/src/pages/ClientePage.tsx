@@ -35,6 +35,7 @@ import { Search, Send, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { FuncionariosCard, VideosAssistidos, type Funcionario } from "@/components/VideosCliente";
 import { JornadaEditor, RelatorioConsumo } from "@/components/Jornada";
+import { JogoEquipe } from "@/components/jogo/JogoEquipe";
 import { useMarketplace } from "@/lib/consultoria";
 import { ContratoResumo } from "@/components/ContratoResumo";
 
@@ -250,6 +251,7 @@ export default function ClientePage() {
       </div>}
 
       {aba === "jornada" && <div className="space-y-4">
+          {ve("jornada") && ativo && me.data?.papel !== "marketing" && <JogoEquipe contratoId={ativo.id} />}
           {ve("jornada") && ativo && me.data?.papel !== "marketing" && <JornadaEditor contratoId={ativo.id} linkCliente={cl.link} gestao={!!(me.data?.isAdmin || me.data?.papel === "head")} />}
           {ve("consumo") && ativo && me.data?.papel !== "marketing" && <RelatorioConsumo contratoId={ativo.id} />}
       </div>}

@@ -22,6 +22,8 @@ import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 import { avaliar, minhaAvaliacao, reuniaoParaAvaliar } from "./avaliacao.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
+import { comecarMissao, jogoDoCliente, responderSemana, salvarPersonagem } from "./jogo.service.ts";
+import { personagemSchema } from "./jogo.routes.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
 import { feriados } from "./datas-importantes.service.ts";
 import { getCookie } from "hono/cookie";
@@ -247,6 +249,15 @@ app.post(`${p}/video`, rateLimit("video", 40, 60_000), async (c) => {
 });
 /** Nota de 1 a 5 da reunião ou da aula. */
 const fonteAvaliacao = z.object({ fonte: z.enum(["reuniao", "aula"]), ref_id: z.string().uuid() });
+// ── o jogo: o cliente é o personagem, as missões são o plano dele
+const ativoDe = async (c: Context) => { const r = await resolver(c); if (!r.contrato) throw notFound("Nenhum contrato ativo."); return { r, id: r.contrato.id as string }; };
+app.get(`${p}/jogo`, async (c) => { const { historico: k } = await resolver(c); return c.json(k ? await jogoDoCliente(k.id) : null); });
+app.put(`${p}/jogo/personagem`, async (c) => { const { id } = await ativoDe(c); await salvarPersonagem(id, (await body(c, personagemSchema)) as never); return c.json(await jogoDoCliente(id)); });
+app.post(`${p}/jogo/missao/:treino`, async (c) => { const { r, id } = await ativoDe(c); return c.json({ tarefa_id: await comecarMissao(id, c.req.param("treino"), autorCliente(r)) }, 201); });
+app.post(`${p}/jogo/semana`, rateLimit("semana", 20, 10 * 60_000), async (c) => {
+  const { r, id } = await ativoDe(c);
+  return c.json(await responderSemana(id, quemDe(c, r), await body(c, z.object({ nota: z.number().int().min(1).max(5), comentario: z.string().trim().max(1000).nullish() }))));
+});
 app.get(`${p}/avaliacao`, async (c) => { const r = await resolver(c); const q = query(c, fonteAvaliacao); return c.json(await minhaAvaliacao(r.cliente.id, quemDe(c, r), q.fonte, q.ref_id)); });
 app.get(`${p}/avaliacao/pendente`, async (c) => { const r = await resolver(c); return c.json(await reuniaoParaAvaliar(r.cliente.id, quemDe(c, r))); });
 app.post(`${p}/avaliacao`, rateLimit("avaliacao", 20, 10 * 60_000), async (c) => {

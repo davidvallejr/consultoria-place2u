@@ -180,6 +180,39 @@ try {
   assert.equal((await c(adm, "/api/whatsapp/modulo", "PUT", { ativo: false })).s, 200); assert.equal((await c(adm, "/api/canais")).s, 403);
   ok("módulo Mensagens nasce desligado para todos e só a diretoria liga e desliga");
 
+  // ── o jogo do cliente: personagem, missões que destrancam, semana e conferência da estratégia
+  {
+    const meuK = ks.find((k) => k.especialista_nome === "Ricardo" && k.status === "ativo"), deFora = ks.find((k) => k.especialista_nome !== "Ricardo" && k.status === "ativo"), E = `/api/jogo/contrato/${meuK.id}`;
+    const cli = (await c(adm, "/api/clientes")).j.items.find((x) => x.id === meuK.cliente_id), pub = `/api/public/c/${cli.link.split("/c/")[1]}`, qk = `?contrato=${meuK.id}`;
+    const ele = { modelo: "revenda", estrutura: "sozinho", momento: "zero", estilo: "passo", canais: ["ML"], uf: "SP", nicho: "Pet" };
+    assert.equal((await c(null, `${pub}/jogo${qk}`)).j.personagem, null);
+    assert.equal((await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, canais: [] })).s, 422);
+    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", ele)).j;
+    const missoes = (est) => j.etapas.flatMap((e) => e.missoes).filter((m) => m.tipo === "modelo" && m.estado === est), tranc = missoes("trancada")[0], livre = missoes("disponivel")[0];
+    assert.ok(tranc && livre);
+    assert.equal((await c(null, `${pub}/jogo/missao/${tranc.ref_id}${qk}`, "POST")).s, 409);
+    const [a, b] = await Promise.all([1, 2].map(() => c(null, `${pub}/jogo/missao/${livre.ref_id}${qk}`, "POST")));
+    const deu = [a, b].find((x) => x.s === 201); assert.ok(deu, "nenhum dos dois toques abriu a missão");
+    const dbj = pg.getPgClient("teste"); await dbj.connect();
+    assert.equal((await dbj.query("SELECT count(*)::int AS n FROM tarefas WHERE contrato_id = $1 AND treino_id = $2", [meuK.id, livre.ref_id])).rows[0].n, 1);
+    assert.equal((await c(null, `${pub}/jogo/semana${qk}`, "POST", { nota: 2 })).s, 422);
+    assert.equal((await c(null, `${pub}/jogo/semana${qk}`, "POST", { nota: 2, comentario: "Faltou tempo" })).s, 200);
+    // quem vê: o consultor dele e a gestão; o de fora e o Marketing não
+    assert.equal((await c(con, E)).j.semanas[0].nota, 2); assert.equal((await c(con, `/api/jogo/contrato/${deFora.id}`)).s, 403); assert.equal((await c(mkt, E)).s, 403); assert.equal((await c(null, E)).s, 401);
+    assert.equal((await c(con, "/api/jogo/time")).s, 403); const t = (await c(adm, "/api/jogo/time")).j; assert.ok(t.consultores.length > 1 && t.clientes.some((x) => x.contrato_id === meuK.id && x.tem_personagem));
+    assert.ok((await c(con, "/api/jogo/meus")).j.clientes.every((x) => x.consultor === "Ricardo"));
+    // a estratégia: quem montou não confere; mexer depois pede nova conferência
+    assert.equal((await c(con, `${E}/validacao`, "POST", { acao: "validar" })).s, 403); assert.equal((await c(adm, `${E}/validacao`, "POST", { acao: "validar" })).j.validacao.situacao, "validada");
+    const sobra = (await c(con, `${E}/missoes`)).j.items[0]; assert.equal((await c(con, `${E}/missao`, "POST", { treino_id: sobra.id, fase: "continuo" })).j.validacao.situacao, "montando");
+    assert.equal((await c(con, `${E}/missao`, "POST", { treino_id: sobra.id, fase: "continuo" })).s, 409); assert.equal((await c(con, `${E}/missao/${sobra.id}`, "DELETE")).s, 200); assert.equal((await c(con, `${E}/missao/${livre.ref_id}`, "DELETE")).s, 409);
+    await c(con, `${E}/abrir`, "POST", { fase: tranc.fase }); assert.equal((await c(null, `${pub}/jogo/missao/${tranc.ref_id}${qk}`, "POST")).s, 201);
+    // o especialista escolhido confere mesmo sem ser o consultor do cliente
+    const k2 = deFora, E2 = `/api/jogo/contrato/${k2.id}`; await c(adm, `${E2}/personagem`, "PUT", ele);
+    const idCon = (await c(con, "/api/me")).j.especialistaId; await dbj.query("UPDATE especialistas SET cargo = 'Especialista' WHERE id = $1", [idCon]);
+    assert.equal((await c(adm, `${E2}/validacao`, "POST", { acao: "pedir", apoio_id: idCon })).s, 200); assert.equal((await c(con, `${E2}/validacao`, "POST", { acao: "validar" })).j.validacao.situacao, "validada"); await dbj.end();
+    ok("jogo do cliente: etapa trancada não abre, toque duplo não duplica missão, e cada um vê e confere só o que deve");
+  }
+
   // ── os quatro produtos da casa e o tempo no Início (sem cidade escolhida, nada sai do servidor)
   const prods = async (q) => (await c(q, "/api/propostas/produtos")).j, p0 = await prods(con);
   assert.deepEqual(p0.itens.map((x) => x.id), ["mentoria", "place-start", "place-prime", "assessoria"]); assert.equal(p0.edita, false); assert.equal((await prods(adm)).edita, true);

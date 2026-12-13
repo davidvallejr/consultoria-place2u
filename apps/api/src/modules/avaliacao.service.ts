@@ -18,6 +18,14 @@ export async function minhaAvaliacao(clienteId: string | null, q: Quem, fonte: F
   return r ? { nota: r.nota as number, comentario: r.comentario as string | null } : null;
 }
 
+/** nota baixa: a gestão sabe na hora, pelo sininho (e quem mais cuida do cliente, se informado) */
+export async function avisarNotaBaixa(titulo: string, texto: string, link: string, tambem: (string | null)[] = []) {
+  const gestao = (await sql<Row[]>`SELECT e.id, e.cargo, u.papel, u.tipo_uso FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo AND u.ativo AND u.papel IN ('admin','head')`)
+    .filter((p) => ["diretoria", "head", "head_cs", "head_canais"].includes(TU.tipoDoUsuario(p as never))).map((p) => p.id as string);
+  const quem = [...new Set([...gestao, ...tambem.filter((x): x is string => !!x)])];
+  if (quem.length) await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT unnest(${quem}::uuid[]), 'avaliacao_baixa', ${titulo.slice(0, 200)}, ${texto.slice(0, 1000)}, ${link}`;
+}
+
 /** quem chama já conferiu o acesso à aula; a reunião é conferida aqui */
 export async function avaliar(clienteId: string | null, q: Quem, b: { fonte: FonteAvaliacao; ref_id: string; nota: number; comentario?: string | null }) {
   if (!A.podeEnviar(b.nota, b.comentario)) throw new AppError(422, "Conte em uma frase o que faltou: com até 4 estrelas o comentário é obrigatório.");
@@ -37,20 +45,17 @@ export async function avaliar(clienteId: string | null, q: Quem, b: { fonte: Fon
     ON CONFLICT (fonte, ref_id, quem, coalesce(cliente_id, '00000000-0000-0000-0000-000000000000'::uuid)) DO UPDATE SET nota = EXCLUDED.nota, comentario = EXCLUDED.comentario, nome = EXCLUDED.nome, atualizado_em = now()`;
   if (clienteId && A.ehAlerta(b.nota) && !(antes && A.ehAlerta(antes.nota))) {
     const [cl] = await sql<Row[]>`SELECT coalesce(empresa, nome) AS nome FROM clientes WHERE id = ${clienteId}`;
-    const gestao = (await sql<Row[]>`SELECT e.id, e.cargo, u.papel, u.tipo_uso FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo AND u.ativo AND u.papel IN ('admin','head')`)
-      .filter((p) => ["diretoria", "head", "head_cs", "head_canais"].includes(TU.tipoDoUsuario(p as never))).map((p) => p.id as string);
-    if (gestao.length) await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link)
-      SELECT unnest(${gestao}::uuid[]), 'avaliacao_baixa', ${`${cl?.nome ?? "Cliente"} deu ${b.nota} de 5`.slice(0, 200)}, ${`${sobre}: ${comentario ?? ""}`.slice(0, 1000)}, ${link}`;
+    await avisarNotaBaixa(`${cl?.nome ?? "Cliente"} deu ${b.nota} de 5`, `${sobre}: ${comentario ?? ""}`, link);
   }
   return { nota: b.nota, comentario };
 }
 
-/** a última reunião que ainda não tem nota desta pessoa (pede por alguns dias e depois some) */
+/** a reunião mais recente que ainda não tem nota desta pessoa: toda reunião pede a sua, por alguns dias */
 export async function reuniaoParaAvaliar(clienteId: string, q: Quem) {
   const [ev] = await sql<Row[]>`SELECT ev.id, ev.inicio, e.nome AS consultor FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id JOIN especialistas e ON e.id = ev.especialista_id
-    WHERE k.cliente_id = ${clienteId} AND ${ACONTECEU} ORDER BY ev.inicio DESC LIMIT 1`;
-  if (!ev || Date.now() - new Date(ev.inicio).getTime() > A.DIAS_PARA_PEDIR * 86_400_000 || (await minhaAvaliacao(clienteId, q, "reuniao", ev.id))) return null;
-  return { id: ev.id as string, inicio: ev.inicio, consultor: ev.consultor as string };
+    WHERE k.cliente_id = ${clienteId} AND ${ACONTECEU} AND ev.inicio > now() - make_interval(days => ${A.DIAS_PARA_PEDIR})
+      AND NOT EXISTS (SELECT 1 FROM avaliacoes a WHERE a.fonte = 'reuniao' AND a.ref_id = ev.id AND a.quem = ${q.quem} AND a.cliente_id = ${clienteId}) ORDER BY ev.inicio DESC LIMIT 1`;
+  return ev ? { id: ev.id as string, inicio: ev.inicio, consultor: ev.consultor as string } : null;
 }
 
 export async function listarAvaliacoes(desde: string) {

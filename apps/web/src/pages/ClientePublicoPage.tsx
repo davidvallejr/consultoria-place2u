@@ -13,7 +13,7 @@ import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
-import { BookOpen, CalendarDays, CreditCard, Home, ListChecks, Video } from "lucide-react";
+import { BookOpen, CalendarDays, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
 import { BarraCliente, TextoResumo, irPara } from "@/components/cliente/BarraCliente";
 import { ProximasReunioes, ReunioesAnteriores, type ReuniaoCliente } from "@/components/cliente/Reunioes";
 import { api } from "@/lib/api";
@@ -28,6 +28,9 @@ import { usePersonalizar } from "@/components/PersonalizarTela";
 import { ClienteShell, Selo } from "@/components/ClienteShell";
 import { JornadaCliente, type JornadaJ } from "@/components/Jornada";
 import { cn } from "@/lib/cn";
+import { JogoCliente } from "@/components/jogo/JogoCliente";
+import { Heroi } from "@/components/jogo/Heroi";
+import type { JogoC } from "@/components/jogo/tipos";
 import { useMarketplace } from "@/lib/consultoria";
 import { Avaliar } from "@/components/Avaliar";
 import { ContinuarAula, FiltroCursos, situacaoDe, type Continuar } from "@/components/FiltroCursos";
@@ -60,7 +63,7 @@ export default function ClientePublicoPage() {
   const nav = useNavigate();
   const [senha, setSenha] = useState(false);
   const mkt = useMarketplace();
-  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
+  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "trilha", label: "Sua trilha" }, { id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   // qual dos contratos ativos está na tela (lembra nesta aba, para voltar da tarefa no mesmo)
@@ -71,6 +74,7 @@ export default function ClientePublicoPage() {
   // área de membros: a escola (capa, logo, cor) e a jornada que o consultor montou para este cliente
   const escola = useQuery({ queryKey: ["cliente-escola"], queryFn: () => api.get<{ nome: string; capa_url: string | null; logo_url: string | null; cor: string }>(`${base}/escola`), staleTime: 300_000 });
   const jornada = useQuery({ queryKey: ["cliente-jornada", token, contratoId], queryFn: () => api.get<JornadaJ | null>(no(`${base}/jornada`)) });
+  const jogo = useQuery({ queryKey: ["cliente-jogo", token, contratoId], queryFn: () => api.get<JogoC | null>(no(`${base}/jogo`)) }).data ?? null;
   const pedirNota = useQuery({ queryKey: ["avaliacao-pendente", base], queryFn: () => api.get<{ id: string; inicio: string; consultor: string } | null>(`${base}/avaliacao/pendente`) });
   const temAulas = !!useQuery(cursosDoCliente(base)).data?.items.length;
   const [escolhido, setEscolhido] = useState<string | null>(null);
@@ -108,6 +112,8 @@ export default function ClientePublicoPage() {
   // sem contrato ativo as aulas fecham: a jornada mostra só os deveres, que ainda abrem para consulta
   const j = jornada.data && !ativo ? { ...jornada.data, etapas: jornada.data.etapas.map((e) => ({ ...e, estado: "passada" as const, itens: e.itens.filter((i) => i.tipo === "tarefa") })) } : jornada.data;
   const prox = d.processo?.proximo_passo ?? null;
+  // pausado ou encerrado sem personagem: não faz sentido criar um agora
+  const trilha = ve("trilha") && k && jogo && (ativo || jogo.personagem) ? jogo : null, missao = trilha?.personagem ? trilha.proxima : null;
   return (
     <ClienteShell base={base} acoes={<>{botao}{!token && <><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setSenha(true)}>Senha</button><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button><TrocarSenhaDialog aberto={senha} onClose={() => setSenha(false)} /></>}</>}>
       <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
@@ -139,9 +145,19 @@ export default function ClientePublicoPage() {
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo{prox.prazo ? `, até ${dayMonth(prox.prazo)}` : ""}</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{prox.titulo}</span></span>
                   <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Abrir</span>
                 </button>
-              ) : <p className="mt-6 sm:mt-9 max-w-xl text-ink-muted">Nenhum dever de casa aberto. {k.especialista.nome.split(" ")[0]} manda o próximo depois da reunião.</p>)}
+              ) : missao ? (
+                <button type="button" onClick={() => irPara("trilha")} className="group mt-6 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 text-left transition hover:bg-line/60 sm:mt-9 sm:gap-5 sm:px-5">
+                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
+                  <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Sua próxima missão</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{missao.titulo}</span></span>
+                  <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Ver na trilha</span>
+                </button>
+              ) : trilha && !trilha.personagem ? <p className="mt-6 max-w-xl text-ink-muted sm:mt-9">Responda cinco perguntas logo abaixo e receba a sua trilha de missões.</p> : <p className="mt-6 sm:mt-9 max-w-xl text-ink-muted">Nenhum dever de casa aberto. {k.especialista.nome.split(" ")[0]} manda o próximo depois da reunião.</p>)}
             </div>
-            {j && j.resumo.obrigatorios > 0 && (
+            {trilha?.personagem && !j?.certificado ? (
+              <button type="button" onClick={() => irPara("trilha")} className="flex items-center gap-5 text-left lg:block lg:text-center" aria-label={`Seu personagem, nível ${trilha.nivel}, ${trilha.titulo}. Ver a trilha`}>
+                <Heroi forma={trilha.forma} pecas={trilha.pecas} className="h-28 w-24 shrink-0 sm:h-52 sm:w-44" /><span className="block sm:mt-2"><span className="block font-semibold">Nível {trilha.nivel}, {trilha.titulo}</span><span className="block text-sm text-ink-muted">{trilha.feitas} de {trilha.total} missões</span></span>
+              </button>
+            ) : j && j.resumo.obrigatorios > 0 && (
               <div className="flex items-center gap-5 lg:flex-col lg:text-center">
                 <Selo feitos={j.resumo.cumpridos} total={j.resumo.obrigatorios} certificado={!!j.certificado} tamanho={innerWidth < 640 ? 112 : 148} />
                 <div className="max-w-[12rem] text-sm text-ink-muted">{j.certificado ? <Link to={`/certificado/${j.certificado.codigo}`} className="font-semibold text-[var(--escola)] underline-offset-4 hover:underline">Ver o seu certificado</Link> : !ativo ? null : j.resumo.faltam ? <>{j.resumo.faltam === 1 ? "Falta" : "Faltam"} {j.resumo.faltam} para o seu certificado.</> : "Mínimo cumprido. O certificado sai no fim da consultoria."}</div>
@@ -183,6 +199,8 @@ export default function ClientePublicoPage() {
             <Avaliar base={base} fonte="reuniao" refId={pedirNota.data.id} pergunta={`Como foi a reunião de ${dayMonth(diaDe(pedirNota.data.inicio))} com ${pedirNota.data.consultor.split(" ")[0]}?`} />
           </section>
         )}
+
+        {trilha && <JogoCliente key={trilha.contrato_id} jogo={trilha} base={base} no={no} raiz={token ? `/c/${token}` : "/meu"} />}
 
         {d.implantacao && d.implantacao.faltam.length > 0 && (
           <section className="secao">
@@ -246,7 +264,8 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
-        {ve("jornada") && j && j.etapas.some((e) => e.itens.length) && (
+        {/* com personagem, a trilha já mostra estes itens */}
+        {ve("jornada") && !trilha?.personagem && j && j.etapas.some((e) => e.itens.length) && (
           <section className="secao">
             <h2 className="titulo">Sua jornada</h2>
             <p className="mb-8 mt-2 max-w-2xl text-ink-muted">O caminho que {j.contrato.consultor.split(" ")[0]} montou para você. Os essenciais são o mínimo para colocar em prática o que foi combinado.</p>
@@ -279,7 +298,7 @@ export default function ClientePublicoPage() {
           </section>
         )}
       </div>
-      <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(ve("reunioes") && k && (ativo || passadas.length) ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
+      <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(trilha ? [{ id: "trilha", rotulo: "Trilha", Icone: Mapa }] : []), ...(ve("reunioes") && k && (ativo || passadas.length) ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
         ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>

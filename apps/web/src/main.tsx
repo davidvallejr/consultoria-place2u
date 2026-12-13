@@ -89,6 +89,7 @@ const FinanceiroPage = lazy(() => import("@/pages/FinanceiroPage"));
 const DatasImportantesPage = lazy(() => import("@/pages/DatasImportantesPage"));
 const CadastroEquipePage = lazy(() => import("@/pages/CadastroEquipePage"));
 const PrimeirosPassosPage = lazy(() => import("@/pages/PrimeirosPassosPage"));
+const TrilhaPage = lazy(() => import("@/pages/TrilhaPage"));
 const CarteiraPage = lazy(() => import("@/pages/CarteiraPage"));
 const MinhaAgendaPage = lazy(() => import("@/pages/MinhaAgendaPage"));
 import { useMe, visaoEquipe } from "@/lib/session";
@@ -201,6 +202,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="prestadores/config" element={<PrestadoresConfigPage />} />
               <Route path="primeiros-passos" element={<PrimeirosPassosPage />} />
               <Route path="carteira" element={<CarteiraPage />} />
+              <Route path="trilhas/:id" element={<TrilhaPage />} />
               <Route path="datas-importantes" element={<DatasImportantesPage />} />
             </Route>
             <Route path="*" element={<NaoEncontrado />} />

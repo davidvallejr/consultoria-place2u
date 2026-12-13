@@ -13,6 +13,19 @@ export function Estrelas({ nota, tamanho = 14 }: { nota: number; tamanho?: numbe
   return <span role="img" aria-label={`${nota} de 5`} className="inline-flex gap-0.5">{[1, 2, 3, 4, 5].map((n) => <Star key={n} aria-hidden style={{ width: tamanho, height: tamanho }} className={n <= nota ? "fill-amber-400 text-amber-400" : "text-ink-soft"} />)}</span>;
 }
 
+/** a pergunta com as cinco estrelas para tocar */
+export function EscolhaNota({ pergunta, nota, onChange }: { pergunta: string; nota: number; onChange: (n: number) => void }) {
+  return (
+    <fieldset>
+      <legend className="font-semibold">{pergunta}</legend>
+      <div className="-ml-1.5 mt-1 flex items-center" role="radiogroup" aria-label="Nota de 1 a 5">
+        {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={nota === n} aria-label={`${n}: ${NOME[n]}`} onClick={() => onChange(n)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-ink/5"><Star className={cn("h-7 w-7", n <= nota ? "fill-amber-400 text-amber-400" : "text-ink-soft")} strokeWidth={1.5} /></button>)}
+        <span className="ml-2 text-sm text-ink-muted" aria-live="polite">{NOME[nota]}</span>
+      </div>
+    </fieldset>
+  );
+}
+
 export function Avaliar({ base, fonte, refId, pergunta, className }: { base: string; fonte: "reuniao" | "aula"; refId: string; pergunta: string; className?: string }) {
   const qc = useQueryClient(), chave = ["avaliacao", base, fonte, refId];
   const q = useQuery({ queryKey: chave, queryFn: () => api.get<{ nota: number; comentario: string | null } | null>(`${base}/avaliacao?fonte=${fonte}&ref_id=${refId}`) });
@@ -32,13 +45,7 @@ export function Avaliar({ base, fonte, refId, pergunta, className }: { base: str
   const falta = A.pedeComentario(nota) && texto.trim().length < A.COMENTARIO_MIN;
   return (
     <form className={cn("space-y-3", className)} onSubmit={(e) => { e.preventDefault(); if (nota && !falta) enviar.mutate(); }} data-avaliar>
-      <fieldset>
-        <legend className="font-semibold">{pergunta}</legend>
-        <div className="-ml-1.5 mt-1 flex items-center" role="radiogroup" aria-label="Nota de 1 a 5">
-          {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={nota === n} aria-label={`${n}: ${NOME[n]}`} onClick={() => setNota(n)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-ink/5"><Star className={cn("h-7 w-7", n <= nota ? "fill-amber-400 text-amber-400" : "text-ink-soft")} strokeWidth={1.5} /></button>)}
-          <span className="ml-2 text-sm text-ink-muted" aria-live="polite">{NOME[nota]}</span>
-        </div>
-      </fieldset>
+      <EscolhaNota pergunta={pergunta} nota={nota} onChange={setNota} />
       {nota > 0 && <>
         <label className="block text-sm"><span className="text-ink-muted">{A.pedeComentario(nota) ? "O que faltou para ser 5 estrelas?" : "Quer contar o que funcionou? (opcional)"}</span>
           <Textarea className="mt-1 min-h-[76px]" maxLength={1000} value={texto} onChange={(e) => setTexto(e.target.value)} required={A.pedeComentario(nota)} /></label>

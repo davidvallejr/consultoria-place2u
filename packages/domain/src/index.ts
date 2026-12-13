@@ -44,3 +44,4 @@ export * from "./plataforma-curso.ts";
 export * as guia from "./guia.ts";
 export * as historico from "./historico.ts";
 export * as whatsapp from "./whatsapp.ts";
+export * as jogo from "./jogo.ts";

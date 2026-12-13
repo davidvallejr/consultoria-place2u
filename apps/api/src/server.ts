@@ -55,6 +55,7 @@ import { permissoesRoutes, verComoRoutes } from "./modules/permissoes.routes.ts"
 import { planoClienteRoutes } from "./modules/plano-cliente.routes.ts";
 import { cursosRoutes } from "./modules/cursos.routes.ts";
 import { aprenderRoutes } from "./modules/aprender.routes.ts";
+import { jogoRoutes } from "./modules/jogo.routes.ts";
 import { certificadoPublicRoutes, escolaRoutes, jornadaRoutes } from "./modules/jornada.routes.ts";
 import { conteudoRoutes } from "./modules/conteudo.routes.ts";
 import { canaisRoutes } from "./modules/canais.routes.ts";
@@ -154,6 +155,7 @@ panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em míd
 panel.route("/tarefas", tarefaParaTreinoRoutes);
 panel.route("/treinos", treinosRoutes); // biblioteca de treinos
 panel.route("/cursos", cursosRoutes); // aulas e cursos (módulos de treinos)
+panel.route("/jogo", jogoRoutes); // o cliente como personagem: trilha, progresso da carteira e do time
 panel.route("/jornada", jornadaRoutes); // jornada do cliente (o consultor monta o caminho) e certificado
 panel.route("/escola", escolaRoutes); // escola: capa, logo, cor e modelo do certificado
 panel.route("/aprender", aprenderRoutes);

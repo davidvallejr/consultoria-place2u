@@ -12,6 +12,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMe } from "@/lib/session";
 import { Avaliacoes } from "@/components/Avaliacoes";
+import { ProgressoDoTime } from "@/components/jogo/Progresso";
 import { Badge, Empty, LoadError, PageHeader, Spinner, Stat, Tabs } from "@/components/ui";
 
 type Sinal = "verde" | "amarelo" | "vermelho" | "cinza";
@@ -58,7 +59,7 @@ const wa = (tel: string | null, texto: string) => {
 export default function EntregaPage() {
   const [sp, setSp] = useSearchParams();
   const dias = ([30, 60, 90] as const).find((d) => String(d) === sp.get("dias")) ?? 30;
-  const [aba, setAba] = useState<"prestadores" | "estimular" | "consumo" | "todos" | "avaliacoes">(sp.get("aba") === "avaliacoes" ? "avaliacoes" : "prestadores");
+  const [aba, setAba] = useState<"prestadores" | "progresso" | "estimular" | "consumo" | "todos" | "avaliacoes">((["avaliacoes", "progresso"] as const).find((a) => a === sp.get("aba")) ?? "prestadores");
   const [aberto, setAberto] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["entrega", dias], queryFn: () => api.get<Entrega>(`/api/entrega?dias=${dias}`) });
   const d = q.data;
@@ -101,12 +102,14 @@ export default function EntregaPage() {
 
           <Tabs value={aba} onChange={setAba} items={[
             { value: "prestadores", label: "Prestadores", count: prestadores.length },
+            ...(veNotas ? [{ value: "progresso" as const, label: "Progresso" }] : []),
             { value: "estimular", label: "Estimular", count: estimular.length },
             { value: "consumo", label: "Consumo alto", count: consumo.length },
             { value: "todos", label: "Todos os clientes", count: todos.length },
             ...(veNotas ? [{ value: "avaliacoes" as const, label: "Avaliações" }] : []),
           ]} />
 
+          {aba === "progresso" && veNotas && <ProgressoDoTime />}
           {aba === "prestadores" && (
             !prestadores.length ? <Empty title="Nenhum prestador ativo" /> : (
               <div className="card overflow-hidden">

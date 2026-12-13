@@ -13,6 +13,7 @@ import { CANAIS, diaDe, hora } from "@/lib/agenda";
 import { dayMonth, todayISO } from "@/lib/format";
 import { Tabela } from "@/components/Tabela";
 import { Button, PageHeader, Tabs } from "@/components/ui";
+import { MeuProgresso } from "@/components/jogo/Progresso";
 
 interface Contrato { id: string; cliente_id: string; cliente_nome: string; cliente_empresa: string | null; canais: string[] | null; reunioes_por_mes: number; reunioes_mes: number; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; proxima_reuniao: string | null; ultima_reuniao: string | null; inicio: string; fim: string; aulas_vistas: number; pagamento: C.SituacaoCliente | null }
 interface Licao { id: string; titulo: string; prazo: string | null; responsavel: string; especialista_id: string; cliente_empresa: string | null; cliente_nome: string }
@@ -36,7 +37,7 @@ export default function CarteiraPage() {
   const id = eu?.especialistaId;
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
-  const aba = sp.get("aba") === "licoes" ? "licoes" : "sellers";
+  const aba = sp.get("aba") === "licoes" ? "licoes" : sp.get("aba") === "progresso" ? "progresso" : "sellers";
   const hoje = todayISO();
   const q = useQuery({ queryKey: ["carteira", id], enabled: !!id, queryFn: () => api.get<{ contratos: Contrato[] }>(`/api/especialistas/${id}/carteira`) });
   const l = useQuery({ queryKey: ["licoes-abertas", id], enabled: !!id, queryFn: () => api.get<{ items: Licao[] }>("/api/tarefas?status=aberta") });
@@ -54,8 +55,8 @@ export default function CarteiraPage() {
   return (
     <div className="page py-6">
       <PageHeader title="Minha carteira" />
-      <div className="mb-3"><Tabs<"sellers" | "licoes"> value={aba} onChange={(v) => setSp(v === "licoes" ? { aba: v } : {}, { replace: true })} items={[{ value: "sellers", label: "Sellers", count: q.data?.contratos.length }, { value: "licoes", label: "Lições e tarefas", count: l.data ? licoes.length : undefined }]} /></div>
-      {aba === "sellers" ? (
+      <div className="mb-3"><Tabs<"sellers" | "progresso" | "licoes"> value={aba} onChange={(v) => setSp(v !== "sellers" ? { aba: v } : {}, { replace: true })} items={[{ value: "sellers", label: "Sellers", count: q.data?.contratos.length }, { value: "progresso", label: "Progresso" }, { value: "licoes", label: "Lições e tarefas", count: l.data ? licoes.length : undefined }]} /></div>
+      {aba === "progresso" ? <MeuProgresso /> : aba === "sellers" ? (
         <Tabela key="sellers" nome="Sellers da carteira" itens={q.data && sellers} chave={(k) => k.id} texto={(k) => `${k.cliente_empresa ?? ""} ${k.cliente_nome} ${(k.canais ?? []).map(canal).join(" ")}`} placeholder="Buscar seller" link={(k) => `/clientes/${k.cliente_id}`} erro={q.error} tentar={() => q.refetch()} vazio="Nenhum contrato ativo na sua carteira."
           colunas={[
             { t: "Seller", v: nome, ord: nome },
