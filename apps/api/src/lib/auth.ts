@@ -41,6 +41,8 @@ export interface Viewer {
   isAdmin: boolean;
   /** pode abrir Minhas finanças (na Place2u, marcado pessoa por pessoa) */
   financas: boolean;
+  /** vê os valores que o cliente paga; sem isso, só a situação (ativo, pagamento pendente, suspenso) */
+  vePagamentos: boolean;
   /** vê e edita a agenda de todo mundo (diretor e head) */
   agendaDeTodos: boolean;
   /** setores da pessoa (o conteúdo que vê) e os que coordena (o conteúdo que constrói) */
@@ -86,8 +88,13 @@ export function clientIp(c: Context): string | null {
 
 /** o que a diretoria gravou em Configurações › Permissões (uma linha só, pela chave primária) */
 const TELAS_CONFIG = () => sql`(SELECT valor FROM config WHERE chave = 'telas_por_tipo') AS telas_config`;
-type LinhaViewer = { usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null; tipo_uso: string | null; financas: boolean; telas_config: TU.ConfigTelas | null };
-const montar = (s: LinhaViewer, sessionId: string): Viewer => ({ userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head" || (CARGOS_AGENDA_DE_TODOS as readonly string[]).includes(s.cargo ?? ""), setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
+type LinhaViewer = { usuario_id: string; email: string; nome: string; papel: Papel; ativo: boolean; especialista_id: string | null; cliente_id: string | null; setores: string[]; coordena: string[]; cargo: string | null; tipo_uso: string | null; financas: boolean; ve_pagamentos: boolean | null; telas_config: TU.ConfigTelas | null };
+/** valores de pagamento: a marca da pessoa manda; sem marca, quem tem a tela Cobranças. Desmarcado também perde a tela Cobranças. */
+const comPagamentos = (s: LinhaViewer, v: Omit<Viewer, "vePagamentos">): Viewer => {
+  const tem = v.isAdmin || (s.ve_pagamentos ?? v.telas?.["/placepay"] !== "nao");
+  return { ...v, vePagamentos: tem, telas: tem ? v.telas : { ...v.telas, "/placepay": "nao" } };
+};
+const montar = (s: LinhaViewer, sessionId: string): Viewer => comPagamentos(s, { userId: s.usuario_id, email: s.email, nome: s.nome, papel: s.papel, especialistaId: s.especialista_id, clienteId: s.cliente_id, sessionId, isAdmin: s.papel === "admin", agendaDeTodos: s.papel === "admin" || s.papel === "head" || (CARGOS_AGENDA_DE_TODOS as readonly string[]).includes(s.cargo ?? ""), setores: s.setores ?? [], coordena: s.coordena ?? [], cargo: s.cargo ?? null,
   lider: s.papel === "admin" || s.papel === "head" || ehCargoLideranca(s.cargo) || (s.coordena ?? []).length > 0,
   tipo: TU.tipoDoUsuario(s), financas: !ehCasa() || s.financas,
   // Finanças é liberada por pessoa, não por tipo: nem a diretoria vê sem a marca
@@ -95,7 +102,7 @@ const montar = (s: LinhaViewer, sessionId: string): Viewer => ({ userId: s.usuar
 
 export async function loadViewer(token: string, verComo?: string | null): Promise<Viewer | null> {
   const [s] = await sql<(LinhaViewer & { id: string; visto_em: Date })[]>`
-    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, u.tipo_uso, u.financas, ${TELAS_CONFIG()}, e.id AS especialista_id, e.cargo
+    SELECT s.id, s.usuario_id, s.visto_em, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, u.tipo_uso, u.financas, u.ve_pagamentos, ${TELAS_CONFIG()}, e.id AS especialista_id, e.cargo
     FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id LEFT JOIN especialistas e ON e.usuario_id = u.id
     WHERE s.id = ${hashToken(token)} AND s.expira_em > now()`;
   if (!s || !s.ativo) return null;
@@ -103,7 +110,7 @@ export async function loadViewer(token: string, verComo?: string | null): Promis
   const v = montar(s, s.id);
   // diretoria vendo como outra pessoa: o painel inteiro passa a responder como ela (as escritas ficam travadas em requireAuth)
   if (v.isAdmin && verComo && /^[0-9a-f-]{36}$/i.test(verComo) && verComo !== v.userId) {
-    const [o] = await sql<LinhaViewer[]>`SELECT u.id AS usuario_id, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, u.tipo_uso, u.financas, ${TELAS_CONFIG()}, e.id AS especialista_id, e.cargo
+    const [o] = await sql<LinhaViewer[]>`SELECT u.id AS usuario_id, u.email, u.nome, u.papel, u.ativo, u.cliente_id, u.setores, u.coordena, u.tipo_uso, u.financas, u.ve_pagamentos, ${TELAS_CONFIG()}, e.id AS especialista_id, e.cargo
       FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE u.id = ${verComo} AND u.papel <> 'cliente'`;
     if (o) return { ...montar(o, s.id), verComo: { nome: v.nome } };
   }

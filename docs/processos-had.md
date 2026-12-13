@@ -168,9 +168,9 @@ Promessa de "garantia de vendas" é proibida e a IA alerta.
 | Tipo | 1ª resposta | Solução ou plano |
 |---|---|---|
 | Urgente (conta suspensa, venda parada, prejuízo) | 30 min úteis | 4 h úteis |
-| Pedido de tarefa | 2 h úteis | Prazo dito na resposta |
-| Dúvida | 2 h úteis | No mesmo dia |
-| Financeiro | Vai para o financeiro em 2 h úteis | 1 dia útil |
+| Pedido de tarefa | 4 h úteis | Prazo dito na resposta |
+| Dúvida | 4 h úteis | No mesmo dia |
+| Financeiro | Vai para o financeiro em 4 h úteis | 1 dia útil |
 | Social / ok / obrigado | Não abre fila | — |
 
 **Escalonamento:**

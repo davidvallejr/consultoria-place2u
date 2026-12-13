@@ -41,8 +41,9 @@ describe("fila de atendimento: horário útil e escalonamento", () => {
     expect(nivelEscalonamento(urg, br(9, 10, 45))).toBe(1);
     expect(nivelEscalonamento(urg, br(9, 11))).toBe(3);
     const duv = { tipo: "duvida" as const, recebida_em: br(9, 10), respondida_em: null };
-    expect(nivelEscalonamento(duv, br(9, 12))).toBe(1);
-    expect(nivelEscalonamento(duv, br(9, 14))).toBe(2);
+    expect(nivelEscalonamento(duv, br(9, 13, 59))).toBe(0); // 4 h úteis para responder
+    expect(nivelEscalonamento(duv, br(9, 14))).toBe(1);
+    expect(nivelEscalonamento(duv, br(9, 18))).toBe(2);
     expect(nivelEscalonamento({ ...duv, respondida_em: br(9, 15) }, br(9, 16))).toBe(0);
     expect(mediana([5, 1, 3])).toBe(3);
   });

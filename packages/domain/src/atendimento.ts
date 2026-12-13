@@ -11,7 +11,7 @@ export const TIPOS = ["urgente", "pedido", "duvida", "financeiro", "social", "au
 export type Tipo = (typeof TIPOS)[number];
 export const TIPO_TXT: Record<Tipo, string> = { urgente: "Urgente", pedido: "Pedido", duvida: "Dúvida", financeiro: "Financeiro", social: "Conversa", automatica: "Automática" };
 /** minutos úteis até a 1ª resposta; social e automática não entram na fila */
-export const SLA_MIN: Record<Tipo, number | null> = { urgente: 30, pedido: 120, duvida: 120, financeiro: 120, social: null, automatica: null };
+export const SLA_MIN: Record<Tipo, number | null> = { urgente: 30, pedido: 240, duvida: 240, financeiro: 240, social: null, automatica: null };
 export const entraNaFila = (t: Tipo) => SLA_MIN[t] !== null;
 
 export const SENTIMENTOS = ["positivo", "neutro", "frustrado", "irritado"] as const;

@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { prazoContrato } from "@place2u/domain";
+import { cobranca as C, prazoContrato } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { CANAIS, diaDe, hora } from "@/lib/agenda";
@@ -14,7 +14,7 @@ import { dayMonth, todayISO } from "@/lib/format";
 import { Tabela } from "@/components/Tabela";
 import { Button, PageHeader, Tabs } from "@/components/ui";
 
-interface Contrato { id: string; cliente_id: string; cliente_nome: string; cliente_empresa: string | null; canais: string[] | null; reunioes_por_mes: number; reunioes_mes: number; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; proxima_reuniao: string | null; ultima_reuniao: string | null; inicio: string; fim: string; aulas_vistas: number; pagamento: "em_atraso" | "em_dia" | null }
+interface Contrato { id: string; cliente_id: string; cliente_nome: string; cliente_empresa: string | null; canais: string[] | null; reunioes_por_mes: number; reunioes_mes: number; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; proxima_reuniao: string | null; ultima_reuniao: string | null; inicio: string; fim: string; aulas_vistas: number; pagamento: C.SituacaoCliente | null }
 interface Licao { id: string; titulo: string; prazo: string | null; responsavel: string; especialista_id: string; cliente_empresa: string | null; cliente_nome: string }
 const nome = (x: { cliente_empresa: string | null; cliente_nome: string }) => x.cliente_empresa || x.cliente_nome;
 const canal = (c: string) => CANAIS.find((x) => x.value === c)?.label ?? c;
@@ -66,7 +66,7 @@ export default function CarteiraPage() {
             { t: "Feitas", v: (k) => k.tarefas_total ? `${k.tarefas_feitas} de ${k.tarefas_total}` : "—", ord: (k) => k.tarefas_feitas, a: "lg", direita: true },
             { t: "Aulas vistas", v: (k) => k.aulas_vistas || "—", ord: (k) => k.aulas_vistas, a: "lg", direita: true },
             { t: "Contrato", v: (k) => <Prazo k={k} hoje={hoje} />, ord: (k) => k.fim, a: "sm" },
-            { t: "Pagamento", v: (k) => k.pagamento === "em_atraso" ? <span className="font-semibold text-coral-700">em atraso</span> : k.pagamento === "em_dia" ? "em dia" : "—", ord: (k) => k.pagamento, a: "md" },
+            { t: "Situação", v: (k) => k.pagamento ? <span className={k.pagamento === "suspenso" ? "font-semibold text-coral-700" : k.pagamento === "pendente" ? "font-semibold text-amber-300" : undefined}>{C.SITUACAO_CLIENTE_TXT[k.pagamento]}</span> : "—", ord: (k) => k.pagamento && ["suspenso", "pendente", "ativo"].indexOf(k.pagamento), a: "sm" },
           ]} />
       ) : (
         <Tabela key="licoes" nome="Lições e tarefas" itens={l.data && licoes} chave={(t) => t.id} texto={(t) => `${t.titulo} ${t.cliente_empresa ?? ""} ${t.cliente_nome}`} placeholder="Buscar tarefa ou seller" link={(t) => `/tarefas/${t.id}`} erro={l.error} tentar={() => l.refetch()} vazio="Nada em aberto na sua carteira."

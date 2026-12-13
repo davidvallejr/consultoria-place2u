@@ -33,7 +33,7 @@ export const SIT: Record<Situacao, [string, string]> = {
   vence_hoje: ["Vence hoje", "bg-amber-950/50 text-amber-300 ring-amber-900"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
   paga: ["Paga", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], cancelada: ["Cancelada", "bg-canvas text-ink-muted ring-line"],
 };
-const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão" };
+const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão", boleto_mp: "Boleto" };
 const TOQUE: Record<string, string> = { lembrete: "lembrete", vence_hoje: "vence hoje", vencida: "atraso", criada: "link enviado" };
 const FORMA: Record<string, string> = { avista: "À vista", hibrido: "Pix + cartão", playparcela: "PlayParcela", semanal: "Semanal", recorrente: "Mensal", personalizado: "Personalizado" };
 export const dBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;

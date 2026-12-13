@@ -3,10 +3,10 @@
  * livre do seu especialista → confirma → recebe o convite do Google com Meet. Abaixo: próximas reuniões (remarcar até 24 h
  * antes), planos de ação aprovados e as tarefas dele.
  */
-import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
+import { PagamentosCliente, SituacaoCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useCallback, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FASE_TXT, porPlataforma, type Fase, type SituacaoCurso } from "@place2u/domain";
+import { cobranca as C, FASE_TXT, porPlataforma, type Fase, type SituacaoCurso } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
@@ -36,7 +36,9 @@ const lerMarca = () => { try { return localStorage.getItem(MARCA) === "1"; } cat
 
 interface Dados {
   cliente: { nome: string; empresa: string | null; email: string | null };
-  contrato: { id: string; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string }; produtos?: string[]; reunioes?: { por_mes: number; meses: number; total: number; feitas: number } } | null;
+  /** contratos ativos (assessoria + consultoria ao mesmo tempo): o cliente alterna entre eles */
+  contratos?: { id: string; tipo: string; especialista: string }[];
+  contrato: { id: string; situacao?: "ativo" | "pausado" | "encerrado"; retorno_em?: string | null; tipo: string; inicio: string; fim: string; reunioes_por_mes: number; duracao_min: number; especialista: { nome: string; cor: string }; produtos?: string[]; reunioes?: { por_mes: number; meses: number; total: number; feitas: number } } | null;
   mes: string; usadas_no_mes: number; hoje: string;
   reunioes: ReuniaoCliente[];
   assinatura?: { status: "assinar"; link: string } | { status: "assinado" } | null;
@@ -44,7 +46,7 @@ interface Dados {
   tarefas: Tarefa[];
   diagnosticos: Diag[]; progresso: number | null;
   processo?: { fase: Fase; dia: number; proximo_passo: Tarefa | null } | null;
-  pagamentos?: PagamentoCliente[];
+  pagamentos?: PagamentoCliente[]; /** só para a equipe sem permissão de ver valores */ pagamento_situacao?: C.SituacaoCliente | null;
   /** PR-02: o que foi vendido, feito/combinado, com o link de cada entrega */
   /** PR-05: relatórios da semana enviados/publicados pelo consultor */
   /** PR-01: implantação aberta (o que falta para começar) */
@@ -61,10 +63,14 @@ export default function ClientePublicoPage() {
   const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
-  const q = useQuery({ queryKey: ["cliente-publico", token], queryFn: () => api.get<Dados>(base) });
+  // qual dos contratos ativos está na tela (lembra nesta aba, para voltar da tarefa no mesmo)
+  const [contratoId, setContratoId] = useState(() => { try { return sessionStorage.getItem("p2u-contrato") ?? ""; } catch { return ""; } });
+  const no = (url: string) => (contratoId ? `${url}?contrato=${contratoId}` : url);
+  const trocar = (id: string) => { setContratoId(id); setRemarcando(null); setEscolhido(null); try { sessionStorage.setItem("p2u-contrato", id); } catch { /* sem storage: vale só nesta tela */ } };
+  const q = useQuery({ queryKey: ["cliente-publico", token, contratoId], queryFn: () => api.get<Dados>(no(base)), placeholderData: (antes) => antes });
   // área de membros: a escola (capa, logo, cor) e a jornada que o consultor montou para este cliente
   const escola = useQuery({ queryKey: ["cliente-escola"], queryFn: () => api.get<{ nome: string; capa_url: string | null; logo_url: string | null; cor: string }>(`${base}/escola`), staleTime: 300_000 });
-  const jornada = useQuery({ queryKey: ["cliente-jornada", token], queryFn: () => api.get<JornadaJ | null>(`${base}/jornada`) });
+  const jornada = useQuery({ queryKey: ["cliente-jornada", token, contratoId], queryFn: () => api.get<JornadaJ | null>(no(`${base}/jornada`)) });
   const pedirNota = useQuery({ queryKey: ["avaliacao-pendente", base], queryFn: () => api.get<{ id: string; inicio: string; consultor: string } | null>(`${base}/avaliacao/pendente`) });
   // na primeira visita deste aparelho o passeio abre sozinho (o link não tem login, então a marca fica no navegador)
   const [passeio, setPasseio] = useState(false);
@@ -75,12 +81,12 @@ export default function ClientePublicoPage() {
   const [remarcando, setRemarcando] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ inicio: string; meet_link: string | null; link_sala?: string | null } | null>(null);
   const salvarPre = useMutation({
-    mutationFn: (p: Pre) => api.put<{ faltam: string[] }>(`${base}/prerequisitos`, p),
+    mutationFn: (p: Pre) => api.put<{ faltam: string[] }>(no(`${base}/prerequisitos`), p),
     onSuccess: (r) => { toast.success(r.faltam.length ? `Salvo. Ainda falta: ${r.faltam.join(", ")}.` : "Tudo certo, obrigado! Já podemos começar."); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); },
     onError: (e) => toast.error((e as Error).message),
   });
   const marcar = useMutation({
-    mutationFn: () => (remarcando ? api.post<{ inicio: string; meet_link: string | null; link_sala?: string | null }>(`${base}/remarcar/${remarcando}`, { inicio: escolhido }) : api.post<{ inicio: string; meet_link: string | null; link_sala?: string | null }>(`${base}/marcar`, { inicio: escolhido })),
+    mutationFn: () => (remarcando ? api.post<{ inicio: string; meet_link: string | null; link_sala?: string | null }>(`${base}/remarcar/${remarcando}`, { inicio: escolhido }) : api.post<{ inicio: string; meet_link: string | null; link_sala?: string | null }>(no(`${base}/marcar`), { inicio: escolhido })),
     onSuccess: (r) => { setFeito({ inicio: r.inicio, meet_link: r.meet_link ?? null, link_sala: r.link_sala ?? null }); setEscolhido(null); setRemarcando(null); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); qc.invalidateQueries({ queryKey: ["escolher-horario"] }); },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -98,11 +104,14 @@ export default function ClientePublicoPage() {
   if (!q.data) return <div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   // defensivo: resposta antiga/parcial da API não derruba a tela
   const d = { ...q.data, reunioes: q.data.reunioes ?? [], planos: q.data.planos ?? [], tarefas: q.data.tarefas ?? [], diagnosticos: q.data.diagnosticos ?? [], mes: q.data.mes ?? new Date().toISOString().slice(0, 7), usadas_no_mes: q.data.usadas_no_mes ?? 0 }, k = d.contrato;
+  const ativo = !!k && (k.situacao ?? "ativo") === "ativo"; // pausado/encerrado: a história fica, as ações somem
   const restantes = k ? Math.max(0, k.reunioes_por_mes - d.usadas_no_mes) : 0;
   const mesNome = MESES_LONGOS[Number(d.mes.slice(5, 7)) - 1];
   const proximas = d.reunioes.filter((r) => r.status === "marcado" && r.fim >= new Date().toISOString()).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const passadas = d.reunioes.filter((r) => !proximas.includes(r));
-  const j = jornada.data, prox = d.processo?.proximo_passo ?? null;
+  // sem contrato ativo as aulas fecham: a jornada mostra só os deveres, que ainda abrem para consulta
+  const j = jornada.data && !ativo ? { ...jornada.data, etapas: jornada.data.etapas.map((e) => ({ ...e, estado: "passada" as const, itens: e.itens.filter((i) => i.tipo === "tarefa") })) } : jornada.data;
+  const prox = d.processo?.proximo_passo ?? null;
   return (
     <ClienteShell base={base} acoes={<>{k && <button type="button" data-refazer-passeio aria-label="Como usar" onClick={() => setPasseio(true)} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-ink-muted hover:text-ink"><CircleHelp className="h-[18px] w-[18px]" /><span className="hidden sm:inline">Como usar</span></button>}{botao}{!token && <button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button>}</>}>
       <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
@@ -112,8 +121,15 @@ export default function ClientePublicoPage() {
           <div className="grid gap-7 p-5 sm:gap-10 sm:p-12 lg:grid-cols-[1fr_auto] lg:items-center">
             <div className="min-w-0">
               <h1 className="text-[34px] font-semibold leading-[1.05] sm:text-[60px]">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
-              {!k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : (
+              {!k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : !ativo ? (
+                <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-muted sm:mt-4 sm:text-lg">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>. {k.situacao === "pausado" ? <>O contrato está pausado{k.retorno_em ? <>, com volta em <span className="text-ink">{dayMonth(k.retorno_em)}</span></> : null}.</> : "O contrato foi encerrado."} Tudo o que fizemos continua aqui para você consultar.</p>
+              ) : (
                 <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-muted sm:mt-4 sm:text-lg">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>, até {dayMonth(k.fim)}.{d.processo ? <> Hoje é o dia {d.processo.dia}, na etapa <span className="text-ink">{FASE_TXT[d.processo.fase].replace(/ \(.*\)$/, "")}</span>.</> : null}</p>
+              )}
+              {(d.contratos?.length ?? 0) > 1 && (
+                <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="Seus contratos">
+                  {d.contratos!.map((x) => <button key={x.id} type="button" aria-pressed={x.id === k?.id} onClick={() => trocar(x.id)} className={cn("chip max-sm:h-10 max-sm:px-4", x.id === k?.id && "chip-on")}>{cap(x.tipo)} com {x.especialista.split(" ")[0]}</button>)}
+                </div>
               )}
               {d.assinatura?.status === "assinar" && (
                 <a href={d.assinatura.link} className="mt-6 sm:mt-9 flex w-full max-w-xl items-center gap-5 rounded-[22px] bg-amber-500/15 px-5 py-4 text-left ring-1 ring-amber-500/40 transition hover:bg-amber-500/25" data-assinar>
@@ -121,7 +137,7 @@ export default function ClientePublicoPage() {
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo</span><span className="mt-0.5 block text-lg font-semibold">Assinar o contrato</span><span className="block text-sm text-ink-muted">Leva 1 minuto, com código no seu WhatsApp. É o que libera o seu acompanhamento completo.</span></span>
                 </a>
               )}
-              {ve("proximo") && k && (prox ? (
+              {ve("proximo") && k && ativo && (prox ? (
                 <button type="button" onClick={() => nav(token ? `/c/${token}/t/${prox.id}` : `/meu/t/${prox.id}`)} className="group mt-6 sm:mt-9 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 sm:gap-5 sm:px-5 text-left transition hover:bg-line/60">
                   <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo{prox.prazo ? `, até ${dayMonth(prox.prazo)}` : ""}</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{prox.titulo}</span></span>
@@ -132,7 +148,7 @@ export default function ClientePublicoPage() {
             {j && j.resumo.obrigatorios > 0 && (
               <div className="flex items-center gap-5 lg:flex-col lg:text-center">
                 <Selo feitos={j.resumo.cumpridos} total={j.resumo.obrigatorios} certificado={!!j.certificado} tamanho={innerWidth < 640 ? 112 : 148} />
-                <div className="max-w-[12rem] text-sm text-ink-muted">{j.certificado ? <Link to={`/certificado/${j.certificado.codigo}`} className="font-semibold text-[var(--escola)] underline-offset-4 hover:underline">Ver o seu certificado</Link> : j.resumo.faltam ? <>Faltam {j.resumo.faltam} para o seu certificado.</> : "Mínimo cumprido. O certificado sai no fim da consultoria."}</div>
+                <div className="max-w-[12rem] text-sm text-ink-muted">{j.certificado ? <Link to={`/certificado/${j.certificado.codigo}`} className="font-semibold text-[var(--escola)] underline-offset-4 hover:underline">Ver o seu certificado</Link> : !ativo ? null : j.resumo.faltam ? <>{j.resumo.faltam === 1 ? "Falta" : "Faltam"} {j.resumo.faltam} para o seu certificado.</> : "Mínimo cumprido. O certificado sai no fim da consultoria."}</div>
               </div>
             )}
           </div>
@@ -160,7 +176,7 @@ export default function ClientePublicoPage() {
               <div className="sm:text-right">
                 <p className="text-ink-muted">Suas reuniões</p>
                 <p className="mt-1 text-[15px]"><span className="font-semibold">{k.reunioes_por_mes} por mês</span>{k.reunioes ? <span className="text-ink-muted">, {k.reunioes.total} no contrato</span> : null}</p>
-                <p className="mt-0.5 text-ink-muted">{k.reunioes ? `${k.reunioes.feitas} de ${k.reunioes.total} feitas. ` : ""}{restantes ? `Em ${mesNome}, ainda pode marcar ${restantes}.` : `A cota de ${mesNome} já foi usada.`}</p>
+                <p className="mt-0.5 text-ink-muted">{k.reunioes ? `${k.reunioes.feitas} de ${k.reunioes.total} feitas. ` : ""}{!ativo ? null : restantes ? `Em ${mesNome}, ainda pode marcar ${restantes}.` : `A cota de ${mesNome} já foi usada.`}</p>
               </div>
             </div>
           )}
@@ -194,20 +210,20 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
-        {ve("reunioes") && k && (
+        {ve("reunioes") && k && (ativo || passadas.length > 0) && (
           <section className="secao" id="reunioes">
-            <h2 className="titulo">Próximas reuniões</h2>
-            <ProximasReunioes itens={proximas} confirmando={confirmar.isPending ? confirmar.variables ?? null : null} onConfirmar={(id) => confirmar.mutate(id)} onCancelar={(id) => cancelar.mutate(id)}
-              onRemarcar={(id) => { setRemarcando(id); setEscolhido(null); setTimeout(() => irPara("marcar")); }} />
+            <h2 className="titulo">{ativo ? "Próximas reuniões" : "Suas reuniões"}</h2>
+            {ativo && <ProximasReunioes itens={proximas} confirmando={confirmar.isPending ? confirmar.variables ?? null : null} onConfirmar={(id) => confirmar.mutate(id)} onCancelar={(id) => cancelar.mutate(id)}
+              onRemarcar={(id) => { setRemarcando(id); setEscolhido(null); setTimeout(() => irPara("marcar")); }} />}
             <ReunioesAnteriores itens={passadas} base={token ? `/c/${token}` : "/meu"} />
           </section>
         )}
 
-        {(ve("marcar") || remarcando) && k && (
+        {(ve("marcar") || remarcando) && k && ativo && (
           <section className="secao" id="marcar">
             <h2 className="titulo">{remarcando ? "Escolha o novo horário" : "Marcar reunião"}</h2>
             <p className="mb-5 mt-2 text-ink-muted">{k.duracao_min} minutos com {k.especialista.nome.split(" ")[0]}. Marque com pelo menos 24 horas de antecedência.{remarcando && <button type="button" className="ml-2 underline" onClick={() => { setRemarcando(null); setEscolhido(null); }}>desistir de remarcar</button>}</p>
-            <EscolherHorario base={remarcando ? `${base}/slots?ignorar=${remarcando}` : `${base}/slots`} escolhido={escolhido} onEscolher={setEscolhido} />
+            <EscolherHorario base={`${base}/slots?contrato=${k.id}${remarcando ? `&ignorar=${remarcando}` : ""}`} escolhido={escolhido} onEscolher={setEscolhido} />
             {escolhido && (
               <div className="sticky bottom-[76px] z-20 mt-4 flex flex-col gap-3 rounded-[22px] bg-surface p-4 shadow-lg ring-2 ring-[var(--escola)] sm:static sm:flex-row sm:items-center sm:shadow-none">
                 <span className="text-sm"><b>{cap(fullDate(diaDe(escolhido)))}</b> às <b>{hora(escolhido)}</b></span>
@@ -221,10 +237,11 @@ export default function ClientePublicoPage() {
           <section className="secao" id="tarefas">
             <h2 className="titulo">Seu plano de ação</h2>
             {d.progresso != null && <div className="mb-6 mt-3 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-ink/10 sm:max-w-xs"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div><span className="whitespace-nowrap text-sm text-ink-muted">{d.progresso}% concluído</span></div>}
-            <PlanoVisoes cliente tarefas={d.tarefas} chave={`cli-${token || "meu"}`} relatorioUrl={`${base}/relatorio`} nomeConsultor={k.especialista.nome.split(" ")[0]} onAbrir={(t) => nav(token ? `/c/${token}/t/${t.id}` : `/meu/t/${t.id}`)} />
+            <PlanoVisoes cliente tarefas={d.tarefas} chave={`cli-${token || "meu"}-${k.id}`} relatorioUrl={`${base}/relatorio?contrato=${k.id}`} nomeConsultor={k.especialista.nome.split(" ")[0]} onAbrir={(t) => nav(token ? `/c/${token}/t/${t.id}` : `/meu/t/${t.id}`)} />
           </section>
         )}
 
+        {d.pagamento_situacao !== undefined && <section className="secao"><h2 className="titulo mb-3">Pagamentos</h2><SituacaoCliente s={d.pagamento_situacao} /></section>}
         {ve("pagamentos") && !!d.pagamentos?.length && (
           <section className="secao" id="pagamentos">
             <h2 className="titulo">Seus pagamentos</h2>
@@ -246,7 +263,7 @@ export default function ClientePublicoPage() {
         {ve("evolucao") && mkt && k && d.diagnosticos.length > 0 && (
           <section className="secao">
             <h2 className="titulo">Evolução da sua conta</h2>
-            <p className="mb-3 text-sm text-ink-muted">Os números que {k.especialista.nome.split(" ")[0]} registra a cada reunião.</p>
+            <p className="mb-3 text-sm text-ink-muted">Os números que {k.especialista.nome.split(" ")[0]} {ativo ? "registra" : "registrou"} a cada reunião.</p>
             <Evolucao itens={d.diagnosticos} />
           </section>
         )}
@@ -266,7 +283,7 @@ export default function ClientePublicoPage() {
           </section>
         )}
       </div>
-      <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(ve("reunioes") && k ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
+      <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(ve("reunioes") && k && (ativo || passadas.length) ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
         ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
       <Passeio paradas={PASSEIO_CLIENTE} aberto={passeio} onFim={fimPasseio} />

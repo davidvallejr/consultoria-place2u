@@ -17,7 +17,7 @@ import { useMe, type Papel } from "@/lib/session";
 import { Avatar, Badge, Button, Card, LoadError, PageHeader, SectionTitle, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null; tipo: TU.TipoUsuario; tipo_uso: TU.TipoUsuario | null; contratos: number; agenda: boolean }
+interface Usuario { id: string; nome: string; email: string; papel: Papel; ativo: boolean; ultimo_login: string | null; cargo: string | null; tipo: TU.TipoUsuario; tipo_uso: TU.TipoUsuario | null; contratos: number; agenda: boolean; financas: boolean; ve_pagamentos: boolean | null }
 interface SemLogin { origem: "equipe" | "pj"; id: string; nome: string; email: string | null; detalhe: string | null }
 const COR: Record<PM.Nivel, string> = {
   gerir: "bg-emerald-500/15 text-emerald-400 dark:text-emerald-300",
@@ -33,7 +33,7 @@ export default function PermissoesPage() {
   const q = useQuery({ queryKey: ["permissoes"], queryFn: () => api.get<{ usuarios: Usuario[]; sem_login: SemLogin[]; telas: TelasDosTipos }>("/api/permissoes") });
   const { pedidos } = usePedidosAcesso();
   const ok = () => qc.invalidateQueries({ queryKey: ["permissoes"] });
-  const mudar = useMutation({ mutationFn: ({ id, ...b }: { id: string; papel?: Papel; ativo?: boolean; tipo_uso?: TU.TipoUsuario | null }) => api.patch(`/api/permissoes/usuarios/${id}`, b), onSuccess: () => { toast.success("Permissão salva."); ok(); }, onError: (e) => toast.error((e as Error).message) });
+  const mudar = useMutation({ mutationFn: ({ id, ...b }: { id: string; papel?: Papel; ativo?: boolean; tipo_uso?: TU.TipoUsuario | null; financas?: boolean; ve_pagamentos?: boolean | null }) => api.patch(`/api/permissoes/usuarios/${id}`, b), onSuccess: () => { toast.success("Permissão salva."); ok(); }, onError: (e) => toast.error((e as Error).message) });
   const criar = useMutation({ mutationFn: () => api.post<{ criados: number; sem_email: number }>("/api/permissoes/criar-logins", {}), onSuccess: (r) => { toast.success(`${r.criados} login(s) criado(s).${r.sem_email ? ` ${r.sem_email} sem e-mail no cadastro.` : ""}`); ok(); }, onError: (e) => toast.error((e as Error).message) });
   const verComo = useMutation({ mutationFn: (id: string) => api.post("/api/ver-como", { usuarioId: id }), onSuccess: () => { qc.clear(); nav("/hoje"); }, onError: (e) => toast.error((e as Error).message) });
 
@@ -114,6 +114,13 @@ export default function PermissoesPage() {
                     )}
                     {!eu && <Button size="sm" variant="ghost" onClick={() => mudar.mutate({ id: u.id, ativo: !u.ativo })}>{u.ativo ? "Desativar" : "Reativar"}</Button>}
                     {!eu && u.ativo && <Button size="sm" variant="outline" onClick={() => verComo.mutate(u.id)} title="Abre o painel como esta pessoa vê, só leitura"><Eye className="h-4 w-4" />Ver como</Button>}
+                    {u.ativo && (
+                      <div className="flex w-full flex-wrap gap-x-5 gap-y-1 text-sm sm:ml-11">
+                        <label className="inline-flex min-h-9 items-center gap-2" title="Desmarcado: vê só se o cliente está ativo, com pagamento pendente ou suspenso">
+                          <input type="checkbox" className="h-4 w-4 accent-current" disabled={u.papel === "admin"} checked={u.papel === "admin" || (u.ve_pagamentos ?? telas[u.tipo]?.atual["/placepay"] !== "nao")} onChange={(e) => mudar.mutate({ id: u.id, ve_pagamentos: e.target.checked })} />Vê valores pagos pelos clientes</label>
+                        <label className="inline-flex min-h-9 items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-current" disabled={eu} checked={u.financas} onChange={(e) => mudar.mutate({ id: u.id, financas: e.target.checked })} />Usa Minhas finanças</label>
+                      </div>
+                    )}
                     {pedidos.filter((x) => x.usuario_id === u.id).map((x) => <div key={x.id} className="w-full rounded-2xl bg-canvas p-3 sm:ml-11"><PedidoAcesso p={x} semNome /></div>)}
                   </li>
                 ); })}

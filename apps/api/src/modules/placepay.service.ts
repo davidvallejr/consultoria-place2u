@@ -307,6 +307,8 @@ export async function pedidoPorToken(token: string) {
 
 /** Valor a pagar hoje: com multa/juros se a cobrança venceu e o gestor ligou os encargos (Configurações › Tarifas). */
 export const valorDevido = (cfg: ConfigPP, cob: Row) => C.encargosAtraso(cob.centavos, String(cob.vencimento), todaySP(), cfg.tarifas);
+/** Regras do cartão nesta cobrança: a tarifa e os juros vão para o cliente (Configurações › Tarifas), menos no portal de cursos, que tem preço fechado. */
+const regrasDe = (cfg: ConfigPP, ped: Row, cob: Row | null) => PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate, { repasse: ped.origem === "portal" ? null : cfg.tarifas, soPix: cob?.meio_fixo === "pix" });
 /** O pedido ainda não pode ser pago: o gestor não aprovou a entrada, ou o cliente não escolheu a modalidade. */
 export function travaPagamento(ped: Row) {
   if (ped.aprovacao?.status === "aguardando") throw new AppError(409, "Seu consultor está finalizando a proposta. Já já libera o pagamento.");
@@ -316,6 +318,7 @@ export function travaPagamento(ped: Row) {
 /** A próxima cobrança em aberto (a que o cliente paga agora). */
 const proxima = (cobs: Row[]) => cobs.find((c) => c.status === "pendente" || c.status === "em_analise") ?? null;
 
+const boletoVisto = new Map<string, number>();
 export async function visaoPublica(token: string) {
   const cfg = await configPP();
   const ped = await pedidoPorToken(token);
@@ -323,13 +326,19 @@ export async function visaoPublica(token: string) {
   // Pix do Mercado Pago em aberto: confere o status de vez em quando (funciona mesmo sem webhook)
   const aberta = proxima(cobs);
   if (aberta?.mp_id && aberta.status === "pendente") { await consultarMP(cfg, aberta).catch(() => null); cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND status <> 'cancelado' ORDER BY n`; }
+  // boleto: o aviso do Mercado Pago dá a baixa; aqui é só garantia, no máximo uma consulta a cada 10 min
+  const bol = aberta?.status === "pendente" ? aberta.mp?.boleto?.id as string | undefined : undefined;
+  if (bol && Date.now() - (boletoVisto.get(bol) ?? 0) > 600_000) {
+    boletoVisto.set(bol, Date.now());
+    await consultarMP(cfg, { ...aberta, mp_id: bol }).catch(() => null); cobs = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND status <> 'cancelado' ORDER BY n`;
+  }
   const [pedAtual] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${ped.id}`;
   const atual = proxima(cobs);
   const hoje = todaySP();
   const imagens = await sql<{ arquivo: string; titulo: string | null }[]>`
     SELECT arquivo, titulo FROM pp_imagens WHERE categoria = ${ped.categoria} ORDER BY random() LIMIT 14`;
   const extra = imagens.length < 6 ? await sql<{ arquivo: string; titulo: string | null }[]>`SELECT arquivo, titulo FROM pp_imagens WHERE categoria = 'geral' ORDER BY random() LIMIT ${14 - imagens.length}` : [];
-  const regras = PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate);
+  const regras = regrasDe(cfg, ped, atual);
   const fechamento = visaoFechamento(pedAtual, cobs.some((c) => c.status === "pago"));
   const aguardandoGestor = pedAtual.aprovacao?.status === "aguardando";
   const escolher = pedAtual.opcoes?.length && !pedAtual.opcao_escolhida
@@ -349,15 +358,17 @@ export async function visaoPublica(token: string) {
       codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: devido!.total, original_centavos: atual.centavos, encargos: devido!.total > atual.centavos ? devido : null,
       vencimento: atual.vencimento, status: atual.status, meio_fixo: atual.meio_fixo, descricao: atual.descricao,
       pix: semDados || atual.meio_fixo === "cartao" ? null : await pixDaCobranca(cfg, ped, atual).catch((e) => ({ erro: (e as Error).message })),
-      cartao: !semDados && cartaoOk && atual.meio_fixo !== "pix" ? { public_key: cfg.mp!.public_key, sem_juros_ate: regras.semJurosAte, opcoes: PP.tabelaCartao(devido!.total, regras) } : null,
+      boleto: semDados || ped.origem === "portal" ? null : boletoNaTela(cfg, ped, atual, devido!.total),
+      cartao: !semDados && cartaoOk && (atual.meio_fixo !== "pix" || cfg.tarifas.repassar_cartao) ? { public_key: cfg.mp!.public_key, sem_juros_ate: regras.semJurosAte, opcoes: PP.tabelaCartao(devido!.total, regras) } : null,
     } : null,
   };
 }
 
+const pixRecusado = new Map<string, number>();
 /** Pix da cobrança: Mercado Pago (automático) se o pedido pediu e está ligado; senão BR Code na chave da Place2u. */
 async function pixDaCobranca(cfg: ConfigPP, ped: Row, cobOriginal: Row): Promise<{ automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null }> {
   const cob: Row = { ...cobOriginal, centavos: valorDevido(cfg, cobOriginal).total }; // com encargos, se venceu
-  if (ped.confirmacao === "mercadopago" && pixMPPronto(cfg)) {
+  if (ped.confirmacao === "mercadopago" && pixMPPronto(cfg) && (pixRecusado.get(cob.id) ?? 0) < Date.now()) try {
     const salvo = cob.mp?.pix;
     if (salvo?.qr && cob.mp_id && salvo.centavos === cob.centavos && Date.parse(salvo.expira_em) - Date.now() > 5 * 60_000)
       return { automatico: true, copia_e_cola: salvo.qr, qr_svg: await qrSvg(salvo.qr), expira_em: salvo.expira_em };
@@ -375,16 +386,73 @@ async function pixDaCobranca(cfg: ConfigPP, ped: Row, cobOriginal: Row): Promise
     if (!qr) throw new AppError(503, "O Mercado Pago não devolveu o Pix.");
     await sql`UPDATE pp_cobrancas SET mp_id = ${String(pag.id)}, mp = mp || ${sql.json({ pix: { qr, expira_em: expira.toISOString(), centavos: cob.centavos } })} WHERE id = ${cob.id}`;
     return { automatico: true, copia_e_cola: qr, qr_svg: await qrSvg(qr), expira_em: expira.toISOString() };
+  } catch (e) {
+    // o Mercado Pago recusou o Pix: o cliente não fica sem pagar, cai na chave da Place2u com "Já paguei"
+    if (!cfg.pix || ped.origem === "portal") throw e;
+    pixRecusado.set(cob.id, Date.now() + 600_000); // a tela atualiza a cada 4 s: só tenta o Mercado Pago de novo em 10 min
+    console.error("[placepay] Pix automático falhou, usando a chave:", (e as Error).message);
   }
   if (!cfg.pix) throw new AppError(409, "Chave Pix da Place2u não configurada.");
   const cc = PP.pixCopiaECola({ chave: cfg.pix.chave, tipo: cfg.pix.tipo, nome: cfg.pix.nome, cidade: cfg.pix.cidade, centavos: cob.centavos, txid: cob.codigo });
   return { automatico: false, copia_e_cola: cc, qr_svg: await qrSvg(cc) };
 }
 
+/* ═══════════════ Boleto (Mercado Pago) ═══════════════ */
+
+const BOLETO_MIN = 400, BOLETO_MAX = 10_000_000; // limites do Mercado Pago, em centavos
+interface Pagador { nome: string; documento: string; email: string; endereco: { cep: string; logradouro: string; numero: string; bairro: string; cidade: string; uf: string } }
+/** pagador montado com os dados do contrato; null = falta algo e o cliente preenche */
+function pagadorDoPedido(ped: Row): Pagador | null {
+  const d = ped.contrato_dados as Row | null, e = d?.endereco as Row | undefined;
+  const p = { nome: (d?.tem_cnpj ? d?.razao_social : d?.nome) || "", documento: so((d?.tem_cnpj ? d?.cnpj : d?.cpf) || ""), email: d?.email || ped.email || "",
+    endereco: { cep: so(e?.cep ?? ""), logradouro: e?.logradouro || "", numero: String(e?.numero ?? ""), bairro: e?.bairro || "", cidade: e?.cidade || "", uf: e?.uf || "" } };
+  return p.nome && p.email && [11, 14].includes(p.documento.length) && p.endereco.cep.length === 8 && Object.values(p.endereco).every(Boolean) ? p : null;
+}
+const so = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+const boletoVale = (b: Row | undefined, total: number) => !!b?.link && b.centavos === total && b.vence >= todaySP();
+function boletoNaTela(cfg: ConfigPP, ped: Row, cob: Row, total: number) {
+  if (!cartaoPronto(cfg) || total < BOLETO_MIN || total > BOLETO_MAX) return null;
+  const b = cob.mp?.boleto as Row | undefined;
+  return { precisa_dados: !pagadorDoPedido(ped), gerado: boletoVale(b, total) ? { link: b!.link as string, linha: (b!.linha ?? null) as string | null, vence: b!.vence as string } : null };
+}
+/** Emite (ou devolve o que ainda vale) o boleto da parcela em aberto, com multa e juros se venceu. A baixa chega pelo aviso do Mercado Pago. */
+export async function gerarBoleto(token: string, b: { codigo: string; pagador?: Pagador | null }) {
+  const cfg = await configPP();
+  const ped = await pedidoPorToken(token);
+  travaPagamento(ped); exigirDadosAntesDePagar(ped);
+  const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND codigo = ${b.codigo}`;
+  if (!cob || cob.status !== "pendente") throw new AppError(409, "Esta cobrança já foi paga ou não existe.");
+  const total = valorDevido(cfg, cob).total;
+  const tela = ped.origem === "portal" ? null : boletoNaTela(cfg, ped, cob, total);
+  if (!tela) throw new AppError(409, "Boleto indisponível para esta cobrança. Use o Pix ou o cartão.");
+  if (tela.gerado) return tela.gerado;
+  const p = b.pagador ? { ...b.pagador, documento: so(b.pagador.documento), endereco: { ...b.pagador.endereco, cep: so(b.pagador.endereco.cep) } } : pagadorDoPedido(ped);
+  if (!p) throw new AppError(422, "Preencha os dados do pagador para gerar o boleto.");
+  if (!PF.cpfValido(p.documento) && !PF.cnpjValido(p.documento)) throw new AppError(422, "Confira o CPF ou CNPJ.");
+  if (p.endereco.cep.length !== 8) throw new AppError(422, "Confira o CEP.");
+  const tent = Number(cob.mp?.boletos ?? 0);
+  if (tent >= 6) throw new AppError(429, "Muitos boletos gerados para esta parcela. Use o Pix ou fale com o financeiro.");
+  // vence no dia da parcela; vencida ou em cima da hora, 3 dias para pagar. O Mercado Pago aceita no máximo 30 dias
+  const dia = (n: number) => new Date(Date.parse(`${todaySP()}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const vence = [[String(cob.vencimento), dia(3)].sort()[1], dia(28)].sort()[0];
+  const nomes = p.nome.trim().split(/\s+/), pj = p.documento.length > 11;
+  const pag = await mp(cfg, "POST", "/v1/payments", {
+    transaction_amount: total / 100, payment_method_id: "bolbradesco", description: `Place2u · ${ped.produto}`.slice(0, 60), external_reference: cob.id, date_of_expiration: `${vence}T23:59:59.000-03:00`,
+    payer: { email: p.email, first_name: pj ? p.nome.slice(0, 60) : nomes[0], last_name: pj ? "" : nomes.slice(1).join(" ") || nomes[0], identification: { type: pj ? "CNPJ" : "CPF", number: p.documento },
+      address: { zip_code: p.endereco.cep, street_name: p.endereco.logradouro, street_number: p.endereco.numero, neighborhood: p.endereco.bairro, city: p.endereco.cidade, federal_unit: p.endereco.uf.toUpperCase() } },
+    ...(urlBase().startsWith("https") ? { notification_url: `${urlBase()}/api/public/placepay/webhook/mercadopago` } : {}),
+  }, `pp-bol-${cob.id}-${total}-${vence}-${tent + 1}`);
+  const link = pag?.transaction_details?.external_resource_url as string | undefined;
+  if (!link) throw new AppError(503, "O Mercado Pago não devolveu o boleto. Tente de novo em instantes ou use o Pix.");
+  const boleto = { id: String(pag.id), link, linha: (pag.transaction_details?.digitable_line ?? pag.barcode?.content ?? null) as string | null, vence, centavos: total };
+  await sql`UPDATE pp_cobrancas SET mp = mp || ${sql.json({ boleto, boletos: tent + 1 })} WHERE id = ${cob.id}`;
+  return { link, linha: boleto.linha, vence };
+}
+
 /* ═══════════════ Pagamentos ═══════════════ */
 
 /** Marca a cobrança como paga (idempotente), para a régua dela, atualiza o pedido e avisa sala + WhatsApp. */
-export async function marcarPago(cobId: string, o: { meio: "pix_chave" | "pix_mp" | "cartao_mp"; centavos?: number; parcelas?: number; por?: string | null; mpId?: string | null }) {
+export async function marcarPago(cobId: string, o: { meio: "pix_chave" | "pix_mp" | "cartao_mp" | "boleto_mp"; centavos?: number; parcelas?: number; por?: string | null; mpId?: string | null }) {
   const r = await sql.begin(async (tx) => {
     const [cob] = await tx<Row[]>`SELECT * FROM pp_cobrancas WHERE id = ${cobId} FOR UPDATE`;
     if (!cob) throw notFound();
@@ -401,6 +469,8 @@ export async function marcarPago(cobId: string, o: { meio: "pix_chave" | "pix_mp
   return r;
 }
 async function depoisDePago(cob: Row) {
+  // pagou de outro jeito com um boleto ainda em aberto: cancela o boleto, para ninguém pagar duas vezes
+  if (cob.mp?.boleto?.id && cob.meio !== "boleto_mp") await mp(await configPP(), "PUT", `/v1/payments/${cob.mp.boleto.id}`, { status: "cancelled" }).catch((e) => console.error("[placepay] cancelar boleto:", (e as Error).message));
   // compra no portal de cursos: sem contrato, sem mensagem de boas-vindas; a tela do aluno libera sozinha
   const [portal] = await sql<Row[]>`SELECT id FROM pp_pedidos WHERE id = ${cob.pedido_id} AND origem = 'portal'`;
   if (portal) return (await import("./portal-cursos.service.ts")).aoPagarPortal(portal.id);
@@ -432,10 +502,10 @@ export async function pagarNoCartao(token: string, b: { codigo: string; n: numbe
   const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND codigo = ${b.codigo}`;
   if (!cob || cob.status === "pago" || cob.status === "cancelado") throw new AppError(409, "Esta cobrança já foi paga ou não existe.");
   if (!ped.aceita_cartao && cob.meio_fixo !== "cartao") throw new AppError(409, "Este pedido é só no Pix.");
-  if (cob.meio_fixo === "pix") throw new AppError(409, "Esta parte é no Pix.");
+  if (cob.meio_fixo === "pix" && !cfg.tarifas.repassar_cartao) throw new AppError(409, "Esta parte é no Pix.");
   const tent = Number(cob.mp?.tentativas ?? 0);
   if (tent >= 6) throw new AppError(429, "Muitas tentativas no cartão. Fale com o seu consultor.");
-  const c = PP.cartaoEmN(valorDevido(cfg, cob).total, b.n, PP.regrasCartaoDoPedido(cfg.cartao, ped.cartao_sem_juros_ate));
+  const c = PP.cartaoEmN(valorDevido(cfg, cob).total, b.n, regrasDe(cfg, ped, cob));
   await sql`UPDATE pp_cobrancas SET mp = mp || ${sql.json({ tentativas: tent + 1, cartao: { n: c.n, total: c.totalCent } })} WHERE id = ${cob.id}`;
   const pag = await mp(cfg, "POST", "/v1/payments", {
     transaction_amount: c.totalCent / 100, token: b.card_token, installments: c.n, payment_method_id: b.payment_method_id, ...(b.issuer_id ? { issuer_id: Number(b.issuer_id) } : {}),
@@ -467,10 +537,11 @@ async function aplicarPagamentoMP(pag: Row) {
   if (pag?.status !== "approved") return { status: pag?.status ?? "?" };
   const [cob] = await sql<Row[]>`SELECT * FROM pp_cobrancas WHERE id::text = ${String(pag.external_reference ?? "")}`;
   if (!cob) return { status: "sem_cobranca" };
-  const esperado = pag.payment_method_id === "pix" ? cob.centavos : Number(cob.mp?.cartao?.total ?? cob.centavos);
+  const meio = pag.payment_method_id === "pix" ? "pix_mp" as const : pag.payment_type_id === "ticket" ? "boleto_mp" as const : "cartao_mp" as const;
+  const esperado = meio !== "cartao_mp" ? cob.centavos : Number(cob.mp?.cartao?.total ?? cob.centavos);
   const pago = Math.round(Number(pag.transaction_amount) * 100);
   if (pago < esperado) { console.error(`[placepay] valor menor que o esperado na cobrança ${cob.codigo}: ${pago} < ${esperado}`); return { status: "valor_menor" }; }
-  await marcarPago(cob.id, { meio: pag.payment_method_id === "pix" ? "pix_mp" : "cartao_mp", centavos: pago, parcelas: pag.installments ?? null, mpId: String(pag.id) });
+  await marcarPago(cob.id, { meio, centavos: pago, parcelas: pag.installments ?? null, mpId: String(pag.id) });
   return { status: "approved" };
 }
 

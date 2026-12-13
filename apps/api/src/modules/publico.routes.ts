@@ -23,7 +23,9 @@ import { avaliar, minhaAvaliacao, reuniaoParaAvaliar } from "./avaliacao.service
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
 import { feriados } from "./datas-importantes.service.ts";
-import { pagamentosDoCliente } from "./cobrancas.service.ts";
+import { getCookie } from "hono/cookie";
+import { COOKIE, COOKIE_VER_COMO, loadViewer } from "../lib/auth.ts";
+import { pagamentosDoCliente, situacaoPagamento } from "./cobrancas.service.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 import { lerPlano } from "./plano-vivo.service.ts";
 import { aceitar as aceitarTermo, pendente as pendenteTermo } from "./termos.service.ts";
@@ -36,23 +38,27 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const ANTECEDENCIA_H = 24;
 
-/** cliente + contrato ativo pelo token (ponytail: um contrato ativo por cliente; vários = o mais recente) */
-async function contratoDoToken(token: string) {
+/** cliente + contrato pelo token. Vários ativos (assessoria + consultoria): `?contrato=` escolhe, sem ele vale o mais recente. */
+async function contratoDoToken(token: string, escolhido?: string) {
   const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email, nicho, uf, nivel FROM clientes WHERE token_publico = ${token}`;
   if (!cl) throw notFound("Link inválido.");
-  return comContrato(cl);
+  return comContrato(cl, escolhido);
 }
 /** o mesmo, pelo cliente do login (papel cliente) */
-async function contratoDoCliente(id: string) {
+async function contratoDoCliente(id: string, escolhido?: string) {
   const [cl] = await sql<Row[]>`SELECT id, nome, empresa, email, nicho, uf, nivel FROM clientes WHERE id = ${id}`;
   if (!cl) throw notFound("Cliente não encontrado.");
-  return comContrato(cl);
+  return comContrato(cl, escolhido);
 }
-async function comContrato(cl: Row) {
-  const [k] = await sql<Row[]>`SELECT k.*, e.nome AS especialista_nome, e.email_google, e.janelas, e.cor FROM contratos k JOIN especialistas e ON e.id = k.especialista_id
-    WHERE k.cliente_id = ${cl.id} AND k.status = 'ativo' AND e.ativo ORDER BY k.criado_em DESC LIMIT 1`;
-  return { cliente: cl, contrato: k ?? null };
+async function comContrato(cl: Row, escolhido?: string): Promise<Resolvido> {
+  const ks = await sql<Row[]>`SELECT k.*, e.nome AS especialista_nome, e.email_google, e.janelas, e.cor FROM contratos k JOIN especialistas e ON e.id = k.especialista_id
+    WHERE k.cliente_id = ${cl.id} AND ((k.status = 'ativo' AND e.ativo) OR k.status IN ('pausado','encerrado')) ORDER BY k.status = 'ativo' DESC, k.criado_em DESC`;
+  const ativos = ks.filter((k) => k.status === "ativo");
+  const contrato = ativos.find((k) => k.id === escolhido) ?? ativos[0] ?? null;
+  return { cliente: cl, contrato, ativos, historico: contrato ?? ks[0] ?? null };
 }
+/** contratos do cliente: todos (ler o que é dele) ou só os ativos (marcar, concluir, remarcar) */
+const contratosDe = (cl: Row, soAtivos = false) => sql`(SELECT id FROM contratos WHERE cliente_id = ${cl.id} ${soAtivos ? sql`AND status = 'ativo'` : sql``})`;
 
 /** reuniões já usadas no mês (AAAA-MM) deste contrato */
 async function usadasNoMes(contratoId: string, mes: string) {
@@ -77,7 +83,9 @@ async function slotsDoContrato(k: Row, de: string, ate: string, ignorar?: string
 
 publicoRoutes.use("/c/*", rateLimit("publico-cliente", 120, 60_000));
 
-type Resolver = (c: Context) => Promise<{ cliente: Row; contrato: Row | null }>;
+/** contrato = o ativo em uso (escreve); ativos = todos os ativos; historico = o que se pode ler: o ativo ou, sem nenhum, o último pausado/encerrado */
+type Resolvido = { cliente: Row; contrato: Row | null; ativos: Row[]; historico: Row | null };
+type Resolver = (c: Context) => Promise<Resolvido>;
 const autorCliente = (r: { cliente: Row }): Autor => ({ tipo: "cliente", nome: r.cliente.nome ?? r.cliente.empresa ?? null });
 const meta = (c: Context) => ({ ip: clientIp(c), navegador: (c.req.header("user-agent") ?? "").slice(0, 160) || null });
 /** quem está do outro lado: o login (dono/funcionário) na área logada; no link público, "link" (sem nome) */
@@ -85,17 +93,21 @@ const quemDe = (c: Context, r: { cliente: Row }): Quem => {
   const v = (c.get as (k: string) => { userId: string; nome: string } | undefined)("viewer");
   return v ? { quem: v.userId, usuario_id: v.userId, nome: v.nome } : { quem: "link", usuario_id: null, nome: `${r.cliente.nome ?? r.cliente.empresa ?? "cliente"} (link do painel)` };
 };
-const blocosDaTarefa = async (id: string, contratoId: string) => { const [t] = await sql<Row[]>`SELECT blocos FROM tarefas WHERE id = ${id} AND contrato_id = ${contratoId}`; if (!t) throw notFound("Tarefa não encontrada."); return t.blocos ?? []; };
+const blocosDaTarefa = async (id: string, cliente: Row) => { const [t] = await sql<Row[]>`SELECT blocos FROM tarefas WHERE id = ${id} AND contrato_id IN ${contratosDe(cliente)}`; if (!t) throw notFound("Tarefa não encontrada."); return t.blocos ?? []; };
 /** registra as rotas do cliente num app com um prefixo: "/c/:token" (público) ou "" (área logada) */
 function registrar(app: Hono, p: string, resolver: Resolver) {
 
 app.get(p || "/", async (c) => {
-  const { cliente, contrato: k } = await resolver(c);
+  const { cliente, contrato, ativos, historico: k } = await resolver(c);
   if (p) void registrarAcesso(c, { cliente_id: cliente.id, nome: cliente.nome }, "link_cliente"); // abriu o painel pelo link
   // pagamentos do PlacePay: aparecem mesmo antes do contrato (quem acabou de comprar já acompanha as parcelas)
-  const pagamentos = await pagamentosDoCliente(cliente.id).catch(() => []);
-  // sem contrato ativo (acabou de comprar, encerrado, pausado): mesma forma de resposta, listas vazias — a tela nunca quebra
-  if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email }, contrato: null, pagamentos, mes: todaySP().slice(0, 7), usadas_no_mes: 0,
+  const todos = await pagamentosDoCliente(cliente.id).catch(() => []);
+  // alguém da equipe logado abriu o painel do cliente: sem a permissão, vê só a situação
+  const cookie = getCookie(c, COOKIE), equipe = cookie ? await loadViewer(cookie, getCookie(c, COOKIE_VER_COMO)) : null;
+  const soSituacao = !!equipe && equipe.papel !== "cliente" && !equipe.vePagamentos;
+  const pagamentos = soSituacao ? [] : todos, pagamento_situacao = soSituacao ? situacaoPagamento(todos) : undefined;
+  // pausado/encerrado: o cliente continua vendo a própria história, só para ler. Sem contrato nenhum (acabou de comprar): mesma forma, listas vazias.
+  if (!k) return c.json({ cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email }, contrato: null, pagamentos, pagamento_situacao, mes: todaySP().slice(0, 7), usadas_no_mes: 0,
     reunioes: [], planos: [], tarefas: [], diagnosticos: [], progresso: null, hoje: todaySP(), processo: null });
   const mes = todaySP().slice(0, 7);
   const [{ feitas }] = await sql<{ feitas: number }[]>`SELECT count(*)::int AS feitas FROM eventos WHERE contrato_id = ${k.id} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND status = 'realizado'`;
@@ -104,29 +116,30 @@ app.get(p || "/", async (c) => {
   const planos = await sql<Row[]>`SELECT p.id, p.resumo, p.decisoes, p.proximos_passos, p.aprovado_em, ev.inicio AS reuniao_em FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.contrato_id = ${k.id} AND p.aprovado_em IS NOT NULL ORDER BY ev.inicio DESC`;
   const tarefas = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.andamento, t.passos, t.frente, t.prioridade, t.concluida_em, jsonb_array_length(t.blocos) AS n_blocos, tr.fase FROM tarefas t LEFT JOIN treinos tr ON tr.id = t.treino_id WHERE t.contrato_id = ${k.id} AND t.status <> 'cancelada' ORDER BY t.status = 'aberta' DESC, t.prioridade, t.prazo NULLS LAST`;
   const midias = tarefas.length ? await sql<Row[]>`SELECT tarefa_id, tipo, url, legenda FROM tarefa_midias WHERE tarefa_id = ANY(${tarefas.map((t) => t.id)}) ORDER BY ordem, criado_em` : [];
-  for (const t of tarefas) t.midias = midias.filter((m) => m.tarefa_id === t.id);
+  for (const t of tarefas) { t.midias = midias.filter((m) => m.tarefa_id === t.id); if (!contrato && t.status === "aberta") t.prazo = null; } // sem contrato ativo nada está "atrasado"
   // evolução da conta por canal (diagnóstico registrado a cada reunião) — o cliente vê a própria "avaliação física"
   const diagnosticos = await sql<Row[]>`SELECT canal, vendas, reputacao, anuncios, acos, nota, observacao, registrado_em FROM diagnosticos WHERE contrato_id IN (SELECT id FROM contratos WHERE cliente_id = ${cliente.id}) ORDER BY registrado_em, criado_em`; // todos os contratos do cliente (assessoria + consultoria)
   // contrato ainda não assinado (não deu para assinar na call): vira o próximo passo do cliente
-  const doc = await versaoAtual(k.id).catch(() => null);
+  const doc = contrato ? await versaoAtual(k.id).catch(() => null) : null;
   const assinatura = !doc ? null : doc.dados?.status === "assinado" || doc.assinado_em ? { status: "assinado" } : doc.dados?.status === "aguardando_assinatura" && doc.token ? { status: "assinar", link: linkAssinatura(doc.token) } : null;
   return c.json({
     assinatura,
     diagnosticos, progresso: tarefas.length ? Math.round((100 * tarefas.filter((t) => t.status === "feita").length) / tarefas.length) : null,
     cliente: { nome: cliente.nome, empresa: cliente.empresa, email: cliente.email },
-    contrato: { id: k.id, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor },
+    contratos: ativos.map((a) => ({ id: a.id, tipo: a.tipo, especialista: a.especialista_nome })),
+    contrato: { id: k.id, situacao: k.status, retorno_em: k.status === "pausado" ? k.retorno_em : null, tipo: k.tipo, inicio: k.inicio, fim: k.fim, reunioes_por_mes: k.reunioes_por_mes, duracao_min: k.duracao_min, especialista: { nome: k.especialista_nome, cor: k.cor },
       // o que o cliente contratou e o direito de reuniões no contrato inteiro
       produtos: k.produtos ?? [], reunioes: { ...reunioesDoContrato(k as never), feitas: feitas } },
     mes, usadas_no_mes: await usadasNoMes(k.id, mes),
-    reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
-    planos, tarefas, hoje: todaySP(), pagamentos,
+    reunioes: reunioes.map((r) => ({ ...r, link_sala: linkSala(r.sala), pode_remarcar: !!contrato && r.status === "marcado" && new Date(r.inicio).getTime() - Date.now() > ANTECEDENCIA_H * 3600_000 })),
+    planos, tarefas, hoje: todaySP(), pagamentos, pagamento_situacao,
     // PR-02: o que foi vendido, feito/combinado, com o link de cada entrega (reuniões ficam na coluna de reuniões)
     // PR-01: implantação aberta → o cliente vê o que falta e preenche os pré-requisitos aqui
-    implantacao: await estadoImplantacao(k.id).then((s) => (s && !s.concluida_em ? { dia: s.dia, faltam: s.faltam, prerequisitos: s.prerequisitos } : null)),
+    implantacao: !contrato ? null : await estadoImplantacao(k.id).then((s) => (s && !s.concluida_em ? { dia: s.dia, faltam: s.faltam, prerequisitos: s.prerequisitos } : null)),
     relatorios: await sql<Row[]>`SELECT semana, texto, enviado_em FROM relatorios_semanais WHERE contrato_id = ${k.id} AND status IN ('publicado','enviado') ORDER BY semana DESC LIMIT 4`,
     entregaveis: ((await checklistDoContrato(k.id))?.itens ?? []).filter((i) => !i.auto).map(({ titulo, quantidade, periodo, feito_mes, feito_total, devido, ultimas }) => ({ titulo, quantidade, periodo, feito_mes, feito_total, devido, ultimas })),
     // onde o cliente está no processo e qual é o próximo dever de casa dele
-    processo: { fase: faseDoContrato(String(k.inicio).slice(0, 10), todaySP()), dia: Math.max(1, Math.round((Date.parse(todaySP()) - Date.parse(String(k.inicio).slice(0, 10))) / 86400_000) + 1),
+    processo: !contrato ? null : { fase: faseDoContrato(String(k.inicio).slice(0, 10), todaySP()), dia: Math.max(1, Math.round((Date.parse(todaySP()) - Date.parse(String(k.inicio).slice(0, 10))) / 86400_000) + 1),
       proximo_passo: tarefas.find((t) => t.status === "aberta" && t.responsavel === "cliente") ?? null },
   });
 });
@@ -142,35 +155,33 @@ app.put(`${p}/prerequisitos`, async (c) => {
 });
 
 app.post(`${p}/tarefa/:id/passo`, async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
+  const r = await resolver(c);
   const b = await body(c, z.object({ i: z.number().int().min(0).max(19), feito: z.boolean() }));
-  const [t] = await sql<Row[]>`SELECT id, passos, status FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente'`;
+  const [t] = await sql<Row[]>`SELECT id, passos, status FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id IN ${contratosDe(r.cliente, true)} AND responsavel = 'cliente'`;
   if (!t) throw notFound("Tarefa não encontrada.");
   const passos = (t.passos as { texto: string; feito: boolean }[]).map((p, i) => (i === b.i ? { ...p, feito: b.feito } : p));
   let todos = passos.length > 0 && passos.every((p) => p.feito);
-  if (todos && t.status !== "feita") { const r = await resolver(c); try { await exigirAssistidos(r.cliente, quemDe(c, r), "tarefa", t.id, await blocosDaTarefa(t.id, k.id)); } catch (e) { if (e instanceof AppError && e.status === 422) todos = false; else throw e; } }
+  if (todos && t.status !== "feita") { try { await exigirAssistidos(r.cliente, quemDe(c, r), "tarefa", t.id, await blocosDaTarefa(t.id, r.cliente)); } catch (e) { if (e instanceof AppError && e.status === 422) todos = false; else throw e; } }
   await sql`UPDATE tarefas SET passos = ${sql.json(passos)}, status = CASE WHEN ${todos} THEN 'feita' ELSE 'aberta' END, concluida_em = CASE WHEN ${todos} THEN now() ELSE NULL END WHERE id = ${t.id}`;
-  const quem = autorCliente(await resolver(c));
+  const quem = autorCliente(r);
   await registrarSemFalhar(t.id, "passo", quem, { passo: b.i + 1, texto: passos[b.i]?.texto ?? null, feito: b.feito, ...meta(c) });
   if (todos !== (t.status === "feita")) await registrarSemFalhar(t.id, todos ? "concluida" : "reaberta", quem, { pelo_checklist: true, ...meta(c) });
   return c.json({ ok: true, feita: todos });
 });
 app.post(`${p}/tarefa/:id/concluir`, async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
+  const r = await resolver(c);
   const b = await body(c, z.object({ feita: z.boolean() }));
-  if (b.feita) { const r = await resolver(c); await exigirAssistidos(r.cliente, quemDe(c, r), "tarefa", c.req.param("id"), await blocosDaTarefa(c.req.param("id"), k.id)); }
-  const [t] = await sql<Row[]>`UPDATE tarefas SET status = ${b.feita ? "feita" : "aberta"}, concluida_em = ${b.feita ? sql`now()` : null} WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND responsavel = 'cliente' RETURNING id`;
+  if (b.feita) await exigirAssistidos(r.cliente, quemDe(c, r), "tarefa", c.req.param("id"), await blocosDaTarefa(c.req.param("id"), r.cliente));
+  const [t] = await sql<Row[]>`UPDATE tarefas SET status = ${b.feita ? "feita" : "aberta"}, concluida_em = ${b.feita ? sql`now()` : null} WHERE id = ${c.req.param("id")} AND contrato_id IN ${contratosDe(r.cliente, true)} AND responsavel = 'cliente' RETURNING id`;
   if (!t) throw notFound("Tarefa não encontrada.");
-  await registrarSemFalhar(t.id, b.feita ? "concluida" : "reaberta", autorCliente(await resolver(c)), meta(c));
+  await registrarSemFalhar(t.id, b.feita ? "concluida" : "reaberta", autorCliente(r), meta(c));
   return c.json({ ok: true });
 });
 /** Página da tarefa para o cliente (blocos, checklist, mídias) — qualquer responsável, só leitura; marcar só nas dele. */
 app.get(`${p}/tarefa/:id`, async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
-  const [t] = await sql<Row[]>`SELECT id, titulo, descricao, responsavel, prazo, status, andamento, passos, blocos, frente, prioridade, concluida_em FROM tarefas WHERE id = ${c.req.param("id")} AND contrato_id = ${k.id} AND status <> 'cancelada'`;
+  const { cliente } = await resolver(c);
+  const [t] = await sql<Row[]>`SELECT t.id, t.titulo, t.descricao, t.responsavel, t.prazo, t.status, t.andamento, t.passos, t.blocos, t.frente, t.prioridade, t.concluida_em, k.status <> 'ativo' AS so_leitura
+    FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")} AND k.cliente_id = ${cliente.id} AND t.status <> 'cancelada'`;
   if (!t) throw notFound("Tarefa não encontrada.");
   return c.json({ ...t, midias: await midiasDe([t.id]) });
 });
@@ -202,8 +213,7 @@ app.get(`${p}/reuniao/:id`, async (c) => {
 /** O cliente abriu a página da tarefa (prova de que viu a orientação) — um registro por tarefa por dia. */
 app.post(`${p}/tarefa/:id/vista`, async (c) => {
   const r = await resolver(c);
-  if (!r.contrato) throw notFound("Nenhum contrato ativo.");
-  const [t] = await sql<Row[]>`SELECT t.id FROM tarefas t WHERE t.id = ${c.req.param("id")} AND t.contrato_id = ${r.contrato.id}`;
+  const [t] = await sql<Row[]>`SELECT t.id FROM tarefas t WHERE t.id = ${c.req.param("id")} AND t.contrato_id IN ${contratosDe(r.cliente, true)}`;
   if (t) await registrarSemFalhar(t.id, "vista", autorCliente(r), meta(c), null, { umPorDia: true });
   return c.json({ ok: true });
 });
@@ -220,8 +230,7 @@ app.post(`${p}/aulas/:id/concluir`, async (c) => {
 /** Player medido: estado ao abrir (de onde continuar, até onde pode voltar) e batimentos com os trechos assistidos. */
 const blocosDe = async (c: Context, r: { cliente: Row; contrato: Row | null }, fonte: "tarefa" | "aula", id: string) => {
   if (fonte === "aula") return (await aulaDoCliente(r.cliente.id, !!r.contrato, id)).blocos as never;
-  if (!r.contrato) throw notFound("Nenhum contrato ativo.");
-  return blocosDaTarefa(id, r.contrato.id);
+  return blocosDaTarefa(id, r.cliente);
 };
 const fonteRef = z.object({ fonte: z.enum(["tarefa", "aula"]), ref_id: z.string().uuid() });
 app.get(`${p}/video`, async (c) => {
@@ -248,15 +257,15 @@ app.post(`${p}/avaliacao`, rateLimit("avaliacao", 20, 10 * 60_000), async (c) =>
 /** Jornada do cliente (o caminho que o consultor montou) e a escola (capa, logo, cor) — a área de membros dele. */
 app.get(`${p}/jornada`, async (c) => {
   const r = await resolver(c);
-  if (!r.contrato) return c.json(null);
-  const j = await jornadaDoContrato(r.contrato.id, quemDe(c, r));
+  if (!r.historico) return c.json(null);
+  const j = await jornadaDoContrato(r.historico.id, quemDe(c, r));
   return c.json({ ...j, apto: { apto: j.apto.apto } }); // o motivo detalhado fica para a equipe
 });
 app.get(`${p}/escola`, async (c) => { const e = await escola(); return c.json({ nome: e.nome, capa_url: e.capa_url, logo_url: e.logo_url, cor: e.cor }); });
 /** Relatório do que foi orientado e entregue (sem os dados de auditoria). */
 app.get(`${p}/relatorio`, async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
+  const { historico: k } = await resolver(c);
+  if (!k) throw notFound("Nenhum contrato.");
   const q = query(c, z.object({ de: date.optional(), ate: date.optional() }));
   return c.json(await relatorio(k.id, q));
 });
@@ -300,11 +309,11 @@ app.post(`${p}/marcar`, rateLimit("publico-marcar", 10, 10 * 60_000), async (c) 
 });
 
 app.post(`${p}/remarcar/:eventoId`, rateLimit("publico-remarcar", 10, 10 * 60_000), async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
+  const { cliente, ativos } = await resolver(c);
   const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
-  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado'`;
-  if (!ev) throw notFound("Reunião não encontrada.");
+  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id IN ${contratosDe(cliente, true)} AND status = 'marcado'`;
+  const k = ev && ativos.find((x) => x.id === ev.contrato_id); // a agenda e a cota são as do contrato desta reunião
+  if (!k) throw notFound("Reunião não encontrada.");
   if (new Date(ev.inicio).getTime() - Date.now() < ANTECEDENCIA_H * 3600_000) throw new AppError(422, "Remarcação só até 24 h antes. Fale com o seu especialista.");
   const inicio = new Date(b.inicio).toISOString(), fim = new Date(new Date(inicio).getTime() + k.duracao_min * 60_000).toISOString();
   // a reunião movida continua contando na cota do mês de origem? Não: conta no mês novo (ignorar = ela mesma)
@@ -319,18 +328,16 @@ app.post(`${p}/remarcar/:eventoId`, rateLimit("publico-remarcar", 10, 10 * 60_00
 
 /** Cliente confirma presença numa reunião pré-marcada (consultoria) ou marcada pelo painel. */
 app.post(`${p}/confirmar/:eventoId`, async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
-  const [r] = await sql`UPDATE eventos SET confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado' RETURNING id`;
+  const { cliente } = await resolver(c);
+  const [r] = await sql`UPDATE eventos SET confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${c.req.param("eventoId")} AND contrato_id IN ${contratosDe(cliente, true)} AND status = 'marcado' RETURNING id`;
   if (!r) throw notFound("Reunião não encontrada.");
   await audit(sql, { origem: "cliente", entidade: "evento", entidadeId: r.id, acao: "confirmar" });
   return c.json({ ok: true });
 });
 
 app.delete(`${p}/reuniao/:eventoId`, async (c) => {
-  const { contrato: k } = await resolver(c);
-  if (!k) throw notFound("Nenhum contrato ativo.");
-  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id = ${k.id} AND status = 'marcado'`;
+  const { cliente } = await resolver(c);
+  const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("eventoId")} AND contrato_id IN ${contratosDe(cliente, true)} AND status = 'marcado'`;
   if (!ev) throw notFound("Reunião não encontrada.");
   if (new Date(ev.inicio).getTime() - Date.now() < ANTECEDENCIA_H * 3600_000) throw new AppError(422, "Cancelamento só até 24 h antes. Fale com o seu especialista.");
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id).catch((e) => console.error("[google] cancelar:", (e as Error).message));
@@ -342,8 +349,8 @@ app.delete(`${p}/reuniao/:eventoId`, async (c) => {
 });
 }
 
-registrar(publicoRoutes, "/c/:token", (c) => contratoDoToken(c.req.param("token") ?? ""));
+registrar(publicoRoutes, "/c/:token", (c) => contratoDoToken(c.req.param("token") ?? "", c.req.query("contrato")));
 
 /** Área do cliente logado (/api/cliente/*): tudo igual ao link público, mas preso ao cliente da sessão (papel cliente). */
 export const clienteRoutes = new Hono();
-registrar(clienteRoutes, "", async (c) => { const v = c.get("viewer"); if (!v.clienteId) throw new AppError(403, "Este login não é de cliente."); return contratoDoCliente(v.clienteId); });
+registrar(clienteRoutes, "", async (c) => { const v = c.get("viewer"); if (!v.clienteId) throw new AppError(403, "Este login não é de cliente."); return contratoDoCliente(v.clienteId, c.req.query("contrato")); });

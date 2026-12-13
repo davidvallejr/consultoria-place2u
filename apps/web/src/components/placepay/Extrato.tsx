@@ -30,7 +30,7 @@ const SIT: Record<Situacao, [string, string]> = {
   vence_hoje: ["Vence hoje", "bg-amber-950/50 text-amber-300 ring-amber-900"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
   vencida: ["Vencida", "bg-coral-50 text-coral-700 ring-coral-200"], cancelada: ["Cancelada", "bg-canvas text-ink-muted ring-line"],
 };
-const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão" };
+const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão", boleto_mp: "Boleto" };
 const TOQUE: Record<string, string> = { lembrete: "lembrete", vence_hoje: "vence hoje", vencida: "atraso", criada: "link" };
 const dBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`;
 const mes = (iso: string) => new Date(`${iso.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
@@ -211,7 +211,7 @@ export function ClientesCobranca() {
 /* ═══════════════ Configuração: tarifas, régua e aprovação ═══════════════ */
 
 export interface CfgCobranca {
-  tarifas: { cobrar_atraso: boolean; multa_pct: number; juros_mes_pct: number; taxa_pix_chave_pct: number; taxa_pix_mp_pct: number; taxa_cartao_pct: number; taxa_cartao_parcelado_pct: number; consultor_pct: number };
+  tarifas: { repassar_cartao: boolean; taxa_boleto_centavos: number; cobrar_atraso: boolean; multa_pct: number; juros_mes_pct: number; taxa_pix_chave_pct: number; taxa_pix_mp_pct: number; taxa_cartao_pct: number; taxa_cartao_parcelado_pct: number; consultor_pct: number };
   regua: { antes: number[]; depois: number[] };
   aprovacao: { ativa: boolean; sem_minimo_pede: boolean; espera_min: number; aprovadores: { nome: string; whatsapp: string }[] };
 }
@@ -245,9 +245,10 @@ export function ConfigCobranca({ c, onSalvo }: { c: CfgCobranca; onSalvo: () => 
       <section className="card space-y-4 p-5">
         <h2 className="text-lg font-semibold">7 · Tarifas e régua de cobrança</h2>
         <Switch checked={!!t.cobrar_atraso} onChange={(v) => setT({ ...t, cobrar_atraso: v })} label="Cobrar multa e juros de atraso" description="O checkout já mostra e cobra o valor atualizado (limites do CDC: multa até 2%, juros até 1% a.m.)." />
+        <Switch checked={!!t.repassar_cartao} onChange={(v) => setT({ ...t, repassar_cartao: v })} label="Cliente paga a tarifa e os juros do cartão" description="O valor da parcela entra cheio para a Place2u. Só não vale para as parcelas que o vendedor combinou sem juros na venda." />
         <div className="grid grid-cols-2 gap-3">{num("multa_pct", "Multa (%)")}{num("juros_mes_pct", "Juros (% ao mês, pro rata)")}</div>
         <p className="text-xs font-semibold text-ink-muted">Taxa de cada meio (para o valor líquido do extrato)</p>
-        <div className="grid grid-cols-2 gap-3">{num("taxa_pix_chave_pct", "Pix na chave (%)")}{num("taxa_pix_mp_pct", "Pix Mercado Pago (%)")}{num("taxa_cartao_pct", "Cartão à vista (%)")}{num("taxa_cartao_parcelado_pct", "Cartão parcelado (%)")}</div>
+        <div className="grid grid-cols-2 gap-3">{num("taxa_pix_chave_pct", "Pix na chave (%)")}{num("taxa_pix_mp_pct", "Pix Mercado Pago (%)")}{num("taxa_cartao_pct", "Cartão à vista (%)")}{num("taxa_cartao_parcelado_pct", "Cartão parcelado (%)")}{num("taxa_boleto_centavos", "Boleto (em centavos)", "349 = R$ 3,49 por boleto pago.")}</div>
         {num("consultor_pct", "Recebível do consultor (% do recebido, padrão)", "O produto pode ter o seu % (item 5). Sobre o bruto efetivamente pago.")}
         <p className="text-xs font-semibold text-ink-muted">Régua no WhatsApp (dias em relação ao vencimento; no dia sempre avisa)</p>
         <div className="grid grid-cols-2 gap-3">

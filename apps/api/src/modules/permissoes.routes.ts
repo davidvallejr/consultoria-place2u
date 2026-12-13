@@ -29,7 +29,7 @@ const semLogin = () => sql<Row[]>`
 
 permissoesRoutes.get("/", async (c) => {
   diretoria(c.get("viewer"));
-  const usuarios = await sql<Row[]>`SELECT u.id, u.nome, u.email, u.papel, u.ativo, u.ultimo_login, u.tipo_uso, e.id AS especialista_id, e.cargo,
+  const usuarios = await sql<Row[]>`SELECT u.id, u.nome, u.email, u.papel, u.ativo, u.ultimo_login, u.tipo_uso, u.financas, u.ve_pagamentos, e.id AS especialista_id, e.cargo,
       (SELECT count(*)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo') AS contratos,
       (e.google_oauth IS NOT NULL OR EXISTS (SELECT 1 FROM agendas_externas a WHERE a.especialista_id = e.id)) AS agenda
     FROM usuarios u LEFT JOIN especialistas e ON e.usuario_id = u.id WHERE u.papel <> 'cliente' ORDER BY u.ativo DESC, u.nome`;
@@ -64,12 +64,13 @@ permissoesRoutes.put("/telas/:tipo", async (c) => {
 permissoesRoutes.patch("/usuarios/:id", async (c) => {
   const v = diretoria(c.get("viewer"));
   const b = await body(c, z.object({ papel: z.enum(["admin", "head", "especialista", "financeiro", "administrativo", "marketing", "closer", "prestador"]).optional(), ativo: z.boolean().optional(),
+    /** Minhas finanças; e ver os valores que os clientes pagam (null = padrão do tipo) */ financas: z.boolean().optional(), ve_pagamentos: z.boolean().nullable().optional(),
     /** null = automático, pelo cargo */ tipo_uso: z.string().refine((t) => TU.ehTipo(t) && t !== "diretoria", "Tipo de usuário inválido.").nullable().optional() }));
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   if (c.req.param("id") === v.userId) throw new AppError(422, "Você não muda o próprio perfil por aqui (evita ficar sem acesso).");
-  const [antes] = await sql<Row[]>`SELECT id, papel, ativo, tipo_uso FROM usuarios WHERE id = ${c.req.param("id")} AND papel <> 'cliente'`;
+  const [antes] = await sql<Row[]>`SELECT id, papel, ativo, tipo_uso, financas, ve_pagamentos FROM usuarios WHERE id = ${c.req.param("id")} AND papel <> 'cliente'`;
   if (!antes) throw notFound("Usuário não encontrado.");
-  const [r] = await sql<Row[]>`UPDATE usuarios SET ${sql(b as Row)} WHERE id = ${antes.id} RETURNING id, papel, ativo, tipo_uso`;
+  const [r] = await sql<Row[]>`UPDATE usuarios SET ${sql(b as Row)} WHERE id = ${antes.id} RETURNING id, papel, ativo, tipo_uso, financas, ve_pagamentos`;
   if (b.ativo === false) await sql`DELETE FROM sessoes WHERE usuario_id = ${antes.id}`; // desativado sai na hora
   await audit(sql, { userId: v.userId, entidade: "usuario", entidadeId: antes.id, acao: "permissao", antes, depois: r });
   return c.json(r);

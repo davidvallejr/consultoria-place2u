@@ -76,7 +76,7 @@ function extrairJson(texto: string, ids: string[]): PlanoIA {
 }
 const COLS_PLANO = (p: PlanoIA) => ({ resumo: p.resumo, decisoes: sql.json(p.decisoes), proximos_passos: sql.json(p.proximos_passos as never), termometro: sql.json(p.termometro as never), licao_de_casa: sql.json(p.licao_de_casa as never), onde_paramos: p.onde_paramos || null, pontos_positivos: sql.json(p.pontos_positivos), pontos_atencao: sql.json(p.pontos_atencao), temas_abordados: p.temas_abordados, temas_proxima: sql.json(p.temas_proxima as never) });
 
-/** Gera (ou regenera, versão+1) o plano do evento a partir da gravação pronta. Sem ANTHROPIC_API_KEY: síntese por palavras-chave (como a agenda do Matheus sem chave). */
+/** Gera (ou regenera, versão+1) o plano do evento a partir da gravação pronta. Sem chave de IA (painel ou .env): síntese por palavras-chave (como a agenda do Matheus sem chave). */
 export async function gerarPlano(eventoId: string): Promise<Row> {
   const [ev] = await sql<Row[]>`SELECT ev.*, g.transcricao, g.status AS gravacao_status, k.entregaveis_padrao, k.canais, cl.empresa, cl.nome AS cliente_nome, cl.nivel, cl.temas_feitos
     FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN contratos k ON k.id = ev.contrato_id LEFT JOIN clientes cl ON cl.id = ev.cliente_id WHERE ev.id = ${eventoId}`;
@@ -86,9 +86,10 @@ export async function gerarPlano(eventoId: string): Promise<Row> {
   const canais: string[] = ev.canais ?? [], feitos: Record<string, string> = ev.temas_feitos ?? {};
   const catalogo = T.TEMAS.filter((t) => T.temaCabe(t, canais));
   let plano: PlanoIA;
-  if (env.ANTHROPIC_API_KEY) {
+  const ia = await chaveIA();
+  if (ia) {
     const abertas = await sql<{ titulo: string }[]>`SELECT titulo FROM tarefas WHERE contrato_id = ${ev.contrato_id} AND status = 'aberta'`;
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+    const client = new Anthropic({ apiKey: ia.chave });
     const r = await client.messages.create({
       model: MODELO, max_tokens: 8000, system: adaptar(SYSTEM()),
       messages: [{ role: "user", content: `Cliente: ${ev.empresa || ev.cliente_nome} · nível ${ev.nivel ?? "não informado"} · canais ${canais.join(", ") || "—"}\nEntregáveis padrão do contrato: ${JSON.stringify(ev.entregaveis_padrao ?? [])}\nTarefas já abertas: ${JSON.stringify(abertas.map((t) => t.titulo))}\n\nCatálogo de temas (id | nível | título):\n${catalogo.map((t) => `${t.id} | ${t.nivel} | ${t.titulo}${feitos[t.id] ? " (já abordado)" : ""}`).join("\n")}\n\nTranscrição:\n${String(ev.transcricao).slice(0, 120_000)}` }],

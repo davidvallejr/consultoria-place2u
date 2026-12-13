@@ -235,14 +235,17 @@ export async function pagamentosDoCliente(clienteId: string) {
       AND right(regexp_replace(p.telefone, '\D', '', 'g'), 11) = (SELECT right(regexp_replace(coalesce(telefone,''), '\D', '', 'g'), 11) FROM clientes WHERE id = ${clienteId})))
     ORDER BY p.criado_em DESC LIMIT 30`;
   if (!peds.length) return [];
+  const { tarifas } = await configPP();
   const cobs = await sql<Row[]>`SELECT pedido_id, n, tipo, centavos, pago_centavos, vencimento::text, status, descricao FROM pp_cobrancas WHERE pedido_id = ANY(${peds.map((p) => p.id)}) AND status <> 'cancelado' ORDER BY vencimento, n`;
   return peds.map((p) => {
     const cs = cobs.filter((c) => c.pedido_id === p.id);
     const pago = cs.filter((c) => c.status === "pago").reduce((t, c) => t + (c.pago_centavos ?? c.centavos), 0);
     const abertas = cs.filter((c) => c.status === "pendente" || c.status === "em_analise");
-    return { id: p.id, codigo: p.codigo, produto: p.produto, total_centavos: p.total_centavos, status: p.status, link: linkPedido(p.token),
+    const venc = abertas.filter((c) => c.status === "pendente" && c.vencimento < hoje), enc = abertas[0] ? C.encargosAtraso(abertas[0].centavos, abertas[0].vencimento, hoje, tarifas) : null;
+    return { id: p.id, codigo: p.codigo, produto: p.produto, total_centavos: p.total_centavos, status: p.status, link: linkPedido(p.token), token: p.token as string,
+      atraso: venc.length ? C.encargosAtraso(0, venc[0].vencimento, hoje, tarifas).dias : 0,
       situacao: p.aprovacao === "aguardando" ? "preparando" : p.escolhendo ? "escolher" : p.status === "pago" ? "quitado" : abertas.some((c) => c.status === "pendente" && c.vencimento < hoje) ? "em_atraso" : "em_dia",
-      pago, aberto: abertas.reduce((t, c) => t + c.centavos, 0), proxima: abertas[0] ? { vencimento: abertas[0].vencimento, centavos: abertas[0].centavos, descricao: abertas[0].descricao } : null,
+      pago, aberto: abertas.reduce((t, c) => t + c.centavos, 0), proxima: abertas[0] ? { vencimento: abertas[0].vencimento, centavos: abertas[0].centavos, descricao: abertas[0].descricao, multa: enc!.multa, juros: enc!.juros, hoje: enc!.total } : null,
       contrato: p.contrato_status === "aguardando_assinatura" ? { status: "assinar", link: p.link_assinatura } : p.contrato_status === "assinado" ? { status: "assinado", link: null } : null,
       liberacao: p.encontros && cs.length ? C.liberacaoEncontros({ totalCent: p.total_centavos, pagoCent: Math.min(pago, p.total_centavos), encontros: p.encontros }) : null,
       cobrancas: cs.map((c) => ({ n: c.n, vencimento: c.vencimento, centavos: c.centavos, status: c.status === "pendente" && c.vencimento < hoje ? "vencida" : c.status, descricao: c.descricao })) };
@@ -250,8 +253,10 @@ export async function pagamentosDoCliente(clienteId: string) {
 }
 
 /** só a situação, sem valores: é o que o consultor precisa para saber se segue ou pausa */
-export const situacaoPagamento = (itens: { situacao: string }[]): "em_atraso" | "em_dia" | null =>
-  itens.some((p) => p.situacao === "em_atraso") ? "em_atraso" : itens.some((p) => p.situacao === "em_dia" || p.situacao === "quitado") ? "em_dia" : null;
+export function situacaoPagamento(itens: { situacao: string; atraso: number }[]): C.SituacaoCliente | null {
+  const valem = itens.filter((p) => !["preparando", "escolher"].includes(p.situacao)); // proposta que ninguém aceitou não conta
+  return valem.length ? C.situacaoCliente(Math.max(...valem.map((p) => p.atraso))) : null;
+}
 
 /* ═══════════════ Ações numa cobrança ═══════════════ */
 
@@ -284,7 +289,7 @@ export async function editarCobranca(id: string, b: { vencimento?: string | null
   if (b.centavos != null && b.centavos < 100) throw new AppError(422, "Valor mínimo R$ 1,00.");
   const venc = b.vencimento ?? cob.vencimento, valor = b.centavos ?? cob.centavos;
   await sql.begin(async (tx) => {
-    await tx`UPDATE pp_cobrancas SET vencimento = ${venc}, centavos = ${valor}, mp = mp - 'pix' WHERE id = ${id}`;
+    await tx`UPDATE pp_cobrancas SET vencimento = ${venc}, centavos = ${valor}, mp = mp - 'pix' - 'boleto' WHERE id = ${id}`;
     await tx`DELETE FROM pp_regua WHERE cobranca_id = ${id} AND status = 'agendado'`;
     for (const r of PP.reguaDaCobranca({ vencimento: venc, hoje, regua: cfg.regua }))
       await tx`INSERT INTO pp_regua (cobranca_id, chave, toque, dia) VALUES (${id}, ${r.chave}, ${r.toque}, ${r.dia}) ON CONFLICT (cobranca_id, chave) DO UPDATE SET status = 'agendado', dia = EXCLUDED.dia, enviado_em = NULL`;

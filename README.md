@@ -35,6 +35,11 @@ reunião no mês (dia 20+), job com erro. Na hora: reunião marcada/remarcada/ca
 `DISCORD_WEBHOOK_URL` do canal; WhatsApp = número da Place2u pareado por QR em `/whatsapp` (Baileys, como no Litoral; credenciais em
 `data/whatsapp`, religa sozinho no boot). Telefone do especialista fica na ficha dele; do cliente, no cadastro.
 
+## Conversa da equipe
+
+Menu **Equipe** (`/canais`) e aba Equipe na ficha do cliente: uma conversa interna por cliente, pedidos com dono e prazo, decisões
+fixadas. O cliente não vê. Regras, rotas e passagem do Discord: `docs/comunicacao-interna.md`.
+
 ## Papéis e permissões (um painel só, cada um edita o que é seu)
 
 | Papel (`usuarios.papel`) | Quem é | Vê | Edita na agenda |

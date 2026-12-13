@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { media, pedeComentario, podeEnviar } from "./avaliacao.ts";
 import { ondeParou, plataformaDoCurso, porPlataforma, situacaoCurso } from "./plataforma-curso.ts";
 import { prazoContrato } from "./cursos.ts";
+import * as C from "./cobranca.ts";
+import * as PP from "./placepay.ts";
 import { TIPOS_USUARIO, telasDoTipo } from "./tipos-usuario.ts";
 
 describe("avaliação", () => {
@@ -47,4 +49,22 @@ describe("prazo do contrato", () => {
 });
 it("finanças pessoais ficam fora de todos os tipos, menos diretoria (que ainda depende da marca da pessoa)", () => {
   for (const t of TIPOS_USUARIO) expect(telasDoTipo(t.id)["/financeiro"]).toBe(t.id === "diretoria" ? "editar" : "nao");
+});
+
+describe("pagamento: situação e repasse do cartão", () => {
+  it("ativo, pendente e suspenso com 5 dias", () => expect([0, 1, 4, 5, 30].map(C.situacaoCliente)).toEqual(["ativo", "pendente", "pendente", "suspenso", "suspenso"]));
+  const cfg = { max_parcelas: 12, juros_mes_pct: 2.99, opcoes_sem_juros: [1, 4], padrao_sem_juros: 1 }, repasse = C.TARIFAS_PADRAO;
+  it("com repasse, a casa recebe o valor cheio depois da tarifa", () => {
+    const r = PP.regrasCartaoDoPedido(cfg as never, 1, { repasse });
+    for (const n of [1, 2, 12]) { const c = PP.cartaoEmN(100_000, n, r), liquido = c.totalCent - C.taxaDoMeio(c.totalCent, "cartao_mp", n, repasse); expect(liquido).toBeGreaterThanOrEqual(99_999); expect(c.totalCent).toBe(c.parcelaCent * n); expect(c.semJuros).toBe(false); }
+    expect(PP.cartaoEmN(100_000, 1, r).totalCent).toBe(105_242);
+  });
+  it("o que foi vendido sem juros continua sem juros; acima disso, paga", () => {
+    const r = PP.regrasCartaoDoPedido(cfg as never, 4, { repasse });
+    expect(PP.cartaoEmN(100_000, 4, r)).toMatchObject({ totalCent: 100_000, semJuros: true });
+    expect(PP.cartaoEmN(100_000, 5, r).semJuros).toBe(false);
+    expect(PP.cartaoEmN(100_000, 4, PP.regrasCartaoDoPedido(cfg as never, 4, { repasse, soPix: true })).semJuros).toBe(false);
+  });
+  it("sem repasse nada muda", () => expect(PP.cartaoEmN(100_000, 1, PP.regrasCartaoDoPedido(cfg as never, 1, { repasse: { ...repasse, repassar_cartao: false } })).totalCent).toBe(100_000));
+  it("boleto tem tarifa fixa", () => expect(C.taxaDoMeio(100_000, "boleto_mp", null, repasse)).toBe(349));
 });

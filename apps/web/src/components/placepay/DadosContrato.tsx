@@ -102,7 +102,7 @@ export function FormDadosContrato({ token, cor, email, onSalvo }: { token: strin
   );
 }
 
-function Campo({ label, erro, children }: { label: string; erro?: string | null; children: React.ReactElement }) {
+export function Campo({ label, erro, children }: { label: string; erro?: string | null; children: React.ReactElement }) {
   return (
     <label className="block">
       <span className="mb-1 block text-xs font-medium text-white/70">{label}</span>

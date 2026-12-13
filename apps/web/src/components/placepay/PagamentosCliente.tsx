@@ -3,13 +3,17 @@
  * Por pedido: quanto já pagou, a próxima parcela com o botão de pagar, contrato para assinar e os encontros liberados.
  */
 import { CheckCircle2, FileSignature, Lock, Unlock } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { cobranca as C } from "@place2u/domain";
 import { cn } from "@/lib/cn";
-import { brl } from "./Checkout";
+import { brl, CheckoutPlacePay } from "./Checkout";
 
 export interface PagamentoCliente {
   id: string; codigo: string; produto: string; total_centavos: number; status: string; link: string;
   situacao: "preparando" | "escolher" | "quitado" | "em_atraso" | "em_dia"; pago: number; aberto: number;
-  proxima: { vencimento: string; centavos: number; descricao: string | null } | null;
+  token: string; proxima: { vencimento: string; centavos: number; descricao: string | null; /** encargos do atraso e o total a pagar hoje */ multa: number; juros: number; hoje: number } | null;
   contrato: { status: "assinar" | "assinado"; link: string | null } | null;
   liberacao: { liberados: number; marcos: { encontro: number; necessario: number; liberado: boolean; falta: number }[]; proximo: { encontro: number; falta: number } | null } | null;
   cobrancas: { n: number; vencimento: string; centavos: number; status: string; descricao: string | null }[];
@@ -24,7 +28,9 @@ const ROTULO: Record<PagamentoCliente["situacao"], [string, string]> = {
 };
 
 /** `equipe`: mostra as parcelas todas e o código do pedido; o cliente vê o essencial e o botão de pagar. */
+const PAGAR = "inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-brand-600 px-5 text-[15px] font-bold text-white hover:bg-brand-700 sm:h-11 sm:text-sm";
 export function PagamentosCliente({ itens, equipe = false }: { itens: PagamentoCliente[]; equipe?: boolean }) {
+  const [pagando, setPagando] = useState<string | null>(null);
   if (!itens.length) return equipe ? <p className="text-sm text-ink-muted">Nenhuma cobrança do PlacePay para este cliente.</p> : null;
   return (
     <div className="space-y-3">
@@ -43,8 +49,8 @@ export function PagamentosCliente({ itens, equipe = false }: { itens: PagamentoC
             </div>
             {p.proxima && (
               <div className={cn("flex flex-col gap-3 rounded-2xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between", p.situacao === "em_atraso" ? "bg-coral-50" : "bg-canvas")}>
-                <div className="text-sm"><p className="font-semibold text-ink">{p.situacao === "em_atraso" ? "Vencida" : "Próxima"}: {brl(p.proxima.centavos)} · {dBR(p.proxima.vencimento)}</p>{p.proxima.descricao && <p className="text-xs text-ink-muted">{p.proxima.descricao}</p>}</div>
-                <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center justify-center rounded-full bg-brand-600 px-5 text-[15px] font-bold text-white hover:bg-brand-700 sm:h-10 sm:text-sm">{equipe ? "Abrir checkout" : "Pagar agora"}</a>
+                <div className="text-sm"><p className="font-semibold text-ink">{brl(p.proxima.hoje)}, {p.situacao === "em_atraso" ? "venceu" : "vence"} {dBR(p.proxima.vencimento)}</p>{p.proxima.hoje > p.proxima.centavos && <p className="text-xs text-ink-muted">{brl(p.proxima.centavos)} + multa {brl(p.proxima.multa)} + juros {brl(p.proxima.juros)}</p>}{!equipe && <p className="text-xs text-ink-muted">Pix, boleto ou cartão em até 12×. Os juros do cartão aparecem antes de pagar.</p>}{p.proxima.descricao && <p className="text-xs text-ink-muted">{p.proxima.descricao}</p>}</div>
+                {equipe ? <a href={p.link} target="_blank" rel="noreferrer" className={PAGAR}>Abrir checkout</a> : <button type="button" data-pagar onClick={() => setPagando(p.token)} className={PAGAR}>Pagar agora</button>}
               </div>
             )}
             {(p.situacao === "escolher" || p.situacao === "preparando") && !p.proxima && <a href={p.link} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white">Ver proposta</a>}
@@ -68,6 +74,29 @@ export function PagamentosCliente({ itens, equipe = false }: { itens: PagamentoC
           </div>
         );
       })}
+      {pagando && <PagarAqui token={pagando} onFechar={() => setPagando(null)} />}
     </div>
   );
 }
+
+/** O checkout por cima do painel: o cliente paga sem sair da página; ao fechar, as parcelas atualizam. */
+function PagarAqui({ token, onFechar }: { token: string; onFechar: () => void }) {
+  const qc = useQueryClient();
+  const fechar = () => { void qc.invalidateQueries({ queryKey: ["cliente-publico"] }); onFechar(); };
+  const f = useRef(fechar); f.current = fechar;
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && f.current();
+    const antes = document.body.style.overflow; document.body.style.overflow = "hidden";
+    addEventListener("keydown", tecla);
+    return () => { removeEventListener("keydown", tecla); document.body.style.overflow = antes; };
+  }, []);
+  return createPortal(<div role="dialog" aria-modal="true" aria-label="Pagamento" className="fixed inset-0 z-[80] overflow-y-auto bg-black"><CheckoutPlacePay token={token} onFechar={fechar} /></div>, document.body);
+}
+
+/** Para quem não vê valores (consultor, analista, CS): só se pode seguir, se está atrasado ou se parou. */
+export function SituacaoCliente({ s }: { s: C.SituacaoCliente | null }) {
+  if (!s) return <p className="text-sm text-ink-muted">Nenhuma cobrança deste cliente no sistema.</p>;
+  return <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-situacao={s}><b className={cn("rounded-full px-2.5 py-0.5 ring-1", TOM[s])}>{C.SITUACAO_CLIENTE_TXT[s]}</b><span className="text-ink-muted">{DICA[s]}</span></p>;
+}
+const TOM: Record<C.SituacaoCliente, string> = { ativo: "bg-emerald-950/50 text-emerald-300 ring-emerald-900", pendente: "bg-amber-950/50 text-amber-300 ring-amber-900", suspenso: "bg-coral-50 text-coral-700 ring-coral-200" };
+const DICA: Record<C.SituacaoCliente, string> = { ativo: "Pode seguir com as entregas.", pendente: "Há parcela vencida. O financeiro está cobrando.", suspenso: `Parcela vencida há ${C.DIAS_SUSPENDE} dias ou mais. Fale com o financeiro antes da próxima entrega.` };

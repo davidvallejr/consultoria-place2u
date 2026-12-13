@@ -127,17 +127,20 @@ export function lerRespostaJuridico(texto: string): { decisao: "ok" | "ajuste"; 
 /* ═══════════════ Tarifas ═══════════════ */
 
 export interface Tarifas {
+  /** tarifa do cartão e juros do parcelamento por conta do cliente (menos nas parcelas que o vendedor combinou sem juros) */
+  repassar_cartao: boolean;
   cobrar_atraso: boolean; multa_pct: number; juros_mes_pct: number;
   /** custo de cada meio (para o líquido do extrato) */
-  taxa_pix_chave_pct: number; taxa_pix_mp_pct: number; taxa_cartao_pct: number; taxa_cartao_parcelado_pct: number;
+  taxa_pix_chave_pct: number; taxa_pix_mp_pct: number; taxa_cartao_pct: number; taxa_cartao_parcelado_pct: number; /** valor fixo por boleto pago, em centavos */ taxa_boleto_centavos: number;
   /** % padrão do consultor sobre o valor recebido (o produto pode ter o seu) */
   consultor_pct: number;
 }
-export const TARIFAS_PADRAO: Tarifas = { cobrar_atraso: false, multa_pct: 2, juros_mes_pct: 1, taxa_pix_chave_pct: 0, taxa_pix_mp_pct: 0.99, taxa_cartao_pct: 4.98, taxa_cartao_parcelado_pct: 5.31, consultor_pct: 30 };
+export const TARIFAS_PADRAO: Tarifas = { repassar_cartao: true, taxa_boleto_centavos: 349, cobrar_atraso: false, multa_pct: 2, juros_mes_pct: 1, taxa_pix_chave_pct: 0, taxa_pix_mp_pct: 0.99, taxa_cartao_pct: 4.98, taxa_cartao_parcelado_pct: 5.31, consultor_pct: 30 };
 const num = (v: unknown, d: number, max: number) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(max, n) : d; };
 export function normalizarTarifas(t: Partial<Tarifas> | null | undefined): Tarifas {
   const p = TARIFAS_PADRAO;
   return {
+    repassar_cartao: t?.repassar_cartao ?? p.repassar_cartao, taxa_boleto_centavos: Math.round(num(t?.taxa_boleto_centavos, p.taxa_boleto_centavos, 5000)),
     cobrar_atraso: t?.cobrar_atraso ?? p.cobrar_atraso, multa_pct: num(t?.multa_pct, p.multa_pct, 2), juros_mes_pct: num(t?.juros_mes_pct, p.juros_mes_pct, 1),
     taxa_pix_chave_pct: num(t?.taxa_pix_chave_pct, p.taxa_pix_chave_pct, 20), taxa_pix_mp_pct: num(t?.taxa_pix_mp_pct, p.taxa_pix_mp_pct, 20),
     taxa_cartao_pct: num(t?.taxa_cartao_pct, p.taxa_cartao_pct, 20), taxa_cartao_parcelado_pct: num(t?.taxa_cartao_parcelado_pct, p.taxa_cartao_parcelado_pct, 20),
@@ -156,9 +159,19 @@ export function encargosAtraso(centavos: number, vencimento: string, hoje: strin
 
 /** Taxa estimada do meio de pagamento (centavos). */
 export function taxaDoMeio(centavos: number, meio: string | null | undefined, parcelasCartao: number | null | undefined, t: Tarifas): number {
+  if (meio === "boleto_mp") return Math.min(centavos, t.taxa_boleto_centavos);
   const pct = meio === "pix_mp" ? t.taxa_pix_mp_pct : meio === "cartao_mp" ? ((parcelasCartao ?? 1) > 1 ? t.taxa_cartao_parcelado_pct : t.taxa_cartao_pct) : t.taxa_pix_chave_pct;
   return Math.round((centavos * pct) / 100);
 }
+
+/* ═══════════════ Situação do cliente (o que o consultor vê, sem valores) ═══════════════ */
+
+export type SituacaoCliente = "ativo" | "pendente" | "suspenso";
+export const SITUACAO_CLIENTE_TXT: Record<SituacaoCliente, string> = { ativo: "Ativo", pendente: "Pagamento pendente", suspenso: "Suspenso" };
+/** com quantos dias de atraso o cliente passa a suspenso */
+export const DIAS_SUSPENDE = 5;
+/** `atraso`: dias da parcela vencida há mais tempo (0 = nada vencido) */
+export const situacaoCliente = (atraso: number): SituacaoCliente => (atraso >= DIAS_SUSPENDE ? "suspenso" : atraso > 0 ? "pendente" : "ativo");
 
 /* ═══════════════ Extrato ═══════════════ */
 

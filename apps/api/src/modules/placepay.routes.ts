@@ -15,7 +15,7 @@ import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 import {
-  cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, pixMPPronto, planoDe,
+  cartaoPronto, configPP, criarPedido, enviarLinkWhats, informarPago, linkPedido, marcarPago, mostrarNaSala, pagarNoCartao, gerarBoleto, pixMPPronto, planoDe,
   salvarConfigPP, testarMP, visaoConfig, visaoPublica, webhookMP, consultarMP, planoDosBlocos, type NovoPedido,
   telefoneE164,
 } from "./placepay.service.ts";
@@ -106,7 +106,7 @@ placepayRoutes.delete("/config/integracao", admin, async (c) => { await salvarCo
 /** Tarifas (multa/juros de atraso, taxas dos meios, % do consultor), régua (dias) e aprovação (aprovadores no WhatsApp). */
 placepayRoutes.put("/config/tarifas", admin, async (c) => {
   const b = await body(c, z.object({
-    tarifas: z.object({ cobrar_atraso: z.boolean(), multa_pct: z.number().min(0).max(2), juros_mes_pct: z.number().min(0).max(1), taxa_pix_chave_pct: z.number().min(0).max(20), taxa_pix_mp_pct: z.number().min(0).max(20), taxa_cartao_pct: z.number().min(0).max(20), taxa_cartao_parcelado_pct: z.number().min(0).max(20), consultor_pct: z.number().min(0).max(100) }),
+    tarifas: z.object({ repassar_cartao: z.boolean().default(true), taxa_boleto_centavos: z.number().int().min(0).max(5000).default(349), cobrar_atraso: z.boolean(), multa_pct: z.number().min(0).max(2), juros_mes_pct: z.number().min(0).max(1), taxa_pix_chave_pct: z.number().min(0).max(20), taxa_pix_mp_pct: z.number().min(0).max(20), taxa_cartao_pct: z.number().min(0).max(20), taxa_cartao_parcelado_pct: z.number().min(0).max(20), consultor_pct: z.number().min(0).max(100) }),
     regua: z.object({ antes: z.array(z.number().int().min(1).max(60)).max(8), depois: z.array(z.number().int().min(1).max(60)).max(8) }),
   }));
   await salvarConfigPP(b);
@@ -159,7 +159,7 @@ placepayRoutes.post("/simular", async (c) => {
   const entradas = modalidades ? modalidades.flatMap((m) => ("entrada_centavos" in m ? [m.entrada_centavos!] : [])) : [C.entradaDoPlano(parcelas)];
   const aprov = C.analisarAprovacao({ produto: prod, totalCent: b.total_centavos, entradaCent: entradas.length ? Math.min(...entradas) : 0, semMinimoPede: cfg.aprovacao.sem_minimo_pede });
   const encontros = b.encontros ?? prod?.encontros ?? null;
-  const regras = PP.regrasCartaoDoPedido(cfg.cartao, b.cartao_sem_juros_ate);
+  const regras = PP.regrasCartaoDoPedido(cfg.cartao, b.cartao_sem_juros_ate, { repasse: cfg.tarifas });
   return c.json({ parcelas, cartao: PP.tabelaCartao(parcelas[0]?.forma === "cartao" ? parcelas[0].centavos : parcelas.find((p) => p.forma === "cartao")?.centavos ?? parcelas[0].centavos, regras), sem_juros_ate: regras.semJurosAte, tema: PP.temaDosCanais(b.canais),
     modalidades, aprovacao: cfg.aprovacao.ativa ? aprov : { precisa: false, motivos: [] }, produto: prod,
     liberacao: encontros ? C.liberacaoEncontros({ totalCent: b.total_centavos, pagoCent: 0, encontros }).marcos : null });
@@ -268,7 +268,7 @@ placepayRoutes.get("/clientes/:clienteId/pagamentos", async (c) => {
   const v = c.get("viewer"); naoCloser(v);
   const itens = await pagamentosDoCliente(c.req.param("clienteId")), situacao = situacaoPagamento(itens);
   // quem executa (consultor, analista, CS) e não tem a tela Cobranças recebe só a situação, nunca os valores
-  return c.json(v.papel === "especialista" && v.telas?.["/placepay"] === "nao" ? { itens: [], situacao, so_situacao: true } : { itens, situacao });
+  return c.json(!v.vePagamentos ? { itens: [], situacao, so_situacao: true } : { itens, situacao });
 });
 
 /* ───────── closers: acesso só ao gerador de cobranças (/cobrar) ───────── */
@@ -400,6 +400,12 @@ placepayPublicRoutes.post("/placepay/p/:token/cartao", rateLimit("pp-cartao", 10
   const b = await body(c, z.object({ codigo: z.string().max(20), n: z.number().int().min(1).max(12), card_token: z.string().min(8).max(200), payment_method_id: z.string().max(40),
     issuer_id: z.union([z.string(), z.number()]).nullable().optional(), email: z.string().email("E-mail inválido."), doc_tipo: z.string().max(10).nullable().optional(), doc_numero: z.string().max(20).nullable().optional() }));
   return c.json(await pagarNoCartao(c.req.param("token"), b));
+});
+/** Boleto da parcela em aberto: os dados do pagador vêm do contrato; se faltarem, o cliente preenche aqui. */
+placepayPublicRoutes.post("/placepay/p/:token/boleto", rateLimit("pp-boleto", 8, 10 * 60_000), async (c) => {
+  const b = await body(c, z.object({ codigo: z.string().max(20), pagador: z.object({ nome: z.string().trim().min(3, "Informe o nome.").max(120), documento: z.string().max(20), email: z.string().trim().email("E-mail inválido."),
+    endereco: z.object({ cep: z.string().max(10), logradouro: z.string().trim().min(2, "Informe a rua.").max(120), numero: z.string().trim().min(1, "Informe o número.").max(12), bairro: z.string().trim().min(2, "Informe o bairro.").max(80), cidade: z.string().trim().min(2, "Informe a cidade.").max(80), uf: z.string().trim().length(2, "Informe a UF.") }) }).nullish() }));
+  return c.json(await gerarBoleto(c.req.param("token"), b));
 });
 /** O cliente escolhe a modalidade (as cobranças nascem aqui). */
 placepayPublicRoutes.post("/placepay/p/:token/escolher", rateLimit("pp-escolher", 20, 10 * 60_000), async (c) => {

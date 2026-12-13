@@ -84,7 +84,7 @@ const dataCurta = (iso: string | null) => (iso ? new Date(iso).toLocaleDateStrin
 export function RelatorioPlano({ url, chave }: { url: string; chave: string }) {
   const marca = useConsultoria().data?.marca.nome ?? "Place2u";
   const [de, setDe] = useState(""), [ate, setAte] = useState("");
-  const q = useQuery({ queryKey: ["relatorio-plano", chave, de, ate], queryFn: () => api.get<Relatorio>(`${url}?${new URLSearchParams({ ...(de && { de }), ...(ate && { ate }) })}`) });
+  const q = useQuery({ queryKey: ["relatorio-plano", chave, de, ate], queryFn: () => api.get<Relatorio>(`${url}${url.includes("?") ? "&" : "?"}${new URLSearchParams({ ...(de && { de }), ...(ate && { ate }) })}`) });
   if (!q.data) return <Spinner />;
   const { resumo: r, itens } = q.data;
   const grupos: [string, RelatorioItem[]][] = [["Entregue pelo cliente", itens.filter((i) => i.responsavel === "cliente" && i.status === "feita")], ["Pendente do cliente", itens.filter((i) => i.responsavel === "cliente" && i.status !== "feita")], ["Entregue pela Place2u", itens.filter((i) => i.responsavel !== "cliente" && i.status === "feita")], ["Em andamento pela Place2u", itens.filter((i) => i.responsavel !== "cliente" && i.status !== "feita")]];

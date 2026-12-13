@@ -8,7 +8,7 @@ import { RelatorioSemanal } from "@/components/RelatorioSemanal";
 import { ImplantacaoContrato } from "@/components/ImplantacaoContrato";
 import { MetaCiclo } from "@/components/MetaCiclo";
 import { CofreAcessos } from "@/components/CofreAcessos";
-import { PagamentosCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
+import { PagamentosCliente, SituacaoCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,11 +16,12 @@ import { toast } from "sonner";
 import { AlertTriangle, ArrowUpRight, ChevronLeft, Copy, FileSignature, MoreHorizontal, LineChart, Video } from "lucide-react";
 import { api } from "@/lib/api";
 import { podeTela, useMe } from "@/lib/session";
+import { ConversaEquipe } from "@/components/ConversaEquipe";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
 import { Avatar, Badge, Button, Card, Dialog, Field, Input, LoadError, Menu, MenuContent, MenuItem, MenuTrigger, SectionTitle, Select, Spinner, Tabs, Textarea } from "@/components/ui";
-import { FAIXA_TXT, FASES, NICHOS, UFS, faixaFaturamento, normalizarNicho, regiaoDe, temas as T, type Fase } from "@place2u/domain";
+import { cobranca as C, FAIXA_TXT, FASES, NICHOS, UFS, faixaFaturamento, normalizarNicho, regiaoDe, temas as T, type Fase } from "@place2u/domain";
 import { KeyRound, Route } from "lucide-react";
 import { DetalheEvento } from "@/components/EventoDialogs";
 import { Evolucao, type Diag } from "@/components/Diagnostico";
@@ -98,6 +99,7 @@ export default function ClientePage() {
     ...(naoMkt ? [{ value: "jornada" as Aba, label: "Jornada" }] : []),
     ...(mkt ? [{ value: "canais" as Aba, label: "Canais" }] : []),
     { value: "contratos", label: "Contratos" },
+    ...(me.data && podeTela(me.data, "/canais") ? [{ value: "equipe" as Aba, label: "Equipe" }] : []),
     ...(naoMkt ? [{ value: "pagamentos" as Aba, label: "Pagamentos" }, { value: "acesso" as Aba, label: "Acesso" }] : []),
   ];
   // o que precisa ser resolvido, cada aviso leva à aba onde se resolve
@@ -273,6 +275,7 @@ export default function ClientePage() {
           {ve("pagamentos") && me.data?.papel !== "marketing" && <PagamentosDaFicha clienteId={id} />}
       </>}
 
+      {aba === "equipe" && <ConversaEquipe canal={cl.id} className="h-[70dvh] min-h-[420px]" />}
       {aba === "acesso" && <div className="grid gap-4 lg:grid-cols-2">
           {ve("acesso") && <>
           {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
@@ -405,16 +408,16 @@ function AcessoCard({ clienteId, email, acesso, onMudou }: { clienteId: string; 
 /** Pagamentos do PlacePay deste cliente: o mesmo que ele vê no painel dele, com todas as parcelas. */
 function PagamentosDaFicha({ clienteId }: { clienteId: string }) {
   const me = useMe().data;
-  const q = useQuery({ queryKey: ["pp-pagamentos-cliente", clienteId], queryFn: () => api.get<{ itens: PagamentoCliente[]; situacao: "em_atraso" | "em_dia" | null; so_situacao?: boolean }>(`/api/placepay/clientes/${clienteId}/pagamentos`), staleTime: 30_000 });
+  const q = useQuery({ queryKey: ["pp-pagamentos-cliente", clienteId], queryFn: () => api.get<{ itens: PagamentoCliente[]; situacao: C.SituacaoCliente | null; so_situacao?: boolean }>(`/api/placepay/clientes/${clienteId}/pagamentos`), staleTime: 30_000 });
   return (
     <Card className="p-5">
       <div className="mb-3 flex items-center justify-between gap-2"><h2 className="font-semibold">Pagamentos</h2>{podeTela(me, "/placepay") && <Link to={`/placepay?aba=vender`} className="text-xs font-semibold text-brand-700 hover:underline">Nova cobrança</Link>}</div>
-      {!q.data ? <Spinner /> : q.data.so_situacao ? <p className="text-sm" data-situacao-pagamento>{q.data.situacao === "em_atraso" ? <><b className="text-coral-700">Em atraso.</b> Confirme com o financeiro antes de seguir com as entregas.</> : q.data.situacao === "em_dia" ? <><b>Em dia.</b> Pode seguir com as entregas.</> : <span className="text-ink-muted">Nenhuma cobrança deste cliente no sistema.</span>}</p> : <PagamentosCliente itens={q.data.itens} equipe />}
+      {!q.data ? <Spinner /> : q.data.so_situacao ? <SituacaoCliente s={q.data.situacao} /> : <PagamentosCliente itens={q.data.itens} equipe />}
     </Card>
   );
 }
 
-type Aba = "geral" | "reunioes" | "plano" | "jornada" | "canais" | "contratos" | "pagamentos" | "acesso";
+type Aba = "geral" | "reunioes" | "plano" | "jornada" | "canais" | "contratos" | "pagamentos" | "acesso" | "equipe";
 interface AvisoT { titulo: string; texto: string; acao: string; aba: Aba }
 
 /** Aviso em âmbar: o que está errado, por que importa e onde resolver. */

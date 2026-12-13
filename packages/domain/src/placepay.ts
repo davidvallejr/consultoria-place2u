@@ -141,7 +141,7 @@ export function planoRecorrente(o: { totalCent?: number; mensalCent?: number; me
 
 /* ═══════════════ Cartão (Mercado Pago): juros do parcelamento por conta do cliente ═══════════════ */
 
-export interface RegrasCartao { maxParcelas: number; semJurosAte: number; jurosMesPct: number }
+export interface RegrasCartao { maxParcelas: number; semJurosAte: number; jurosMesPct: number; /** tarifa do cartão repassada ao cliente (%): à vista e parcelado */ tarifa?: { vista: number; parcelado: number } }
 /** 1× sem juros; de 2× a 12× tabela Price a 2,99% a.m. (ajustável na config). */
 export const CARTAO_PADRAO: RegrasCartao = { maxParcelas: 12, semJurosAte: 1, jurosMesPct: 2.99 };
 
@@ -149,7 +149,15 @@ export const CARTAO_PADRAO: RegrasCartao = { maxParcelas: 12, semJurosAte: 1, ju
 export function cartaoEmN(valorCent: number, n: number, r: RegrasCartao = CARTAO_PADRAO): { n: number; parcelaCent: number; totalCent: number; jurosCent: number; semJuros: boolean } {
   const parcelas = Math.max(1, Math.min(r.maxParcelas, Math.floor(n)));
   const i = r.jurosMesPct / 100;
-  if (parcelas <= r.semJurosAte || i <= 0) {
+  // com repasse, "sem juros" só vale para o que foi combinado (2× ou mais); o resto paga a tarifa por dentro: sobra o valor cheio para a casa
+  const combinado = parcelas <= r.semJurosAte && (!r.tarifa || r.semJurosAte > 1);
+  if (r.tarifa && !combinado) {
+    const t = Math.min(50, parcelas > 1 ? r.tarifa.parcelado : r.tarifa.vista) / 100, base = Math.ceil(valorCent / (1 - t));
+    const parcela = parcelas === 1 || i <= 0 ? Math.ceil(base / parcelas) : Math.ceil((base * i) / (1 - Math.pow(1 + i, -parcelas)));
+    const total = parcela * parcelas;
+    return { n: parcelas, parcelaCent: parcela, totalCent: total, jurosCent: total - valorCent, semJuros: total === valorCent };
+  }
+  if (combinado || i <= 0) {
     const parcela = Math.ceil(valorCent / parcelas);
     return { n: parcelas, parcelaCent: parcela, totalCent: valorCent, jurosCent: 0, semJuros: true };
   }
@@ -299,7 +307,9 @@ export function normalizarConfigCartao(c: Partial<ConfigCartao> | null | undefin
 }
 
 /** Regras do cartão de um pedido: o "sem juros até" que o vendedor escolheu precisa estar entre as opções liberadas. */
-export function regrasCartaoDoPedido(cfg: ConfigCartao, semJurosAte: number | null | undefined): RegrasCartao {
+/** `repasse`: as tarifas da casa quando o cliente paga a tarifa do cartão; `soPix`: parte combinada no Pix, no cartão nunca sai sem juros */
+export function regrasCartaoDoPedido(cfg: ConfigCartao, semJurosAte: number | null | undefined, o: { repasse?: { repassar_cartao: boolean; taxa_cartao_pct: number; taxa_cartao_parcelado_pct: number } | null; soPix?: boolean } = {}): RegrasCartao {
   const sj = semJurosAte != null && cfg.opcoes_sem_juros.includes(semJurosAte) ? semJurosAte : cfg.padrao_sem_juros;
-  return { maxParcelas: cfg.max_parcelas, semJurosAte: sj, jurosMesPct: cfg.juros_mes_pct };
+  const r = o.repasse?.repassar_cartao ? { tarifa: { vista: o.repasse.taxa_cartao_pct, parcelado: o.repasse.taxa_cartao_parcelado_pct } } : {};
+  return { maxParcelas: cfg.max_parcelas, semJurosAte: o.soPix ? 0 : sj, jurosMesPct: cfg.juros_mes_pct, ...r };
 }

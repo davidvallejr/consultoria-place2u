@@ -6,10 +6,11 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Copy, CreditCard, Lock, QrCode, X } from "lucide-react";
+import { Barcode, Check, ChevronDown, Copy, CreditCard, Lock, QrCode, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { Losangos } from "./Losangos";
+import { FormBoleto } from "./Boleto";
 import { BlocoContrato, FormDadosContrato, type VisaoFechamento } from "./DadosContrato";
 
 export interface VisaoPP {
@@ -25,10 +26,12 @@ export interface VisaoPP {
     codigo: string; n: number; de: number; centavos: number; vencimento: string; status: string; meio_fixo: "pix" | "cartao" | null;
     original_centavos?: number; encargos?: { dias: number; multa: number; juros: number } | null; descricao?: string | null;
     pix: null | { automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null } | { erro: string };
+    boleto?: null | { precisa_dados: boolean; gerado: { link: string; linha: string | null; vence: string } | null };
     cartao: null | { public_key: string; sem_juros_ate: number; opcoes: { n: number; parcelaCent: number; totalCent: number; jurosCent: number; semJuros: boolean }[] };
   };
 }
 
+type Meio = "pix" | "boleto" | "cartao";
 export const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
@@ -36,7 +39,7 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["pp", token], queryFn: () => api.get<VisaoPP>(`/api/public/placepay/p/${token}`), refetchInterval: (x) => (x.state.data?.status === "pago" && !["preparando", "aguardando_assinatura"].includes(x.state.data?.fechamento?.etapa ?? "") ? false : 4000) });
   const d = q.data;
-  const [meio, setMeio] = useState<"pix" | "cartao">("pix");
+  const [meio, setMeio] = useState<Meio>("pix");
   useEffect(() => { if (d?.atual?.meio_fixo === "cartao" || (d?.atual && !d.atual.pix && d.atual.cartao)) setMeio("cartao"); else if (d?.atual?.meio_fixo === "pix") setMeio("pix"); }, [d?.atual?.codigo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (q.error) return <Moldura naCall={naCall} onFechar={onFechar}><p className="p-8 text-center text-sm text-white/80">{(q.error as Error).message}</p></Moldura>;
@@ -45,13 +48,14 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
   const t = d.tema;
   const pago = d.status === "pago";
   const a = d.atual;
+  const meios: Meio[] = a ? [...(a.pix ? ["pix" as const] : []), ...(a.boleto ? ["boleto" as const] : []), ...(a.cartao ? ["cartao" as const] : [])] : [];
   return (
     <Moldura naCall={naCall} onFechar={onFechar} tema={t} imagens={d.imagens} categoria={d.categoria}>
       {/* cabeçalho */}
       <div className="relative overflow-hidden px-6 pb-5 pt-6" style={{ color: t.tinta }}>
         <div aria-hidden className="absolute inset-0" style={{ background: t.gradiente, opacity: naCall ? 0.82 : 1 }} />
         <div className="relative">
-        <div className={cn("flex items-center justify-between text-[11px] font-semibold uppercase tracking-[.18em] opacity-80", naCall && "pr-9")}>
+        <div className={cn("flex items-center justify-between text-[11px] font-semibold uppercase tracking-[.18em] opacity-80", (naCall || onFechar) && "pr-9")}>
           <span>Place2u{t.canais.length ? ` · ${t.nome}` : ""}</span>
           <span className="flex items-center gap-1"><Lock className="h-3 w-3" />Place<b>Pay</b></span>
         </div>
@@ -72,17 +76,17 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
             {d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}
             {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
             {d.cs?.link && <BotaoCS link={d.cs.link} nome={d.cs.nome} cor={t.primaria} compacto />}
-            {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}
+            {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.encargos || d.cobrancas.find((c) => c.codigo === a.codigo)?.vencida ? `venceu ${dataBR(a.vencimento)}` : a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}
             <p className="-mt-2 text-center text-3xl font-bold">{brl(a.centavos)}</p>
             {a.descricao && <p className="-mt-3 text-center text-xs text-white/55">{a.descricao}</p>}
-            {a.encargos && a.original_centavos != null && <p className="-mt-3 text-center text-xs text-amber-200/90">{brl(a.original_centavos)} + multa {brl(a.encargos.multa)} + juros {brl(a.encargos.juros)} ({a.encargos.dias} dias de atraso)</p>}
+            {a.encargos && a.original_centavos != null && <p className="-mt-3 text-center text-xs text-white/75">{brl(a.original_centavos)} + multa {brl(a.encargos.multa)} + juros {brl(a.encargos.juros)} ({a.encargos.dias} dias de atraso)</p>}
 
-            {a.pix && a.cartao && !a.meio_fixo && (
-              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/5 p-1 ring-1 ring-white/10">
-                {(["pix", "cartao"] as const).map((m) => (
-                  <button key={m} type="button" onClick={() => setMeio(m)} className={cn("flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition", meio === m ? "text-[#0E0E16] shadow" : "text-white/70 hover:text-white")}
+            {meios.length > 1 && (
+              <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl bg-white/5 p-1 ring-1 ring-white/10">
+                {meios.map((m) => (
+                  <button key={m} type="button" aria-pressed={meio === m} onClick={() => setMeio(m)} className={cn("flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold transition", meio === m ? "text-[#0E0E16] shadow" : "text-white/70 hover:text-white")}
                     style={meio === m ? { background: t.primaria, color: t.primaria === "#FFE600" || t.primaria === "#25F4EE" ? "#111" : "#fff" } : undefined}>
-                    {m === "pix" ? <><QrCode className="h-4 w-4" />Pix</> : <><CreditCard className="h-4 w-4" />Cartão</>}
+                    {m === "pix" ? <><QrCode className="h-4 w-4" />Pix</> : m === "boleto" ? <><Barcode className="h-4 w-4" />Boleto</> : <><CreditCard className="h-4 w-4" />Cartão</>}
                   </button>
                 ))}
               </div>
@@ -90,6 +94,7 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
 
             {meio === "pix" && a.pix && ("erro" in a.pix ? <p className="rounded-xl bg-red-500/15 p-3 text-sm text-red-200">{a.pix.erro}</p>
               : <BlocoPix token={token} codigo={a.codigo} pix={a.pix} emAnalise={a.status === "em_analise"} cor={t.primaria} onAtualiza={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />)}
+            {meio === "boleto" && a.boleto && <FormBoleto key={a.codigo} token={token} codigo={a.codigo} nome={d.nome} boleto={a.boleto} cor={t.primaria} onAtualiza={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />}
             {meio === "cartao" && a.cartao && <BlocoCartao token={token} codigo={a.codigo} cartao={a.cartao} cor={t.primaria} onAtualiza={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />}
           </>
         )}
@@ -242,7 +247,7 @@ function BlocoCartao({ token, codigo, cartao, cor, onAtualiza }: { token: string
   return (
     <div className="space-y-3">
       <button type="button" onClick={() => setAberto(!aberto)} className="flex w-full items-center justify-between text-left text-sm text-white/70">
-        <span>{opcao ? <>Em <b className="text-white">{opcao.n}× de {brl(opcao.parcelaCent)}</b>{opcao.semJuros ? " sem juros" : ` · total ${brl(opcao.totalCent)}`}</> : "Em quantas vezes?"}</span>
+        <span>{opcao ? <>Em <b className="text-white">{opcao.n}× de {brl(opcao.parcelaCent)}</b>{opcao.semJuros ? " sem juros" : <>, total {brl(opcao.totalCent)}<span className="block text-xs text-white/55">{brl(opcao.jurosCent)} de {opcao.n > 1 ? "juros e tarifa" : "tarifa"} do cartão</span></>}</> : "Em quantas vezes?"}</span>
         <ChevronDown className={cn("h-4 w-4 transition", aberto && "rotate-180")} />
       </button>
       {aberto && (
@@ -251,7 +256,7 @@ function BlocoCartao({ token, codigo, cartao, cor, onAtualiza }: { token: string
             <button key={o.n} type="button" onClick={() => { setN(o.n); setAberto(false); }}
               className={cn("flex w-full items-center justify-between rounded-2xl px-4 py-3 text-sm ring-1 transition", n === o.n ? "bg-white/10 ring-white/40" : "bg-white/[.03] ring-white/10 hover:bg-white/[.07]")}>
               <span><b>{o.n}×</b> {brl(o.parcelaCent)}</span>
-              {o.semJuros ? <span className="rounded-full px-2 py-0.5 text-[11px] font-bold text-[#111]" style={{ background: cor }}>sem juros</span> : <span className="text-xs text-white/50">total {brl(o.totalCent)}</span>}
+              {o.semJuros ? <span className="rounded-full px-2 py-0.5 text-[11px] font-bold text-[#111]" style={{ background: cor }}>sem juros</span> : <span className="text-right text-xs text-white/60">total {brl(o.totalCent)}<span className="block text-white/45">+ {brl(o.jurosCent)} de {o.n > 1 ? "juros" : "tarifa"}</span></span>}
             </button>
           ))}
         </div>
@@ -266,7 +271,7 @@ function Cronograma({ cobrancas, cor }: { cobrancas: VisaoPP["cobrancas"]; cor: 
   return (
     <ol className="space-y-1.5 border-t border-white/10 pt-4 text-sm">
       {cobrancas.map((c) => (
-        <li key={c.codigo} className="flex items-center justify-between">
+        <li key={c.codigo} className="flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 text-white/70">
             <span className={cn("flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold", c.status === "pago" ? "text-[#111]" : "ring-1 ring-white/25")} style={c.status === "pago" ? { background: cor } : undefined}>{c.status === "pago" ? <Check className="h-3 w-3" /> : c.n}</span>
             {c.meio_fixo === "cartao" ? "Cartão" : c.tipo === "entrada" ? "Entrada" : c.tipo === "unica" ? "Pagamento" : `Parcela ${c.n}`} · {dataBR(c.vencimento).slice(0, 5)}

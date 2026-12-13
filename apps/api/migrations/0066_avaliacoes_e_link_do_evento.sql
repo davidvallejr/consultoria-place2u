@@ -22,3 +22,10 @@ CREATE INDEX IF NOT EXISTS avaliacoes_recentes ON avaliacoes (atualizado_em DESC
 -- Finanças pessoais: desligada para todos, ligada pessoa por pessoa. Começa só com quem é diretoria hoje; quem entrar depois nasce sem.
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS financas boolean NOT NULL DEFAULT false;
 UPDATE usuarios SET financas = true WHERE papel = 'admin' AND ativo;
+
+-- Ver os valores pagos pelos clientes: permissão da pessoa. NULL = padrão do tipo (quem tem a tela Cobranças vê; consultor, analista e CS só a situação).
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ve_pagamentos boolean;
+
+-- Boleto do Mercado Pago como meio de pagamento.
+ALTER TABLE pp_cobrancas DROP CONSTRAINT IF EXISTS pp_cobrancas_meio_check;
+ALTER TABLE pp_cobrancas ADD CONSTRAINT pp_cobrancas_meio_check CHECK (meio IN ('pix_chave','pix_mp','cartao_mp','boleto_mp'));
