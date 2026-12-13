@@ -16,13 +16,13 @@ export default function ClienteTarefaPage() {
   const qc = useQueryClient();
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   const voltar = token ? `/c/${token}` : "/meu";
-  const q = useQuery({ queryKey: ["cliente-tarefa", token, id], queryFn: () => api.get<Tarefa & { blocos: Bloco[] }>(`${base}/tarefa/${id}`) });
+  const q = useQuery({ queryKey: ["cliente-tarefa", token, id], queryFn: () => api.get<Tarefa & { blocos: Bloco[]; so_leitura?: boolean }>(`${base}/tarefa/${id}`) });
   useEffect(() => { void api.post(`${base}/tarefa/${id}/vista`, {}).catch(() => undefined); }, [base, id]); // prova de que o cliente abriu a orientação
   const inval = () => { qc.invalidateQueries({ queryKey: ["cliente-tarefa", token, id] }); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); };
   const passo = useMutation({ mutationFn: (x: { i: number; feito: boolean }) => api.post<{ feita: boolean }>(`${base}/tarefa/${id}/passo`, x), onSuccess: (r) => { if (r.feita) toast.success("Concluído! 🎉"); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const concluir = useMutation({ mutationFn: (feita: boolean) => api.post(`${base}/tarefa/${id}/concluir`, { feita }), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
   const t = q.data;
-  const minha = t?.responsavel === "cliente";
+  const minha = t?.responsavel === "cliente", marca = minha && !t?.so_leitura; // contrato pausado/encerrado: só consulta
   return (
     <ClienteShell estreito base={base} acoes={<Link to={voltar} className=" inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"><ArrowLeft className="h-4 w-4" />Meu plano</Link>}>
       <div className="space-y-5">
@@ -42,11 +42,11 @@ export default function ClienteTarefaPage() {
             {t.passos?.length > 0 && (
               <section className="rounded-[22px] bg-canvas p-5 sm:p-6">
                 <p className="mb-3 text-lg font-semibold">Checklist <span className="font-normal text-ink-soft">{t.passos.filter((p) => p.feito).length} de {t.passos.length}</span></p>
-                <Checklist passos={t.passos} onToggle={minha && t.status !== "feita" ? (i, feito) => passo.mutate({ i, feito }) : undefined} />
+                <Checklist passos={t.passos} onToggle={marca && t.status !== "feita" ? (i, feito) => passo.mutate({ i, feito }) : undefined} />
               </section>
             )}
-            {minha && <Button variant={t.status === "feita" ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate(t.status !== "feita")}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluí esta tarefa"}</Button>}
-            <p className="text-xs text-ink-soft">Seu consultor acompanha o que você marca aqui e revisa com você na próxima reunião.</p>
+            {marca && <Button variant={t.status === "feita" ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate(t.status !== "feita")}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluí esta tarefa"}</Button>}
+            <p className="text-xs text-ink-soft">{t.so_leitura ? "Esta tarefa é de um contrato que não está ativo. Ela fica aqui para você consultar." : "Seu consultor acompanha o que você marca aqui e revisa com você na próxima reunião."}</p>
           </article>
         )}
       </div>

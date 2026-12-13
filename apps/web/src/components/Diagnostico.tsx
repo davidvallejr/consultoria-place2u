@@ -46,7 +46,7 @@ export function Evolucao({ itens, compacto }: { itens: Diag[]; compacto?: boolea
         {serie.map(({ d, v }, i) => (
           <div key={d.id ?? i} className="flex min-w-[44px] flex-1 flex-col items-center justify-end gap-1 self-stretch" title={`${dayMonth(d.registrado_em)} · ${v == null ? "sem registro" : m.fmt(v)}${d.observacao ? `\n${d.observacao}` : ""}`}>
             <span className="text-[10px] font-semibold tabular-nums text-ink-muted">{v == null ? "—" : m.fmt(v)}</span>
-            <div className="w-full rounded-t-md" style={{ height: `${v == null ? 2 : Math.max(4, (100 * v) / max)}%`, background: v == null ? "#cbd5e1" : "#0d607d" }} />
+            <div className="relative min-h-0 w-full flex-1"><div data-barra className="absolute inset-x-0 bottom-0 rounded-t-md" style={{ height: `${v == null ? 2 : Math.max(4, (100 * v) / max)}%`, background: v == null ? "#cbd5e1" : "#0d607d" }} /></div>
             <span className="pb-2 text-[10px] text-ink-soft">{dayMonth(d.registrado_em)}</span>
           </div>
         ))}
