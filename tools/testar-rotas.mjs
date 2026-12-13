@@ -108,6 +108,7 @@ try {
   const nc = (await c(adm, "/api/clientes", "POST", { nome: "Cliente Novo", email: "novo@exemplo.test", telefone: "11999990001" })).j; assert.equal(nc.aviso, null);
   const temp = (await c(adm, `/api/clientes/${nc.id}/acesso`, "POST", {})).j, login = (email, senha) => c(null, "/api/auth/login", "POST", { email, senha });
   const cl1 = (await login(temp.email, temp.senha)).cookie; assert.ok(cl1);
+  assert.equal((await c(adm, `/api/clientes/${nc.id}/ficha`)).j.codigo_whatsapp, false); // WhatsApp desligado: a ficha manda gerar senha
   ok("cadastro novo já nasce com usuário, e a senha gerada entra");
   for (const rota of ["/api/clientes", "/api/contratos", "/api/permissoes", `/api/clientes/${alvo.id}/ficha`, "/api/especialistas", "/api/placepay/clientes", "/api/canais", "/api/guias", `/api/agenda?de=${hoje}&dias=7`]) assert.equal((await c(cl1, rota)).s, 403, `cliente abriu ${rota}`);
   assert.equal((await c(cl1, `/api/clientes/${alvo.id}/acesso`, "POST", {})).s, 403);

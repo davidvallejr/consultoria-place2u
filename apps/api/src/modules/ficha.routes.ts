@@ -17,6 +17,7 @@ import { pagamentosDoCliente, situacaoPagamento } from "./cobrancas.service.ts";
 import { videosDoCliente } from "./video.service.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { audit } from "../lib/audit.ts";
+import { whatsappConectado } from "./whatsapp.service.ts";
 
 export const fichaClientesRoutes = new Hono();
 export const diagnosticosContratoRoutes = new Hono();
@@ -69,7 +70,7 @@ fichaClientesRoutes.get("/:id/ficha", async (c) => {
   const [acesso] = await sql<Row[]>`SELECT email, ativo, ultimo_login, senha_hash IS NOT NULL AS tem_senha FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'dono'`;
   const funcionarios = await sql<Row[]>`SELECT id, nome, email, ativo, ultimo_login FROM usuarios WHERE cliente_id = ${cl.id} AND vinculo = 'funcionario' ORDER BY nome`;
   return c.json({
-    cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null, funcionarios,
+    cliente: { ...cl, link: linkPublico(cl.token_publico) }, acesso: acesso ?? null, codigo_whatsapp: whatsappConectado(), funcionarios,
     contratos, tarefas, diagnosticos,
     // PR-02: mês acabando com entrega faltando (contratos ativos)
     entregas_alerta: (await Promise.all(contratos.filter((k) => k.status === "ativo").map(async (k) => (await checklistDoContrato(k.id))?.alerta))).find(Boolean) ?? null,

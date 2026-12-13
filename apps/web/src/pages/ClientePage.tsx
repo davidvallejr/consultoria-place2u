@@ -40,6 +40,8 @@ import { ContratoResumo } from "@/components/ContratoResumo";
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[]; drive_folder_id?: string | null };
   acesso: { email: string; ativo: boolean; ultimo_login: string | null; tem_senha: boolean } | null;
+  /** o WhatsApp do sistema está conectado: dá para entrar com o código */
+  codigo_whatsapp: boolean;
   entregas_alerta?: { faltam: number; dias: number; itens: string[] } | null;
   funcionarios?: Funcionario[];
   contratos: { id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; duracao_min: number; canais: string[]; especialista_id: string; especialista_nome: string; especialista_cor: string; especialista_foto: string | null; tarefas_feitas: number; tarefas_total: number; tarefas_atrasadas: number; reunioes_mes: number }[];
@@ -278,7 +280,7 @@ export default function ClientePage() {
       {aba === "equipe" && <ConversaEquipe canal={cl.id} className="h-[70dvh] min-h-[420px]" />}
       {aba === "acesso" && <div className="grid gap-4 lg:grid-cols-2">
           {ve("acesso") && <>
-          {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} telefone={cl.telefone} linkSemSenha={cl.link} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
+          {me.data?.papel !== "marketing" && <AcessoCard clienteId={id} email={cl.email} telefone={cl.telefone} linkSemSenha={cl.link} codigo={q.data.codigo_whatsapp && !!cl.telefone} acesso={q.data.acesso} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
           {me.data?.papel !== "marketing" && <CofreAcessos clienteId={id} />}
           {me.data?.papel !== "marketing" && <FuncionariosCard clienteId={id} funcionarios={q.data.funcionarios ?? []} onMudou={() => qc.invalidateQueries({ queryKey: ["ficha-cliente", id] })} />}
           </>}
@@ -375,7 +377,7 @@ function ProcessoCard({ contratoId, onAplicou }: { contratoId: string; onAplicou
 }
 
 /** Os dois acessos do cliente ao mesmo painel: o link sem senha e o usuário dele (código no WhatsApp ou senha). */
-function AcessoCard({ clienteId, email, telefone, linkSemSenha, acesso, onMudou }: { clienteId: string; email: string | null; telefone: string | null; linkSemSenha: string; acesso: Ficha["acesso"]; onMudou: () => void }) {
+function AcessoCard({ clienteId, email, telefone, linkSemSenha, codigo, acesso, onMudou }: { clienteId: string; email: string | null; telefone: string | null; linkSemSenha: string; codigo: boolean; acesso: Ficha["acesso"]; onMudou: () => void }) {
   const [novoEmail, setNovoEmail] = useState("");
   const [criado, setCriado] = useState<{ email: string; senha: string; link: string } | null>(null);
   const erro = (e: unknown) => toast.error((e as Error).message);
@@ -384,7 +386,8 @@ function AcessoCard({ clienteId, email, telefone, linkSemSenha, acesso, onMudou 
   const ligar = useMutation({ mutationFn: () => api.post(`/api/clientes/${clienteId}/acesso/ligar`, {}), onSuccess: () => { toast.success("Usuário religado."); onMudou(); }, onError: erro });
   const entrar = `${new URL(linkSemSenha).origin}/entrar`;
   const copiar = (t: string, m: string) => navigator.clipboard.writeText(t).then(() => toast.success(m));
-  const comUsuario = acesso?.ativo ? `\n\nSe preferir entrar com o seu usuário:\n${entrar}\nE-mail: ${acesso.email}\n${telefone ? "Escolha \"Código no WhatsApp\" e digite o código que chegar." : "Use a senha que passamos para você."}` : "";
+  // só cita o usuário se ele tiver como entrar: código no WhatsApp ou senha já criada
+  const comUsuario = acesso?.ativo && (codigo || acesso.tem_senha) ? `\n\nSe preferir entrar com o seu usuário:\n${entrar}\nE-mail: ${acesso.email}\n${codigo ? "Escolha \"Código no WhatsApp\" e digite o código que chegar." : "Use a senha que passamos para você."}` : "";
   const msg = criado ? `Olá! Seu usuário no painel da Place2u está pronto.\nEntre em ${criado.link}\nE-mail: ${criado.email}\nSenha temporária: ${criado.senha}\nLá você vê o próximo passo, o plano de ação e a evolução da sua conta.` : "";
   return (
     <Card className="p-5">
@@ -399,7 +402,7 @@ function AcessoCard({ clienteId, email, telefone, linkSemSenha, acesso, onMudou 
         <h3 className="text-sm font-semibold">Usuário dele</h3>
         {acesso?.ativo ? <>
           <p className="mt-0.5 break-words text-sm">{acesso.email}<span className="text-ink-muted">{acesso.ultimo_login ? `, último acesso ${dayMonth(String(acesso.ultimo_login).slice(0, 10))}` : ", nunca entrou"}</span></p>
-          <p className="mt-0.5 text-xs text-ink-muted">{telefone ? `Entra com o código que chega no WhatsApp ${telefone}${acesso.tem_senha ? " ou com a senha." : ". Ainda não criou senha."}` : "Sem WhatsApp no cadastro: gere uma senha ou preencha o telefone."}</p>
+          <p className="mt-0.5 text-xs text-ink-muted">{codigo ? `Entra com o código que chega no WhatsApp ${telefone}${acesso.tem_senha ? " ou com a senha." : ". Ainda não criou senha."}` : acesso.tem_senha ? "Entra com a senha." : telefone ? "Ainda sem senha: gere uma e mande para ele. O código por WhatsApp só funciona depois de conectar o WhatsApp do sistema." : "Ainda sem senha: gere uma e mande para ele. Sem telefone no cadastro, o código por WhatsApp não chega."}</p>
         </> : <p className="mt-0.5 text-sm text-ink-muted">{acesso ? "Desligado: ele não consegue entrar com o usuário. O link sem senha continua abrindo." : email ? "O e-mail do cadastro já é o login de outra pessoa. Informe outro." : "Falta o e-mail. Preencha no cadastro ou informe aqui."}</p>}
         {!acesso && <Input type="email" value={novoEmail} onChange={(e) => setNovoEmail(e.target.value)} placeholder="E-mail do cliente" aria-label="E-mail do cliente" className="mt-2 h-9 text-sm" />}
         <div className="mt-2 flex flex-wrap gap-2">
