@@ -20,7 +20,7 @@ export function ClientesEmJogo({ itens, erro, tentar, comConsultor }: { itens: C
   return (
     <Tabela nome="Progresso dos clientes" itens={itens && [...itens].sort((a, b) => peso(a) - peso(b) || a.nome.localeCompare(b.nome))} chave={(c) => c.contrato_id} texto={(c) => `${c.nome} ${c.consultor} ${c.etapa}`} placeholder="Buscar cliente" link={(c) => `/trilhas/${c.contrato_id}`} erro={erro} tentar={tentar} vazio="Nenhum cliente ativo por aqui."
       colunas={[
-        { t: "Cliente", v: (c) => <span className="flex items-center gap-2.5"><Heroi forma={c.forma} pecas={c.pecas} className="h-11 w-9 shrink-0" /><span className="min-w-0"><span className="block">{c.nome}</span><span className="block text-xs font-normal text-ink-muted">{c.tem_personagem ? `nível ${c.nivel}, ${c.titulo}` : "sem personagem"}</span></span></span>, ord: (c) => c.nome },
+        { t: "Cliente", v: (c) => <span className="flex items-center gap-2.5"><Heroi avatar={c.avatar} forma={c.forma} pecas={c.pecas} className="h-11 w-9 shrink-0" /><span className="min-w-0"><span className="block">{c.nome}</span><span className="block text-xs font-normal text-ink-muted">{c.tem_personagem ? `nível ${c.nivel}, ${c.titulo}` : "sem personagem"}</span></span></span>, ord: (c) => c.nome },
         ...(comConsultor ? [{ t: "Consultor", v: (c: ClienteP) => c.consultor, ord: (c: ClienteP) => c.consultor, a: "lg" as const }] : []),
         { t: "Etapa", v: (c) => <>{c.etapa}<span className="block text-xs text-ink-muted">{c.etapa_total ? `${c.etapa_feitas} de ${c.etapa_total}` : "sem missões"}</span><Barra feitas={c.etapa_feitas} total={c.etapa_total} /></>, ord: (c) => c.pct },
         { t: "Trilha", v: (c) => (c.total ? `${c.pct}%` : "—"), ord: (c) => c.pct, a: "md", direita: true },

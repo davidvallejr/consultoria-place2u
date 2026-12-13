@@ -22,6 +22,18 @@ export const CANAIS_JOGO = ["ML", "SHO", "AMZ", "TTK"] as const;
 export type Modelo = keyof typeof MODELOS; export type Estrutura = keyof typeof ESTRUTURAS; export type MomentoJogo = keyof typeof MOMENTOS_JOGO; export type Estilo = keyof typeof ESTILOS;
 export interface Personagem { modelo: Modelo; estrutura: Estrutura; momento: MomentoJogo; estilo: Estilo; canais: string[]; uf: string | null; nicho: string | null }
 
+/** Quem o cliente escolhe ser. É só aparência e nome: a trilha e a força não mudam com a escolha. */
+export const AVATARES = [
+  { id: "aurora", nome: "Aurora", lema: "A Guardiã. Protege o que constrói.", ela: true },
+  { id: "dante", nome: "Dante", lema: "O Veterano. Já viu de tudo e segue em frente.", ela: false },
+  { id: "valentina", nome: "Valentina", lema: "A Estrategista. Pensa três passos à frente.", ela: true },
+  { id: "malik", nome: "Malik", lema: "O Veloz. Decide e faz.", ela: false },
+  { id: "yara", nome: "Yara", lema: "A Desbravadora. Abre caminho onde não existe.", ela: true },
+  { id: "kenji", nome: "Kenji", lema: "O Navegador. Nunca perde a direção.", ela: false },
+] as const;
+export type AvatarId = (typeof AVATARES)[number]["id"];
+export const avatarDe = (id?: string | null) => AVATARES.find((a) => a.id === id) ?? null;
+
 // ── as seis peças: cada frente de trabalho fortalece uma
 export const PECAS = [
   { id: "armadura", nome: "Armadura", poder: "Casa em ordem", frentes: ["Conta", "Gestão"], texto: "Conta, documentos e rotina organizados." },
@@ -43,7 +55,9 @@ export const FORCA = { missao: 10, aula: 5, reuniao: 8, nota_reuniao: 3, semana:
 export const forcaDoNivel = (n: number) => 10 * n * (n - 1);
 export const nivelDe = (forca: number) => { let n = 1; while (forcaDoNivel(n + 1) <= forca) n++; return n; };
 export const TITULOS = [{ desde: 1, nome: "Recém-chegado" }, { desde: 3, nome: "Desperto" }, { desde: 5, nome: "Construtor" }, { desde: 7, nome: "Comandante" }, { desde: 9, nome: "O Escolhido" }] as const;
-export const tituloDe = (nivel: number) => [...TITULOS].reverse().find((t) => nivel >= t.desde)!.nome;
+const TITULO_ELA: Record<string, string> = { "Recém-chegado": "Recém-chegada", Desperto: "Desperta", Construtor: "Construtora", "O Escolhido": "A Escolhida" };
+/** o título acompanha o personagem escolhido: "O Escolhido" ou "A Escolhida" */
+export const tituloDe = (nivel: number, avatar?: string | null): string => { const t = [...TITULOS].reverse().find((x) => nivel >= x.desde)!.nome; return avatarDe(avatar)?.ela ? TITULO_ELA[t] ?? t : t; };
 /** 1 a 5: o desenho do personagem muda junto com o título */
 export const formaDe = (nivel: number) => TITULOS.filter((t) => nivel >= t.desde).length;
 

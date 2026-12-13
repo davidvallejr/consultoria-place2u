@@ -3,21 +3,21 @@
 .mundo:focus-visible { outline: 3px solid var(--escola, #ff6f21); outline-offset: 3px; }
 .heroi-lugar { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform 1.9s cubic-bezier(.45,.05,.35,1); }
 .heroi-corpo { animation: heroi-respira 3.6s ease-in-out infinite; }
-.heroi-capa { transform-origin: 50px 66px; animation: heroi-capa 4.2s ease-in-out infinite; }
-.heroi-braco { transform-origin: 80px 76px; animation: heroi-braco 3.6s ease-in-out infinite; }
+.heroi-capa { transform-origin: 60px 46px; animation: heroi-capa 4.2s ease-in-out infinite; }
+.heroi-braco { transform-origin: 80px 49px; animation: heroi-braco 3.6s ease-in-out infinite; }
 .heroi-luz, .lampiao-vez { animation: heroi-luz 2.8s ease-in-out infinite; }
-.heroi-olhos { transform-origin: 70px 43px; animation: heroi-pisca 5.5s infinite; }
-.heroi-perna-a { transform-origin: 54px 117px; } .heroi-perna-b { transform-origin: 69px 117px; }
+.heroi-olhos { transform-origin: 60px 25.5px; animation: heroi-pisca 5.5s infinite; }
+.heroi-perna-a { transform-origin: 52px 90px; } .heroi-perna-b { transform-origin: 68px 90px; }
 .heroi-anda .heroi-corpo { animation: heroi-passo .36s ease-in-out infinite alternate; }
 .heroi-anda .heroi-perna-a { animation: heroi-perna .36s ease-in-out infinite alternate; }
 .heroi-anda .heroi-perna-b { animation: heroi-perna .36s ease-in-out infinite alternate-reverse; }
 .conquista { animation: conquista 700ms cubic-bezier(.2,1.3,.4,1) both; }
 @keyframes heroi-respira { 50% { transform: translateY(-2px); } }
-@keyframes heroi-capa { 50% { transform: rotate(4deg) scaleX(1.05); } }
+@keyframes heroi-capa { 50% { transform: rotate(1.5deg) scaleX(1.06); } }
 @keyframes heroi-braco { 50% { transform: rotate(3deg); } }
 @keyframes heroi-luz { 50% { opacity: .38; } }
 @keyframes heroi-pisca { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(.1); } }
 @keyframes heroi-passo { to { transform: translateY(-5px); } }
-@keyframes heroi-perna { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+@keyframes heroi-perna { from { transform: rotate(-15deg); } to { transform: rotate(15deg); } }
 @keyframes conquista { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .heroi-lugar { transition: none; } .heroi *, .lampiao-vez, .conquista { animation: none !important; } }

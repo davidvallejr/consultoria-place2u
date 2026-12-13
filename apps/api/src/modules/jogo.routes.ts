@@ -12,7 +12,9 @@ export const jogoRoutes = new Hono();
 type Row = Record<string, any>;
 const gestao = (v: Viewer) => v.isAdmin || v.papel === "head";
 const chaves = <T extends object>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
+export const avatarSchema = z.enum(J.AVATARES.map((a) => a.id) as [J.AvatarId, ...J.AvatarId[]]);
 export const personagemSchema = z.object({
+  avatar: avatarSchema.nullish(),
   modelo: z.enum(chaves(J.MODELOS)), estrutura: z.enum(chaves(J.ESTRUTURAS)), momento: z.enum(chaves(J.MOMENTOS_JOGO)), estilo: z.enum(chaves(J.ESTILOS)),
   canais: z.array(z.enum(J.CANAIS_JOGO)).min(1, "Escolha ao menos um canal.").max(4), uf: z.enum(UFS as [string, ...string[]]).nullable(), nicho: z.string().trim().max(60).nullable(),
 }).transform((p) => ({ ...p, nicho: normalizarNicho(p.nicho) ?? (p.nicho || null) }));

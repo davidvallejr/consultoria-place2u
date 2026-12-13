@@ -58,6 +58,9 @@ async function estado(contratoId: string): Promise<Estado> {
   return e;
 }
 
+/** quem ele escolheu ser, com o título concordando */
+const visual = (e: Estado) => ({ avatar: (e.g?.avatar ?? null) as string | null, titulo: J.tituloDe(e.jogo.nivel, e.g?.avatar) });
+
 /** o que o cliente vê */
 export async function jogoDoCliente(contratoId: string) {
   const e = await estado(contratoId), hoje = todaySP(), semana = J.semanaParaContar(hoje), ativo = e.k.status === "ativo";
@@ -66,7 +69,7 @@ export async function jogoDoCliente(contratoId: string) {
   return { contrato_id: e.k.id as string, nome: (e.k.cliente as string).split(" ")[0]!, ativo, personagem: (e.g?.personagem ?? null) as J.Personagem | null,
     sugestao: { canais: (e.k.canais ?? []).filter((c: string) => (J.CANAIS_JOGO as readonly string[]).includes(c)) as string[], uf: (e.k.uf ?? null) as string | null, nicho: (e.k.nicho ?? null) as string | null },
     aliados: { consultor: e.k.consultor as string, especialista: (e.g?.apoio ?? null) as string | null, validada: e.g?.validacao === "validada" },
-    semana: perguntar ? { semana, resposta: e.semanas.find((s) => s.semana === semana) ?? null } : null, ...e.jogo };
+    semana: perguntar ? { semana, resposta: e.semanas.find((s) => s.semana === semana) ?? null } : null, ...e.jogo, ...visual(e) };
 }
 
 /** o que a equipe vê na ficha do cliente */
@@ -80,18 +83,24 @@ export async function jogoDaEquipe(contratoId: string) {
 const biblioteca = () => sql<J.TreinoJogo[]>`SELECT id, titulo, frente, fase, semana, canal, nivel, nichos, ufs, faixas FROM treinos WHERE ativo AND responsavel = 'cliente' AND fase = ANY(${Jo.ETAPAS.map((x) => x.id)})`;
 
 /** cria o personagem (ou muda as respostas): a trilha é refeita e o que já foi começado continua */
-export async function salvarPersonagem(contratoId: string, p: J.Personagem) {
+export async function salvarPersonagem(contratoId: string, { avatar, ...p }: J.Personagem & { avatar?: J.AvatarId | null }) {
   const e = await estado(contratoId);
   if (e.k.status !== "ativo") throw new AppError(409, "Este contrato não está ativo.");
   const inicio = (e.g?.inicio ?? J.etapaInicial(faseDoContrato(dia(e.k.inicio), todaySP()), p)) as Fase, comecadas: string[] = e.g?.comecadas ?? [];
   const jaFeitas = e.g ? (e.g.trilha as J.PassoTrilha[]).filter((t) => comecadas.includes(t.treino_id)) : [];
   const nova = J.montarTrilha(p, await biblioteca(), inicio, { faturamento_medio: e.k.faturamento_medio == null ? null : Number(e.k.faturamento_medio), fora: e.g?.fora ?? [] });
   const trilha = [...jaFeitas, ...nova.filter((t) => !jaFeitas.some((x) => x.treino_id === t.treino_id))];
-  await sql`INSERT INTO jogos (contrato_id, personagem, inicio, aberta_ate, trilha) VALUES (${contratoId}, ${sql.json(p as never)}, ${inicio}, ${inicio}, ${sql.json(trilha as never)})
-    ON CONFLICT (contrato_id) DO UPDATE SET personagem = EXCLUDED.personagem, trilha = EXCLUDED.trilha, atualizado_em = now(),
+  await sql`INSERT INTO jogos (contrato_id, personagem, inicio, aberta_ate, trilha, avatar) VALUES (${contratoId}, ${sql.json(p as never)}, ${inicio}, ${inicio}, ${sql.json(trilha as never)}, ${avatar ?? null})
+    ON CONFLICT (contrato_id) DO UPDATE SET personagem = EXCLUDED.personagem, trilha = EXCLUDED.trilha, avatar = coalesce(EXCLUDED.avatar, jogos.avatar), atualizado_em = now(),
       validacao = CASE WHEN jogos.personagem = EXCLUDED.personagem THEN jogos.validacao ELSE 'montando' END`;
   // o cadastro ganha o que ainda estava vazio; o que a equipe preencheu não muda
   await sql`UPDATE clientes SET uf = coalesce(uf, ${p.uf}), nicho = coalesce(nullif(nicho, ''), ${p.nicho}) WHERE id = ${e.k.cliente_id}`;
+}
+
+/** troca só a aparência: trilha, força e conferência ficam como estão */
+export async function trocarAvatar(contratoId: string, avatar: J.AvatarId) {
+  const r = await sql`UPDATE jogos SET avatar = ${avatar}, atualizado_em = now() WHERE contrato_id = ${contratoId}`;
+  if (!r.count) throw new AppError(409, "Responda as perguntas primeiro: é delas que sai a sua trilha.");
 }
 
 /** o cliente começa uma missão destrancada: ela vira tarefa do plano, com prazo e passo a passo */
@@ -150,7 +159,7 @@ export async function missoesParaPor(contratoId: string) {
 const resumo = (e: Estado, hoje: string) => {
   const etapa = e.jogo.etapas.find((x) => x.id === e.jogo.etapa_atual)!, desde = e.jogo.ultima_missao ?? dia(e.g?.criado_em ?? e.k.inicio);
   return { contrato_id: e.k.id as string, cliente_id: e.k.cliente_id as string, nome: (e.k.empresa || e.k.cliente) as string, consultor_id: e.k.especialista_id as string, consultor: e.k.consultor as string, tem_personagem: !!e.g,
-    nivel: e.jogo.nivel, titulo: e.jogo.titulo, forma: e.jogo.forma, pecas: e.jogo.pecas.map((p) => ({ id: p.id, nivel: p.nivel })), etapa: etapa.nome, etapa_feitas: etapa.feitas, etapa_total: etapa.total, feitas: e.jogo.feitas, total: e.jogo.total, pct: e.jogo.pct,
+    nivel: e.jogo.nivel, ...visual(e), forma: e.jogo.forma, pecas: e.jogo.pecas.map((p) => ({ id: p.id, nivel: p.nivel })), etapa: etapa.nome, etapa_feitas: etapa.feitas, etapa_total: etapa.total, feitas: e.jogo.feitas, total: e.jogo.total, pct: e.jogo.pct,
     etapas_vencidas: e.jogo.etapas.filter((x) => x.estado === "vencida").length, medalhas: e.jogo.medalhas.filter((m) => m.ganha).length, atrasadas: e.jogo.atrasadas, proxima: e.jogo.proxima?.titulo ?? null, ultima_missao: e.jogo.ultima_missao,
     parado: J.estaParado({ faltam: e.jogo.total - e.jogo.feitas, desde, hoje }), semana: e.semanas[0] ?? null, validacao: (e.g?.validacao ?? null) as string | null, apoio_id: (e.g?.apoio_id ?? null) as string | null, apoio: (e.g?.apoio ?? null) as string | null };
 };

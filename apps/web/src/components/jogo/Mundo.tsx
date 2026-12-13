@@ -76,7 +76,7 @@ export function Mundo({ jogo, escolhida, onEscolher, guardar }: { jogo: JogoC; e
             <span className={cn("mt-[22px] grid h-6 w-6 place-items-center", m.estado === "feita" ? "text-[#4a3306]" : "text-white")}>{m.estado === "feita" ? <Check className="h-4 w-4" strokeWidth={3} /> : m.estado === "trancada" ? <Lock className="h-3.5 w-3.5 opacity-80" /> : m.atrasada ? <span className="h-2.5 w-2.5 rounded-full bg-[#ff7d6b]" /> : null}</span>
           </button>
         ))}
-        <div className="heroi-lugar" style={{ transform: `translate(${pos - 42}px, ${chao(pos) - 100}px)` }}><Heroi forma={jogo.forma} pecas={jogo.pecas} andando={anda} className="h-[105px] w-[84px]" /></div>
+        <div className="heroi-lugar" style={{ transform: `translate(${pos - 42}px, ${chao(pos) - 100}px)` }}><Heroi avatar={jogo.avatar} forma={jogo.forma} pecas={jogo.pecas} andando={anda} className="h-[105px] w-[84px]" /></div>
       </div>
     </div>
   );

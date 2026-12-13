@@ -62,7 +62,7 @@ describe("o personagem fica mais forte", () => {
     expect(j.pecas.find((x) => x.id === "armadura")).toMatchObject({ feitas: 1 }); expect(J.nivelDaPeca(1, 3)).toBe(1); expect(J.nivelDaPeca(2, 3)).toBe(2); expect(J.nivelDaPeca(3, 3)).toBe(3); expect(J.nivelDaPeca(0, 0)).toBe(0);
   });
   it("níveis, títulos e forma crescem com a força", () => {
-    expect([0, 19, 20, 60, 120].map(J.nivelDe)).toEqual([1, 1, 2, 3, 4]); expect(J.tituloDe(1)).toBe("Recém-chegado"); expect(J.tituloDe(20)).toBe("O Escolhido"); expect(J.formaDe(5)).toBe(3);
+    expect([0, 19, 20, 60, 120].map(J.nivelDe)).toEqual([1, 1, 2, 3, 4]); expect(J.tituloDe(1)).toBe("Recém-chegado"); expect(J.tituloDe(20)).toBe("O Escolhido"); expect(J.tituloDe(20, "yara")).toBe("A Escolhida"); expect(J.tituloDe(1, "aurora")).toBe("Recém-chegada"); expect(J.tituloDe(7, "valentina")).toBe("Comandante"); expect(J.tituloDe(20, "dante")).toBe("O Escolhido"); expect(J.formaDe(5)).toBe(3);
   });
   it("reunião, nota e semana também contam", () => { expect(J.montarJogo(dados({ reunioes: 1, notas_reuniao: 1, semanas: ["2026-12-07", "2026-12-07"] })).forca).toBe(8 + 3 + 5); });
   it("todas as peças têm ao menos uma frente da biblioteca", () => { const f = new Set(bib.map((t) => t.frente)); for (const x of J.PECAS) expect(x.frentes.some((y) => f.has(y))).toBe(true); });

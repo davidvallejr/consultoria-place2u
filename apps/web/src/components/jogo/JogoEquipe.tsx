@@ -17,7 +17,7 @@ import { semanaTxt, type JogoE } from "./tipos";
 export function JogoEquipe({ contratoId }: { contratoId: string }) {
   const qc = useQueryClient(), eu = useMe().data, chave = ["jogo-equipe", contratoId], url = `/api/jogo/contrato/${contratoId}`;
   const q = useQuery({ queryKey: chave, queryFn: () => api.get<JogoE>(url) });
-  const [escolhida, setEscolhida] = useState<string | null>(null), [janela, setJanela] = useState<"personagem" | "missao" | "pedir" | "devolver" | null>(null);
+  const [heroi, setHeroi] = useState<J.AvatarId | null>(null), [escolhida, setEscolhida] = useState<string | null>(null), [janela, setJanela] = useState<"personagem" | "missao" | "pedir" | "devolver" | null>(null);
   const fazer = useMutation({ mutationFn: ({ f }: { f: () => Promise<JogoE>; aviso: string }) => f(), onSuccess: (r, v) => { qc.setQueryData(chave, r); void qc.invalidateQueries({ queryKey: ["progresso"] }); setJanela(null); toast.success(v.aviso); }, onError: (e) => toast.error((e as Error).message) });
   const ir = (aviso: string, f: () => Promise<JogoE>) => fazer.mutate({ f, aviso });
   if (q.error) return <LoadError error={q.error} retry={() => q.refetch()} />;
@@ -27,7 +27,7 @@ export function JogoEquipe({ contratoId }: { contratoId: string }) {
   return (
     <section className="card overflow-hidden" data-jogo-equipe>
       <div className="flex flex-wrap items-center gap-4 p-5">
-        <Heroi forma={j.forma} pecas={j.pecas} className="h-20 w-16 shrink-0" />
+        <Heroi avatar={j.avatar} forma={j.forma} pecas={j.pecas} className="h-20 w-16 shrink-0" />
         <div className="min-w-0 flex-1 basis-60"><h2 className="text-lg font-semibold">A trilha de {j.cliente}</h2>
           <p className="text-sm text-ink-muted">{j.personagem ? <>Nível {j.nivel}, {j.titulo}. {j.feitas} de {j.total} missões e {j.medalhas.filter((m) => m.ganha).length} medalhas.</> : "O personagem ainda não foi criado. Ele responde no painel dele, ou vocês respondem juntos por aqui."}</p></div>
         <div className="flex flex-wrap gap-2"><Button variant={j.personagem ? "secondary" : "primary"} onClick={() => setJanela("personagem")}>{j.personagem ? "Ver respostas" : "Criar o personagem dele"}</Button>{j.personagem && <Button variant="secondary" onClick={() => setJanela("missao")}>Pôr missão</Button>}
@@ -44,7 +44,7 @@ export function JogoEquipe({ contratoId }: { contratoId: string }) {
         <div><h3 className="font-semibold">Como conduzir</h3><p className="mt-1 text-sm text-ink-muted">{j.dica ?? "As respostas dele dizem como ele prefere avançar."}</p></div>
         <div><h3 className="font-semibold">Semanas dele</h3>{j.semanas.length ? <ul className="mt-1 space-y-2 text-sm">{j.semanas.slice(0, 4).map((s) => <li key={s.semana}><span className="flex items-center gap-2"><span className="tabular-nums text-ink-muted">{semanaTxt(s.semana)}</span><Estrelas nota={s.nota} /></span>{s.comentario && <span className="block text-ink-muted">{s.comentario}</span>}</li>)}</ul> : <p className="mt-1 text-sm text-ink-muted">Ele ainda não contou como foi a semana.</p>}</div>
       </div>
-      <Dialog open={janela === "personagem"} onOpenChange={(x) => !x && setJanela(null)} size="lg" title={`O personagem de ${j.cliente}`} description="Mudar uma resposta refaz as missões que ele ainda não começou."><CriarPersonagem jogo={j} salvando={fazer.isPending} onSalvar={(p) => ir("Trilha pronta.", () => api.put(`${url}/personagem`, p))} /></Dialog>
+      <Dialog open={janela === "personagem"} onOpenChange={(x) => { if (!x) { setJanela(null); setHeroi(null); } }} size="lg" title={`O personagem de ${j.cliente}`} description="Mudar uma resposta refaz as missões que ele ainda não começou."><CriarPersonagem equipe avatar={heroi ?? (j.avatar as J.AvatarId | null)} onAvatar={setHeroi} jogo={j} salvando={fazer.isPending} onSalvar={(p) => ir("Trilha pronta.", () => api.put(`${url}/personagem`, p))} /></Dialog>
       {janela === "missao" && <PorMissao url={url} salvando={fazer.isPending} onClose={() => setJanela(null)} onSalvar={(b) => ir("Missão na trilha.", () => api.post(`${url}/missao`, b))} />}
       {(janela === "pedir" || janela === "devolver") && <Conferir pedir={janela === "pedir"} atual={v?.apoio_id ?? null} fora={j.consultor_id} salvando={fazer.isPending} onClose={() => setJanela(null)} onSalvar={(b) => ir(janela === "pedir" ? "Conferência pedida. O especialista recebeu o aviso." : "Ajuste pedido ao consultor.", () => api.post(`${url}/validacao`, { acao: janela, ...b }))} />}
     </section>

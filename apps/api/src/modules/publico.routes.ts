@@ -22,8 +22,8 @@ import { midiasDe } from "./tarefas-mfit.routes.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
 import { avaliar, minhaAvaliacao, reuniaoParaAvaliar } from "./avaliacao.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
-import { comecarMissao, jogoDoCliente, responderSemana, salvarPersonagem } from "./jogo.service.ts";
-import { personagemSchema } from "./jogo.routes.ts";
+import { comecarMissao, jogoDoCliente, responderSemana, salvarPersonagem, trocarAvatar } from "./jogo.service.ts";
+import { avatarSchema, personagemSchema } from "./jogo.routes.ts";
 import { escola, jornadaDoContrato } from "./jornada.service.ts";
 import { feriados } from "./datas-importantes.service.ts";
 import { getCookie } from "hono/cookie";
@@ -253,6 +253,7 @@ const fonteAvaliacao = z.object({ fonte: z.enum(["reuniao", "aula"]), ref_id: z.
 const ativoDe = async (c: Context) => { const r = await resolver(c); if (!r.contrato) throw notFound("Nenhum contrato ativo."); return { r, id: r.contrato.id as string }; };
 app.get(`${p}/jogo`, async (c) => { const { historico: k } = await resolver(c); return c.json(k ? await jogoDoCliente(k.id) : null); });
 app.put(`${p}/jogo/personagem`, async (c) => { const { id } = await ativoDe(c); await salvarPersonagem(id, (await body(c, personagemSchema)) as never); return c.json(await jogoDoCliente(id)); });
+app.put(`${p}/jogo/avatar`, async (c) => { const { id } = await ativoDe(c); await trocarAvatar(id, (await body(c, z.object({ avatar: avatarSchema }))).avatar); return c.json(await jogoDoCliente(id)); });
 app.post(`${p}/jogo/missao/:treino`, async (c) => { const { r, id } = await ativoDe(c); return c.json({ tarefa_id: await comecarMissao(id, c.req.param("treino"), autorCliente(r)) }, 201); });
 app.post(`${p}/jogo/semana`, rateLimit("semana", 20, 10 * 60_000), async (c) => {
   const { r, id } = await ativoDe(c);

@@ -187,7 +187,7 @@ try {
     const ele = { modelo: "revenda", estrutura: "sozinho", momento: "zero", estilo: "passo", canais: ["ML"], uf: "SP", nicho: "Pet" };
     assert.equal((await c(null, `${pub}/jogo${qk}`)).j.personagem, null);
     assert.equal((await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, canais: [] })).s, 422);
-    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", ele)).j;
+    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, avatar: "yara" })).j; assert.equal(j.avatar, "yara"); assert.equal(j.titulo, "Recém-chegada");
     const missoes = (est) => j.etapas.flatMap((e) => e.missoes).filter((m) => m.tipo === "modelo" && m.estado === est), tranc = missoes("trancada")[0], livre = missoes("disponivel")[0];
     assert.ok(tranc && livre);
     assert.equal((await c(null, `${pub}/jogo/missao/${tranc.ref_id}${qk}`, "POST")).s, 409);
@@ -201,6 +201,9 @@ try {
     assert.equal((await c(con, E)).j.semanas[0].nota, 2); assert.equal((await c(con, `/api/jogo/contrato/${deFora.id}`)).s, 403); assert.equal((await c(mkt, E)).s, 403); assert.equal((await c(null, E)).s, 401);
     assert.equal((await c(con, "/api/jogo/time")).s, 403); const t = (await c(adm, "/api/jogo/time")).j; assert.ok(t.consultores.length > 1 && t.clientes.some((x) => x.contrato_id === meuK.id && x.tem_personagem));
     assert.ok((await c(con, "/api/jogo/meus")).j.clientes.every((x) => x.consultor === "Ricardo"));
+    // trocar de personagem muda só a aparência; salvar as respostas sem escolher não apaga a escolha
+    assert.equal((await c(null, `${pub}/jogo/avatar${qk}`, "PUT", { avatar: "ninguem" })).s, 422); await c(adm, `${E}/validacao`, "POST", { acao: "validar" });
+    { const x = (await c(null, `${pub}/jogo/avatar${qk}`, "PUT", { avatar: "dante" })).j; assert.equal(x.avatar, "dante"); assert.equal(x.aliados.validada, true); assert.equal((await c(con, `${E}/personagem`, "PUT", ele)).j.avatar, "dante"); }
     // a estratégia: quem montou não confere; mexer depois pede nova conferência
     assert.equal((await c(con, `${E}/validacao`, "POST", { acao: "validar" })).s, 403); assert.equal((await c(adm, `${E}/validacao`, "POST", { acao: "validar" })).j.validacao.situacao, "validada");
     const sobra = (await c(con, `${E}/missoes`)).j.items[0]; assert.equal((await c(con, `${E}/missao`, "POST", { treino_id: sobra.id, fase: "continuo" })).j.validacao.situacao, "montando");

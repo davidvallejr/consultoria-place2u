@@ -3,7 +3,10 @@ import { useState } from "react";
 import { jogo as J, NICHOS, UFS } from "@place2u/domain";
 import { Button, Field, Select } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { EscolherHeroi } from "./EscolherHeroi";
 import type { JogoC } from "./tipos";
+
+export type Respostas = J.Personagem & { avatar: J.AvatarId | null };
 
 const CANAL: Record<string, string> = { ML: "Mercado Livre", SHO: "Shopee", AMZ: "Amazon", TTK: "TikTok Shop" };
 function Opcoes<T extends string>({ pergunta, dica, opcoes, valor, onChange }: { pergunta: string; dica?: string; opcoes: Record<T, string>; valor: T[]; onChange: (v: T) => void }) {
@@ -14,13 +17,15 @@ function Opcoes<T extends string>({ pergunta, dica, opcoes, valor, onChange }: {
       ))}</div></fieldset>
   );
 }
-export function CriarPersonagem({ jogo, salvando, onSalvar, onDesistir }: { jogo: Pick<JogoC, "personagem" | "sugestao">; salvando: boolean; onSalvar: (p: J.Personagem) => void; onDesistir?: () => void }) {
+/** `equipe`: o consultor respondendo junto pode deixar a escolha do personagem para o cliente */
+export function CriarPersonagem({ jogo, salvando, onSalvar, onDesistir, equipe, avatar, onAvatar }: { jogo: Pick<JogoC, "personagem" | "sugestao" | "forma" | "pecas">; salvando: boolean; onSalvar: (p: Respostas) => void; onDesistir?: () => void; equipe?: boolean; avatar: J.AvatarId | null; onAvatar: (id: J.AvatarId) => void }) {
   const [p, setP] = useState<Partial<J.Personagem>>(jogo.personagem ?? { canais: jogo.sugestao.canais, uf: jogo.sugestao.uf, nicho: jogo.sugestao.nicho });
   const por = (x: Partial<J.Personagem>) => setP((a) => ({ ...a, ...x })), canais = p.canais ?? [];
-  const falta = !p.momento || !p.modelo || !p.estrutura || !p.estilo || !canais.length;
+  const semHeroi = !equipe && !avatar, falta = semHeroi || !p.momento || !p.modelo || !p.estrutura || !p.estilo || !canais.length;
   const nichos = p.nicho && !NICHOS.includes(p.nicho) ? [p.nicho, ...NICHOS] : NICHOS;
   return (
-    <form className="space-y-7" onSubmit={(e) => { e.preventDefault(); if (!falta) onSalvar({ modelo: p.modelo!, estrutura: p.estrutura!, momento: p.momento!, estilo: p.estilo!, canais, uf: p.uf ?? null, nicho: p.nicho ?? null }); }} data-criar-personagem>
+    <form className="space-y-7" onSubmit={(e) => { e.preventDefault(); if (!falta) onSalvar({ modelo: p.modelo!, estrutura: p.estrutura!, momento: p.momento!, estilo: p.estilo!, canais, uf: p.uf ?? null, nicho: p.nicho ?? null, avatar }); }} data-criar-personagem>
+      <fieldset><legend className="font-semibold">{equipe ? "Quem o cliente quer ser?" : "Quem você quer ser?"}</legend><p className="mb-3 text-sm text-ink-muted">{equipe ? "Pode deixar em branco: ele escolhe no painel dele." : "Dá para trocar quando quiser, sem perder nada."}</p><EscolherHeroi valor={avatar} onChange={onAvatar} forma={jogo.forma} pecas={jogo.pecas} /></fieldset>
       <Opcoes pergunta="Em que ponto você está?" opcoes={J.MOMENTOS_JOGO} valor={p.momento ? [p.momento] : []} onChange={(momento) => por({ momento })} />
       <Opcoes pergunta="Onde você vende ou quer vender?" dica="Pode marcar mais de um." opcoes={CANAL} valor={canais} onChange={(c) => por({ canais: canais.includes(c) ? canais.filter((x) => x !== c) : [...canais, c] })} />
       <Opcoes pergunta="Como é o seu negócio?" opcoes={J.MODELOS} valor={p.modelo ? [p.modelo] : []} onChange={(modelo) => por({ modelo })} />
@@ -31,7 +36,7 @@ export function CriarPersonagem({ jogo, salvando, onSalvar, onDesistir }: { jogo
         <Field label="O que você vende?"><Select value={p.nicho ?? ""} onChange={(e) => por({ nicho: e.target.value || null })}><option value="">Escolher</option>{nichos.map((n) => <option key={n}>{n}</option>)}</Select></Field>
       </div>
       <div className="flex flex-wrap items-center gap-3"><Button type="submit" className="h-12 rounded-full px-7 text-[15px]" disabled={falta} loading={salvando}>{jogo.personagem ? "Salvar respostas" : "Criar personagem"}</Button>
-        {onDesistir && <Button variant="ghost" onClick={onDesistir}>Cancelar</Button>}{falta && <span className="text-sm text-ink-muted">Responda as cinco perguntas para continuar.</span>}</div>
+        {onDesistir && <Button variant="ghost" onClick={onDesistir}>Cancelar</Button>}{falta && <span className="text-sm text-ink-muted">{semHeroi ? "Escolha o personagem e responda as cinco perguntas." : "Responda as cinco perguntas para continuar."}</span>}</div>
     </form>
   );
 }
