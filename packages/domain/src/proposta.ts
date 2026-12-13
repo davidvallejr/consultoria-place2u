@@ -7,6 +7,7 @@
  */
 export const PROPOSTA_VERSAO = "proposta-2026.12";
 
+export type LinhaProduto = "mentoria" | "place-start" | "place-prime" | "assessoria";
 export interface CardTexto { titulo: string; texto: string }
 export interface MesJornada { rotulo: string; titulo: string; itens: string[]; entrega: string }
 
@@ -18,7 +19,9 @@ export interface DadosProposta {
   cliente: { nome: string; empresa?: string | null };
   /** quem recebe o aceite; `whatsapp` só dígitos com DDI (5513999999999). Sem número, o cliente escolhe o contato. */
   closer: { nome: string; whatsapp?: string | null };
-  produto: { tipo: "consultoria" | "assessoria"; canal: string; meses: number; nome?: string | null };
+  produto: { tipo: "consultoria" | "assessoria"; canal: string; meses: number; nome?: string | null; /** produto do catálogo de onde veio (PRODUTOS_VENDA) */ linha?: LinhaProduto | null };
+  /** o que está incluso; sem o campo, vale ENTREGAVEIS (propostas antigas); lista vazia esconde o bloco */
+  entregaveis?: CardTexto[] | null;
   historia: {
     /** título da capa; `*palavra*` vira destaque laranja */
     titulo: string;
@@ -125,6 +128,7 @@ export const ENTREGAVEIS = [
   ["⊕ Comunidade", "Networking com donos de operação no mesmo desafio."],
   ["↗ KPIs e metas", "Evolução da conta acompanhada continuamente."],
 ];
+export const INCLUI_PADRAO: CardTexto[] = ENTREGAVEIS.map(([titulo, texto]) => ({ titulo: titulo!, texto: texto! }));
 /** só cases já usados em propostas reais da Place2u — não inventar número */
 export const CASES = [
   ["< 30 dias", "Karol Criativa teve os primeiros pedidos em menos de 30 dias de consultoria."],
@@ -191,6 +195,7 @@ export interface OpcoesRender {
 export function renderPropostaHTML(d: DadosProposta, opc: OpcoesRender = {}): string {
   const c = calcular(d.valores), v = d.valores, mostrar = { place: true, ccr: true, entregaveis: true, cases: true, ...(d.mostrar ?? {}) };
   const produto = nomeProduto(d), meses = `${d.produto.meses} ${d.produto.meses === 1 ? "mês" : "meses"}`;
+  const inclui = (d.entregaveis ?? INCLUI_PADRAO).filter((x) => x.titulo.trim());
   const marca = d.marca ?? { nome: "Place", destaque: "2u", cidade: "Praia Grande, SP" };
   const jornada = d.jornada?.length ? d.jornada : jornadaPadrao(d.produto.meses, d.data);
   const n = c.cronograma.length, prim = c.cronograma[0];
@@ -250,7 +255,7 @@ ${d.historia.diagnostico.titulo.trim() ? sec(`<div class="eyebrow">O diagnóstic
 ${mostrar.place ? sec(`<div class="eyebrow">Método P.L.A.C.E</div><h2>O <em>que</em> a gente faz na sua loja.</h2><p class="sub">Cinco etapas em ciclo. Cada uma destrava a próxima, e nenhuma verba de Ads entra antes de o anúncio estar pronto para converter.</p><div class="place">${PLACE.map((p) => `<div class="card step"><div class="L">${p.l}</div><div><h4>${p.t}</h4><p>${p.x}</p><div class="for">Para você: ${p.p}</div></div></div>`).join("")}</div>`) : ""}
 ${mostrar.ccr ? sec(`<div class="eyebrow">Método CCR</div><h2>O <em>como</em> você aprende.</h2><p class="sub">O CCR é a forma como a Place2u ensina: cada tema passa por estas 6 etapas, até virar rotina sua.</p><div class="ccr">${CCR.map((x, i) => `<div class="card"><div class="n">0${i + 1}</div><h4>${x.t}</h4><p>${x.x}</p></div>`).join("")}</div>`) : ""}
 ${sec(`<div class="eyebrow">A jornada · ${meses}</div><h2>Do diagnóstico à <em>escala</em>.</h2><div class="grid months" style="margin-top:14px">${jornada.map((m) => `<div class="card"><div class="m">${esc(m.rotulo)}</div><h4>${esc(m.titulo)}</h4><ul>${m.itens.map((i) => `<li>${esc(i)}</li>`).join("")}</ul><div class="out">Entrega: ${esc(m.entrega)}</div></div>`).join("")}</div>`)}
-${mostrar.entregaveis ? sec(`<div class="eyebrow">O que está incluso</div><h2>7 entregáveis. 1 ${d.produto.tipo === "assessoria" ? "assessoria" : "consultoria"} completa.</h2><div class="grid g3 deliv" style="margin-top:14px">${ENTREGAVEIS.map(([t, x]) => `<div class="card"><h4>${t}</h4><p>${x}</p></div>`).join("")}</div>`) : ""}
+${mostrar.entregaveis && inclui.length ? sec(`<div class="eyebrow">O que está incluso</div><h2>${inclui.length} ${inclui.length === 1 ? "entregável" : "entregáveis"}. 1 ${d.produto.linha === "mentoria" ? "mentoria" : d.produto.tipo === "assessoria" ? "assessoria" : "consultoria"} completa.</h2><div class="grid g3 deliv" style="margin-top:14px">${inclui.map((x) => `<div class="card"><h4>${esc(x.titulo)}</h4><p>${esc(x.texto)}</p></div>`).join("")}</div>`) : ""}
 ${mostrar.cases ? sec(`<div class="eyebrow">Quem já percorreu esse caminho</div><div class="grid g3 case" style="margin-top:10px">${CASES.map(([b, x]) => `<div class="card"><b>${esc(b)}</b><p>${esc(x)}</p></div>`).join("")}</div>`) : ""}
 ${opc.pagamentoPrimeiro ? "" : investimento}
 <section id="aceite">
@@ -373,6 +378,30 @@ export interface ProdutoConfig {
   produto: DadosProposta["produto"];
   valores: Omit<DadosProposta["valores"], "primeira_parcela">;
   mostrar?: DadosProposta["mostrar"];
+  entregaveis?: DadosProposta["entregaveis"];
+}
+
+/**
+ * Os quatro produtos da casa. Preço, duração e o que inclui são editados pela gestão na tela (e valem para todos).
+ * Aqui fica só o que já estava documentado: o que falta aparece como "falta" e a proposta não sai sem isso.
+ */
+export interface ProdutoVenda { id: LinhaProduto; nome: string; resumo: string; /** 0 = a definir */ meses: number; tabela_centavos: number; final_centavos: number; entrada_centavos: number; parcelas: number; inclui: CardTexto[] }
+export const PRODUTOS_VENDA: ProdutoVenda[] = [
+  { id: "mentoria", nome: "Mentoria", resumo: "", meses: 0, tabela_centavos: 0, final_centavos: 0, entrada_centavos: 0, parcelas: 1, inclui: [] },
+  { id: "place-start", nome: "Consultoria Place Start", resumo: "", meses: 0, tabela_centavos: 0, final_centavos: 0, entrada_centavos: 0, parcelas: 1, inclui: [] },
+  { id: "place-prime", nome: "Consultoria Place Prime", resumo: "Consultoria ao vivo: o cliente executa com a gente e o método vira dele.", meses: 5, tabela_centavos: 999700, final_centavos: 866666, entrada_centavos: 0, parcelas: 10, inclui: INCLUI_PADRAO },
+  { id: "assessoria", nome: "Assessoria", resumo: "A gente executa a operação do cliente no marketplace.", meses: 3, tabela_centavos: 0, final_centavos: 0, entrada_centavos: 0, parcelas: 10, inclui: [
+    { titulo: "Primeiros cadastros", texto: "De 12 a 20 anúncios feitos pela nossa equipe." }, { titulo: "Ads", texto: "Campanhas criadas e acompanhadas por nós." }, { titulo: "Otimização", texto: "Melhoria contínua dos anúncios." },
+    { titulo: "Gestão e reputação", texto: "Cuidado com a saúde da conta." }, { titulo: "Reunião gravada e plano", texto: "Alinhamento com tarefas e prazos." }, { titulo: "Suporte", texto: "Canal direto com a equipe." } ] },
+];
+/** o que ainda impede de vender este produto */
+export const faltaNoProduto = (p: ProdutoVenda) => [...(p.final_centavos > 0 ? [] : ["preço"]), ...(p.meses >= 1 ? [] : ["duração"]), ...(p.inclui.length ? [] : ["o que inclui"])];
+/** catálogo da casa = padrão + o que a gestão editou */
+export const juntarProdutos = (edicoes: Partial<Record<LinhaProduto, Partial<ProdutoVenda>>> | null | undefined): ProdutoVenda[] => PRODUTOS_VENDA.map((p) => ({ ...p, ...(edicoes?.[p.id] ?? {}), id: p.id }));
+/** escolhe um produto do catálogo; mantém a história, o cliente, o canal e as datas */
+export function escolherProduto(d: DadosProposta, p: ProdutoVenda): DadosProposta {
+  return { ...d, produto: { tipo: p.id === "assessoria" ? "assessoria" : "consultoria", canal: d.produto.canal, meses: p.meses, nome: p.nome, linha: p.id }, entregaveis: p.inclui,
+    valores: { ...d.valores, tabela_centavos: p.tabela_centavos, final_centavos: p.final_centavos, entrada_centavos: p.entrada_centavos, parcelas: p.parcelas } };
 }
 
 /** condições já usadas em propostas reais (dez/2026) — a equipe salva as suas pela tela */
@@ -385,14 +414,14 @@ export const PRODUTOS_INICIAIS: ProdutoConfig[] = [
 
 /** troca produto e condição; mantém a história, o cliente e as datas */
 export function aplicarProduto(d: DadosProposta, p: ProdutoConfig): DadosProposta {
-  return { ...d, produto: { ...p.produto }, valores: { ...p.valores, primeira_parcela: d.valores.primeira_parcela }, mostrar: p.mostrar ? { ...p.mostrar } : d.mostrar };
+  return { ...d, produto: { ...p.produto }, valores: { ...p.valores, primeira_parcela: d.valores.primeira_parcela }, mostrar: p.mostrar ? { ...p.mostrar } : d.mostrar, entregaveis: p.entregaveis };
 }
 
 /** a configuração atual vira um produto reutilizável */
 export function comoProduto(d: DadosProposta, rotulo: string): ProdutoConfig {
   const { primeira_parcela: _, ...valores } = d.valores;
   const id = `${rotulo}`.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "produto";
-  return { id, rotulo: rotulo.trim() || nomeProduto(d), produto: { ...d.produto }, valores, mostrar: d.mostrar ?? undefined };
+  return { id, rotulo: rotulo.trim() || nomeProduto(d), produto: { ...d.produto }, valores, mostrar: d.mostrar ?? undefined, entregaveis: d.entregaveis ?? undefined };
 }
 
 // ─── Proposta da reunião (card da reunião + aba Proposta da sala) ───────

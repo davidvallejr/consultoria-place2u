@@ -7,6 +7,7 @@ const ROTULO: Record<string, string> = {
   publicado: "Publicado", incluso_no_contrato: "Incluso no contrato", secao: "Seção", publicos: "Quem vê", produtos: "Produtos", capa_url: "Capa", capa_vertical_url: "Pôster", chave: "Aula-chave", ativo: "Na biblioteca",
   modulo: "Módulo", aula: "Aula", ordem: "Ordem", prazo_dias: "Prazo em dias", canais: "Canais", tipo: "Tipo", erros: "Erros que resolve", fase: "Fase", nivel: "Nível",
   resultado: "Resultado", resultado_obs: "Observação do resultado", anotacoes: "Anotações", contato: "Contato", ficha: "Ficha", crm_link: "Link do CRM", proposta: "Proposta",
+  nome: "Nome", meses: "Meses", tabela: "Valor de tabela", condicao: "Condição especial", entrada: "Entrada", parcelas: "Parcelas", inclui: "O que inclui", cidade: "Cidade",
 };
 const VALOR: Record<string, string> = { especialista: "consultor", equipe: "equipe", cliente: "cliente", sistema: "sistema", aberta: "aberta", feita: "feita", cancelada: "excluída" };
 const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

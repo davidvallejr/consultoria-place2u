@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Copy, Download, ExternalLink, Link2, MessageCircle, MonitorUp, MonitorX, RefreshCw } from "lucide-react";
 import { proposta as P } from "@place2u/domain";
 import { api } from "@/lib/api";
+import { ProdutosDaCasa } from "@/components/proposta/ProdutosDaCasa";
 import { abrirHTML, lerProdutos, lerRascunho } from "@/lib/proposta";
 import { Button, Field, Input, Spinner, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -100,7 +101,7 @@ export function PropostaNaSala({ eventoId, cliente, p2p, naSala = true, onSalvou
 /** refaz a história com a ficha e o plano de agora; mantém produto, valores e validade que o closer já ajustou */
 async function refazer(eventoId: string, atual: P.DadosProposta): Promise<P.DadosProposta> {
   const r = await api.get<Resp>(`/api/reunioes/${eventoId}/proposta?montar=1`);
-  return { ...r.dados, produto: atual.produto, valores: atual.valores, validade: atual.validade, data: atual.data, mostrar: atual.mostrar, closer: { ...r.dados.closer, whatsapp: atual.closer.whatsapp } };
+  return { ...r.dados, produto: atual.produto, entregaveis: atual.entregaveis, valores: atual.valores, validade: atual.validade, data: atual.data, mostrar: atual.mostrar, closer: { ...r.dados.closer, whatsapp: atual.closer.whatsapp } };
 }
 
 function Editor({ link, telefone, d, setD, eventoId, p2p, naSala, produtos, aberta, setAberta, convidados, setConvidados, salva }: {
@@ -111,7 +112,7 @@ function Editor({ link, telefone, d, setD, eventoId, p2p, naSala, produtos, aber
   const erros = useMemo(() => P.validar(d), [d]);
   const conta = useMemo(() => P.calcular(d.valores), [d.valores]);
   const setV = (p: Partial<P.DadosProposta["valores"]>) => setD((x) => ({ ...x, valores: { ...x.valores, ...p } }));
-  const ativo = produtos.find((p) => p.produto.meses === d.produto.meses && p.valores.final_centavos === d.valores.final_centavos && p.produto.tipo === d.produto.tipo)?.id;
+  const ativo = produtos.find((p) => p.produto.meses === d.produto.meses && p.valores.final_centavos === d.valores.final_centavos && p.produto.tipo === d.produto.tipo && !d.produto.linha)?.id;
 
   const enviar = async (dados: P.DadosProposta | null) => {
     if (!naSala) return false;
@@ -137,6 +138,8 @@ function Editor({ link, telefone, d, setD, eventoId, p2p, naSala, produtos, aber
     <div className="space-y-4">
       <div>
         <p className="mb-1.5 text-xs font-semibold text-ink-muted">Produto</p>
+        <ProdutosDaCasa compacto d={d} escolher={(p) => setD((x) => P.escolherProduto(x, p))} />
+        <p className="mb-1.5 mt-3 text-xs font-semibold text-ink-muted">Condições prontas</p>
         <div className="flex flex-wrap gap-1.5">
           {produtos.map((p) => (
             <button key={p.id} type="button" onClick={() => setD((x) => P.aplicarProduto(x, p))}

@@ -169,6 +169,19 @@ try {
   assert.ok((await c(con, `${P}/historico`)).j.items.some((x) => x.titulo === "Registro da reunião"));
   ok("reunião do Google ganha cliente num toque, o plano sai e continua editável com histórico");
 
+  // ── os quatro produtos da casa e o tempo no Início (sem cidade escolhida, nada sai do servidor)
+  const prods = async (q) => (await c(q, "/api/propostas/produtos")).j, p0 = await prods(con);
+  assert.deepEqual(p0.itens.map((x) => x.id), ["mentoria", "place-start", "place-prime", "assessoria"]); assert.equal(p0.edita, false); assert.equal((await prods(adm)).edita, true);
+  const { id: _i, ...ment } = p0.itens[0], novoM = { ...ment, meses: 3, final_centavos: 300000, parcelas: 3, inclui: [{ titulo: "Encontro semanal", texto: "" }] };
+  assert.equal((await c(con, "/api/propostas/produtos/mentoria", "PUT", novoM)).s, 403); assert.equal((await c(adm, "/api/propostas/produtos/outro", "PUT", novoM)).s, 404);
+  assert.equal((await c(adm, "/api/propostas/produtos/mentoria", "PUT", { ...novoM, tabela_centavos: 100 })).s, 422);
+  assert.equal((await c(adm, "/api/propostas/produtos/mentoria", "PUT", novoM)).s, 200); assert.equal((await c(adm, "/api/propostas/produtos/assessoria", "PUT", { ...novoM, nome: "Assessoria" })).s, 200);
+  const p1 = (await prods(con)).itens; assert.equal(p1[0].final_centavos, 300000); assert.equal(p1[3].meses, 3); assert.equal(p1[2].final_centavos, p0.itens[2].final_centavos);
+  const hp = (await c(adm, "/api/propostas/produtos/mentoria/historico")).j.items; assert.equal(hp.length, 1); assert.ok(hp[0].mudou.includes("Meses: 3")); assert.ok(hp[0].mudou.some((x) => x.startsWith("Condição especial: ")));
+  const t0 = (await c(con, "/api/clima")).j; assert.deepEqual([t0.cidade, t0.tempo, t0.edita, t0.cidades], [null, null, false, undefined]);
+  assert.equal((await c(con, "/api/clima", "PUT", { cidade: "santos" })).s, 403); assert.equal((await c(adm, "/api/clima", "PUT", { cidade: "lua" })).s, 422); assert.ok((await c(adm, "/api/clima")).j.cidades.length > 20);
+  ok("os quatro produtos: a gestão edita para todos, com histórico; o tempo só liga com a cidade escolhida pela gestão");
+
   // ── conteúdo: todos editam o texto, com volta atrás; destaque e exclusão são da gestão
   const tr = (await c(adm, "/api/treinos", "POST", { titulo: "Aula de fotos", passos: ["a", "b"], prazo_dias: 12 })).j;
   assert.equal((await c(con, `/api/treinos/${tr.id}`, "PATCH", { titulo: "Aula de fotos 2" })).s, 200);

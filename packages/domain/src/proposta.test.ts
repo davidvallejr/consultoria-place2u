@@ -114,6 +114,25 @@ describe("tela da reunião comercial", () => {
   });
 });
 
+describe("os quatro produtos", () => {
+  const d = P.exemploCarla(), [mentoria, start, prime, assessoria] = P.PRODUTOS_VENDA;
+  it("na ordem da casa, sem preço inventado: o que falta trava a proposta", () => {
+    expect(P.PRODUTOS_VENDA.map((p) => p.nome)).toEqual(["Mentoria", "Consultoria Place Start", "Consultoria Place Prime", "Assessoria"]);
+    expect(P.faltaNoProduto(mentoria)).toEqual(["preço", "duração", "o que inclui"]); expect(P.faltaNoProduto(assessoria)).toEqual(["preço"]); expect(P.faltaNoProduto(prime)).toEqual([]);
+    expect(P.validar(P.escolherProduto(d, start))).toEqual(expect.arrayContaining(["Falta o valor da condição.", "O contrato precisa de pelo menos 1 mês."]));
+  });
+  it("escolher troca nome, preço e entregáveis; mantém cliente, canal e datas", () => {
+    const x = P.escolherProduto(d, assessoria), html = P.renderPropostaHTML({ ...x, valores: { ...x.valores, final_centavos: 100 } });
+    expect(x.cliente).toEqual(d.cliente); expect(x.produto.canal).toBe(d.produto.canal); expect(x.valores.primeira_parcela).toBe(d.valores.primeira_parcela);
+    expect(html).toContain("6 entregáveis. 1 assessoria completa."); expect(html).not.toContain("Mesa Estratégica");
+    expect(P.renderPropostaHTML(P.escolherProduto(d, mentoria))).not.toContain("O que está incluso"); expect(P.renderPropostaHTML(d)).toContain("7 entregáveis. 1 consultoria completa.");
+  });
+  it("o que a gestão edita vale sobre o padrão e o texto digitado é escapado", () => {
+    const [m] = P.juntarProdutos({ mentoria: { final_centavos: 5, meses: 2, inclui: [{ titulo: "<b>x", texto: "" }] } });
+    expect(P.faltaNoProduto(m)).toEqual([]); expect(P.renderPropostaHTML(P.escolherProduto(d, m))).toContain("&lt;b&gt;x");
+  });
+});
+
 describe("propostaDaReuniao", () => {
   const info = { nome: "Tania Souza", empresa: "Moda Teste", closer: "Gabriela", hoje: "2026-12-10", plano: ["Refazer as fotos dos 10 anúncios", "Ads no campeão"],
     ficha: { dor: "Não vende online. Fotos ruins", objetivos: "chegar a 30 mil em seis meses", nicho: "moda feminina", faturamento: "R$ 7 mil", marketplace_escolhido: "Mercado Livre", produto_ideal: "Assessoria", prazo_contrato: "6 meses", valor: "R$ 9.000", forma_pagamento: "12x no cartão" } };

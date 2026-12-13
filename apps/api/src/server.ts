@@ -29,6 +29,7 @@ import { aplicarCredenciais } from "./modules/integracoes.service.ts";
 import { googleOAuthPublicRoutes, googleOAuthRoutes } from "./modules/google-oauth.routes.ts";
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
+import { climaRoutes } from "./modules/clima.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
 import { merovingioRoutes } from "./modules/merovingio.routes.ts";
 import { desenvolvimentoRoutes } from "./modules/desenvolvimento.routes.ts";
@@ -143,6 +144,7 @@ panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
 panel.route("/hoje", hojeRoutes);
+panel.route("/clima", climaRoutes);
 panel.route("/desenvolvimento", desenvolvimentoRoutes); // Gestão › Desenvolvimento: o painel do supervisor (pessoas, competências, 1:1, feedback)
 panel.route("/merovingio", merovingioRoutes); // o assistente: leitura de cada contrato + padrões da carteira (só leitura) // pendências do dia
 panel.route("/tarefas", tarefasMfitRoutes); // checklist e passo a passo em mídia (MFIT)

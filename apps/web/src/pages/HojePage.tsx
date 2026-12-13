@@ -14,6 +14,7 @@ import { MESES_LONGOS, addDays, dayMonth, parseDate, todayISO } from "@/lib/form
 import { LoadError, Menu, MenuContent, MenuItem, MenuTrigger, Spinner } from "@/components/ui";
 import { DetalheEvento, ehOcupado } from "@/components/EventoDialogs";
 import { Tabela } from "@/components/Tabela";
+import { CenaDoDia, TempoAgora, useClima } from "@/components/CenaDoDia";
 import { DatasProximas } from "@/components/datas/DatasProximas";
 import { cn } from "@/lib/cn";
 import { usePersonalizar } from "@/components/PersonalizarTela";
@@ -29,7 +30,8 @@ type Grupo = "todos" | "consultor" | "especialista" | "gestao" | `canal:${Canal}
 export default function HojePage() {
   const me = useMe();
   const mkt = useMarketplace();
-  const { ve, botao } = usePersonalizar("inicio", [{ id: "datas", label: "Datas importantes" }, { id: "canais", label: "Canais (gestão)" }, { id: "pendencias", label: "Pendências" }, { id: "compromissos", label: "Compromissos" }]);
+  const { ve, botao } = usePersonalizar("inicio", [{ id: "ceu", label: "O dia lá fora (fundo)" }, { id: "datas", label: "Datas importantes" }, { id: "canais", label: "Canais (gestão)" }, { id: "pendencias", label: "Pendências" }, { id: "compromissos", label: "Compromissos" }]);
+  const clima = useClima();
   const today = todayISO();
   const q = useQuery({ queryKey: ["hoje", today], queryFn: () => api.get<Agenda>(`/api/agenda?de=${today}&dias=2`), refetchInterval: 60_000 });
   const [aba, setAba] = useState<Aba>("agora");
@@ -90,13 +92,16 @@ export default function HojePage() {
   const ABAS: { k: Aba; label: string }[] = [{ k: "agora", label: "Agora" }, { k: "proximas", label: "Próximas" }, { k: "feitas", label: "Já aconteceram" }, { k: "sem_confirmacao", label: "Sem confirmação" }, { k: "amanha", label: "Amanhã" }];
   const GRUPOS: { k: Grupo; label: string }[] = [{ k: "todos", label: "Equipe inteira" }, { k: "consultor", label: "Consultores" }, { k: "especialista", label: "Especialistas" }, { k: "gestao", label: "Gestão" }, ...CANAIS.filter((c) => pessoas.some((p) => (p.canais ?? []).includes(c.value))).map((c) => ({ k: `canal:${c.value}` as Grupo, label: `Squad ${c.label}` }))];
   return (
-    <div className="page py-6">
+    <div className="relative">
+    {ve("ceu") && <CenaDoDia tempo={clima.data?.tempo} />}
+    <div className="page relative py-6">
       {me.data?.isAdmin && <PrimeiroAcesso />}
       {me.data && !me.data.isAdmin && <LembretePassos me={me.data} />}
       <p className="text-sm text-ink-muted first-letter:uppercase">{SEM[dt.getDay()]}, {dt.getDate()} de {MESES_LONGOS[dt.getMonth()]}</p>
       <div className="float-right mt-1 flex max-sm:float-none max-sm:my-2 items-center gap-2">{me.data?.lider && <button type="button" onClick={() => setNovaReuniao(true)} className="chip h-9 px-3 text-sm font-semibold"><Video className="h-4 w-4" />Nova reunião</button>}{botao}</div>
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
+      {ve("ceu") && <div className="mt-1 min-h-5"><TempoAgora q={clima.data} /></div>}
       {/* white label só para a equipe: o Início abre nos treinamentos de cada pessoa */}
       {me.data && !!me.data.usos?.length && !me.data.usos.includes("clientes") && (me.data.isAdmin || me.data.papel === "head") && <TreinamentosDaEquipe />}
       {q.error ? <div className="mt-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !q.data ? <div className="mt-10"><Spinner /></div> : (
@@ -147,6 +152,7 @@ export default function HojePage() {
         </>
       )}
       <DetalheEvento e={aberto} onClose={() => setAberto(null)} />
+    </div>
     </div>
   );
 }

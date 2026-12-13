@@ -7,6 +7,7 @@
  *  POST /link        { evento_id?, token?, dados? }  cria ou atualiza; devolve { token, url }
  *  GET  /links       os últimos links (cliente, aberturas)
  *  POST /links/:token/desativar
+ *  GET  /produtos    os quatro produtos da casa · PUT /produtos/:id (gestão) · GET /produtos/:id/historico
  * Público: GET /proposta/:token  (HTML)
  */
 import { randomBytes } from "node:crypto";
@@ -14,6 +15,8 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { proposta as PR } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { auditMudanca, historicoDe } from "../lib/audit.ts";
+import { pessoaDe } from "../lib/auth.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 
@@ -69,6 +72,32 @@ propostasRoutes.post("/links/:token/desativar", async (c) => {
   await sql`UPDATE propostas_links SET desativado = true WHERE token = ${c.req.param("token")} AND (criado_por = ${v.userId} OR ${!!v.agendaDeTodos})`;
   return c.json({ ok: true });
 });
+
+// ── os produtos da casa: padrão em packages/domain, o que a gestão editou em config
+type Edicoes = Partial<Record<PR.LinhaProduto, Partial<PR.ProdutoVenda>>>;
+const edicoes = async () => ((await sql<{ valor: Edicoes }[]>`SELECT valor FROM config WHERE chave = 'produtos_venda'`)[0]?.valor ?? {}) as Edicoes;
+/** o histórico mostra em português: dinheiro como dinheiro, lista como texto */
+const paraHistorico = (p: PR.ProdutoVenda) => ({ nome: p.nome, resumo: p.resumo, meses: p.meses || null, tabela: p.tabela_centavos ? PR.moeda(p.tabela_centavos) : null, condicao: p.final_centavos ? PR.moeda(p.final_centavos) : null, entrada: p.entrada_centavos ? PR.moeda(p.entrada_centavos) : null, parcelas: p.parcelas, inclui: p.inclui.map((i) => i.titulo).join(", ") });
+propostasRoutes.get("/produtos", async (c) => c.json({ itens: PR.juntarProdutos(await edicoes()), edita: pessoaDe(c.get("viewer")).gestao }));
+propostasRoutes.put("/produtos/:id", async (c) => {
+  const v = c.get("viewer"), id = c.req.param("id") as PR.LinhaProduto;
+  if (!pessoaDe(v).gestao) throw forbidden("Só a gestão muda os produtos da casa.");
+  if (!PR.PRODUTOS_VENDA.some((p) => p.id === id)) throw notFound("Produto não encontrado.");
+  const cent = z.number().int().min(0).max(100_000_000);
+  const b = await body(c, z.object({ nome: z.string().trim().min(2).max(60), resumo: z.string().trim().max(200), meses: z.number().int().min(0).max(24), tabela_centavos: cent, final_centavos: cent, entrada_centavos: cent, parcelas: z.number().int().min(1).max(24),
+    inclui: z.array(z.object({ titulo: z.string().trim().min(1).max(80), texto: z.string().trim().max(240) })).max(20) }));
+  if (b.tabela_centavos && b.tabela_centavos < b.final_centavos) throw new AppError(422, "O valor de tabela está menor que a condição.");
+  if (b.entrada_centavos > b.final_centavos) throw new AppError(422, "A entrada não pode passar do valor da condição.");
+  await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('produtos_venda'))`;
+    const [r] = await tx<{ valor: Edicoes }[]>`SELECT valor FROM config WHERE chave = 'produtos_venda'`;
+    const antes = PR.juntarProdutos(r?.valor).find((p) => p.id === id)!;
+    await tx`INSERT INTO config (chave, valor) VALUES ('produtos_venda', ${tx.json({ [id]: b } as never)}) ON CONFLICT (chave) DO UPDATE SET valor = config.valor || EXCLUDED.valor`;
+    await auditMudanca(tx, { userId: v.userId, entidade: "produto_venda", entidadeId: id, antes: paraHistorico(antes), depois: paraHistorico({ ...b, id }), titulo: b.nome, juntar: false });
+  });
+  return c.json({ ok: true });
+});
+propostasRoutes.get("/produtos/:id/historico", async (c) => c.json({ items: await historicoDe([{ entidade: "produto_venda", ids: [c.req.param("id")] }]) }));
 
 /** público: a página da proposta */
 export async function paginaProposta(c: Context) {

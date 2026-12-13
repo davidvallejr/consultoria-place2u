@@ -34,6 +34,7 @@ export * as crise from "./crise.ts";
 export * as ical from "./ical.ts";
 export * as fichaNegocio from "./ficha-negocio.ts";
 export * as proposta from "./proposta.ts";
+export * as clima from "./clima.ts";
 export * from "./busca-conteudo.ts";
 export * as datas from "./datas.ts";
 export * as portalCursos from "./portal-cursos.ts";

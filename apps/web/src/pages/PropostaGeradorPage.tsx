@@ -11,7 +11,8 @@ import { BookmarkPlus, Copy, Download, ExternalLink, Link2, RotateCcw, X } from 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { proposta as P } from "@place2u/domain";
-import { Button, Card, Field, Input, PageHeader, SectionTitle, Select, Switch, Textarea } from "@/components/ui";
+import { Button, Card, Field, Input, PageHeader, SectionTitle, Switch, Textarea } from "@/components/ui";
+import { ProdutosDaCasa } from "@/components/proposta/ProdutosDaCasa";
 import { Dinheiro } from "@/components/proposta/Dinheiro";
 import { abrirHTML, apagarProduto, emDias, hojeISO, lerProdutos, lerRascunho, salvarProduto, salvarRascunho } from "@/lib/proposta";
 import { cn } from "@/lib/cn";
@@ -80,8 +81,11 @@ export default function PropostaGeradorPage() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-5">
-          <Card className="space-y-3 p-4 sm:p-5">
-            <SectionTitle title="Produtos configurados" subtitle="Um toque troca produto e condição. Os mesmos aparecem na aba Proposta da sala." action={<Button size="sm" variant="outline" onClick={guardarProduto}><BookmarkPlus className="h-4 w-4" />Salvar atual</Button>} />
+          <Card className="space-y-4 p-4 sm:p-5">
+            <SectionTitle title="Produto" />
+            <ProdutosDaCasa d={d} escolher={(p) => setD((x) => P.escolherProduto(x, p))} />
+            <div>
+              <div className="mb-2 flex items-center justify-between gap-2"><p className="text-sm font-medium">Condições prontas</p><Button size="sm" variant="ghost" onClick={guardarProduto}><BookmarkPlus className="h-4 w-4" />Salvar atual</Button></div>
             <div className="flex flex-wrap gap-1.5">
               {produtos.map((p) => (
                 <span key={p.id} className={cn("inline-flex items-center gap-1 rounded-full border border-line pl-3 pr-1 text-xs font-semibold", p.produto.meses === d.produto.meses && p.valores.final_centavos === d.valores.final_centavos && "border-ink")}>
@@ -89,6 +93,20 @@ export default function PropostaGeradorPage() {
                   {!P.PRODUTOS_INICIAIS.some((i) => i.id === p.id) && <button type="button" aria-label="Apagar" className="rounded-full p-1 text-ink-muted hover:text-ink" onClick={() => { apagarProduto(p.id); setProdutos(lerProdutos()); }}><X className="h-3 w-3" /></button>}
                 </span>
               ))}
+            </div>
+            </div>
+          </Card>
+
+          <Card className="space-y-4 p-4 sm:p-5">
+            <SectionTitle title="Cliente" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Nome do cliente"><Input value={d.cliente.nome} onChange={(e) => set("cliente", { ...d.cliente, nome: e.target.value })} /></Field>
+              <Field label="Empresa" hint="Opcional"><Input value={d.cliente.empresa ?? ""} onChange={(e) => set("cliente", { ...d.cliente, empresa: e.target.value || null })} /></Field>
+              <Field label="Closer"><Input value={d.closer.nome} onChange={(e) => set("closer", { ...d.closer, nome: e.target.value })} /></Field>
+              <Field label="WhatsApp do closer" hint="Com 55 e DDD. Vazio = o cliente escolhe o contato."><Input inputMode="numeric" placeholder="5513999999999" value={d.closer.whatsapp ?? ""} onChange={(e) => set("closer", { ...d.closer, whatsapp: e.target.value.replace(/\D/g, "") || null })} /></Field>
+              <Field label="Canal"><Input value={d.produto.canal} onChange={(e) => set("produto", { ...d.produto, canal: e.target.value })} /></Field>
+              <Field label="Meses de contrato"><Input type="number" min={1} max={24} value={d.produto.meses} onChange={(e) => set("produto", { ...d.produto, meses: Number(e.target.value) || 1 })} /></Field>
+              <Field label="Data da proposta" hint="Dá o nome dos meses da jornada"><Input type="date" value={d.data} onChange={(e) => set("data", e.target.value)} /></Field>
             </div>
           </Card>
 
@@ -103,24 +121,6 @@ export default function PropostaGeradorPage() {
               <Field label="1ª parcela em"><Input type="date" value={d.valores.primeira_parcela} onChange={(e) => setV({ primeira_parcela: e.target.value })} /></Field>
               <Field label="Parcelas no" hint="Opcional: cartão, boleto…"><Input value={d.valores.parcelas_meio ?? ""} placeholder="(não dizer)" onChange={(e) => setV({ parcelas_meio: e.target.value || null })} /></Field>
               <Field label="Condição vale até"><Input type="date" value={d.validade} onChange={(e) => set("validade", e.target.value)} /></Field>
-            </div>
-          </Card>
-
-          <Card className="space-y-4 p-4 sm:p-5">
-            <SectionTitle title="Cliente e produto" />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Nome do cliente"><Input value={d.cliente.nome} onChange={(e) => set("cliente", { ...d.cliente, nome: e.target.value })} /></Field>
-              <Field label="Empresa" hint="Opcional"><Input value={d.cliente.empresa ?? ""} onChange={(e) => set("cliente", { ...d.cliente, empresa: e.target.value || null })} /></Field>
-              <Field label="Closer"><Input value={d.closer.nome} onChange={(e) => set("closer", { ...d.closer, nome: e.target.value })} /></Field>
-              <Field label="WhatsApp do closer" hint="Com 55 e DDD. Vazio = o cliente escolhe o contato."><Input inputMode="numeric" placeholder="5513999999999" value={d.closer.whatsapp ?? ""} onChange={(e) => set("closer", { ...d.closer, whatsapp: e.target.value.replace(/\D/g, "") || null })} /></Field>
-              <Field label="Produto">
-                <Select value={d.produto.tipo} onChange={(e) => set("produto", { ...d.produto, tipo: e.target.value as "consultoria" })}>
-                  <option value="consultoria">Consultoria</option><option value="assessoria">Assessoria</option>
-                </Select>
-              </Field>
-              <Field label="Canal"><Input value={d.produto.canal} onChange={(e) => set("produto", { ...d.produto, canal: e.target.value })} /></Field>
-              <Field label="Meses de contrato"><Input type="number" min={1} max={24} value={d.produto.meses} onChange={(e) => set("produto", { ...d.produto, meses: Number(e.target.value) || 1 })} /></Field>
-              <Field label="Data da proposta" hint="Dá o nome dos meses da jornada"><Input type="date" value={d.data} onChange={(e) => set("data", e.target.value)} /></Field>
             </div>
           </Card>
 
@@ -148,7 +148,7 @@ export default function PropostaGeradorPage() {
             <SectionTitle title="Blocos da página" />
             <Switch checked={mostrar.place} onChange={(v) => set("mostrar", { ...mostrar, place: v })} label="Método P.L.A.C.E" description="O que a gente faz na loja" />
             <Switch checked={mostrar.ccr} onChange={(v) => set("mostrar", { ...mostrar, ccr: v })} label="Método CCR" description="Como o cliente aprende (ótimo para consultoria)" />
-            <Switch checked={mostrar.entregaveis} onChange={(v) => set("mostrar", { ...mostrar, entregaveis: v })} label="7 entregáveis" />
+            <Switch checked={mostrar.entregaveis} onChange={(v) => set("mostrar", { ...mostrar, entregaveis: v })} label="O que está incluso" />
             <Switch checked={mostrar.cases} onChange={(v) => set("mostrar", { ...mostrar, cases: v })} label="Cases" description="Karol Criativa, Rafael Abreu, Space Print" />
           </Card>
         </div>

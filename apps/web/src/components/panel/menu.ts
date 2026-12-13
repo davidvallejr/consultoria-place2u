@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star } from "lucide-react";
+import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star, Target } from "lucide-react";
 import { plataforma as P, permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { podeTela, visaoEquipe, type Me } from "@/lib/session";
 
@@ -33,12 +33,14 @@ export const FINANCAS: Grupo = { id: "financas", label: "Finanças", icon: Walle
   { secao: "Dia a dia", to: "/financeiro", label: "Painel", icon: LayoutGrid, ve: fin, modulo: FIN, end: true, dica: "O que fazer agora, saldo, vencimentos e próximos passos", busca: "painel visão geral saldo resultado destinação reserva próximos passos" },
   { secao: "Dia a dia", to: "/financeiro/pagar", label: "Contas a pagar", icon: Receipt, ve: fin, modulo: FIN, dica: "Boletos por código, PDF ou foto", busca: "pagar boleto despesa vencimento foto pdf" },
   { secao: "Dia a dia", to: "/financeiro/receber", label: "Contas a receber", icon: TrendingUp, ve: fin, modulo: FIN, dica: "O que entra e quem está devendo", busca: "receber receita cliente inadimplência" },
+  { secao: "Dia a dia", to: "/financeiro/calendario", label: "Calendário", icon: CalendarDays, ve: fin, modulo: FIN, dica: "Próximos pagamentos dia a dia e os custos extras dos meses", busca: "calendário multicalendário vencimentos próximos pagamentos custos extras previsão" },
+  { secao: "Dia a dia", to: "/financeiro/cofrinhos", label: "Cofrinhos", icon: PiggyBank, ve: fin, modulo: FIN, dica: "Guardar para viagem, IPVA, escola e reserva", busca: "cofrinho caixinha sonho objetivo meta guardar reserva viagem ipva escola fundo" },
   { secao: "Dia a dia", to: "/financeiro/contas-email", label: "Contas do e-mail", icon: Inbox, ve: fin, modulo: FIN, trava: "contas-email", dica: "Boletos do seu e-mail esperando aprovação", busca: "email e-mail caixa boleto aprovar imap" },
   { secao: "Dia a dia", to: "/financeiro/extrato", label: "Movimentações", icon: Repeat, ve: fin, modulo: FIN, trava: "extrato", dica: "Extrato importado e conciliação", busca: "extrato ofx conciliação movimentações banco" },
   // Analisar e planejar
   { secao: "Analisar e planejar", to: "/financeiro/dashboard", label: "Dashboard", icon: Gauge, ve: fin, modulo: FIN, trava: "dashboard", dica: "12 meses, caixa das próximas semanas e para onde vai o dinheiro", busca: "dashboard gráfico entradas saídas fluxo de caixa projeção" },
   { secao: "Analisar e planejar", to: "/financeiro/relatorios", label: "Resultados", icon: Gauge, ve: fin, modulo: FIN, trava: "relatorios", dica: "DRE, categorias, lucro e fluxo de caixa", busca: "dre resultado lucro fluxo de caixa relatório categoria" },
-  { secao: "Analisar e planejar", to: "/financeiro/orcamento", label: "Orçamento e metas", icon: PiggyBank, ve: fin, modulo: FIN, trava: "orcamento", dica: "Limite por categoria e quanto guardar por mês", busca: "orçamento limite meta reserva guardar" },
+  { secao: "Analisar e planejar", to: "/financeiro/orcamento", label: "Orçamento", icon: Target, ve: fin, modulo: FIN, trava: "orcamento", dica: "Limite de gasto por categoria", busca: "orçamento limite gasto categoria" },
   { secao: "Analisar e planejar", to: "/financeiro/indicadores", label: "Indicadores", icon: Gauge, ve: fin, modulo: FIN, trava: "indicadores", dica: "Custo de vida, reserva, margem, ponto de equilíbrio", busca: "indicadores custo de vida poupança reserva emergência renda passiva carga tributária ponto de equilíbrio patrimônio independência a receber repasse" },
   { secao: "Analisar e planejar", to: "/financeiro/clt-pj", label: "CLT × PJ", icon: Gauge, ve: fin, modulo: FIN, dica: "Quanto o PJ precisa faturar para valer a pena", busca: "clt pj comparar salário 13º férias fgts pró-labore fator r" },
   // Patrimônio e fiscal (módulos do plano)
