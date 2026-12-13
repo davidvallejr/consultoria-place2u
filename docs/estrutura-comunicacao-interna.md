@@ -135,4 +135,4 @@ A equipe fica reduzida de 21/12 a 04/01. Por isso o piloto começa em janeiro.
 | Pedidos sem nenhuma resposta | 4% | Zero |
 | Clientes em silêncio por 7 dias ou mais | 22 episódios em 107 canais | Todos com ligação registrada |
 
-As metas são uma proposta: a diretoria confirma antes de 05/01.
+Metas e datas confirmadas pela diretoria em 12/12/2026.
