@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { distribuir, horarioPermitido, type Candidato } from "./distribuicao.ts";
+import { distribuir, escolherConsultor, horarioPermitido, type Candidato } from "./distribuicao.ts";
 import { caminhosDrive } from "./drive-pastas.ts";
 import { horaSP, type Janelas } from "./slots.ts";
 
@@ -9,6 +9,12 @@ const dia = "2026-12-10"; // quinta
 const slot = (h: string, min = 60) => { const i = horaSP(dia, h); return [i, new Date(new Date(i).getTime() + min * 60_000).toISOString()] as const; };
 
 describe("distribuição das consultorias", () => {
+  it("contrato novo: nível da vez com vaga, menos carregado primeiro, externo nunca", () => {
+    const g = (id: string, nivel: Candidato["nivel"], por_mes = 0, cota: number | null = null, janelas: Janelas | null = util) => ({ id, nome: id, nivel, janelas, por_mes, cota });
+    expect(escolherConsultor([g("esp", "especialista"), g("a", "consultoria", 6), g("b", "consultoria", 4)], 2)).toBe("b");
+    expect(escolherConsultor([g("esp", "especialista"), g("a", "consultoria", 7, 8)], 2)).toBe("esp");
+    expect(escolherConsultor([g("x", "externo"), g("s", null), g("j", "consultoria", 0, null, {})], 2)).toBeNull();
+  });
   it("consultor de consultoria tem prioridade em qualquer horário", () => {
     const [i, f] = slot("10:00");
     const r = distribuir([c("esp", "especialista"), c("cons", "consultoria")], i, f);

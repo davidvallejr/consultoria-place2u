@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as O from "./onboarding.ts";
 
-const respostas: O.Respostas = { avatar: "aurora", momento: "zero", canais: ["ML"], modelo: "revenda", estrutura: "sozinho", estilo: "passo", uf: "SP", nicho: "Casa" };
+const respostas: O.Respostas = { avatar: "aurora", base: "loja", momento: "zero", canais: ["ML"], modelo: "revenda", estrutura: "sozinho", estilo: "passo", uf: "SP", nicho: "Casa" };
 
 describe("onboarding do cliente", () => {
   it("o padrão sobrevive à leitura e começa pelo avatar", () => {
@@ -30,6 +30,8 @@ describe("onboarding do cliente", () => {
     const ids = (ja: boolean, t: "consultoria" | "assessoria") => O.passosDaEntrada(O.PADRAO, ja, t).map((p) => p.id);
     expect(ids(false, "consultoria")).toContain("consultoria");
     expect(ids(false, "consultoria")).not.toContain("assessoria");
+    expect(ids(false, "consultoria")).toEqual(expect.arrayContaining(["jornada", "responsabilidade"]));
+    expect(O.PADRAO.find((p) => p.id === "responsabilidade")!.itens.length % 2).toBe(0); // a tela 40/60 divide ao meio
     expect(ids(false, "assessoria")).toContain("assessoria");
     expect(ids(false, "consultoria")).not.toContain("preparo");
     expect(ids(true, "consultoria")).toEqual([...O.PERFIL]);
@@ -51,11 +53,12 @@ describe("onboarding do cliente", () => {
     expect(O.etapaDe({ ...e, aplica: false, concluida: false })).toBe("livre");
   });
   it("o painel do CS separa quem parou de quem concluiu", () => {
-    const b = { etapa: "perfil" as O.Etapa, feitos: 0, horas_parado: 2, tem_contrato: true, proximo: null as string | null, encontros: 0 };
+    const b = { etapa: "perfil" as O.Etapa, feitos: 0, horas_parado: 2, tem_contrato: true, agenda_aberta: true, proximo: null as string | null, encontros: 0 };
     expect(O.situacaoCS(b)).toBe("nao_comecou");
     expect(O.situacaoCS({ ...b, feitos: 3 })).toBe("andando");
     expect(O.situacaoCS({ ...b, feitos: 3, horas_parado: 30 })).toBe("parado");
     expect(O.situacaoCS({ ...b, etapa: "encontro" })).toBe("agendar");
+    expect(O.situacaoCS({ ...b, etapa: "encontro", agenda_aberta: false })).toBe("liberar");
     expect(O.situacaoCS({ ...b, etapa: "encontro", tem_contrato: false })).toBe("sem_contrato");
     expect(O.situacaoCS({ ...b, etapa: "encontro", proximo: "2026-12-20" })).toBe("marcado");
     expect(O.situacaoCS({ ...b, etapa: "livre", encontros: 1 })).toBe("pronto");
@@ -66,5 +69,22 @@ describe("onboarding do cliente", () => {
     expect(r.map((x) => x.papel)).toEqual(["Seu consultor", "Financeiro"]);
     expect(r[0]!.pessoas).toEqual([]);
     expect(r[1]!.pessoas[0]!.nome).toBe("Ana Souza");
+  });
+  it("dados do negócio: confere, aponta os riscos e monta o resumo do consultor", () => {
+    const numeros = { faturamento: 10000, margem: null, preco: "chute", estoque: "proprio", ads: 0, erp: "", meta: 50000, indicador: "faturamento" }, fiscal = { cnpj: "11.222.333/0001-81", certificado_a1: "vencido", regime: "simples", decisor: "Ana", quem_paga: "Ana" };
+    expect(O.lerDado("numeros", { numeros })).not.toBeNull(); expect(O.lerDado("numeros", { numeros: { ...numeros, meta: 0 } })).toBeNull(); expect(O.lerDado("numeros", { numeros: { ...numeros, margem: 140 } })).toBeNull();
+    expect(O.lerFiscal({ fiscal })!.cnpj).toBe("11222333000181"); expect(O.lerFiscal({ fiscal: { ...fiscal, cnpj: "" } })).not.toBeNull(); expect(O.lerFiscal({ fiscal: { ...fiscal, cnpj: "11222333000100" } })).toBeNull(); expect(O.lerFiscal({ fiscal: { ...fiscal, decisor: "" } })).toBeNull();
+    const r = { ...respostas, objetivo: "Vender todo dia com lucro", numeros, fiscal } as O.Respostas;
+    expect(O.riscos(r)).toEqual(["Não sabe a margem: comece pelo preço.", "Define o preço no sentimento.", "A meta (R$ 50.000) é 5 vezes o que fatura hoje: alinhe o prazo.", "Sem certificado A1 válido: a nota fiscal pode travar o envio."]);
+    expect(O.resumo(r).map(([t]) => t)).toEqual(["Sucesso para ele", "Negócio", "Números", "Empresa", "Atenção", "Como conduzir"]); expect(O.resumo({})).toEqual([]);
+  });
+  it("roteiro salvo antes dos dados do negócio ganha os dois passos depois do objetivo; lembretes em 1, 2 e 4 dias e nunca depois de 7", () => {
+    const l = O.lerPassos(O.PADRAO.filter((p) => !["numeros", "fiscal"].includes(p.tipo))).map((p) => p.tipo); expect(l.slice(l.indexOf("objetivo"), l.indexOf("objetivo") + 3)).toEqual(["objetivo", "numeros", "fiscal"]);
+    expect([0, 1, 2, 3, 4, 7, 8].map(O.marcoDe)).toEqual([null, 1, 2, 2, 4, 4, null]);
+  });
+  it("cobrador: responde com o que falta e passa para uma pessoa quando não é com ele", () => {
+    const p = O.promptCobrador({ nome: "Ana", falta: ["Acesso da equipe à conta"], link: "https://x.test/c/1", consultor: "Rui", acessos: ["Shopee: subconta"] });
+    expect(p).toContain("- Acesso da equipe à conta"); expect(p).toContain("https://x.test/c/1"); expect(p).toContain("Shopee: subconta");
+    expect(O.lerCobrador("PESSOA: quer cancelar")).toEqual({ pessoa: "quer cancelar" }); expect(O.lerCobrador("  ")).toEqual({ pessoa: "Não soube responder" }); expect(O.lerCobrador("Oi, falta o acesso.")).toEqual({ resposta: "Oi, falta o acesso." });
   });
 });

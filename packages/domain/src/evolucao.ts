@@ -6,7 +6,7 @@
 export type PilarId = "armadura" | "lanterna" | "bussola" | "botas" | "escudo" | "capa";
 export interface Tecnica { id: string; nome: string; pilar: PilarId; porque: string; ajudar: string; frentes?: string[]; treinos?: string[] }
 
-/** `treinos` manda; sem ele, vale a frente da missão */
+/** `treinos` manda; sem ele, vale a frente da tarefa */
 export const TECNICAS: readonly Tecnica[] = [
   { id: "conta", nome: "Conta segura", pilar: "armadura", frentes: ["Conta"], porque: "Uma conta parada para o negócio inteiro.", ajudar: "Abra a conta com ele e peça que mostre quem tem acesso e o que está pendente." },
   { id: "rotina", nome: "Rotina de gestão", pilar: "armadura", frentes: ["Gestão"], porque: "Com rotina, a empresa anda sem depender da memória de ninguém.", ajudar: "Monte a semana dele em três horários fixos e confira na próxima reunião se foram cumpridos." },
@@ -26,18 +26,18 @@ export const tecnicaDe = (treino: string | null | undefined, frente: string | nu
 
 /** medidos pelo que ele faz (`passos` = quanto precisa para cada nível) ou, sem `medida`, reconhecidos pela equipe */
 export type Medida = "semanas_seguidas" | "no_prazo" | "reunioes" | "opinioes" | "aulas" | "iniciativas";
-export interface Comportamento { id: string; nome: string; amuleto: string; porque: string; ajudar: string; medida?: Medida; unidade?: [string, string]; passos: [number, number, number] }
+export interface Comportamento { id: string; nome: string; porque: string; ajudar: string; medida?: Medida; unidade?: [string, string]; passos: [number, number, number] }
 export const COMPORTAMENTOS: readonly Comportamento[] = [
-  { id: "constancia", nome: "Constância", amuleto: "Chama", medida: "semanas_seguidas", unidade: ["semana seguida com a sua resposta", "semanas seguidas com a sua resposta"], passos: [1, 4, 8], porque: "Negócio cresce com quem aparece toda semana, inclusive nas difíceis.", ajudar: "Combine um dia fixo para ele responder a semana e comente a resposta dele na reunião." },
-  { id: "compromisso", nome: "Compromisso", amuleto: "Ampulheta", medida: "no_prazo", unidade: ["missão entregue no prazo", "missões entregues no prazo"], passos: [1, 5, 12], porque: "Fornecedor, equipe e comprador confiam em quem cumpre o que combinou.", ajudar: "Deixe que ele escolha a data. Prazo que ele mesmo deu é mais fácil de cumprir." },
-  { id: "presenca", nome: "Presença", amuleto: "Âncora", medida: "reunioes", unidade: ["reunião feita", "reuniões feitas"], passos: [1, 3, 6], porque: "O dono que acompanha enxerga o problema antes de virar prejuízo.", ajudar: "Termine cada reunião com a próxima marcada e com uma decisão para ele trazer." },
-  { id: "franqueza", nome: "Franqueza", amuleto: "Sino", medida: "opinioes", unidade: ["opinião enviada", "opiniões enviadas"], passos: [1, 5, 12], porque: "Quem fala cedo o que não está bom corrige mais barato.", ajudar: "Agradeça a nota baixa e diga o que vai mudar por causa dela." },
-  { id: "aprendizado", nome: "Aprendizado", amuleto: "Luneta", medida: "aulas", unidade: ["aula concluída", "aulas concluídas"], passos: [1, 5, 12], porque: "O marketplace muda o tempo todo. Quem estuda muda antes.", ajudar: "Indique uma aula por vez e peça que ele conte o que aplicou." },
-  { id: "iniciativa", nome: "Iniciativa", amuleto: "Faísca", medida: "iniciativas", unidade: ["missão começada por conta própria", "missões começadas por conta própria"], passos: [1, 5, 12], porque: "Empresário não espera ser cobrado para começar.", ajudar: "No lugar de mandar a tarefa, pergunte qual ele quer começar primeiro." },
-  { id: "decisao", nome: "Decisão", amuleto: "Chave", passos: [1, 2, 3], porque: "Decidir com a informação que se tem faz a empresa andar.", ajudar: "Leve duas opções com o custo de cada uma e espere ele escolher." },
-  { id: "foco", nome: "Foco", amuleto: "Flecha", passos: [1, 2, 3], porque: "Terminar uma frente rende mais do que abrir cinco.", ajudar: "Quando surgir ideia nova, anote e pergunte o que sai do plano para ela entrar." },
-  { id: "resiliencia", nome: "Resiliência", amuleto: "Raiz", passos: [1, 2, 3], porque: "Queda de venda acontece com todos. A diferença está na resposta.", ajudar: "Num mês ruim, comece pelo que ele controla e escolha uma ação para a mesma semana." },
-  { id: "delegacao", nome: "Delegação", amuleto: "Coroa", passos: [1, 2, 3], porque: "Sem delegar, o negócio para quando o dono para.", ajudar: "Escolha com ele uma tarefa repetida para passar adiante, com passo a passo escrito." },
+  { id: "constancia", nome: "Constância", medida: "semanas_seguidas", unidade: ["semana seguida com a sua resposta", "semanas seguidas com a sua resposta"], passos: [1, 4, 8], porque: "Negócio cresce com quem aparece toda semana, inclusive nas difíceis.", ajudar: "Combine um dia fixo para ele responder a semana e comente a resposta dele na reunião." },
+  { id: "compromisso", nome: "Compromisso", medida: "no_prazo", unidade: ["tarefa entregue no prazo", "tarefas entregues no prazo"], passos: [1, 5, 12], porque: "Fornecedor, equipe e comprador confiam em quem cumpre o que combinou.", ajudar: "Deixe que ele escolha a data. Prazo que ele mesmo deu é mais fácil de cumprir." },
+  { id: "presenca", nome: "Presença", medida: "reunioes", unidade: ["reunião feita", "reuniões feitas"], passos: [1, 3, 6], porque: "O dono que acompanha enxerga o problema antes de virar prejuízo.", ajudar: "Termine cada reunião com a próxima marcada e com uma decisão para ele trazer." },
+  { id: "franqueza", nome: "Franqueza", medida: "opinioes", unidade: ["opinião enviada", "opiniões enviadas"], passos: [1, 5, 12], porque: "Quem fala cedo o que não está bom corrige mais barato.", ajudar: "Agradeça a nota baixa e diga o que vai mudar por causa dela." },
+  { id: "aprendizado", nome: "Aprendizado", medida: "aulas", unidade: ["aula concluída", "aulas concluídas"], passos: [1, 5, 12], porque: "O marketplace muda o tempo todo. Quem estuda muda antes.", ajudar: "Indique uma aula por vez e peça que ele conte o que aplicou." },
+  { id: "iniciativa", nome: "Iniciativa", medida: "iniciativas", unidade: ["tarefa começada por conta própria", "tarefas começadas por conta própria"], passos: [1, 5, 12], porque: "Empresário não espera ser cobrado para começar.", ajudar: "No lugar de mandar a tarefa, pergunte qual ele quer começar primeiro." },
+  { id: "decisao", nome: "Decisão", passos: [1, 2, 3], porque: "Decidir com a informação que se tem faz a empresa andar.", ajudar: "Leve duas opções com o custo de cada uma e espere ele escolher." },
+  { id: "foco", nome: "Foco", passos: [1, 2, 3], porque: "Terminar uma frente rende mais do que abrir cinco.", ajudar: "Quando surgir ideia nova, anote e pergunte o que sai do plano para ela entrar." },
+  { id: "resiliencia", nome: "Resiliência", passos: [1, 2, 3], porque: "Queda de venda acontece com todos. A diferença está na resposta.", ajudar: "Num mês ruim, comece pelo que ele controla e escolha uma ação para a mesma semana." },
+  { id: "delegacao", nome: "Delegação", passos: [1, 2, 3], porque: "Sem delegar, o negócio para quando o dono para.", ajudar: "Escolha com ele uma tarefa repetida para passar adiante, com passo a passo escrito." },
 ];
 export const HABILIDADES = [...TECNICAS.map((t) => t.id), ...COMPORTAMENTOS.map((c) => c.id)] as [string, ...string[]];
 /** o que a equipe pode reconhecer: técnicas e os comportamentos que o sistema não mede */
@@ -49,32 +49,32 @@ export const NIVEL_TECNICA = ["Por aprender", "Aprendendo", "Praticando", "Domin
 export const NIVEL_COMPORTAMENTO = ["Por desenvolver", "Começou", "Firme", "Marca do dono"] as const;
 export type Nivel = 0 | 1 | 2 | 3;
 export interface Reconhecimento { id: string; habilidade: string; motivo: string; por: string; por_id: string | null; em: string }
-export interface Habilidade { id: string; tipo: "tecnica" | "comportamento"; nome: string; pilar: PilarId | null; amuleto: string | null; porque: string; nivel: Nivel; nivel_nome: string; feito: number; total: number; proximo: string | null; reconhecimentos: Reconhecimento[]; reconhece: boolean }
+export interface Habilidade { id: string; tipo: "tecnica" | "comportamento"; nome: string; pilar: PilarId | null; porque: string; nivel: Nivel; nivel_nome: string; feito: number; total: number; proximo: string | null; reconhecimentos: Reconhecimento[]; reconhece: boolean }
 
 const n1 = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 export function lerTecnica(t: Tecnica, m: { feitas: number; total: number }, recs: Reconhecimento[]): Habilidade {
   const r = recs.filter((x) => x.habilidade === t.id), metade = Math.ceil(m.total / 2), falta = m.total - m.feitas;
-  // sem missão na trilha, só a equipe pode dizer que ele sabe; com missão, dominar pede as duas coisas
+  // sem tarefa na trilha, só a equipe pode dizer que ele sabe; com tarefa, dominar pede as duas coisas
   const nivel = (!m.total ? Math.min(3, r.length) : falta <= 0 && r.length ? 3 : m.feitas && m.feitas >= metade ? 2 : m.feitas || r.length ? 1 : 0) as Nivel;
-  const missoes = (n: number) => n1(n, "missão", "missões");
-  const proximo = nivel === 3 ? null : !m.total ? "Nenhuma missão dela na trilha agora. Avança quando a sua equipe vê você fazendo." : !m.feitas ? "Conclua a primeira missão desta competência." : nivel === 1 ? `Mais ${missoes(metade - m.feitas)} para chegar a Praticando.`
+  const missoes = (n: number) => n1(n, "tarefa", "tarefas");
+  const proximo = nivel === 3 ? null : !m.total ? "Nenhuma tarefa dela na trilha agora. Avança quando a sua equipe vê você fazendo." : !m.feitas ? "Conclua a primeira tarefa desta competência." : nivel === 1 ? `Mais ${missoes(metade - m.feitas)} para chegar a Praticando.`
     : falta > 0 ? `${falta === 1 ? "Falta" : "Faltam"} ${missoes(falta)} e a confirmação da equipe.` : "Mostre na reunião que você faz sem ajuda. Quem confirma é a sua equipe.";
-  return { id: t.id, tipo: "tecnica", nome: t.nome, pilar: t.pilar, amuleto: null, porque: t.porque, nivel, nivel_nome: NIVEL_TECNICA[nivel], feito: m.feitas, total: m.total, proximo, reconhecimentos: r, reconhece: true };
+  return { id: t.id, tipo: "tecnica", nome: t.nome, pilar: t.pilar, porque: t.porque, nivel, nivel_nome: NIVEL_TECNICA[nivel], feito: m.feitas, total: m.total, proximo, reconhecimentos: r, reconhece: true };
 }
 export function lerComportamento(c: Comportamento, valor: number, recs: Reconhecimento[]): Habilidade {
   const r = recs.filter((x) => x.habilidade === c.id), v = c.medida ? valor : r.length, nivel = c.passos.filter((p) => v >= p).length as Nivel, alvo = c.passos[Math.min(2, nivel)]!;
   const proximo = nivel === 3 ? null : c.medida ? `${v} de ${alvo} ${alvo === 1 ? c.unidade![0] : c.unidade![1]}.` : r.length ? `Reconhecido ${r.length === 1 ? "uma vez" : `${r.length} vezes`}. Avança quando a equipe vê de novo.` : "Avança quando a sua equipe vê você agindo assim.";
-  return { id: c.id, tipo: "comportamento", nome: c.nome, pilar: null, amuleto: c.amuleto, porque: c.porque, nivel, nivel_nome: NIVEL_COMPORTAMENTO[nivel], feito: Math.min(v, alvo), total: alvo, proximo, reconhecimentos: r, reconhece: !c.medida };
+  return { id: c.id, tipo: "comportamento", nome: c.nome, pilar: null, porque: c.porque, nivel, nivel_nome: NIVEL_COMPORTAMENTO[nivel], feito: Math.min(v, alvo), total: alvo, proximo, reconhecimentos: r, reconhece: !c.medida };
 }
 
 // ── os estágios do seller: cada um pede competência, não pontos
 interface Pede { tecnicas?: number; praticando?: number; dominadas?: number; comportamentos?: number; firmes?: number }
 export const ESTAGIOS: readonly { nome: string; ela: string; texto: string; pede: Pede }[] = [
-  { nome: "Vendedor iniciante", ela: "Vendedora iniciante", texto: "Está montando a base para vender.", pede: {} },
-  { nome: "Vendedor em operação", ela: "Vendedora em operação", texto: "A conta funciona e os pedidos têm caminho certo.", pede: { tecnicas: 3, comportamentos: 1 } },
-  { nome: "Operador de marketplace", ela: "Operadora de marketplace", texto: "Conhece as alavancas e trabalha com método.", pede: { tecnicas: 6, praticando: 3, comportamentos: 3 } },
+  { nome: "Vendedor", ela: "Vendedora", texto: "Está montando a base para vender.", pede: {} },
+  { nome: "Analista de marketplace", ela: "Analista de marketplace", texto: "Lê os números da conta e mantém a operação em ordem.", pede: { tecnicas: 3, comportamentos: 1 } },
+  { nome: "Consultor do próprio negócio", ela: "Consultora do próprio negócio", texto: "Encontra o que trava a venda e sabe o que fazer primeiro.", pede: { tecnicas: 6, praticando: 3, comportamentos: 3 } },
   { nome: "Gestor de e-commerce", ela: "Gestora de e-commerce", texto: "Decide por margem, estoque e meta.", pede: { praticando: 6, dominadas: 2, comportamentos: 5, firmes: 2 } },
-  { nome: "Empresário do e-commerce", ela: "Empresária do e-commerce", texto: "Comanda uma empresa que anda sem depender só do dono.", pede: { praticando: 8, dominadas: 5, comportamentos: 7, firmes: 4 } },
+  { nome: "Empresário do e-commerce", ela: "Empresária do e-commerce", texto: "Tem uma empresa que anda sem depender só do dono.", pede: { praticando: 8, dominadas: 5, comportamentos: 7, firmes: 4 } },
 ];
 const PEDIDO: Record<keyof Pede, [string, string]> = {
   tecnicas: ["competência técnica iniciada", "competências técnicas iniciadas"], praticando: ["competência técnica em prática", "competências técnicas em prática"], dominadas: ["competência técnica dominada", "competências técnicas dominadas"],
@@ -91,12 +91,12 @@ export function lerEstagio(hs: Habilidade[]) {
 }
 export const nomeEstagio = (estagio: number, ela?: boolean) => { const e = ESTAGIOS[Math.max(1, Math.min(ESTAGIOS.length, estagio)) - 1]!; return ela ? e.ela : e.nome; };
 
-/** o que a equipe deve desenvolver agora: uma técnica (a da próxima missão) e um comportamento (o que ele escolheu ou o mais atrás) */
+/** o que a equipe deve desenvolver agora: uma técnica (a da próxima tarefa) e um comportamento (o que ele escolheu ou o mais atrás) */
 export function desenvolverAgora(hs: Habilidade[], o: { treinando: string | null; tecnica_da_vez: string | null }) {
   const t = hs.filter((h) => h.tipo === "tecnica"), c = hs.filter((h) => h.tipo === "comportamento"), escolhida = hs.find((h) => h.id === o.treinando && h.nivel < 3);
   const pronta = t.find((h) => h.total > 0 && h.feito >= h.total && h.nivel < 3); // fez tudo: falta só alguém confirmar
   const tecnica = (escolhida?.tipo === "tecnica" ? escolhida : null) ?? pronta ?? t.find((h) => h.id === o.tecnica_da_vez && h.nivel < 3) ?? t.filter((h) => h.total > 0 && h.nivel < 3).sort((a, b) => a.nivel - b.nivel)[0] ?? null;
   const comportamento = (escolhida?.tipo === "comportamento" ? escolhida : null) ?? c.filter((h) => h.nivel < 3).sort((a, b) => a.nivel - b.nivel)[0] ?? null;
   const ajuda = (id: string) => [...TECNICAS, ...COMPORTAMENTOS].find((x) => x.id === id)!.ajudar;
-  return [tecnica, comportamento].filter((h): h is Habilidade => !!h).map((h) => ({ id: h.id, nome: h.nome, tipo: h.tipo, nivel_nome: h.nivel_nome, ajudar: h === pronta ? "Já fez todas as missões. Peça que faça uma vez na sua frente, sem ajuda, e confirme o domínio." : ajuda(h.id), escolhida: h === escolhida }));
+  return [tecnica, comportamento].filter((h): h is Habilidade => !!h).map((h) => ({ id: h.id, nome: h.nome, tipo: h.tipo, nivel_nome: h.nivel_nome, ajudar: h === pronta ? "Já fez todas as tarefas. Peça que faça uma vez na sua frente, sem ajuda, e confirme o domínio." : ajuda(h.id), escolhida: h === escolhida }));
 }

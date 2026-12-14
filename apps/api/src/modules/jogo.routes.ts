@@ -15,7 +15,7 @@ const chaves = <T extends object>(o: T) => Object.keys(o) as [keyof T & string, 
 export const avatarSchema = z.enum(J.AVATARES.map((a) => a.id) as [J.AvatarId, ...J.AvatarId[]]);
 export const personagemSchema = z.object({
   avatar: avatarSchema.nullish(),
-  modelo: z.enum(chaves(J.MODELOS)), estrutura: z.enum(chaves(J.ESTRUTURAS)), momento: z.enum(chaves(J.MOMENTOS_JOGO)), estilo: z.enum(chaves(J.ESTILOS)),
+  base: z.enum(chaves(J.BASES)).optional(), modelo: z.enum(chaves(J.MODELOS)), estrutura: z.enum(chaves(J.ESTRUTURAS)), momento: z.enum(chaves(J.MOMENTOS_JOGO)), estilo: z.enum(chaves(J.ESTILOS)),
   canais: z.array(z.enum(J.CANAIS_JOGO)).min(1, "Escolha ao menos um canal.").max(4), uf: z.enum(UFS as [string, ...string[]]).nullable(), nicho: z.string().trim().max(60).nullable(),
 }).transform((p) => ({ ...p, nicho: normalizarNicho(p.nicho) ?? (p.nicho || null) }));
 export const treinandoSchema = z.object({ habilidade: z.enum(Ev.HABILIDADES).nullable() });
@@ -100,7 +100,7 @@ jogoRoutes.post("/contrato/:id/abrir", async (c) => {
 /** o consultor pede a conferência a um especialista; o especialista (ou a gestão) confere */
 jogoRoutes.post("/contrato/:id/validacao", async (c) => {
   const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id")), b = await body(c, z.object({ acao: z.enum(["pedir", "validar", "devolver"]), apoio_id: z.string().uuid().nullish(), recado: z.string().trim().max(500).nullish() }));
-  if (!k.validacao) throw new AppError(409, "Primeiro crie o personagem do cliente: é dele que sai a trilha.");
+  if (!k.validacao) throw new AppError(409, "Primeiro responda as perguntas do cliente: é delas que sai a trilha.");
   const link = `/clientes/${k.cliente_id}?aba=jornada`;
   if (b.acao === "pedir") {
     const [a] = b.apoio_id ? await sql<Row[]>`SELECT id, nome FROM especialistas WHERE id = ${b.apoio_id} AND ativo AND cargo ~* ${CARGO_APOIO}` : [];

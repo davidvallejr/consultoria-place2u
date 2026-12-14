@@ -23,18 +23,20 @@ export interface LinhaCS {
   cliente_id: string; nome: string; contato: string; telefone: string | null; token: string; contrato_id: string | null; tipo: string | null; consultor: string | null; situacao: O.SituacaoCS; refazendo: boolean;
   feitos: number; total: number; passo: string | null; desde: string; mexeu_em: string | null; concluido_em: string | null; proximo: string | null; novo: boolean; objetivo: string | null; cenario: { nome: string; acao: string } | null;
   contatos: { motivo: O.Dificuldade; nota: string | null; por: string; em: string }[];
+  /** o que ainda segura a agenda, e quantos itens o cliente enviou e esperam a equipe */
+  falta: string[]; conferir: number;
 }
 const CHAVE = ["onboarding-clientes"];
 /** quem precisa de alguém primeiro */
-const ORDEM: O.SituacaoCS[] = ["parado", "nao_comecou", "sem_contrato", "agendar", "andando", "marcado", "pronto"];
-const precisa = (s: O.SituacaoCS) => ORDEM.indexOf(s) < 4;
+const ORDEM: O.SituacaoCS[] = ["parado", "nao_comecou", "sem_contrato", "liberar", "agendar", "andando", "marcado", "pronto"];
+const precisa = (s: O.SituacaoCS) => ORDEM.indexOf(s) < 5;
 const dias = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
 const haQuanto = (iso: string) => { const d = dias(iso); return d <= 0 ? "hoje" : d === 1 ? "ontem" : `há ${d} dias`; };
 /** pedido de ajuda que ninguém respondeu ainda: o contato mais recente é do cliente */
 const esperando = (l: LinhaCS) => l.contatos[0]?.motivo === "pediu_ajuda" && !l.concluido_em;
-const FILTROS = { agora: "Entrando agora", chamar: "Para chamar", agendar: "Para agendar", todos: "Todos" } as const;
+const FILTROS = { agora: "Entrando agora", chamar: "Para chamar", liberar: "Para liberar", agendar: "Para agendar", todos: "Todos" } as const;
 type Filtro = keyof typeof FILTROS;
-const passa: Record<Filtro, (l: LinhaCS) => boolean> = { agora: (l) => l.novo, chamar: (l) => l.novo && (esperando(l) || l.situacao === "parado" || l.situacao === "nao_comecou"), agendar: (l) => l.situacao === "agendar" || l.situacao === "sem_contrato", todos: () => true };
+const passa: Record<Filtro, (l: LinhaCS) => boolean> = { agora: (l) => l.novo, chamar: (l) => l.novo && (esperando(l) || l.situacao === "parado" || l.situacao === "nao_comecou"), liberar: (l) => l.situacao === "liberar" || (l.novo && l.conferir > 0), agendar: (l) => l.situacao === "agendar" || l.situacao === "sem_contrato", todos: () => true };
 
 export function PainelCS() {
   const q = useQuery({ queryKey: CHAVE, queryFn: () => api.get<{ items: LinhaCS[] }>("/api/onboarding/clientes") });
@@ -48,12 +50,12 @@ export function PainelCS() {
         filtros={<div className="flex flex-wrap gap-1.5" role="group" aria-label="Mostrar">{(Object.keys(FILTROS) as Filtro[]).map((f) => <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)} className={cn("chip min-h-10", filtro === f && "chip-on")}>{FILTROS[f]}{todos && f !== "todos" && <span className="tabular-nums opacity-70">{todos.filter(passa[f]).length}</span>}</button>)}</div>}
         colunas={[
           { t: "Cliente", v: (l) => l.nome, ord: (l) => l.nome },
-          { t: "Situação", ord: (l) => ORDEM.indexOf(l.situacao), v: (l) => <span className={cn((precisa(l.situacao) || esperando(l)) && "font-semibold")}>{esperando(l) ? "Pediu ajuda" : O.SITUACAO_CS[l.situacao]}{l.situacao === "marcado" && l.proximo && <span className="block text-xs font-normal text-ink-muted">{dayMonth(diaDe(l.proximo))} às {hora(l.proximo)}</span>}</span> },
-          { t: "Onde está", a: "md", ord: (l) => l.feitos / Math.max(1, l.total), v: (l) => l.concluido_em || !l.passo ? <span className="text-ink-muted">{l.concluido_em ? `Concluiu ${haQuanto(l.concluido_em)}` : "Completo"}</span> : <span className="block max-w-64"><span className="block truncate" title={l.passo}>{l.passo}</span><span className="text-xs text-ink-muted">{l.feitos} de {l.total} passos{l.mexeu_em && l.feitos > 0 ? `, mexeu ${haQuanto(l.mexeu_em)}` : ""}</span></span> },
+          { t: "Situação", ord: (l) => ORDEM.indexOf(l.situacao), v: (l) => <span className={cn((precisa(l.situacao) || esperando(l)) && "font-semibold")}>{esperando(l) ? "Pediu ajuda" : O.SITUACAO_CS[l.situacao]}{l.conferir > 0 && <span className="block text-xs font-semibold">{plural(l.conferir, "item para conferir", "itens para conferir")}</span>}{l.situacao === "marcado" && l.proximo && <span className="block text-xs font-normal text-ink-muted">{dayMonth(diaDe(l.proximo))} às {hora(l.proximo)}</span>}</span> },
+          { t: "Onde está", a: "md", ord: (l) => l.feitos / Math.max(1, l.total), v: (l) => l.situacao === "liberar" ? <span className="block max-w-64 text-ink-muted">Falta: {l.falta.join(", ")}</span> : l.concluido_em || !l.passo ? <span className="text-ink-muted">{l.concluido_em ? `Concluiu ${haQuanto(l.concluido_em)}` : "Completo"}</span> : <span className="block max-w-64"><span className="block truncate" title={l.passo}>{l.passo}</span><span className="text-xs text-ink-muted">{l.feitos} de {l.total} passos{l.mexeu_em && l.feitos > 0 ? `, mexeu ${haQuanto(l.mexeu_em)}` : ""}</span></span> },
           { t: "Entrou", a: "lg", ord: (l) => l.desde, v: (l) => haQuanto(l.desde) },
           { t: "Consultor", a: "lg", ord: (l) => l.consultor, v: (l) => l.consultor ?? <span className="text-ink-muted">a definir</span> },
         ]}
-        acoes={(l) => l.situacao === "agendar" ? <Button size="sm" onClick={() => setAberto({ id: l.cliente_id, tela: "agendar" })}>Agendar</Button>
+        acoes={(l) => l.situacao === "liberar" || (l.novo && l.conferir > 0) ? <Button size="sm" onClick={() => setAberto({ id: l.cliente_id, tela: "ficha" })}>Conferir</Button> : l.situacao === "agendar" ? <Button size="sm" onClick={() => setAberto({ id: l.cliente_id, tela: "agendar" })}>Agendar</Button>
           : ["parado", "nao_comecou", "andando"].includes(l.situacao) ? <Button size="sm" variant={precisa(l.situacao) || esperando(l) ? "primary" : "secondary"} onClick={() => setAberto({ id: l.cliente_id, tela: "chamar" })}>Chamar</Button> : null} />
       {linha && aberto!.tela === "ficha" && <Ficha l={linha} onClose={() => setAberto(null)} ir={(tela) => setAberto({ id: linha.cliente_id, tela })} />}
       {linha && aberto!.tela === "chamar" && <Chamar l={linha} onClose={() => setAberto(null)} />}
@@ -72,7 +74,7 @@ function Ficha({ l, onClose, ir }: { l: LinhaCS; onClose: () => void; ir: (t: "c
         <Bloco t="Onboarding">
           <div className="h-2 overflow-hidden rounded-full bg-ink/10" role="progressbar" aria-label="Passos concluídos" aria-valuemin={0} aria-valuemax={l.total} aria-valuenow={l.concluido_em ? l.total : l.feitos}><div className="h-full rounded-full bg-emerald-600" style={{ width: `${l.concluido_em ? 100 : (100 * l.feitos) / Math.max(1, l.total)}%` }} /></div>
           <p className="mt-2">{l.concluido_em ? `Concluiu em ${dateTime(l.concluido_em)}.` : l.passo ? <>Está em <b>{l.passo}</b>, {l.feitos} de {l.total} passos.</> : "Completo."}</p>
-          {l.situacao === "sem_contrato" && <p className="mt-1">Falta criar o contrato e escolher o consultor. A agenda abre em seguida.{me?.isAdmin && <> <Link to="/contratos" className="font-semibold underline underline-offset-4">Ir para Contratos</Link></>}</p>}
+          {l.situacao === "sem_contrato" && <p className="mt-1">Falta criar o contrato e escolher o consultor. Venda paga e assinada, com o número de encontros, faz isso sozinha.{me?.isAdmin && <> <Link to="/contratos" className="font-semibold underline underline-offset-4">Ir para Contratos</Link></>}</p>}
           {l.proximo && <p className="mt-1">Encontro marcado para {dateTime(l.proximo)}{l.consultor ? ` com ${l.consultor}` : ""}.</p>}
         </Bloco>
         <Bloco t="Contexto para o consultor">
@@ -113,7 +115,7 @@ function Agendar({ l, onClose }: { l: LinhaCS; onClose: () => void }) {
   const um = useMutation({ mutationFn: () => api.post(`${url}/agendar`, { inicio: hora1 }), onSuccess: () => pronto("Encontro marcado. O cliente já vê no painel."), onError: erro });
   const todos = useMutation({ mutationFn: () => api.post<{ marcados: number; sem_horario: string[] }>(`${url}/agendar-todos`, {}), onSuccess: (r) => pronto(`${plural(r.marcados, "encontro marcado", "encontros marcados")}${r.sem_horario.length ? `. ${r.sem_horario.length} sem horário livre` : ""}.`), onError: erro });
   return (
-    <Dialog open onOpenChange={(v) => !v && onClose()} size="xl" title={`Agendar com ${l.consultor ?? "o consultor"}`} description={`${l.nome} concluiu o onboarding. Estes são os horários livres.`}
+    <Dialog open onOpenChange={(v) => !v && onClose()} size="xl" title={`Agendar com ${l.consultor ?? "o consultor"}`} description={`${l.nome} está com a conta pronta. Estes são os horários livres.`}
       footer={<>{l.tipo === "consultoria" && <Button variant="ghost" className="mr-auto" loading={todos.isPending} disabled={um.isPending} onClick={() => { if (confirm(`Marcar todos os encontros do contrato de ${l.nome} nos primeiros horários livres?`)) todos.mutate(); }}>Marcar todos do contrato</Button>}<Button disabled={!hora1 || todos.isPending} loading={um.isPending} onClick={() => um.mutate()}>{hora1 ? `Marcar ${dayMonth(diaDe(hora1))} às ${hora(hora1)}` : "Escolha um horário"}</Button></>}>
       <EscolherHorario base={`${url}/slots`} escolhido={hora1} onEscolher={setHora1} />
     </Dialog>

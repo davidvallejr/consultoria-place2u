@@ -1,4 +1,4 @@
-/** A evolução do seller no painel dele: o mapa, a missão da vez, o estágio, as competências, as medalhas e a pergunta da semana. */
+/** A evolução do seller no painel dele: o mapa, a tarefa da vez, o estágio, as competências, as medalhas e a pergunta da semana. */
 import "./jogo.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,12 +11,13 @@ import { cn } from "@/lib/cn";
 import { Button, Dialog, Textarea } from "@/components/ui";
 import { EscolhaNota, Estrelas } from "@/components/Avaliar";
 import { CriarPersonagem, type Respostas } from "./CriarPersonagem";
-import { EscolherHeroi, PECAS_NO_MAXIMO } from "./EscolherHeroi";
+import { EscolherHeroi } from "./EscolherHeroi";
 import { Heroi } from "./Heroi";
 import { MissaoAberta } from "./MissaoAberta";
 import { Mundo } from "./Mundo";
 import { Amuletos, Cinto, Estagio } from "./Competencias";
-import { BarraForca, Medalhas } from "./Pecas";
+import { BarraForca, Medalhas, Equipamentos, Problema } from "./Pecas";
+import { Negocio } from "./Negocio";
 import { semanaTxt, type JogoC } from "./tipos";
 
 /** o que mudou desde a última visita neste aparelho: estágio, nível, reconhecimentos, ferramentas e medalhas */
@@ -27,7 +28,7 @@ function useConquistas(j: JogoC | null, chave: string) {
     const saber = j.habilidades.filter((h) => h.tipo === "tecnica" && h.nivel > 0).map((h) => h.id), recs = j.habilidades.flatMap((h) => h.reconhecimentos.map((r) => ({ ...r, nome: h.nome })));
     try {
       const antes = JSON.parse(localStorage.getItem(chave) ?? "null") as { nivel: number; estagio?: number; medalhas: string[]; saber?: string[]; vistos?: string[] } | null;
-      if (antes) { const x = [...(antes.estagio && j.estagio > antes.estagio ? [`Você evoluiu: agora é ${j.titulo.toLowerCase()}.`] : j.nivel > antes.nivel ? [`Você chegou ao nível ${j.nivel}.`] : []), ...(antes.vistos ? recs.filter((r) => !antes.vistos!.includes(r.id)).map((r) => `${r.por.split(" ")[0]} reconheceu: ${r.nome}.`) : []), ...(antes.saber ? saber.filter((id) => !antes.saber!.includes(id)).map((id) => `Ferramenta nova no cinto: ${F.ferramentaDe(id)?.nome}.`) : []), ...j.medalhas.filter((m) => m.ganha && !antes.medalhas.includes(m.id)).map((m) => `Medalha nova: ${m.nome}.`)]; if (x.length) setNovas(x.slice(0, 4)); }
+      if (antes) { const x = [...(antes.estagio && j.estagio > antes.estagio ? [`Você evoluiu: agora é ${j.titulo.toLowerCase()}.`] : j.nivel > antes.nivel ? [`Você chegou ao nível ${j.nivel}.`] : []), ...(antes.vistos ? recs.filter((r) => !antes.vistos!.includes(r.id)).map((r) => `${r.por.split(" ")[0]} reconheceu: ${r.nome}.`) : []), ...(antes.saber ? saber.filter((id) => !antes.saber!.includes(id)).map((id) => `Ferramenta nova: ${F.ferramentaDe(id)?.nome}.`) : []), ...j.medalhas.filter((m) => m.ganha && !antes.medalhas.includes(m.id)).map((m) => `Conquista nova: ${m.nome}.`)]; if (x.length) setNovas(x.slice(0, 4)); }
       localStorage.setItem(chave, JSON.stringify({ nivel: j.nivel, estagio: j.estagio, saber, vistos: recs.map((r) => r.id), medalhas: j.medalhas.filter((m) => m.ganha).map((m) => m.id) }));
     } catch { /* sem storage: só não comemora */ }
   }, [j?.nivel, j?.estagio, ganhas, sabe, chave]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -35,14 +36,14 @@ function useConquistas(j: JogoC | null, chave: string) {
 }
 
 type Aba = "tecnicas" | "comportamento" | "medalhas";
-const ABAS: Record<Aba, string> = { tecnicas: "Competências técnicas", comportamento: "Comportamento", medalhas: "Medalhas" };
+const ABAS: Record<Aba, string> = { tecnicas: "Competências técnicas", comportamento: "Comportamento", medalhas: "Conquistas" };
 
 export function JogoCliente({ jogo: j, base, no, raiz }: { jogo: JogoC; base: string; /** põe o contrato escolhido no endereço */ no: (url: string) => string; raiz: string }) {
   const nav = useNavigate(), qc = useQueryClient(), guardar = `p2u-jogo:${j.contrato_id}`;
   const [escolhida, setEscolhida] = useState<string | null>(null), [editar, setEditar] = useState(false);
   const [avatar, setAvatar] = useState(j.avatar as J.AvatarId | null), [trocando, setTrocando] = useState(false);
   useEffect(() => setAvatar(j.avatar as J.AvatarId | null), [j.avatar]);
-  const trocar = useMutation({ mutationFn: () => api.put(no(`${base}/jogo/avatar`), { avatar }), onSuccess: () => { toast.success(`Agora você é ${J.avatarDe(avatar)?.nome}.`); setTrocando(false); atualizar(); }, onError: (e) => toast.error((e as Error).message) });
+  const trocar = useMutation({ mutationFn: () => api.put(no(`${base}/jogo/avatar`), { avatar }), onSuccess: () => { toast.success("Imagem trocada."); setTrocando(false); atualizar(); }, onError: (e) => toast.error((e as Error).message) });
   const { novas, fechar } = useConquistas(j.personagem ? j : null, guardar);
   const atualizar = () => { for (const k of ["cliente-jogo", "cliente-publico", "cliente-jornada"]) void qc.invalidateQueries({ queryKey: [k] }); };
   const salvar = useMutation({ mutationFn: (p: Respostas) => api.put(no(`${base}/jogo/personagem`), p), onSuccess: () => { toast.success(j.personagem ? "Respostas salvas. A trilha foi refeita." : "Sua trilha está pronta."); setEditar(false); atualizar(); }, onError: (e) => toast.error((e as Error).message) });
@@ -52,39 +53,41 @@ export function JogoCliente({ jogo: j, base, no, raiz }: { jogo: JogoC; base: st
   if (!j.personagem || editar) return (
     <section className="scroll-mt-16" id="trilha">
       <div className="grid gap-8 rounded-[26px] bg-surface p-5 ring-1 ring-line sm:p-10 lg:grid-cols-[220px_1fr]">
-        <div className="lg:sticky lg:top-20 lg:self-start"><div className="flex items-end gap-4 lg:block"><Heroi avatar={avatar} forma={j.forma} pecas={j.pecas} className="h-36 w-28 shrink-0 lg:h-60 lg:w-48" />
-          <div className="flex items-center gap-3 lg:mt-6 lg:rounded-2xl lg:bg-canvas lg:p-3"><Heroi avatar={avatar} forma={5} pecas={PECAS_NO_MAXIMO} className="h-28 w-[90px] shrink-0 lg:h-24 lg:w-[76px]" /><p className="text-sm text-ink-muted">{j.personagem ? "O que você já começou continua na trilha." : "Assim fica a sua imagem quando você chegar a empresário do e-commerce."}</p></div></div></div>
+        <div className="lg:sticky lg:top-20 lg:self-start"><div className="flex items-end gap-4 lg:block"><Heroi avatar={avatar} forma={j.forma} className="h-36 w-28 shrink-0 lg:h-60 lg:w-48" />
+          <div className="flex items-center gap-3 lg:mt-6 lg:rounded-2xl lg:bg-canvas lg:p-3"><Heroi avatar={avatar} forma={5} className="h-28 w-[90px] shrink-0 lg:h-24 lg:w-[76px]" /><p className="text-sm text-ink-muted">{j.personagem ? "O que você já começou continua na trilha." : "Assim você vai estar quando chegar a empresário do e-commerce."}</p></div></div></div>
         <div><h2 className="titulo">{j.personagem ? "Suas respostas" : `${j.nome}, sua evolução começa aqui`}</h2><p className="mb-7 mt-2 max-w-xl text-ink-muted">De quem vende em marketplace a empresário do e-commerce. Das suas respostas sai uma trilha feita para o seu negócio, com as competências técnicas e os comportamentos que essa mudança pede.</p>
           <CriarPersonagem jogo={j} salvando={salvar.isPending} onSalvar={(p) => salvar.mutate(p)} onDesistir={editar ? () => { setAvatar(j.avatar as J.AvatarId | null); setEditar(false); } : undefined} avatar={avatar} onAvatar={setAvatar} /></div>
       </div>
     </section>
   );
-  const acao = (m: J.Missao) => (m.estado === "trancada" ? null : m.tipo === "modelo" ? (j.ativo ? <Button className="h-12 rounded-full px-7 text-[15px]" loading={comecar.isPending} onClick={() => comecar.mutate(m.ref_id)}>Começar missão</Button> : null)
-    : <Button variant={m.estado === "feita" ? "secondary" : "primary"} className="h-12 rounded-full px-7 text-[15px]" onClick={() => nav(m.tipo === "tarefa" ? `${raiz}/t/${m.ref_id}` : `${raiz}/curso/${m.curso_id}?aula=${m.ref_id}`)}>{m.estado === "feita" ? "Rever" : "Continuar missão"}</Button>);
-  const ganhas = j.medalhas.filter((m) => m.ganha).length;
+  const acao = (m: J.Missao) => (m.estado === "trancada" ? null : m.tipo === "modelo" ? (j.ativo ? <Button className="h-12 rounded-full px-7 text-[15px]" loading={comecar.isPending} onClick={() => comecar.mutate(m.ref_id)}>Começar tarefa</Button> : null)
+    : <Button variant={m.estado === "feita" ? "secondary" : "primary"} className="h-12 rounded-full px-7 text-[15px]" onClick={() => nav(m.tipo === "tarefa" ? `${raiz}/t/${m.ref_id}` : `${raiz}/curso/${m.curso_id}?aula=${m.ref_id}`)}>{m.estado === "feita" ? "Rever" : "Continuar tarefa"}</Button>);
+  const lugar = J.baseDe(j.personagem), ganhas = j.medalhas.filter((m) => m.ganha).length;
   return (
     <section className="scroll-mt-16" id="trilha">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="titulo">Sua trilha</h2><p className="mt-1 text-ink-muted">{j.feitas} de {j.total} missões concluídas. {j.titulo}, nível {j.nivel}.</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="titulo">Sua trilha</h2><p className="mt-1 text-ink-muted">{j.feitas} de {j.total} tarefas concluídas. {j.titulo}, nível {j.nivel}.</p></div>
         {j.ativo && <button type="button" className="min-h-11 text-sm text-ink-muted underline underline-offset-4 hover:text-ink" onClick={() => setEditar(true)}>Mudar minhas respostas</button>}</div>
       <div className="mt-5 overflow-hidden rounded-[26px] bg-surface ring-1 ring-line">
         <div className="relative"><Mundo jogo={j} escolhida={escolhida} onEscolher={setEscolhida} guardar={guardar} />
           {novas.length > 0 && <div className="absolute inset-x-3 bottom-5 z-10 flex justify-center"><div role="status" className="conquista flex max-w-md items-start gap-3 rounded-2xl bg-[#ffc857] py-3 pl-5 pr-2 text-[#3c2a05] shadow-xl"><div className="py-1">{novas.map((n) => <p key={n} className="font-semibold">{n}</p>)}</div><button type="button" aria-label="Fechar aviso" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/10" onClick={fechar}><X className="h-5 w-5" /></button></div></div>}
         </div>
-        <div className="p-5 sm:p-7"><MissaoAberta jogo={j} chave={escolhida} acao={acao} /></div>
+        <div className="p-5 sm:p-7"><Problema etapa={j.etapas.find((e) => e.id === j.etapa_atual)!} /><MissaoAberta jogo={j} chave={escolhida} acao={acao} /></div>
       </div>
       {j.semana && j.ativo && <PerguntaSemana semana={j.semana} url={no(`${base}/jogo/semana`)} sequencia={j.sequencia} onFeito={atualizar} />}
       <div className="mt-10 grid items-center gap-8 lg:grid-cols-[260px_1fr]">
-        <div className="text-center"><Heroi avatar={j.avatar} forma={j.forma} pecas={j.pecas} className="mx-auto h-64 w-52" rotulo={`Você no estágio ${j.titulo}, nível ${j.nivel}`} />{j.ativo && <Button variant={j.avatar ? "ghost" : "primary"} className="mt-1" onClick={() => setTrocando(true)}>{j.avatar ? "Trocar personagem" : "Escolher personagem"}</Button>}</div>
+        <div className="text-center"><Heroi avatar={j.avatar} forma={j.forma} className="mx-auto h-64 w-52" rotulo={`Você no estágio ${j.titulo}, nível ${j.nivel}`} />{j.ativo && <Button variant={j.avatar ? "ghost" : "primary"} className="mt-1" onClick={() => setTrocando(true)}>{j.avatar ? "Trocar imagem" : "Escolher imagem"}</Button>}</div>
         <div><Estagio jogo={j} quem="cliente" /><div className="mt-6"><p className="mb-1.5 text-sm font-medium">Nível {j.nivel}</p><BarraForca jogo={j} /></div></div>
       </div>
+      <div className="mt-10" id="equipamentos"><h3 className="text-xl font-semibold">O seu negócio hoje</h3><p className="mb-4 mt-1 max-w-2xl text-ink-muted">{j.estagio < 3 ? J.BASE_HOJE[lugar] : J.BASE_DEPOIS[lugar]} Cada tarefa concluída melhora um equipamento, e o lugar muda quando você evolui.</p>
+        <Negocio base={lugar} fase={j.estagio} pecas={j.pecas} avatar={j.avatar} className="mb-4 rounded-[26px] ring-1 ring-line" rotulo={`O seu negócio no estágio ${j.titulo}`} /><Equipamentos pecas={j.pecas} /></div>
       <div className="mt-10 flex flex-wrap gap-2" role="tablist" aria-label="Sua evolução">{(Object.entries(ABAS) as [Aba, string][]).map(([id, t]) => <button key={id} type="button" role="tab" aria-selected={aba === id} onClick={() => setAba(id)} className={cn("min-h-11 rounded-full px-4 text-sm font-semibold transition", aba === id ? "bg-ink text-canvas" : "text-ink-muted ring-1 ring-line hover:text-ink")}>{t}</button>)}</div>
       <div className="mt-5" role="tabpanel" aria-label={ABAS[aba]}>
-        {aba === "medalhas" ? <><p className="mb-6 text-sm text-ink-muted">{ganhas} de {j.medalhas.length} conquistadas.</p><Medalhas medalhas={j.medalhas} /></> : <><p className="mb-4 max-w-2xl text-sm text-ink-muted">{aba === "tecnicas" ? "O seu cinto. Cada competência que você começa abre uma ferramenta de trabalho. Para dominar, a sua equipe confirma que você faz sozinho." : "Os seus amuletos: como um empresário age. Alguns saem do que você faz aqui, outros a sua equipe reconhece nas reuniões."}</p>
+        {aba === "medalhas" ? <><p className="mb-6 text-sm text-ink-muted">{ganhas} de {j.medalhas.length} alcançadas.</p><Medalhas medalhas={j.medalhas} /></> : <><p className="mb-4 max-w-2xl text-sm text-ink-muted">{aba === "tecnicas" ? "A sua caixa de ferramentas. Cada competência que você começa abre uma ferramenta de trabalho. Para dominar, a sua equipe confirma que você faz sozinho." : "Como um empresário age no dia a dia. Alguns saem do que você faz aqui, outros a sua equipe reconhece nas reuniões."}</p>
           {(() => { const C = aba === "tecnicas" ? Cinto : Amuletos; return <C key={aba} habilidades={j.habilidades} treinando={j.treinando} caixa={j.contrato_id} treinandoAgora={treinar.isPending} onTreinar={j.ativo ? (id) => treinar.mutate(id) : undefined} />; })()}</>}
       </div>
       <p className="mt-6 text-sm text-ink-muted">Quem trabalha pela sua evolução: <span className="text-ink">{j.aliados.consultor}</span> conduz o seu plano{j.aliados.especialista ? <>, <span className="text-ink">{j.aliados.especialista}</span> {j.aliados.validada ? "conferiu" : "confere"} a estratégia</> : null} e a equipe da Place2u confirma cada competência que você passa a fazer sozinho.</p>
-      <Dialog open={trocando} onOpenChange={(v) => { setTrocando(v); if (!v) setAvatar(j.avatar as J.AvatarId | null); }} title="Qual é a sua imagem?" size="lg" footer={<Button loading={trocar.isPending} disabled={!avatar || avatar === j.avatar} onClick={() => trocar.mutate()}>Usar este personagem</Button>}>
-        <p className="mb-4 text-sm text-ink-muted">Muda só a imagem. Sua evolução continua igual.</p><EscolherHeroi valor={avatar} onChange={setAvatar} forma={j.forma} pecas={j.pecas} />
+      <Dialog open={trocando} onOpenChange={(v) => { setTrocando(v); if (!v) setAvatar(j.avatar as J.AvatarId | null); }} title="Quem representa você?" size="lg" footer={<Button loading={trocar.isPending} disabled={!avatar || avatar === j.avatar} onClick={() => trocar.mutate()}>Usar esta imagem</Button>}>
+        <p className="mb-4 text-sm text-ink-muted">Muda só a imagem. Sua evolução continua igual.</p><EscolherHeroi nome={j.nome} valor={avatar} onChange={setAvatar} forma={j.forma} />
       </Dialog>
     </section>
   );

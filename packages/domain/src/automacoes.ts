@@ -20,9 +20,13 @@ export type Evento =
   | "contrato.renovacao" // PR-11: D-30 do fim do contrato
   | "contrato.retomado" // PR-08: pausa programada chegou na data de retorno
   | "acesso.senha_no_grupo" // PR-10: cliente mandou senha na conversa (aviso só para quem conduz, sem repetir a senha) // PR-01: pré-requisitos em D2/D4 e D7 sem a primeira entrega
+  | "onboarding.boas_vindas" | "onboarding.lembrete" | "onboarding.liberado" // a entrada do cliente sem ninguém no caminho: link, lembrete do que falta e agenda aberta
   | "video.incompleto"; // vídeo aberto e não assistido até o fim (ou "concluí" sem ter visto 85%)
 
 export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }> = {
+  "onboarding.boas_vindas": { nome: "Venda ganha: boas-vindas com o link do painel", grupo: "Onboarding", variaveis: ["cliente", "empresa", "link_cliente"] },
+  "onboarding.lembrete": { nome: "Onboarding parado: lembrete do que falta (1, 2 e 4 dias)", grupo: "Onboarding", variaveis: ["cliente", "empresa", "lista", "link_cliente"] },
+  "onboarding.liberado": { nome: "Conta pronta: a agenda abriu", grupo: "Onboarding", variaveis: ["cliente", "empresa", "consultor", "resumo", "link_cliente"] },
   "reuniao.marcada": { nome: "Reunião marcada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_sala", "link_cliente", "titulo"] },
   "reuniao.remarcada": { nome: "Reunião remarcada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_sala", "link_cliente"] },
   "reuniao.cancelada": { nome: "Reunião cancelada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_cliente"] },
@@ -34,7 +38,7 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "gravacao.marcada": { nome: "Gravação marcada", grupo: "Equipe", variaveis: ["consultor", "data", "hora", "link_sala", "titulo"] },
   "gravacao.pendente": { nome: "Gravação/transcrição pendente há 24 h", grupo: "Rotina", variaveis: ["consultor", "empresa", "data"] },
   "tarefa.atrasada": { nome: "Tarefas atrasadas (resumo 9h)", grupo: "Rotina", variaveis: ["consultor", "quantidade", "lista"] },
-  "cota.parada": { nome: "Contrato sem reunião no mês (dia 20+)", grupo: "Rotina", variaveis: ["consultor", "empresa", "mes", "cota"] },
+  "cota.parada": { nome: "Contrato sem reunião no mês (dia 20+)", grupo: "Rotina", variaveis: ["consultor", "empresa", "mes", "cota", "cliente", "link_cliente"] },
   "contrato.pendente": { nome: "Contrato aguardando assinatura", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_contrato"] },
   "contrato.assinado": { nome: "Contrato assinado", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_verificacao", "link_cliente"] },
   "licao.enviada": { nome: "Plano aprovado: deveres de casa enviados", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
@@ -89,6 +93,16 @@ export function interpretarResposta(texto: string): "confirmar" | "remarcar" | "
 }
 
 export const AUTOMACOES_PADRAO: Automacao[] = [
+  { id: "cota_parada_cliente", nome: "Contrato sem reunião no mês (cliente)", ativo: true, evento: "cota.parada", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, você ainda não marcou encontro em {{mes}} e tem {{cota}} no seu plano. Escolha o horário com {{consultor}}: {{link_cliente}}" },
+  { id: "onboarding_boas_vindas_cliente", nome: "Boas-vindas com o link do painel (cliente)", ativo: true, evento: "onboarding.boas_vindas", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, seja bem-vindo(a) à Place2u! 🎉\n\nO seu painel já está aberto. Em poucos minutos você conhece a equipe, conta como é o seu negócio e deixa tudo pronto para o primeiro encontro com o seu consultor.\n\nComece por aqui: {{link_cliente}}" },
+  { id: "onboarding_lembrete_cliente", nome: "Lembrete do que falta no onboarding (cliente)", ativo: true, evento: "onboarding.lembrete", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, falta pouco para o seu primeiro encontro. Ainda está pendente:\n{{lista}}\n\nLeva poucos minutos: {{link_cliente}}" },
+  { id: "onboarding_liberado_cliente", nome: "A agenda abriu (cliente)", ativo: true, evento: "onboarding.liberado", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, tudo pronto ✅ A agenda de {{consultor}} abriu para você. Escolha o horário do primeiro encontro: {{link_cliente}}" },
+  { id: "onboarding_liberado_consultor", nome: "Cliente pronto, com o resumo (quem conduz)", ativo: true, evento: "onboarding.liberado", para: "consultor",
+    mensagem: "🔓 {{empresa}} terminou o onboarding e já pode marcar o primeiro encontro.\n\n{{resumo}}" },
   { id: "marcada_cliente", nome: "Confirmação da reunião para o cliente", ativo: true, evento: "reuniao.marcada", para: "cliente",
     mensagem: "Olá, {{cliente}}! 👋 Sua reunião com {{consultor}} ficou marcada para {{data}} às {{hora}}.\nEntrar: {{link_sala}}\n\nResponda *SIM* para confirmar, *REMARCAR* para escolher outro horário ou veja tudo em {{link_cliente}}." },
   { id: "marcada_consultor", nome: "Aviso de reunião marcada para quem conduz", ativo: true, evento: "reuniao.marcada", para: "consultor",
@@ -122,12 +136,12 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "contrato_assinado_cliente", nome: "Contrato assinado (cliente)", ativo: true, evento: "contrato.assinado", para: "cliente",
     mensagem: "✅ Contrato {{codigo}} assinado, {{cliente}}! Guarde o código de verificação: {{link_verificacao}}\nSeu link para marcar reuniões e acompanhar o plano: {{link_cliente}}" },
   { id: "contrato_assinado_consultor", nome: "Contrato assinado (consultor)", ativo: true, evento: "contrato.assinado", para: "consultor", mensagem: "✍️ {{empresa}} assinou o contrato {{codigo}}. Já está ativo na sua carteira." },
-  { id: "licao_enviada_cliente", nome: "Missões do plano (cliente)", ativo: true, evento: "licao.enviada", para: "cliente", respeita_janela: true,
-    mensagem: "{{cliente}}, aqui estão as suas missões depois da reunião com {{consultor}} 📋\n\nSão {{quantidade}}:\n{{lista}}\n\nCada uma desenvolve uma competência de quem comanda o próprio e-commerce e tem o passo a passo no painel. Marque o que for concluindo. Na próxima reunião vemos juntos o que você já faz sem ajuda.\nSua evolução: {{link_cliente}}" },
-  { id: "licao_lembrete_cliente", nome: "Missão vencendo ou atrasada (cliente)", ativo: true, evento: "licao.lembrete", para: "cliente", respeita_janela: true,
-    mensagem: "Bom dia, {{cliente}}! ⏳ Missões vencendo ou atrasadas ({{quantidade}}):\n{{lista}}\n\nConcluir estas abre as próximas da sua trilha. Se algo travou, fale com {{consultor}}: a gente resolve junto." },
-  { id: "licao_antes_reuniao_cliente", nome: "Antes da reunião: concluir as missões (cliente, 24 h antes)", ativo: true, evento: "licao.antes_reuniao", para: "cliente", respeita_janela: true,
-    mensagem: "{{cliente}}, nossa reunião é {{data}} às {{hora}}. Antes dela, conclua as missões combinadas ({{quantidade}}):\n{{lista}}\n\nAssim usamos o encontro para o próximo passo do seu negócio. Sua evolução: {{link_cliente}}" },
+  { id: "licao_enviada_cliente", nome: "Tarefas do plano (cliente)", ativo: true, evento: "licao.enviada", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, aqui estão as suas tarefas depois da reunião com {{consultor}} 📋\n\nSão {{quantidade}}:\n{{lista}}\n\nCada uma desenvolve uma competência de quem comanda o próprio e-commerce e tem o passo a passo no painel. Marque o que for concluindo. Na próxima reunião vemos juntos o que você já faz sem ajuda.\nSua evolução: {{link_cliente}}" },
+  { id: "licao_lembrete_cliente", nome: "Tarefa vencendo ou atrasada (cliente)", ativo: true, evento: "licao.lembrete", para: "cliente", respeita_janela: true,
+    mensagem: "Bom dia, {{cliente}}! ⏳ Tarefas vencendo ou atrasadas ({{quantidade}}):\n{{lista}}\n\nConcluir estas abre as próximas da sua trilha. Se algo travou, fale com {{consultor}}: a gente resolve junto." },
+  { id: "licao_antes_reuniao_cliente", nome: "Antes da reunião: concluir as tarefas (cliente, 24 h antes)", ativo: true, evento: "licao.antes_reuniao", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, nossa reunião é {{data}} às {{hora}}. Antes dela, conclua as tarefas combinadas ({{quantidade}}):\n{{lista}}\n\nAssim usamos o encontro para o próximo passo do seu negócio. Sua evolução: {{link_cliente}}" },
   { id: "cota_parada_discord", nome: "Contrato sem reunião no mês (Discord)", ativo: true, evento: "cota.parada", para: "discord", mensagem: "📉 {{empresa}} sem reunião em {{mes}} ({{cota}}/mês, {{consultor}})." },
   // implantação D0–D7: a cobrança do cliente nasce DESLIGADA (o gestor liga em Automações); o aviso interno nasce ligado
   { id: "implantacao_cobrar_cliente", nome: "Implantação: pré-requisitos faltando (cliente, D2 e D4)", ativo: false, evento: "implantacao.cobrar_cliente", para: "cliente", respeita_janela: true,

@@ -30,6 +30,7 @@ export * as entregaveis from "./entregaveis.ts";
 export * as relatorio from "./relatorio.ts";
 export * as presenca from "./presenca.ts";
 export * as implantacao from "./implantacao.ts";
+export * as liberacao from "./liberacao.ts";
 export * as crise from "./crise.ts";
 export * as ical from "./ical.ts";
 export * as fichaNegocio from "./ficha-negocio.ts";

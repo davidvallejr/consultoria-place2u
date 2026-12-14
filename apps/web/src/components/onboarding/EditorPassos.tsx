@@ -36,7 +36,7 @@ export function EditorPassos({ c: atual }: { c: ConfigOnboarding }) {
     onSuccess: (r) => { qc.setQueryData<ConfigOnboarding>(CONFIG, (a) => a && { ...a, ...r }); setC((a) => ({ ...a, ...r })); setPassos(r.passos); toast.success("Salvo. Já vale para os próximos passos de cada cliente."); }, onError: (e) => toast.error((e as Error).message),
   });
   const por = (x: Partial<O.Passo>) => setPassos((l) => trocar(l, i, x));
-  const novo = () => { const n: O.Passo = { id: `info-${Date.now().toString(36)}`, tipo: "informacao", icone: "Lightbulb", titulo: "Novo passo", texto: "", itens: [], video: null, link: null, pessoas: [], conferir: null, para: "todos", onde: "entrada", ativo: true }; setPassos([...passos.slice(0, i + 1), n, ...passos.slice(i + 1)]); abrir(n.id); };
+  const novo = () => { const n: O.Passo = { id: `info-${Date.now().toString(36)}`, tipo: "informacao", icone: "Lightbulb", titulo: "Novo passo", texto: "", itens: [], video: null, link: null, pessoas: [], conferir: null, para: "todos", onde: "entrada", visual: "lista", ativo: true }; setPassos([...passos.slice(0, i + 1), n, ...passos.slice(i + 1)]); abrir(n.id); };
   // no celular o formulário fica abaixo da lista: leva até ele
   const abrir = (x: string) => { setId(x); if (innerWidth < 1024) setTimeout(() => document.querySelector("[data-editor]")?.scrollIntoView({ block: "start" })); };
   const info = p.tipo === "informacao", perg = O.ehPergunta(p.tipo);
@@ -44,7 +44,8 @@ export function EditorPassos({ c: atual }: { c: ConfigOnboarding }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         {c.pode_editar ? <><Button disabled={!mudou} loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Button>{mudou && <Button variant="ghost" onClick={() => { if (confirm("Descartar o que você mudou?")) setPassos(c.passos); }}>Descartar</Button>}</> : <p className="text-sm text-ink-muted">Seu perfil só consulta. Quem edita é o Sucesso do cliente e a gestão.</p>}
-        <Button variant="secondary" className="ml-auto" onClick={() => setVer(true)}>Ver como o cliente</Button>
+        {c.pode_editar && <Button variant="ghost" className="ml-auto" onClick={() => { if (confirm("Trocar a lista inteira pelo roteiro padrão? Nada muda para o cliente até você salvar.")) { setPassos(structuredClone(O.PADRAO)); setId(O.PADRAO[0]!.id); } }}>Usar o roteiro padrão</Button>}
+        <Button variant="secondary" className={cn(!c.pode_editar && "ml-auto")} onClick={() => setVer(true)}>Ver como o cliente</Button>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">
         <div className="card min-w-0 p-2">
@@ -75,7 +76,7 @@ export function EditorPassos({ c: atual }: { c: ConfigOnboarding }) {
 
 type Parte = { p: O.Passo; por: (x: Partial<O.Passo>) => void; trava: boolean };
 const Itens = ({ p, por, trava }: Parte) => (
-  <section><h3 className="font-semibold">Pontos da explicação</h3><ul className="mt-3 space-y-3">{p.itens.map((x, n) => (
+  <section><h3 className="font-semibold">Pontos da explicação</h3>{p.tipo === "informacao" && <Field label="Como aparecem" className="mt-3"><Select value={p.visual} onChange={(e) => por({ visual: e.target.value as O.Visual })}>{Object.entries(O.VISUAL).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Select></Field>}<ul className="mt-3 space-y-3">{p.itens.map((x, n) => (
     <li key={n} className="flex flex-wrap items-start gap-2 sm:flex-nowrap"><EscolherIcone valor={x.icone} disabled={trava} onChange={(icone) => por({ itens: trocar(p.itens, n, { icone }) })} /><div className="min-w-0 flex-1 space-y-2"><Input aria-label={`Título do ponto ${n + 1}`} placeholder="Título" maxLength={100} value={x.titulo} onChange={(e) => por({ itens: trocar(p.itens, n, { titulo: e.target.value }) })} /><Textarea aria-label={`Texto do ponto ${n + 1}`} placeholder="Texto" rows={2} maxLength={400} value={x.texto} onChange={(e) => por({ itens: trocar(p.itens, n, { texto: e.target.value }) })} /></div>
       {!trava && <Botoes i={n} total={p.itens.length} nome={`o ponto ${n + 1}`} onMover={(d) => por({ itens: mover(p.itens, n, d) })} onTirar={() => por({ itens: semIndice(p.itens, n) })} />}</li>))}</ul>
     {!trava && p.itens.length < 12 && <Button variant="ghost" className="mt-2" onClick={() => por({ itens: [...p.itens, { icone: "Star", titulo: "", texto: "" }] })}><Plus className="h-4 w-4" />Adicionar ponto</Button>}</section>
@@ -114,7 +115,7 @@ function Previa({ passos, equipe, inicio, solto, onClose }: { passos: O.Passo[];
   const [tipo, setTipo] = useState<"consultoria" | "assessoria">(() => { const x = passos.find((p) => p.id === inicio); return x?.para === "assessoria" ? "assessoria" : "consultoria"; });
   const lista = O.passosDaEntrada(passos, false, tipo), de = Math.max(0, lista.findIndex((x) => x.id === inicio));
   const [feitos, setFeitos] = useState<string[]>(() => lista.slice(0, de).map((x) => x.id));
-  const tudo: O.Respostas = { avatar: "aurora", momento: "comecando", canais: ["ML"], modelo: "revenda", estrutura: "sozinho", estilo: "passo", uf: "SP", nicho: null };
+  const tudo: O.Respostas = { avatar: "aurora", base: "loja", momento: "comecando", canais: ["ML"], modelo: "revenda", estrutura: "sozinho", estilo: "passo", uf: "SP", nicho: null, numeros: { faturamento: 20000, margem: 18, preco: "custo", estoque: "proprio", ads: 500, erp: "Bling", meta: 60000, indicador: "faturamento" }, fiscal: { cnpj: "11222333000181", inscricao_estadual: "", certificado_a1: "tem", regime: "simples", decisor: "Cliente", quem_paga: "Cliente" } };
   const d: DadosEntrada = { etapa: "perfil", nome: "Cliente", contrato_id: "exemplo", respostas: de ? tudo : {}, sugestao: {}, dicas: [], consultor: exemplo ? { ...O.apresentar(exemplo), canais: ["ML"] } : null,
     passos: lista.map((x) => ({ ...x, feito: feitos.includes(x.id), apresentados: O.resolverPessoas(x.pessoas, equipe, exemplo) })) };
   const fim = lista.every((x) => feitos.includes(x.id));

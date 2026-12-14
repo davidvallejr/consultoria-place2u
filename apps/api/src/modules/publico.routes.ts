@@ -7,10 +7,11 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { addDaysIso, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
-import { cumprirPasso, exigirEtapa, painelDeEntrada, pedirAjuda, situacao } from "./onboarding.service.ts";
+import { cumprirPasso, enviarItem, exigirAgenda, exigirEtapa, painelDeEntrada, pedirAjuda, situacao } from "./onboarding.service.ts";
 import { estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
 import { checklistDoContrato } from "./entregaveis.service.ts";
 import { body, query, notFound, AppError, conflict } from "../lib/http.ts";
+import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { audit } from "../lib/audit.ts";
 import { cancelarEventoHub, criarEventoHub, moverEventoHub, semResposta, type Falhas } from "./google.service.ts";
@@ -196,6 +197,24 @@ app.put(`${p}/onboarding/:passo`, async (c) => {
   return c.json(await painelDeEntrada(r));
 });
 
+/** "já fiz": o item vai para a equipe conferir */
+app.put(`${p}/liberacao/:chave`, rateLimit("liberacao", 20, 10 * 60_000), async (c) => {
+  const r = await resolver(c), b = await body(c, z.object({ link: z.string().trim().url("Cole um link completo, começando com https://").max(500).startsWith("https://", "O link precisa começar com https://").nullish(), planilha: z.string().trim().max(400_000).nullish() }));
+  // a planilha colada fica guardada como arquivo, só para a equipe
+  const link = b.planilha && r.contrato ? (await salvarArquivo(new File([b.planilha], "planilha.csv"), "onboarding", r.contrato.id)).url : b.link ?? null;
+  await enviarItem(r, c.req.param("chave"), { link, planilha: b.planilha });
+  return c.json(await painelDeEntrada(r));
+});
+/** fotos dos produtos: de 3 a 30 imagens, guardadas só para a equipe */
+app.post(`${p}/liberacao/fotos/arquivos`, rateLimit("liberacao-fotos", 10, 10 * 60_000), async (c) => {
+  const r = await resolver(c), fs = (await c.req.formData().catch(() => { throw new AppError(400, "Envie como multipart/form-data."); })).getAll("arquivo");
+  if (!r.contrato) throw notFound("Nenhum contrato ativo.");
+  if (fs.length < 3 || fs.length > 30 || fs.some((f) => !(f instanceof File) || !f.type.startsWith("image/") || f.size > 15 * 1024 * 1024)) throw new AppError(422, "Envie de 3 a 30 fotos, cada uma com até 15 MB.");
+  const arquivos: string[] = []; for (const f of fs) arquivos.push((await salvarArquivo(f, "onboarding", r.contrato.id)).url);
+  await enviarItem(r, "fotos", { arquivos });
+  return c.json(await painelDeEntrada(r), 201);
+});
+
 /** O cliente marca um passo do checklist ou conclui a tarefa dele (só tarefas com responsável cliente). */
 /** PR-01: o cliente preenche os pré-requisitos da implantação (nunca senha) */
 app.put(`${p}/prerequisitos`, async (c) => {
@@ -299,7 +318,7 @@ app.post(`${p}/video`, rateLimit("video", 40, 60_000), async (c) => {
 });
 /** Nota de 1 a 5 da reunião ou da aula. */
 const fonteAvaliacao = z.object({ fonte: z.enum(["reuniao", "aula"]), ref_id: z.string().uuid() });
-// ── o jogo: o cliente é o personagem, as missões são o plano dele
+// ── o jogo: o cliente é o personagem, as tarefas são o plano dele
 const ativoDe = async (c: Context) => { const r = await resolver(c); if (!r.contrato) throw notFound("Nenhum contrato ativo."); return { r, id: r.contrato.id as string }; };
 app.get(`${p}/jogo`, async (c) => { const r = await resolver(c), k = r.historico; return c.json(k ? await jogoDoCliente(k.id, (await situacao(r)).etapa === "livre") : null); });
 app.put(`${p}/jogo/personagem`, async (c) => { const { id } = await ativoDe(c); await salvarPersonagem(id, (await body(c, personagemSchema)) as never); return c.json(await jogoDoCliente(id)); });
@@ -337,13 +356,13 @@ app.get(`${p}/relatorio`, async (c) => {
 
 app.get(`${p}/slots`, async (c) => {
   const r = await resolver(c), q = query(c, z.object({ de: date.optional(), ignorar: z.string().uuid().optional() }));
-  if (!q.ignorar) await exigirEtapa(r, "encontro"); // remarcar o que já está marcado continua livre
+  if (!q.ignorar) await exigirAgenda(r); // remarcar o que já está marcado continua livre
   return c.json(await horariosDoContrato(r.contrato, q.de, q.ignorar));
 });
 
 app.post(`${p}/marcar`, rateLimit("publico-marcar", 10, 10 * 60_000), async (c) => {
   const r = await resolver(c), b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }) }));
-  await exigirEtapa(r, "encontro"); // sem terminar a entrada, a agenda não abre
+  await exigirAgenda(r); // sem terminar a entrada e deixar a conta pronta, a agenda não abre
   return c.json(await marcarEncontro(r, b.inicio, { origem: "cliente" }), 201);
 });
 

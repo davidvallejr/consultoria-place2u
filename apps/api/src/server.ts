@@ -220,6 +220,7 @@ const arquivos = serveStatic({ root: relative(process.cwd(), env.UPLOAD_DIR) || 
 // o serveStatic não conhece estes tipos (sairiam como octet-stream): áudio e planilha/documento dos blocos
 const MIME_EXTRA: Record<string, string> = { ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".wav": "audio/wav", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
 for (const pasta of ["treinos", "escola", "cursos", "tarefas"]) app.use(`/files/${pasta}/*`, async (c, next) => { await next(); const t = MIME_EXTRA[extname(c.req.path).toLowerCase()]; if (t && c.res.status < 300) c.res.headers.set("Content-Type", t); }, arquivos); // abrem sem login (nome aleatório)
+app.use("/files/onboarding/*", requireAuth, async (c, next) => { if (c.get("viewer").papel === "cliente") return c.json({ error: "Sem permissão." }, 403); await next(); }, arquivos); // fotos e planilha que o cliente enviou: só a equipe
 app.use("/files/gravacoes/*", requireAuth, arquivos); // gravações: só quem está logado
 app.use("/files/pj-notas/*", requireAuth, async (c, next) => { if (!(await podeVerPJ(c.get("viewer")))) return c.json({ error: "Sem permissão." }, 403); await next(); }, arquivos); // XML/PDF das notas dos prestadores: só a gestão
 
