@@ -134,6 +134,14 @@ async function existe(id: string) {
   return e;
 }
 
+/** gestão: quem da equipe está com a agenda chegando certa (agenda-ical.service situacaoDasAgendas) */
+especialistasRoutes.get("/agendas/situacao", async (c) => {
+  const v = c.get("viewer");
+  if (!v.isAdmin && !P.gere(v.papel, "equipe")) throw new AppError(403, "Só a diretoria e a gestão da equipe veem isto.");
+  const { situacaoDasAgendas } = await import("./agenda-ical.service.ts");
+  return c.json({ pessoas: await situacaoDasAgendas() });
+});
+
 especialistasRoutes.get("/:id/ical", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id"); podeAgendaDe(v, id);
   const e = await existe(id);

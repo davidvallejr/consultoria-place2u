@@ -257,6 +257,19 @@ export function mascararUrlIcs(url: string): string {
   try { const p = new URL(url); return `${p.hostname}/…${p.pathname.slice(-6)}`; } catch { return "…"; }
 }
 
+/**
+ * Compromisso que veio sem nome: o Google troca o título por "Busy" quando a agenda (ou só aquele evento) é compartilhada como
+ * "ver somente livre/ocupado". Bloqueia o horário, mas não é reunião de ninguém: nunca vira evento com título.
+ */
+export const semNome = (titulo: string | null | undefined) => !titulo?.trim() || /^(busy|ocupad[oa])$/i.test(titulo.trim());
+/** link do Google Agenda: de qual agenda é e se é o endereço público (aberto a quem souber o e-mail) ou o secreto; null = não é do Google */
+export function linkDoGoogle(url: string): { agenda: string; publico: boolean } | null {
+  try {
+    const p = new URL(url), m = /^\/calendar\/ical\/([^/]+)\/([^/]+)\//.exec(p.pathname);
+    return /(^|\.)google\.com$/i.test(p.hostname) && m ? { agenda: decodeURIComponent(m[1]!).toLowerCase(), publico: m[2] === "public" } : null;
+  } catch { return null; }
+}
+
 // ═══════════════ compromisso de fora → evento do sistema ═══════════════
 const LINK_VIDEO = /meet\.google\.com|zoom\.us|teams\.microsoft|whereby\.com|\/sala\//i;
 const semAcento = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

@@ -120,3 +120,17 @@ describe("agenda de trabalho e cliente pelo título", () => {
     expect(tipoDoCompromisso("Damar", true, false)).toBe("reuniao_cliente");
   });
 });
+
+import { linkDoGoogle, semNome } from "./ical.ts";
+describe("agenda que só libera livre/ocupado", () => {
+  it("reconhece o compromisso sem nome sem confundir com título de verdade", () => {
+    for (const t of ["Busy", " busy ", "Ocupado", "", null, undefined]) expect(semNome(t)).toBe(true);
+    for (const t of ["Busy Bee Ltda", "Ocupado com o Rudi", "Radar"]) expect(semNome(t)).toBe(false);
+  });
+  it("separa o endereço público do secreto e sabe de qual agenda é", () => {
+    expect(linkDoGoogle("https://calendar.google.com/calendar/ical/Ana%40x.com/public/basic.ics")).toEqual({ agenda: "ana@x.com", publico: true });
+    expect(linkDoGoogle("https://calendar.google.com/calendar/ical/ana%40x.com/private-abc/basic.ics")).toEqual({ agenda: "ana@x.com", publico: false });
+    expect(linkDoGoogle("https://outlook.office365.com/owa/calendar/x/calendar.ics")).toBeNull();
+    expect(linkDoGoogle("https://google.com.golpe.com/calendar/ical/a/public/basic.ics")).toBeNull();
+  });
+});

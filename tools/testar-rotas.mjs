@@ -43,6 +43,9 @@ try {
   assert.ok(carteira.size && carteira.size < todos.length);
   assert.deepEqual(new Set(meus.map((x) => x.id)), carteira); assert.ok(meus.every((x) => x.link && x.telefone));
   ok("consultor recebe só a própria carteira");
+  const sit = await c(adm, "/api/especialistas/agendas/situacao"); assert.equal(sit.s, 200); assert.ok(sit.j.pessoas.length && sit.j.pessoas.every((x) => x.situacao === "nenhuma" && !("url_cifrada" in x)));
+  assert.equal((await c(con, "/api/especialistas/agendas/situacao")).s, 403); assert.equal((await c(mkt, "/api/especialistas/agendas/situacao")).s, 403);
+  ok("situação das agendas do time é só da gestão");
   const semContato = (xs) => xs.every((x) => Object.keys(x).sort().join() === "empresa,id,nome");
   assert.deepEqual((await c(mkt, "/api/clientes")).j.items, []); assert.deepEqual((await c(mkt, "/api/contratos")).j.items, []);
   ok("Marketing não recebe clientes nem contratos");

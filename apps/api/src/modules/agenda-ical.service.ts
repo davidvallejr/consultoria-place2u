@@ -103,8 +103,28 @@ export async function baixarIcs(urlBruta: string): Promise<string> {
 
 // ═══════════════ agendas de fora ═══════════════
 
+/** tem compromisso e nenhum chegou com nome: o link só libera livre/ocupado */
+const semNomes = (titulos: (string | null)[]) => titulos.length > 0 && titulos.every((t) => ICS.semNome(t));
+const ehPublico = async (cifrada: string) => !!ICS.linkDoGoogle((await decifrar(cifrada)) ?? "")?.publico;
+
 export async function listarAgendas(especialistaId: string) {
-  return sql<Row[]>`SELECT id, nome, url_mascara, ativo, trabalho, lida_em, erro, ocupados, criado_em FROM agendas_externas WHERE especialista_id = ${especialistaId} ORDER BY criado_em`;
+  const l = await sql<Row[]>`SELECT a.id, a.nome, a.url_mascara, a.url_cifrada, a.ativo, a.trabalho, a.lida_em, a.erro, a.ocupados, a.criado_em,
+      ARRAY(SELECT DISTINCT o.titulo FROM agendas_externas_ocupados o WHERE o.agenda_id = a.id) AS titulos
+    FROM agendas_externas a WHERE a.especialista_id = ${especialistaId} ORDER BY a.criado_em`;
+  return Promise.all(l.map(async ({ url_cifrada, titulos, ...a }) => ({ ...a, sem_nomes: semNomes(titulos), publica: await ehPublico(url_cifrada) })));
+}
+
+export type SituacaoAgenda = "certa" | "sem_nomes" | "com_erro" | "nenhuma";
+/** a equipe toda de uma vez, para a gestão: quem está com a agenda chegando certa e quem precisa arrumar */
+export async function situacaoDasAgendas() {
+  const pessoas = await sql<{ id: string; nome: string; cargo: string | null }[]>`SELECT id, nome, cargo FROM especialistas WHERE ativo AND usuario_id IS NOT NULL ORDER BY nome`;
+  const agendas = await sql<Row[]>`SELECT a.especialista_id, a.url_cifrada, a.erro, a.lida_em, ARRAY(SELECT DISTINCT o.titulo FROM agendas_externas_ocupados o WHERE o.agenda_id = a.id) AS titulos
+    FROM agendas_externas a WHERE a.ativo`;
+  return Promise.all(pessoas.map(async (p) => {
+    const dela = agendas.filter((a) => a.especialista_id === p.id);
+    const situacao: SituacaoAgenda = !dela.length ? "nenhuma" : dela.some((a) => a.erro) ? "com_erro" : dela.some((a) => semNomes(a.titulos)) ? "sem_nomes" : "certa";
+    return { ...p, situacao, /** aberta com os nomes à mostra */ publica: situacao !== "sem_nomes" && (await Promise.all(dela.map((a) => ehPublico(a.url_cifrada)))).some(Boolean) };
+  }));
 }
 
 /** lê uma agenda e troca os ocupados guardados (transação: o agendador nunca vê a lista pela metade) */
@@ -139,10 +159,21 @@ export async function adicionarAgenda(especialistaId: string, b: { nome: string;
   const url = ICS.normalizarUrlIcs(b.url);
   if (!url) throw new AppError(422, "Cole o link iCal completo (começa com https:// ou webcal://).");
   const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM agendas_externas WHERE especialista_id = ${especialistaId}`;
-  if (n >= MAX_AGENDAS) throw new AppError(409, `No máximo ${MAX_AGENDAS} agendas por pessoa.`);
   // confere antes de guardar: link errado nem entra
   const texto = await baixarIcs(url);
-  try { ICS.lerOcupados(texto, new Date(), new Date(Date.now() + 86_400_000)); } catch (e) { throw new AppError(422, (e as Error).message); }
+  let amostra: ICS.OcupadoIcs[];
+  try { amostra = ICS.lerOcupados(texto, new Date(Date.now() - 30 * 86_400_000), new Date(Date.now() + JANELA_FUTURO_D * 86_400_000)); } catch (e) { throw new AppError(422, (e as Error).message); }
+  // agenda de trabalho precisa vir com os nomes: o endereço público do Google costuma trazer só "Busy"
+  if (b.trabalho && semNomes(amostra.map((o) => o.titulo ?? null)))
+    throw new AppError(422, "Este link só mostra “ocupado”, sem o nome das reuniões. No Google Agenda, em Configurações › sua agenda › Integrar agenda, copie o “Endereço secreto no formato iCal” (não o público) e cole aqui.");
+  // a mesma agenda do Google colada de novo (trocou o público pelo secreto): troca o link no lugar, sem duplicar
+  const g = ICS.linkDoGoogle(url);
+  if (g) for (const x of await sql<Row[]>`SELECT id, url_cifrada FROM agendas_externas WHERE especialista_id = ${especialistaId}`) {
+    if (ICS.linkDoGoogle((await decifrar(x.url_cifrada)) ?? "")?.agenda !== g.agenda) continue;
+    await sql`UPDATE agendas_externas SET nome = ${b.nome.trim().slice(0, 80)}, url_cifrada = ${await cifrar(url)}, url_mascara = ${ICS.mascararUrlIcs(url)}, trabalho = ${b.trabalho ?? false}, ativo = true, erro = NULL, erros_seguidos = 0 WHERE id = ${x.id}`;
+    return { id: x.id as string, trocou: true, ...(await sincronizarAgenda(x.id)) };
+  }
+  if (n >= MAX_AGENDAS) throw new AppError(409, `No máximo ${MAX_AGENDAS} agendas por pessoa.`);
   const [a] = await sql<Row[]>`INSERT INTO agendas_externas (especialista_id, nome, url_cifrada, url_mascara, trabalho, criado_por)
     VALUES (${especialistaId}, ${b.nome.trim().slice(0, 80)}, ${await cifrar(url)}, ${ICS.mascararUrlIcs(url)}, ${b.trabalho ?? false}, ${userId}) RETURNING id`;
   const r = await sincronizarAgenda(a!.id);
@@ -176,7 +207,7 @@ export async function ocupadosExternos(emails: string[], de: string, ate: string
 export async function titulosDosOcupados(ids: string[], de: string, ate: string): Promise<Map<string, string>> {
   const rows = await sql<Row[]>`SELECT o.especialista_id, o.inicio, o.fim, o.titulo, o.descricao, o.local, a.trabalho FROM agendas_externas_ocupados o JOIN agendas_externas a ON a.id = o.agenda_id AND a.ativo
     WHERE o.especialista_id = ANY(${ids}) AND o.titulo IS NOT NULL AND o.inicio < ${ate} AND o.fim > ${de}`;
-  return new Map(rows.filter((r) => ICS.ehReuniao({ titulo: r.titulo, descricao: r.descricao, local: r.local }, null, r.trabalho))
+  return new Map(rows.filter((r) => !ICS.semNome(r.titulo) && ICS.ehReuniao({ titulo: r.titulo, descricao: r.descricao, local: r.local }, null, r.trabalho))
     .map((r) => [`${r.especialista_id}|${new Date(r.inicio).toISOString()}|${new Date(r.fim).toISOString()}`, r.titulo as string]));
 }
 
@@ -199,8 +230,10 @@ async function materializar(especialistaId: string, agendaId: string, trabalho: 
   const prefixo = `${agendaId}:`;
   const vistos: string[] = [];
   let n = 0;
+  // o que entrou como "Busy" antes desta regra contava como reunião com cliente: sai (o horário segue bloqueado pelos ocupados)
+  await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE especialista_id = ${especialistaId} AND origem = 'google_sync' AND ical_uid LIKE ${prefixo + "%"} AND status = 'marcado' AND titulo ~* '^\\s*(busy|ocupad[oa])\\s*$'`;
   for (const o of ocupados) {
-    if (!o.titulo || ICS.veioDoSistema(o) || new Date(o.fim).getTime() < desde) continue;
+    if (!o.titulo || ICS.semNome(o.titulo) || ICS.veioDoSistema(o) || new Date(o.fim).getTime() < desde) continue;
     if (vistos.length >= 800) break;
     const chave = prefixo + o.uid.slice(0, 300);
     vistos.push(chave);

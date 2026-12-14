@@ -18,8 +18,10 @@ import { Avatar, Button, Dialog, Input, LoadError, Menu, MenuContent, MenuItem, 
 import { Chip, DetalheEvento, MarcarDialog, ehOcupado, semEco, type MarcarInicial } from "@/components/EventoDialogs";
 import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { cn } from "@/lib/cn";
+import { permissoes } from "@place2u/domain";
 import { useMarketplace } from "@/lib/consultoria";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
+import { AgendasDoTimeDialog } from "@/components/agenda/AgendasDoTimeDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 import { ChipData } from "@/components/datas/IconeData";
 import { AvisoPrevio, FaixaAvisos, ateComAvisos, avisosDe } from "@/components/datas/AvisosPrevios";
@@ -138,6 +140,7 @@ export default function AgendaPage() {
   const [mostrarDatas, setMostrarDatasRaw] = useState(() => localStorage.getItem("agenda-datas") !== "0");
   const setMostrarDatas = (v: boolean) => { localStorage.setItem("agenda-datas", v ? "1" : "0"); setMostrarDatasRaw(v); };
   const [novaData, setNovaData] = useState(false);
+  const [agendasTime, setAgendasTime] = useState(false);
   const qDatas = useQuery({ ...datasQuery(inicio, ateComAvisos(addDays(fim, -1))), enabled: mostrarDatas });
   const { datasEmpresa, datasDe, avisos } = useMemo(() => {
     const ds = mostrarDatas ? qDatas.data?.datas ?? [] : [], empresa = ds.filter((d) => d.alcance === "empresa"), m = new Map<string, DataImportante[]>();
@@ -244,6 +247,7 @@ export default function AgendaPage() {
               {visao !== "dia" && <button type="button" onClick={() => setMostrarContratos(!mostrarContratos)} className={cn("mt-2 chip h-8 px-3 text-xs", mostrarContratos && "chip-on")}>Contratos como barras</button>}
               <button type="button" onClick={() => setMostrarDatas(!mostrarDatas)} className={cn("ml-1 mt-2 chip h-8 px-3 text-xs", mostrarDatas && "chip-on")}>Datas importantes</button>
             </Secao>
+            {me.data && permissoes.gere(me.data.papel, "equipe") && <button type="button" className="w-full border-t border-line pt-3 text-left text-sm font-semibold text-brand-700 hover:underline" onClick={() => setAgendasTime(true)}>Agendas do time: quem falta conectar</button>}
           </PopoverContent>
         </Popover>
       </div>
@@ -448,6 +452,7 @@ export default function AgendaPage() {
         <div className="space-y-1.5">{lista && (porCelula.get(`${lista.eid}|${lista.d}`) ?? []).map((e) => <div key={e.id} className="[&>button]:h-9 [&>button]:text-sm"><Chip e={e} onClick={() => { setLista(null); setAberto(e); }} /></div>)}</div>
       </Dialog>
       {novaData && <DataDialog aberto inicial={{ dia }} onClose={() => setNovaData(false)} />}
+      <AgendasDoTimeDialog aberto={agendasTime} onClose={() => setAgendasTime(false)} />
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       {me.data?.especialistaId && <BloquearDialog aberto={bloquear} especialistaId={me.data.especialistaId} diaInicial={dia} onClose={() => setBloquear(false)} />}
       <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} onClose={() => setConsultoria(false)} />

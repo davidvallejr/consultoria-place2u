@@ -143,7 +143,7 @@ function AgendaGoogleCard({ especialistaId, souEu, conectado, email }: { especia
   );
 }
 
-interface AgendaExterna { id: string; nome: string; url_mascara: string; ativo: boolean; trabalho: boolean; lida_em: string | null; erro: string | null; ocupados: number }
+interface AgendaExterna { id: string; nome: string; url_mascara: string; ativo: boolean; trabalho: boolean; lida_em: string | null; erro: string | null; ocupados: number; /** o link só libera livre/ocupado */ sem_nomes: boolean; /** endereço público do Google */ publica: boolean }
 const quando = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "ainda não lida");
 
 /**
@@ -161,8 +161,8 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
   const copiar = (t: string) => navigator.clipboard.writeText(t).then(() => toast.success("Link copiado."), () => toast.error("Não deu para copiar: selecione e copie à mão."));
   const novoLink = useMutation({ mutationFn: () => api.post<{ link: string | null }>(`/api/especialistas/${especialistaId}/ical/novo-link`), onSuccess: () => { toast.success("Link novo gerado. O antigo parou de funcionar: assine de novo onde usava."); ok(); }, onError: erro });
   const adicionar = useMutation({
-    mutationFn: () => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas`, nova),
-    onSuccess: (r) => { r.ok ? toast.success(`Agenda conectada: ${r.ocupados ?? 0} compromisso(s) já bloqueiam o horário.`) : toast.error(r.erro ?? "Agenda salva, mas a leitura falhou."); setNova({ nome: "", url: "", trabalho: true }); ok(); },
+    mutationFn: () => api.post<{ ok: boolean; trocou?: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas`, nova),
+    onSuccess: (r) => { r.ok ? toast.success(`${r.trocou ? "Link trocado" : "Agenda conectada"}: ${r.ocupados ?? 0} compromisso(s) já bloqueiam o horário.`) : toast.error(r.erro ?? "Agenda salva, mas a leitura falhou."); setNova({ nome: "", url: "", trabalho: true }); ok(); },
     onError: erro,
   });
   const sincronizar = useMutation({ mutationFn: (aid: string) => api.post<{ ok: boolean; ocupados?: number; erro?: string }>(`/api/especialistas/${especialistaId}/ical/agendas/${aid}/sincronizar`), onSuccess: (r) => { r.ok ? toast.success(`Atualizada: ${r.ocupados} compromisso(s).`) : toast.error(r.erro ?? "Falhou."); ok(); }, onError: erro });
@@ -198,7 +198,7 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
         <details className="mt-2 text-xs text-ink-soft">
           <summary className="cursor-pointer font-semibold text-brand-700">Onde acho o link?</summary>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            <li><b>Google Agenda</b>: Configurações › clique na agenda › “Endereço secreto no formato iCal”.</li>
+            <li><b>Google Agenda</b>: Configurações › clique na agenda › Integrar agenda › “Endereço secreto no formato iCal”. O endereço público não serve: ele só mostra “ocupado” ou deixa a sua agenda aberta para qualquer pessoa.</li>
             <li><b>Outlook / Microsoft 365</b>: Configurações › Calendário › Calendários compartilhados › Publicar um calendário › link ICS.</li>
             <li><b>Apple iCloud</b>: Calendário › compartilhar › “Calendário público” › copiar link (webcal://).</li>
             <li><b>Calendly, Cal.com, Notion, outros</b>: procure “exportar” ou “assinar” agenda (iCal / ICS).</li>
@@ -211,6 +211,8 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{a.nome} <span className="font-mono text-xs text-ink-soft">{a.url_mascara}</span></div>
                 <div className={cn("text-xs", a.erro ? "text-coral-600" : "text-ink-muted")}>{a.erro ? `Falhou: ${a.erro} (os horários da última leitura boa continuam bloqueando)` : `${a.ocupados} compromisso(s) · lida ${quando(a.lida_em)}`}</div>
+                {a.sem_nomes ? <div className="mt-1 text-xs text-coral-600">As reuniões chegam sem nome, só como “Ocupado”: este link não libera os detalhes. Copie no Google o “Endereço secreto no formato iCal” e cole abaixo. Ele entra no lugar deste.</div>
+                  : a.publica && <div className="mt-1 text-xs text-coral-600">Esta agenda está pública no Google: quem souber o seu e-mail consegue ver as reuniões. Cole abaixo o “Endereço secreto no formato iCal” (entra no lugar deste) e depois desmarque “Disponibilizar para o público” no Google.</div>}
               </div>
               <Select aria-label={`Tipo da agenda ${a.nome}`} className="h-9 w-44 text-sm" value={a.trabalho ? "t" : "p"} disabled={mudarTipo.isPending} onChange={(e) => mudarTipo.mutate({ id: a.id, trabalho: e.target.value === "t" })}><option value="t">Agenda de trabalho</option><option value="p">Agenda pessoal</option></Select>
               {a.ativo ? <Badge tone="bg-emerald-950/50 text-emerald-300 ring-emerald-900">ativa</Badge> : <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">pausada</Badge>}
@@ -220,7 +222,7 @@ function AgendaIcalCard({ especialistaId, souEu }: { especialistaId: string; sou
             </div>
           ))}
         </div>
-        {d.agendas.length < d.max && (
+        {(d.agendas.length < d.max || d.agendas.some((a) => a.sem_nomes || a.publica)) && (
           <form className="mt-3 grid gap-2 sm:grid-cols-[160px_1fr_180px_auto]" onSubmit={(e) => { e.preventDefault(); adicionar.mutate(); }}>
             <Input placeholder="Nome (ex.: Pessoal)" value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} required maxLength={80} />
             <Input placeholder="https://… ou webcal://… (.ics)" value={nova.url} onChange={(e) => setNova({ ...nova, url: e.target.value })} required autoComplete="off" spellCheck={false} />
