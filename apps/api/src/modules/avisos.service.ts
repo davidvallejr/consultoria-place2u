@@ -18,23 +18,24 @@ const horaSPAgora = () => Number(new Date().toLocaleString("en-US", { timeZone: 
 export const telefoneWhats = (t: string | null | undefined) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 10 && d.length <= 11 ? `55${d}` : d.length >= 12 ? d : null; };
 
 // ── canais
-async function discord(texto: string) {
-  if (!env.DISCORD_WEBHOOK_URL) throw new Error("canal desligado (DISCORD_WEBHOOK_URL)");
-  const r = await fetch(env.DISCORD_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: texto.slice(0, 1900) }) });
+async function discord(texto: string, canal = "discord") {
+  const url = canal === "discord-cs" ? env.DISCORD_WEBHOOK_CS : env.DISCORD_WEBHOOK_URL;
+  if (!url) throw new Error("canal desligado (webhook do Discord)");
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: texto.slice(0, 1900), allowed_mentions: { parse: [] } }) });
   if (!r.ok) throw new Error(`Discord respondeu ${r.status}`);
 }
 const whatsapp = (destino: string, texto: string) => enviarAutomatico(destino, texto);
 
 /** Registra e envia (uma vez por chave+canal+destino). Nunca lança: erro fica em avisos.erro e no log. */
-export async function avisar(chave: string, texto: string, destinos: { discord?: boolean; whatsapp?: (string | null | undefined)[] }) {
+export async function avisar(chave: string, texto: string, destinos: { discord?: boolean | "cs"; whatsapp?: (string | null | undefined)[] }) {
   const alvos: { canal: "whatsapp" | "discord"; destino: string }[] = [];
-  if (destinos.discord) alvos.push({ canal: "discord", destino: "discord" });
+  if (destinos.discord) alvos.push({ canal: "discord", destino: destinos.discord === "cs" ? "discord-cs" : "discord" });
   for (const t of destinos.whatsapp ?? []) { const d = telefoneWhats(t); if (d) alvos.push({ canal: "whatsapp", destino: d }); }
   for (const a of alvos) {
     const [novo] = await sql`INSERT INTO avisos (chave, canal, destino, texto) VALUES (${chave}, ${a.canal}, ${a.destino}, ${texto}) ON CONFLICT DO NOTHING RETURNING id`;
     if (!novo) continue; // já saiu
     try {
-      await (a.canal === "discord" ? discord(texto) : whatsapp(a.destino, texto));
+      await (a.canal === "discord" ? discord(texto, a.destino) : whatsapp(a.destino, texto));
       await sql`UPDATE avisos SET enviado_em = now() WHERE id = ${novo.id}`;
     } catch (e) {
       const msg = (e as Error).message;

@@ -118,7 +118,7 @@ export async function cumprirPasso(a: Alvo, id: string, valor: unknown) {
   if (a.contrato) await avisar([a.contrato.especialista_id], `${quem} terminou o onboarding`, "A trilha já está montada. Veja as respostas antes do encontro.", `/clientes/${cid}?aba=jornada`);
   if (!s.encontros) {
     await avisar(await doCS(), `${quem} terminou o onboarding`, a.contrato ? "A agenda do consultor já abriu para ele. Se ele não marcar, marque você." : "Falta criar o contrato e escolher o consultor.", "/onboarding");
-    void avisarCanais(`onboarding:concluiu:${cid}`, `✅ ${quem} terminou o onboarding. ${a.contrato ? "Agenda liberada para marcar." : "Falta criar o contrato."}`, { discord: true });
+    void avisarCanais(`onboarding:concluiu:${cid}:${Date.now()}`, `✅ ${quem} terminou o onboarding. ${a.contrato ? "Agenda liberada para marcar." : "Falta criar o contrato."}`, { discord: "cs" });
   }
 }
 /** "travei aqui": o cliente não fica preso. O CS recebe o passo e a dúvida e chama. */
@@ -128,7 +128,7 @@ export async function pedirAjuda(a: Alvo, texto: string) {
   const nota = texto ? `${passo}: ${texto}` : passo;
   await sql`INSERT INTO onboarding_contatos (cliente_id, motivo, nota, por_nome) VALUES (${a.cliente.id}, 'pediu_ajuda', ${nota}, ${a.cliente.nome})`;
   await avisar(await doCS(), `${a.cliente.empresa || a.cliente.nome} pediu ajuda no onboarding`, nota, "/onboarding");
-  void avisarCanais(`onboarding:ajuda:${a.cliente.id}`, `🆘 ${a.cliente.empresa || a.cliente.nome} pediu ajuda no onboarding: ${nota}`, { discord: true });
+  void avisarCanais(`onboarding:ajuda:${a.cliente.id}:${Date.now()}`, `🆘 ${a.cliente.empresa || a.cliente.nome} pediu ajuda no onboarding: ${nota}`, { discord: "cs" });
 }
 /** o Sucesso do cliente; se ninguém tem esse cargo, os heads e a diretoria */
 async function doCS() {

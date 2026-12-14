@@ -24,20 +24,24 @@ const schema = z.object({
   GOOGLE_DRIVE_RAIZ: z.string().optional().or(z.literal("")),
   /** avisos: webhook de um canal do Discord (o WhatsApp é pareado por QR em /whatsapp, credenciais em data/whatsapp) */
   DISCORD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")),
+  /** canal do Sucesso do cliente: onboarding concluído e pedido de ajuda */
+  DISCORD_WEBHOOK_CS: z.string().url().optional().or(z.literal("")),
   /** PlaceMeet: servidor LiveKit (Cloud ou próprio). Sem as três variáveis a sala mostra "não configurada" (o link continua existindo). */
   LIVEKIT_URL: z.string().optional().or(z.literal("")),
   LIVEKIT_API_KEY: z.string().optional().or(z.literal("")),
   LIVEKIT_API_SECRET: z.string().optional().or(z.literal("")),
   /** plano de ação por IA (passo 7) */
   ANTHROPIC_API_KEY: z.string().optional().or(z.literal("")),
-  /** leitura ao vivo econômica: OpenAI (padrão gpt-5-mini), chamada poucas vezes por reunião, com teto diário em US$ */
+  /** leitura ao vivo econômica: OpenAI (padrão gpt-6-luna; o gpt-5-mini foi desligado em 11/12/2026), chamada poucas vezes por reunião, com teto diário em US$ */
   OPENAI_API_KEY: z.string().optional().or(z.literal("")),
-  OPENAI_MODEL: z.string().default("gpt-5-mini"),
+  OPENAI_MODEL: z.string().default("gpt-6-luna"),
+  /** entra sozinho se a OpenAI aposentar o modelo acima */
+  OPENAI_MODEL_RESERVA: z.string().default("gpt-5.4-mini"),
   OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
   /** preço por 1 milhão de tokens (US$) — só para o teto diário; ajuste se a tabela mudar */
-  OPENAI_PRECO_ENTRADA: z.coerce.number().default(0.25),
-  OPENAI_PRECO_CACHE: z.coerce.number().default(0.025),
-  OPENAI_PRECO_SAIDA: z.coerce.number().default(2),
+  OPENAI_PRECO_ENTRADA: z.coerce.number().default(0.1),
+  OPENAI_PRECO_CACHE: z.coerce.number().default(0.01),
+  OPENAI_PRECO_SAIDA: z.coerce.number().default(0.5),
   IA_VIVO_TETO_USD_DIA: z.coerce.number().default(3),
   /** CRM Place2u (crm.place2u.com.br): chave da API "SDR IA" (secret SDR_AI_API_KEY do CRM). Vazio = o fechamento fica guardado na fila, nada sai. */
   CRM_URL: z.string().url().default("https://crm.place2u.com.br"),

@@ -5,7 +5,7 @@
  *  - transcrição: cada participante transcreve a própria fala no navegador (Web Speech) → grátis, já sai "Consultor:"/"Cliente:";
  *  - rosto e voz: medidos no navegador do consultor (MediaPipe + Web Audio), chegam aqui só como números → grátis;
  *  - leitura por regras (@place2u/domain › reuniao + termômetro heurístico): a cada ~90 s → grátis;
- *  - IA (OpenAI gpt-5-mini, raciocínio mínimo, JSON curto, só o trecho recente): 1ª aos ~7 min, depois a cada 10 min, ou antes
+ *  - IA (OpenAI barata, sem raciocínio, JSON curto, só o trecho recente): 1ª aos ~7 min, depois a cada 10 min, ou antes
  *    (mín. 4 min) se a nota cair 12+ pontos ou surgir objeção nova; no máximo 8 por reunião e teto diário em US$ (config).
  *    Entre uma chamada e outra, a última leitura da IA continua valendo e se mistura às regras.
  * Sem chave da OpenAI usa a Anthropic (mesma cadência); sem nenhuma, só regras.
@@ -14,6 +14,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { crm as CRM, fichaNegocio as F, reuniao as R, temas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
+import { pedirOpenAI } from "../lib/openai.ts";
 import { avisar } from "./avisos.service.ts";
 import { enviarFichaCRM } from "./crm-ficha.service.ts";
 import { guiaDaReuniao, guiaEmTexto } from "./guia.service.ts";
@@ -64,15 +65,11 @@ function normalizar(j: any): LeituraIA {
     gatilhos_usados: lista(j?.gatilhos_usados, 8),
   };
 }
-/** Chama a IA e devolve o JSON da resposta. gpt-5-mini gasta parte do limite pensando: com pouco limite a resposta vinha
+/** Chama a IA e devolve o JSON da resposta. Modelo que pensa gasta parte do limite pensando: com pouco limite a resposta vinha
  * VAZIA ("Unexpected end of JSON input" em todas as chamadas de 10/12) — por isso o limite maior e o erro claro. */
 export async function chamarJSON(p: { tipo: "openai" | "anthropic"; chave: string }, system: string, user: string, max = 1800): Promise<any> {
   if (p.tipo === "openai") {
-    const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
-      method: "POST", headers: { authorization: `Bearer ${p.chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(45_000),
-      body: JSON.stringify({ model: env.OPENAI_MODEL, reasoning_effort: "minimal", max_completion_tokens: max, response_format: { type: "json_object" },
-        messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
-    });
+    const r = await pedirOpenAI(p.chave, { reasoning_effort: "none", max_completion_tokens: max, messages: [{ role: "system", content: system }, { role: "user", content: user }] }, 45_000);
     if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text()).slice(0, 160)}`);
     const j = await r.json() as any;
     const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);

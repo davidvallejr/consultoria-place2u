@@ -15,6 +15,7 @@ import http from "node:http";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { env } from "../env.ts";
+import { pedirOpenAI } from "../lib/openai.ts";
 import { plataforma as P } from "@place2u/domain";
 import { ehCasa, tenantAtual } from "../db.ts";
 import { AppError } from "../lib/http.ts";
@@ -153,7 +154,7 @@ function segredoOk(c: Context) {
   return seg.length >= 32 && ehCasa() && timingSafeEqual(h(enviado), h(seg));
 }
 /**
- * Financeiro → aqui: foto de um boleto → linha digitável, valor, vencimento e beneficiário lidos pela IA barata (gpt-5-mini).
+ * Financeiro → aqui: foto de um boleto → linha digitável, valor, vencimento e beneficiário lidos pela IA barata (a barata, lib/openai.ts).
  * A chave da OpenAI fica só aqui (Integrações/config); respeita o teto diário de gasto com IA. O Financeiro CONFERE
  * os dígitos verificadores da linha devolvida — se a IA errar um número, o boleto é recusado (nunca lança valor inventado).
  */
@@ -165,16 +166,13 @@ export async function lerBoletoImagemInterno(c: Context) {
   if (!chave) return c.json({ error: "A leitura por foto precisa da chave da OpenAI em Integrações." }, 503);
   const g = await gastoIAHoje();
   if (g.usd >= g.teto) return c.json({ error: "O limite diário de uso de IA foi atingido. Cole o código do boleto à mão." }, 429);
-  const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
-    method: "POST", headers: { authorization: `Bearer ${chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(60_000),
-    body: JSON.stringify({
-      model: env.OPENAI_MODEL, reasoning_effort: "low", max_completion_tokens: 2500, response_format: { type: "json_object" },
+  const r = await pedirOpenAI(chave, {
+      reasoning_effort: "low", max_completion_tokens: 2500,
       messages: [
         { role: "system", content: "Você lê fotos de boletos e contas brasileiras. Transcreva a LINHA DIGITÁVEL exatamente como impressa (47 dígitos em boleto bancário, 48 em conta de consumo/tributo), só dígitos, sem inventar: se algum dígito estiver ilegível, use null. Devolva SOMENTE JSON: {\"linha\": \"...\"|null, \"valor_centavos\": inteiro|null, \"vencimento\": \"AAAA-MM-DD\"|null, \"beneficiario\": \"nome de quem recebe\"|null}." },
         { role: "user", content: [{ type: "text", text: "Leia este boleto." }, { type: "image_url", image_url: { url: b.imagem, detail: "high" } }] },
       ],
-    }),
-  }).catch(() => null);
+  }, 60_000).catch(() => null);
   if (!r?.ok) return c.json({ error: "A leitura da foto falhou. Tente de novo ou cole o código." }, 502);
   const j = await r.json() as any;
   const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);
@@ -198,7 +196,7 @@ export async function lerLancamentoInterno(c: Context) {
   const op = z.object({ id: z.string().uuid(), nome: z.string().max(120) });
   const b = await body(c, z.object({
     texto: z.string().max(6000).default(""), imagem: z.string().max(4_000_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).nullish(),
-    hoje: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    hoje: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), grupo: z.string().max(120).nullish(),
     espacos: z.array(op.extend({ tipo: z.string().max(20), categorias: z.array(op.extend({ tipo: z.string().max(20) })).max(300) })).min(1).max(20),
   }));
   const { chaveOpenAI, gastoIAHoje, somarGasto } = await import("./ao-vivo.service.ts");
@@ -207,20 +205,19 @@ export async function lerLancamentoInterno(c: Context) {
   const g = await gastoIAHoje();
   if (g.usd >= g.teto) return c.json({ error: "Limite diário de IA atingido; tente amanhã ou lance à mão." }, 429);
   const opcoes = b.espacos.map((e) => `ESPAÇO ${e.id} = "${e.nome}" (${e.tipo})\n` + e.categorias.map((k) => `  categoria ${k.id} = ${k.nome} [${k.tipo}]`).join("\n")).join("\n");
-  const sistema = `Você lança contas no sistema financeiro de uma pessoa a partir de mensagens que ELA manda num grupo de WhatsApp só de contas (boletos, comprovantes, compras, notas, "paguei X"). Hoje é ${b.hoje}.
-Regras: valores em centavos inteiros; nunca invente valor — se não houver valor legível, valor_centavos=null. "paguei", comprovante, recibo, Pix feito, compra no cartão/débito = pago:true (data = data do pagamento). Boleto/fatura/conta a vencer = pago:false com vencimento. Dinheiro que ENTROU (recebi, venda, pix recebido) = tipo "receber".
+  const sistema = `Você lança contas no sistema financeiro de uma pessoa a partir de mensagens que ELA manda num grupo de WhatsApp só de contas (boletos, comprovantes, compras, notas, "paguei X"). Hoje é ${b.hoje}.${b.grupo ? ` O grupo se chama ${JSON.stringify(b.grupo)}.` : ""}
+Regras: valores em centavos inteiros; nunca invente valor — se não houver valor legível, valor_centavos=null. "paguei", comprovante, recibo, Pix feito, compra no cartão/débito = pago:true (data = data do pagamento; valor_centavos = valor efetivamente pago, com juros; valor_documento_centavos = valor original do boleto, se aparecer). Pix ou pagamento AGENDADO ainda não foi feito = pago:false. Só um nome e um valor, sem vencimento ("ração 385,00") = já foi pago hoje. Boleto/fatura/conta a vencer = pago:false com vencimento. Dinheiro que ENTROU (recebi, venda, pix recebido) = tipo "receber".
 Espaço: use o que a mensagem disser (nome da empresa, "pessoal", "casa") ou o CNPJ/nome do pagador no documento; se não der para saber, espaco_id=null. Categoria: escolha a mais adequada SÓ entre as do espaço escolhido e do tipo certo (despesa para pagar, receita para receber); se nenhuma servir, null.
 Se a mensagem não for um lançamento (conversa, pergunta, "ok"), acao="ignorar".
+Textos vêm de digitação no celular: corrija erro evidente na descrição ("razão do cachorro" = ração do cachorro). Descrição diz o que foi pago, não "comprovante de Pix".
+transacao: ID da transação Pix (E2E) ou autenticação impressa no comprovante, sem inventar; senão null.
 Linha digitável: se aparecer o código do boleto (47/48 dígitos), transcreva só os dígitos; senão null.
-Devolva SOMENTE JSON: {"acao":"lancar"|"ignorar","tipo":"pagar"|"receber","pago":bool,"valor_centavos":int|null,"data":"AAAA-MM-DD"|null,"vencimento":"AAAA-MM-DD"|null,"descricao":"curta, ex.: Conta de luz Enel","fornecedor":"quem recebe/paga"|null,"espaco_id":"uuid"|null,"categoria_id":"uuid"|null,"linha":"digitos"|null,"motivo":"1 frase se ignorar ou se faltou algo"}
+Devolva SOMENTE JSON: {"acao":"lancar"|"ignorar","tipo":"pagar"|"receber","pago":bool,"valor_centavos":int|null,"valor_documento_centavos":int|null,"transacao":str|null,"data":"AAAA-MM-DD"|null,"vencimento":"AAAA-MM-DD"|null,"descricao":"curta, ex.: Conta de luz Enel","fornecedor":"quem recebe/paga"|null,"espaco_id":"uuid"|null,"categoria_id":"uuid"|null,"linha":"digitos"|null,"motivo":"1 frase se ignorar ou se faltou algo"}
 OPÇÕES:
 ${opcoes}`;
   const conteudo: any[] = [{ type: "text", text: b.texto ? `Mensagem: ${b.texto}` : "Sem texto; veja a imagem." }];
   if (b.imagem) conteudo.push({ type: "image_url", image_url: { url: b.imagem, detail: "high" } });
-  const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
-    method: "POST", headers: { authorization: `Bearer ${chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(70_000),
-    body: JSON.stringify({ model: env.OPENAI_MODEL, reasoning_effort: "low", max_completion_tokens: 2500, response_format: { type: "json_object" }, messages: [{ role: "system", content: sistema }, { role: "user", content: conteudo }] }),
-  }).catch(() => null);
+  const r = await pedirOpenAI(chave, { reasoning_effort: "low", max_completion_tokens: 2500, messages: [{ role: "system", content: sistema }, { role: "user", content: conteudo }] }, 70_000).catch(() => null);
   if (!r?.ok) return c.json({ error: "A leitura falhou. Tente de novo." }, 502);
   const j = await r.json() as any;
   const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);

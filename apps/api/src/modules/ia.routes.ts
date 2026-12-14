@@ -44,7 +44,7 @@ iaRoutes.post("/testar", async (c) => {
   return c.json({ ok: true, origem: ia.origem });
 });
 
-// ── OpenAI: liga a IA econômica do termômetro ao vivo (gpt-5-mini, poucas chamadas por reunião, teto diário)
+// ── OpenAI: liga a IA econômica do termômetro ao vivo (poucas chamadas por reunião, teto diário)
 async function chaveOpenAI(): Promise<{ chave: string; origem: "banco" | "env" } | null> {
   const [r] = await sql<{ valor: { chave?: string } }[]>`SELECT valor FROM config WHERE chave = 'ia_openai'`;
   if (r?.valor?.chave) return { chave: r.valor.chave, origem: "banco" };

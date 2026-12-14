@@ -1,13 +1,14 @@
 /**
  * Plano ao vivo (/api/plano-vivo/:eventoId): o plano que a sala construiu (5W2H, confirmações) e a IA que sugere itens
  * a partir dos últimos minutos da conversa. A IA só SUGERE: quem conduz aceita (vira item) ou descarta.
- * IA econômica: OpenAI gpt-5-mini (raciocínio mínimo, JSON curto) com o mesmo teto diário do termômetro ao vivo.
+ * IA econômica: OpenAI barata (sem raciocínio, JSON curto) com o mesmo teto diário do termômetro ao vivo.
  */
 import { Hono } from "hono";
 import { z } from "zod";
 import { planoVivo as PV, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
+import { pedirOpenAI } from "../lib/openai.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { chaveOpenAI, gastoIAHoje, somarGasto } from "./ao-vivo.service.ts";
 import { lerPlano } from "./plano-vivo.service.ts";
@@ -53,11 +54,7 @@ planoVivoRoutes.post("/:id/sugerir", async (c) => {
     plano.itens.length ? `Já no plano: ${plano.itens.map((i) => `- ${i.o_que}`).join("\n")}` : "O plano está vazio.",
     `Conversa (mais recente por último):\n${b.texto.slice(-8000)}`,
   ].join("\n\n");
-  const r = await fetch(`${env.OPENAI_BASE_URL}/chat/completions`, {
-    method: "POST", headers: { authorization: `Bearer ${chave}`, "content-type": "application/json" }, signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({ model: env.OPENAI_MODEL, reasoning_effort: "minimal", max_completion_tokens: 900, response_format: { type: "json_object" },
-      messages: [{ role: "system", content: SISTEMA }, { role: "user", content: user }] }),
-  }).catch((e) => { throw new AppError(503, `A IA não respondeu: ${(e as Error).message}`); });
+  const r = await pedirOpenAI(chave, { reasoning_effort: "none", max_completion_tokens: 900, messages: [{ role: "system", content: SISTEMA }, { role: "user", content: user }] }, 30_000).catch((e) => { throw new AppError(503, `A IA não respondeu: ${(e as Error).message}`); });
   if (!r.ok) throw new AppError(503, `A IA recusou (${r.status}).`);
   const j = (await r.json()) as any;
   const u = j.usage ?? {}, cache = Number(u.prompt_tokens_details?.cached_tokens ?? 0);
