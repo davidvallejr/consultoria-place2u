@@ -24,11 +24,11 @@ export function ClienteShell({ children, acoes, base, estreito }: { children: Re
   return (
     <div className="area-cliente min-h-dvh" style={{ ["--escola" as string]: cor }}>
       <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/80 backdrop-blur-xl">
-        <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1080px]")}><Logo /><div className="ml-auto flex items-center gap-3">{guia && <BotaoGuiaCliente />}{acoes}<TemaBotao /></div></div>
+        <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1200px]")}><Logo /><div className="ml-auto flex items-center gap-3">{guia && <BotaoGuiaCliente />}{acoes}<TemaBotao /></div></div>
       </header>
       {base && <TermosGate base={base} />}
       {guia && <GuiaCliente automatico={etapa !== "encontro"} />}
-      <main className={cn("mx-auto px-4 pb-20 pt-5 sm:px-8 sm:pt-12", estreito ? "max-w-3xl" : "max-w-[1080px]")}>{children}</main>
+      <main className={cn("mx-auto px-4 pb-20 pt-4 sm:px-8 sm:pt-6", estreito ? "max-w-3xl" : "max-w-[1200px]")}>{children}</main>
       <footer className="pb-10 text-center text-xs text-ink-soft">{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</footer>
     </div>
   );

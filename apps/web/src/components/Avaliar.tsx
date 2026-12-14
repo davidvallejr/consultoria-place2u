@@ -17,11 +17,13 @@ export function Estrelas({ nota, tamanho = 14 }: { nota: number; tamanho?: numbe
 export function EscolhaNota({ pergunta, nota, onChange }: { pergunta: string; nota: number; onChange: (n: number) => void }) {
   return (
     <fieldset>
-      <legend className="font-semibold">{pergunta}</legend>
-      <div className="-ml-1.5 mt-1 flex items-center" role="radiogroup" aria-label="Nota de 1 a 5">
+      <legend className="sr-only">{pergunta}</legend>
+      <div className="flex flex-col gap-x-6 gap-y-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <p className="font-semibold" aria-hidden>{pergunta}</p>
+      <div className="-ml-1.5 flex items-center" role="radiogroup" aria-label="Nota de 1 a 5">
         {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={nota === n} aria-label={`${n}: ${NOME[n]}`} onClick={() => onChange(n)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-ink/5"><Star className={cn("h-7 w-7", n <= nota ? "fill-amber-400 text-amber-400" : "text-ink-soft")} strokeWidth={1.5} /></button>)}
         <span className="ml-2 text-sm text-ink-muted" aria-live="polite">{NOME[nota]}</span>
-      </div>
+      </div></div>
     </fieldset>
   );
 }

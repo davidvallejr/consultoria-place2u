@@ -7,7 +7,7 @@ import { AulasFixas, Estante, type AulaFixa } from "@/components/Estante";
 import { PagamentosCliente, SituacaoCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { cobranca as C, FASE_TXT, type Fase, type SituacaoCurso } from "@place2u/domain";
+import { cobranca as C, FASE_TXT, jogo as J, type Fase, type SituacaoCurso } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,7 +29,7 @@ import { ClienteShell, Selo } from "@/components/ClienteShell";
 import { JornadaCliente, type JornadaJ } from "@/components/Jornada";
 import { cn } from "@/lib/cn";
 import { JogoCliente } from "@/components/jogo/JogoCliente";
-import { Heroi } from "@/components/jogo/Heroi";
+import { Negocio } from "@/components/jogo/Negocio";
 import type { JogoC } from "@/components/jogo/tipos";
 import { useMarketplace } from "@/lib/consultoria";
 import { Avaliar } from "@/components/Avaliar";
@@ -142,6 +142,9 @@ export default function ClientePublicoPage() {
   const prox = d.processo?.proximo_passo ?? null;
   // pausado ou encerrado sem personagem: não faz sentido criar um agora
   const trilha = ve("trilha") && k && jogo && (ativo || jogo.personagem) ? jogo : null, missao = trilha?.personagem ? trilha.proxima : null;
+  // com a agenda aberta, as reuniões anteriores ficam embaixo dela, na coluna ao lado
+  const agendaAberta = (ve("marcar") || !!remarcando) && !!k && ativo && (!fechada || !!remarcando);
+  const veReunioes = ve("reunioes") && !!k && (ativo ? agendaAberta || d.reunioes.length > 0 : passadas.length > 0);
   const conta = !token && <><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setSenha(true)}>Senha</button><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button><TrocarSenhaDialog aberto={senha} onClose={() => setSenha(false)} /></>;
   if (portao || etapa === "perfil") {
     const hoje = proximas.find((r) => r.link_sala && Date.parse(r.inicio) - Date.now() < 12 * 3600_000), pagar = d.pagamentos?.find((p) => p.proxima);
@@ -156,13 +159,15 @@ export default function ClientePublicoPage() {
   }
   return (
     <ClienteShell base={base} acoes={<>{botao}{!token && <><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setSenha(true)}>Senha</button><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button><TrocarSenhaDialog aberto={senha} onClose={() => setSenha(false)} /></>}</>}>
-      <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
+      <div className="space-y-4 pb-12 sm:space-y-5 sm:pb-0">
         {/* a abertura: a folha que sobe uma vez — quem é você aqui, o próximo passo e o selo do que é essencial */}
-        <section className="folha abrir overflow-hidden" id="inicio">
+        <section className="vitrine abrir" id="inicio">
           {escola.data?.capa_url && <div className="h-36 bg-cover bg-center sm:h-48" style={{ backgroundImage: `url(${escola.data.capa_url})` }} />}
-          <div className="grid gap-7 p-5 sm:gap-10 sm:p-12 lg:grid-cols-[1fr_auto] lg:items-center">
-            <div className="min-w-0">
-              <h1 className="text-[34px] font-semibold leading-[1.05] sm:text-[60px]">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
+          <div className="relative">
+          {trilha?.personagem && <div className="vitrine-cena"><Negocio base={J.baseDe(trilha.personagem)} fase={trilha.estagio} pecas={trilha.pecas} avatar={trilha.avatar} className="h-full w-full" rotulo={`O seu negócio hoje, no estágio ${trilha.titulo}`} /></div>}
+          <div className={cn("relative grid gap-5 p-5 sm:gap-8 sm:p-8 lg:min-h-[340px] lg:items-center", trilha?.personagem ? "-mt-8 lg:mt-0" : "lg:grid-cols-[1fr_auto]")}>
+            <div className={cn("min-w-0", trilha?.personagem && "lg:max-w-[33rem]")}>
+              <h1 className="text-[34px] font-semibold leading-[1.05] sm:text-[52px]">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
               {!k && etapa === "encontro" ? <p className="mt-4 max-w-xl text-lg text-ink-muted">A sua entrada está completa. {assinar ? "Assine o contrato para conhecer o seu consultor e abrir a agenda." : "Estamos definindo o seu consultor e, assim que ele estiver pronto, a agenda aparece aqui."}</p> : !k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : !ativo ? (
                 <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-muted sm:mt-4 sm:text-lg">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>. {k.situacao === "pausado" ? <>O contrato está pausado{k.retorno_em ? <>, com volta em <span className="text-ink">{dayMonth(k.retorno_em)}</span></> : null}.</> : "O contrato foi encerrado."} Tudo o que fizemos continua aqui para você consultar.</p>
               ) : (
@@ -174,74 +179,76 @@ export default function ClientePublicoPage() {
                 </div>
               )}
               {assinar && (
-                <a href={assinar} className="mt-6 sm:mt-9 flex w-full max-w-xl items-center gap-5 rounded-[22px] bg-amber-500/15 px-5 py-4 text-left ring-1 ring-amber-500/40 transition hover:bg-amber-500/25" data-assinar>
+                <a href={assinar} className="mt-5 flex w-full max-w-xl items-center gap-5 rounded-[22px] bg-amber-500/15 px-5 py-4 text-left ring-1 ring-amber-500/40 transition hover:bg-amber-500/25" data-assinar>
                   <span className="h-11 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo</span><span className="mt-0.5 block text-lg font-semibold">Assinar o contrato</span><span className="block text-sm text-ink-muted">Leva 1 minuto, com código no seu WhatsApp. É o que libera o seu acompanhamento completo.</span></span>
                 </a>
               )}
               {ve("proximo") && k && ativo && ((fechada && !proximas.length) || faltaMarcar ? (
-                <button type="button" onClick={() => irPara("marcar")} className="group mt-6 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 text-left transition hover:bg-line/60 sm:mt-9 sm:gap-5 sm:px-5">
-                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
+                <button type="button" onClick={() => irPara("marcar")} className="group mt-5 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-white/10 px-4 py-4 ring-1 ring-white/15 backdrop-blur-md text-left transition hover:bg-white/15 sm:mt-5 sm:gap-5 sm:px-5">
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo</span><span className="mt-0.5 block text-lg font-semibold leading-snug">{fechada ? "Deixar a conta pronta" : `Marcar o ${proximas.length ? "segundo" : "primeiro"} encontro com ${k.especialista.nome.split(" ")[0]}`}</span></span>
-                  <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">{fechada ? "Ver" : "Escolher"}</span>
+                  <span className="shrink-0 rounded-full bg-[var(--escola)] px-5 py-2.5 text-sm font-semibold text-white transition group-hover:scale-[1.03]">{fechada ? "Ver" : "Escolher"}</span>
                 </button>
               ) : prox ? (
-                <button type="button" onClick={() => nav(token ? `/c/${token}/t/${prox.id}` : `/meu/t/${prox.id}`)} className="group mt-6 sm:mt-9 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 sm:gap-5 sm:px-5 text-left transition hover:bg-line/60">
-                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
+                <button type="button" onClick={() => nav(token ? `/c/${token}/t/${prox.id}` : `/meu/t/${prox.id}`)} className="group mt-5 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-white/10 px-4 py-4 ring-1 ring-white/15 backdrop-blur-md sm:gap-5 sm:px-5 text-left transition hover:bg-white/15">
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo{prox.prazo ? `, até ${dayMonth(prox.prazo)}` : ""}</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{prox.titulo}</span></span>
-                  <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Abrir</span>
+                  <span className="shrink-0 rounded-full bg-[var(--escola)] px-5 py-2.5 text-sm font-semibold text-white transition group-hover:scale-[1.03]">Abrir</span>
                 </button>
               ) : missao ? (
-                <button type="button" onClick={() => irPara("trilha")} className="group mt-6 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 text-left transition hover:bg-line/60 sm:mt-9 sm:gap-5 sm:px-5">
-                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
+                <button type="button" onClick={() => irPara("trilha")} className="group mt-5 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-white/10 px-4 py-4 ring-1 ring-white/15 backdrop-blur-md text-left transition hover:bg-white/15 sm:mt-5 sm:gap-5 sm:px-5">
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Sua próxima tarefa</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{missao.titulo}</span></span>
-                  <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Ver na trilha</span>
+                  <span className="shrink-0 rounded-full bg-[var(--escola)] px-5 py-2.5 text-sm font-semibold text-white transition group-hover:scale-[1.03]">Ver na trilha</span>
                 </button>
-              ) : trilha && !trilha.personagem ? <p className="mt-6 max-w-xl text-ink-muted sm:mt-9">Responda cinco perguntas logo abaixo e receba a sua trilha de vendedor a empresário do e-commerce.</p> : <p className="mt-6 sm:mt-9 max-w-xl text-ink-muted">Nenhuma tarefa aberta. {k.especialista.nome.split(" ")[0]} manda a próxima depois da reunião.</p>)}
+              ) : trilha && !trilha.personagem ? <p className="mt-6 max-w-xl text-ink-muted sm:mt-5">Responda cinco perguntas logo abaixo e receba a sua trilha de vendedor a empresário do e-commerce.</p> : <p className="mt-5 max-w-xl text-ink-muted">Nenhuma tarefa aberta. {k.especialista.nome.split(" ")[0]} manda a próxima depois da reunião.</p>)}
             </div>
-            {trilha?.personagem && !j?.certificado ? (
-              <button type="button" onClick={() => irPara("trilha")} className="flex items-center gap-5 text-left lg:block lg:text-center" aria-label={`Você é ${trilha.titulo}, nível ${trilha.nivel}. Ver a trilha`}>
-                <Heroi avatar={trilha.avatar} forma={trilha.forma} className="h-28 w-24 shrink-0 sm:h-52 sm:w-44" /><span className="block sm:mt-2"><span className="block font-semibold">{trilha.titulo}</span><span className="block text-sm text-ink-muted">{trilha.feitas} de {trilha.total} tarefas</span></span>
-              </button>
-            ) : j && j.resumo.obrigatorios > 0 && (
+            {(!trilha?.personagem || j?.certificado) && j && j.resumo.obrigatorios > 0 && (
               <div className="flex items-center gap-5 lg:flex-col lg:text-center">
                 <Selo feitos={j.resumo.cumpridos} total={j.resumo.obrigatorios} certificado={!!j.certificado} tamanho={innerWidth < 640 ? 112 : 148} />
                 <div className="max-w-[12rem] text-sm text-ink-muted">{j.certificado ? <Link to={`/certificado/${j.certificado.codigo}`} className="font-semibold text-[var(--escola)] underline-offset-4 hover:underline">Ver o seu certificado</Link> : !ativo ? null : j.resumo.faltam ? <>{j.resumo.faltam === 1 ? "Falta" : "Faltam"} {j.resumo.faltam} para o seu certificado.</> : "Mínimo cumprido. O certificado sai no fim da consultoria."}</div>
               </div>
             )}
           </div>
+          </div>
           {k && (
-            <div className="grid gap-5 border-t border-line px-5 py-5 text-sm sm:grid-cols-[1fr_auto] sm:px-12">
+            <div className="relative grid border-t border-line bg-surface text-sm sm:grid-cols-2 lg:grid-cols-3 [&>*]:px-5 [&>*]:py-4 sm:[&>*]:px-8 max-sm:[&>*+*]:border-t sm:[&>*+*]:border-l [&>*]:border-line" data-resumo>
+              {ativo && <button type="button" className="flex flex-col items-start text-left transition hover:bg-white/5" onClick={() => irPara(proximas[0] ? "reunioes" : "marcar")}>
+                <span className="block text-ink-muted">Próxima reunião</span>
+                <span className="mt-1 block text-lg font-semibold">{proximas[0] ? `${dayMonth(diaDe(proximas[0].inicio))}, às ${hora(proximas[0].inicio)}` : "Nenhuma marcada"}</span>
+                <span className="block text-ink-muted">{proximas[0] ? `com ${k.especialista.nome.split(" ")[0]}` : fechada ? "Veja o que falta para abrir a agenda" : restantes ? "Escolha um horário" : `A cota de ${mesNome} já foi usada`}</span>
+              </button>}
               <div>
+                <p className="text-ink-muted">Suas reuniões</p>
+                <p className="mt-1 text-lg font-semibold">{k.reunioes ? `${k.reunioes.feitas} de ${k.reunioes.total} feitas` : `${k.reunioes_por_mes} por mês`}</p>
+                {k.reunioes && <div className="my-2 h-1.5 max-w-[220px] overflow-hidden rounded-full bg-white/15" aria-hidden><div className="h-full rounded-full bg-[var(--escola)]" style={{ width: `${Math.min(100, (k.reunioes.feitas / Math.max(1, k.reunioes.total)) * 100)}%` }} /></div>}
+                <p className="text-ink-muted">{k.reunioes ? `${k.reunioes_por_mes} por mês. ` : ""}{!ativo ? null : restantes ? `Em ${mesNome}, ainda pode marcar ${restantes}.` : `A cota de ${mesNome} já foi usada.`}</p>
+              </div>
+              <div className="max-lg:col-span-full max-lg:!border-l-0 max-lg:border-t">
                 <p className="text-ink-muted">O que você contratou</p>
-                {(k.produtos?.length ?? 0) > 0 ? <div className="mt-2 flex flex-wrap gap-2">{k.produtos!.map((p) => <span key={p} className="rounded-full bg-canvas px-3 py-1.5 font-medium">{p}</span>)}</div>
-                  : <p className="mt-1 font-medium">{cap(k.tipo)}</p>}
+                <p className="mt-1 text-lg font-semibold leading-snug">{k.produtos?.length ? k.produtos.join(", ") : cap(k.tipo)}</p>
                 {(d.entregaveis?.length ?? 0) > 0 && (
-                  <ul className="mt-4 space-y-1.5">
+                  <ul className="mt-2 space-y-1">
                     {d.entregaveis!.map((e) => {
                       const alvo = e.periodo === "mes" ? e.quantidade : e.devido, feito = e.periodo === "mes" ? e.feito_mes : e.feito_total, ult = e.ultimas[0];
                       return (
-                        <li key={e.titulo} className="flex flex-wrap items-baseline gap-x-2">
-                          <span className="font-semibold tabular-nums">{feito} de {alvo}</span>
+                        <li key={e.titulo} className="flex flex-wrap items-baseline gap-x-2 text-ink-muted">
+                          <span className="font-semibold tabular-nums text-ink">{feito} de {alvo}</span>
                           <span>{e.titulo} {e.periodo === "mes" ? "neste mês" : "no contrato"}</span>
-                          {ult?.link && <a href={ult.link} target="_blank" rel="noreferrer" className="text-ink-muted underline underline-offset-2">ver a última entrega</a>}
+                          {ult?.link && <a href={ult.link} target="_blank" rel="noreferrer" className="underline underline-offset-2">ver a última entrega</a>}
                         </li>
                       );
                     })}
                   </ul>
                 )}
               </div>
-              <div className="sm:text-right">
-                <p className="text-ink-muted">Suas reuniões</p>
-                <p className="mt-1 text-[15px]"><span className="font-semibold">{k.reunioes_por_mes} por mês</span>{k.reunioes ? <span className="text-ink-muted">, {k.reunioes.total} no contrato</span> : null}</p>
-                <p className="mt-0.5 text-ink-muted">{k.reunioes ? `${k.reunioes.feitas} de ${k.reunioes.total} feitas. ` : ""}{!ativo ? null : restantes ? `Em ${mesNome}, ainda pode marcar ${restantes}.` : `A cota de ${mesNome} já foi usada.`}</p>
-              </div>
             </div>
           )}
         </section>
 
+        {/* com a agenda fechada, isto é o próximo passo: vem antes de tudo */}
+        {agenda && !agenda.aberta && k && ativo && agenda.itens.some((i) => i.estado !== "aprovado") && <ContaPronta agenda={agenda} contrato={assinar} canais={entrada.data.respostas.canais ?? entrada.data.sugestao.canais ?? []} onEnviar={enviarItem} />}
+
         {pedirNota.data && (
-          <section className="rounded-[22px] bg-surface p-5 ring-1 ring-line sm:p-6" data-pedir-nota>
+          <section className="secao" data-pedir-nota>
             <Avaliar base={base} fonte="reuniao" refId={pedirNota.data.id} pergunta={`Como foi a reunião de ${dayMonth(diaDe(pedirNota.data.inicio))} com ${pedirNota.data.consultor.split(" ")[0]}?`} />
           </section>
         )}
@@ -250,10 +257,11 @@ export default function ClientePublicoPage() {
 
         {trilha && <JogoCliente key={trilha.contrato_id} jogo={trilha} base={base} no={no} raiz={token ? `/c/${token}` : "/meu"} />}
 
-        {d.implantacao && d.implantacao.faltam.length > 0 && (
+        {/* o acesso da equipe é pedido uma vez só: se falta apenas ele, quem pede é "Deixe a conta pronta" */}
+        {d.implantacao && d.implantacao.faltam.some((f) => !agenda || !/subconta/i.test(f)) && (
           <section className="secao">
             <h2 className="titulo">Antes de começar</h2>
-            <p className="mb-6 mt-2 max-w-2xl text-ink-muted">Para operar a sua conta precisamos de: {d.implantacao.faltam.join(", ")}. Leva 2 minutos.</p>
+            <p className="mb-4 mt-1 max-w-2xl text-ink-muted">Para operar a sua conta precisamos de: {d.implantacao.faltam.join(", ")}. Leva 2 minutos.</p>
             <PreRequisitosForm inicial={d.implantacao.prerequisitos} salvando={salvarPre.isPending} onSalvar={(p) => salvarPre.mutate(p)} />
           </section>
         )}
@@ -261,7 +269,7 @@ export default function ClientePublicoPage() {
         {(d.relatorios?.length ?? 0) > 0 && (
           <section className="secao">
             <h2 className="titulo">Relatório da semana</h2>
-            <p className="mb-6 mt-2 text-ink-muted">Semana de {new Date(`${d.relatorios![0].semana}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}. O que foi feito, o que mudou nos números e o que vem agora.</p>
+            <p className="mb-4 mt-1 text-ink-muted">Semana de {new Date(`${d.relatorios![0].semana}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}. O que foi feito, o que mudou nos números e o que vem agora.</p>
             <div className="max-w-2xl whitespace-pre-wrap break-words text-[15px] leading-relaxed">{d.relatorios![0].texto.replace(/\*([^*\n]+)\*/g, "$1")}</div>
             {d.relatorios!.length > 1 && (
               <details className="mt-6 text-sm">
@@ -272,21 +280,22 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
-        {ve("reunioes") && k && (ativo || passadas.length > 0) && (
+
+        {agenda?.aberta && k && ativo && agenda.itens.some((i) => i.estado !== "aprovado") && <ContaPronta agenda={agenda} contrato={assinar} canais={entrada.data.respostas.canais ?? entrada.data.sugestao.canais ?? []} onEnviar={enviarItem} />}
+        <div className="grid items-start gap-4 sm:gap-5 empty:hidden lg:grid-cols-2 lg:[&>:only-child]:col-span-2">
+        {veReunioes && k && (
           <section className="secao" id="reunioes">
             <h2 className="titulo">{ativo ? "Próximas reuniões" : "Suas reuniões"}</h2>
             {ativo && <ProximasReunioes itens={proximas} confirmando={confirmar.isPending ? confirmar.variables ?? null : null} onConfirmar={(id) => confirmar.mutate(id)} onCancelar={(id) => cancelar.mutate(id)}
               onRemarcar={(id) => { setRemarcando(id); setEscolhido(null); setTimeout(() => irPara("marcar")); }} />}
-            <ReunioesAnteriores itens={passadas} base={token ? `/c/${token}` : "/meu"} />
+            {!agendaAberta && <ReunioesAnteriores itens={passadas} base={token ? `/c/${token}` : "/meu"} />}
           </section>
         )}
-
-        {agenda && k && ativo && agenda.itens.some((i) => i.estado !== "aprovado") && <ContaPronta agenda={agenda} contrato={assinar} canais={entrada.data.respostas.canais ?? entrada.data.sugestao.canais ?? []} onEnviar={enviarItem} />}
-
-        {(ve("marcar") || remarcando) && k && ativo && (!fechada || remarcando) && (
+        {agendaAberta && k && (
+          <div className="space-y-4 sm:space-y-5">
           <section className="secao" id="marcar">
             <h2 className="titulo">{remarcando ? "Escolha o novo horário" : "Marcar reunião"}</h2>
-            <p className="mb-5 mt-2 text-ink-muted">{k.duracao_min} minutos com {k.especialista.nome.split(" ")[0]}. {etapa === "encontro" && !remarcando ? proximas.length ? "" : "É o seu primeiro encontro. " : ""}Marque com pelo menos 24 horas de antecedência.{remarcando && <button type="button" className="ml-2 underline" onClick={() => { setRemarcando(null); setEscolhido(null); }}>desistir de remarcar</button>}</p>
+            <p className="mb-4 mt-1 text-ink-muted">{k.duracao_min} minutos com {k.especialista.nome.split(" ")[0]}. {etapa === "encontro" && !remarcando ? proximas.length ? "" : "É o seu primeiro encontro. " : ""}Marque com pelo menos 24 horas de antecedência.{remarcando && <button type="button" className="ml-2 underline" onClick={() => { setRemarcando(null); setEscolhido(null); }}>desistir de remarcar</button>}</p>
             <EscolherHorario base={`${base}/slots?contrato=${k.id}${remarcando ? `&ignorar=${remarcando}` : ""}`} escolhido={escolhido} onEscolher={setEscolhido} />
             {escolhido && (
               <div className="sticky bottom-[76px] z-20 mt-4 flex flex-col gap-3 rounded-[22px] bg-surface p-4 shadow-lg ring-2 ring-[var(--escola)] sm:static sm:flex-row sm:items-center sm:shadow-none">
@@ -295,14 +304,17 @@ export default function ClientePublicoPage() {
               </div>
             )}
           </section>
+          {ve("reunioes") && passadas.length > 0 && <section className="secao"><ReunioesAnteriores itens={passadas} base={token ? `/c/${token}` : "/meu"} /></section>}
+          </div>
         )}
+        </div>
 
         {etapa === "encontro" && k && <EsperaEncontro marcado={proximas[0] ? `${fullDate(diaDe(proximas[0].inicio)).toLowerCase()}, às ${hora(proximas[0].inicio)}` : null} />}
 
         {ve("plano") && livre && k && d.tarefas.length > 0 && (
           <section className="secao" id="tarefas">
             <h2 className="titulo">Seu plano de ação</h2>
-            {d.progresso != null && <div className="mb-6 mt-3 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-ink/10 sm:max-w-xs"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div><span className="whitespace-nowrap text-sm text-ink-muted">{d.progresso}% concluído</span></div>}
+            {d.progresso != null && <div className="mb-4 mt-2 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-ink/10 sm:max-w-xs"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div><span className="whitespace-nowrap text-sm text-ink-muted">{d.progresso}% concluído</span></div>}
             <PlanoVisoes cliente tarefas={d.tarefas} chave={`cli-${token || "meu"}-${k.id}`} relatorioUrl={`${base}/relatorio?contrato=${k.id}`} nomeConsultor={k.especialista.nome.split(" ")[0]} onAbrir={(t) => nav(token ? `/c/${token}/t/${t.id}` : `/meu/t/${t.id}`)} />
           </section>
         )}
@@ -311,7 +323,7 @@ export default function ClientePublicoPage() {
         {ve("pagamentos") && !!d.pagamentos?.length && (
           <section className="secao" id="pagamentos">
             <h2 className="titulo">Seus pagamentos</h2>
-            <p className="mb-6 mt-2 max-w-2xl text-ink-muted">Acompanhe as parcelas e pague a próxima por aqui. Cada encontro libera conforme o valor pago.</p>
+            <p className="mb-4 mt-1 max-w-2xl text-ink-muted">Acompanhe as parcelas e pague a próxima por aqui. Cada encontro libera conforme o valor pago.</p>
             <PagamentosCliente itens={d.pagamentos} />
           </section>
         )}
@@ -320,7 +332,7 @@ export default function ClientePublicoPage() {
         {ve("jornada") && !trilha?.personagem && j && j.etapas.some((e) => e.itens.length) && (
           <section className="secao">
             <h2 className="titulo">Sua jornada</h2>
-            <p className="mb-8 mt-2 max-w-2xl text-ink-muted">O caminho que {j.contrato.consultor.split(" ")[0]} montou para você. Os essenciais são o mínimo para colocar em prática o que foi combinado.</p>
+            <p className="mb-5 mt-1 max-w-2xl text-ink-muted">O caminho que {j.contrato.consultor.split(" ")[0]} montou para você. Os essenciais são o mínimo para colocar em prática o que foi combinado.</p>
             <JornadaCliente j={j} linkItem={(i) => (i.tipo === "tarefa" ? (token ? `/c/${token}/t/${i.ref_id}` : `/meu/t/${i.ref_id}`) : `${token ? `/c/${token}` : "/meu"}/curso/${i.curso_id}?aula=${i.ref_id}`)} />
           </section>
         )}
@@ -340,7 +352,7 @@ export default function ClientePublicoPage() {
             <h2 className="titulo">Resumo das reuniões</h2>
             <div className="mt-3 space-y-4">
               {d.planos.map((p) => (
-                <article key={p.id} className="rounded-[22px] bg-surface p-5 ring-1 ring-line">
+                <article key={p.id} className="rounded-[18px] bg-canvas p-5">
                   <p className="text-sm text-ink-muted">Reunião de {dayMonth(diaDe(p.reuniao_em))}</p>
                   <TextoResumo texto={p.resumo} className="mt-2" />
                   {p.decisoes.length > 0 && <><p className="mt-4 text-sm font-semibold">Ficou definido</p><ul className="mt-1 list-disc space-y-1 pl-5">{p.decisoes.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
@@ -350,7 +362,7 @@ export default function ClientePublicoPage() {
           </section>
         )}
       </div>
-      <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(trilha ? [{ id: "trilha", rotulo: "Trilha", Icone: Mapa }] : []), ...(ve("reunioes") && k && (ativo || passadas.length) ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
+      <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(trilha ? [{ id: "trilha", rotulo: "Trilha", Icone: Mapa }] : []), ...(veReunioes ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && livre && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
         ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>

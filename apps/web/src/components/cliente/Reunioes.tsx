@@ -16,7 +16,7 @@ function quando(dia: string) { const n = Math.round((Date.parse(`${dia}T12:00:00
 
 function BlocoData({ dia, forte }: { dia: string; forte?: boolean }) {
   return (
-    <div className={cn("flex h-[60px] w-[60px] shrink-0 flex-col items-center justify-center rounded-2xl leading-none", forte ? "bg-[var(--escola)] text-white" : "bg-ink/5")}>
+    <div className={cn("flex h-[60px] w-[60px] shrink-0 flex-col items-center justify-center rounded-2xl leading-none", forte ? "bg-[var(--escola)] text-white" : "bg-surface")}>
       <span className="text-[24px] font-semibold tabular-nums tracking-tight">{Number(dia.slice(8, 10))}</span>
       <span className={cn("mt-1 text-xs font-medium", !forte && "text-ink-muted")}>{MES[Number(dia.slice(5, 7)) - 1]}</span>
     </div>
@@ -31,7 +31,7 @@ function Cartao({ r, destaque, onConfirmar, onRemarcar, onCancelar, confirmando 
   const entrar = link && <a key="entrar" href={link} target="_blank" rel="noreferrer" className={cn("inline-flex h-12 items-center justify-center gap-2 rounded-full px-5 text-[15px] font-semibold sm:h-11", entrarPrimeiro ? "bg-ink text-canvas" : "border border-line")}><Video className="h-4 w-4" />Entrar na reunião</a>;
   const confirmar = !ok && <Button key="confirmar" className="h-12 rounded-full text-[15px] sm:h-11" loading={confirmando === r.id} onClick={() => onConfirmar(r.id)}>Confirmar presença</Button>;
   return (
-    <li className={cn("rounded-[22px] bg-surface p-4 sm:p-5", destaque ? "ring-2 ring-[var(--escola)]" : "ring-1 ring-line")} data-reuniao={r.id}>
+    <li className={cn("rounded-[20px] bg-canvas p-4 sm:p-5", destaque && "ring-2 ring-[var(--escola)]")} data-reuniao={r.id}>
       <div className="flex items-center gap-4">
         <BlocoData dia={dia} forte={destaque} />
         <div className="min-w-0 flex-1">
@@ -61,7 +61,7 @@ export function ProximasReunioes({ itens, ...acoes }: { itens: ReuniaoCliente[] 
   return (
     <div className="mt-5 space-y-3">
       <ul><Cartao r={prox!} destaque {...acoes} /></ul>
-      {ver.length > 0 && <ul className="grid gap-3 md:grid-cols-2">{ver.map((r) => <Cartao key={r.id} r={r} {...acoes} />)}</ul>}
+      {ver.length > 0 && <ul className="space-y-3">{ver.map((r) => <Cartao key={r.id} r={r} {...acoes} />)}</ul>}
       {resto.length > ver.length && <button type="button" onClick={() => setTodas(true)} className="min-h-11 text-sm font-semibold underline underline-offset-4">Ver mais {resto.length - ver.length}</button>}
     </div>
   );
@@ -72,7 +72,7 @@ export function ReunioesAnteriores({ itens, base }: { itens: ReuniaoCliente[]; b
   if (!itens.length) return null;
   const ver = todas ? itens : itens.slice(0, 3);
   return (
-    <div className="mt-8">
+    <div className="[&:not(:first-child)]:mt-5">
       <h3 className="text-lg font-semibold">Reuniões anteriores</h3>
       <ul className="mt-2 divide-y divide-line">{ver.map((r) => { const dia = diaDe(r.inicio), tem = [r.drive_link && "gravação", r.tem_plano && "resumo"].filter(Boolean).join(" e "); return (
         <li key={r.id}><Link to={`${base}/r/${r.id}`} className="flex min-h-16 items-center gap-3 py-3">

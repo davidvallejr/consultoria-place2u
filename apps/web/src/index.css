@@ -54,10 +54,10 @@ html[data-tema="claro"] { --placa: #16212b; }
 .merovingio-btn { animation: merovingio-flutua 3.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .merovingio-orbita, .merovingio-taca, .merovingio-btn { animation: none; } }
 
-/* ── Área do cliente: a sensação de abrir a caixa. Papel frio, folha branca, tinta quase preta, um só acento (a cor da
+/* ── Área do cliente: a paleta da Place2u. Azul petróleo quase escuro, branco, texto em cinza escuro e um só acento (a cor da
    consultoria em --escola). Só as telas do cliente usam .area-cliente; o painel da equipe fica como está. */
-html[data-tema="claro"] .area-cliente { --c-canvas: 245 245 247; --c-surface: 255 255 255; --c-line: 227 227 232; --c-ink: 29 29 31; --c-ink-muted: 110 110 115; --c-ink-soft: 142 142 147; }
-html:not([data-tema="claro"]) .area-cliente { --c-canvas: 0 0 0; --c-surface: 28 28 30; --c-line: 44 44 46; --c-ink: 245 245 247; --c-ink-muted: 161 161 166; --c-ink-soft: 110 110 115; }
+html[data-tema="claro"] .area-cliente { --c-canvas: 241 244 245; --c-surface: 255 255 255; --c-line: 220 226 228; --c-ink: 38 43 46; --c-ink-muted: 94 103 108; --c-ink-soft: 132 142 147; }
+html:not([data-tema="claro"]) .area-cliente { --c-canvas: 5 20 25; --c-surface: 12 35 43; --c-line: 32 60 70; --c-ink: 244 247 248; --c-ink-muted: 164 182 188; --c-ink-soft: 118 140 148; }
 .area-cliente { @apply bg-canvas font-cliente text-ink; font-feature-settings: "ss01", "tnum"; }
 .area-cliente h1, .area-cliente h2, .area-cliente h3 { letter-spacing: -0.028em; }
 /* a folha que sobe uma vez, ao abrir */
@@ -68,9 +68,13 @@ html:not([data-tema="claro"]) .area-cliente { --c-canvas: 0 0 0; --c-surface: 28
 /* objetos dentro da caixa: os itens da jornada e da biblioteca */
 .objeto { @apply overflow-hidden rounded-[20px] bg-surface transition duration-300; box-shadow: 0 1px 0 rgb(var(--c-line)), 0 14px 30px -22px rgba(0,0,0,.35); }
 .objeto:hover { transform: translateY(-2px); box-shadow: 0 1px 0 rgb(var(--c-line)), 0 22px 40px -22px rgba(0,0,0,.4); }
-/* seções sem caixa: só respiro e um fio */
-.secao { @apply scroll-mt-16 border-t border-line pt-8 sm:pt-10; }
-.area-cliente .titulo { @apply text-[24px] font-semibold leading-tight sm:text-[28px]; }
+/* cada parte do painel é um cartão; dentro dele, o que se repete fica num tom mais fundo */
+.secao { @apply scroll-mt-20 rounded-[26px] bg-surface p-5 ring-1 ring-line sm:p-7; }
+/* a vitrine: abertura escura com o negócio do cliente ao fundo. As cores de texto e linha viram junto, sem classe extra. */
+.area-cliente .vitrine { --c-canvas: 18 58 70; --c-surface: 9 41 51; --c-line: 34 72 84; --c-ink: 255 255 255; --c-ink-muted: 178 200 207; --c-ink-soft: 130 158 167; @apply relative scroll-mt-24 overflow-hidden rounded-[26px] bg-surface text-ink sm:rounded-[32px]; box-shadow: 0 24px 48px -28px rgb(9 41 51 / .7); }
+.vitrine-cena { aspect-ratio: 420 / 220; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+@media (min-width: 1024px) { .vitrine-cena { position: absolute; inset: 0 0 0 auto; height: 100%; -webkit-mask-image: linear-gradient(90deg, transparent 4%, #000 48%); mask-image: linear-gradient(90deg, transparent 4%, #000 48%); } }
+.area-cliente .titulo { @apply text-[24px] font-semibold leading-tight sm:text-[26px]; }
 @media (prefers-reduced-motion: reduce) { .abrir { animation: none; } .selo-arco { transition: none; } .objeto, .objeto:hover { transition: none; transform: none; } }
 /* na área do cliente nada grita: rótulos em caixa normal */
 .area-cliente .uppercase { text-transform: none; letter-spacing: normal; }

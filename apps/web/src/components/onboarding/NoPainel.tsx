@@ -10,10 +10,10 @@ export function Dicas({ itens, onEntendi }: { itens: O.Passo[]; onEntendi: (id: 
   const [indo, setIndo] = useState(false), p = itens[0];
   if (!p) return null;
   return (
-    <section className="rounded-[22px] bg-surface p-5 ring-1 ring-line sm:p-8" data-dica={p.id}>
+    <section className="secao" data-dica={p.id}>
       <div className="flex items-start gap-3"><Icone nome={p.icone} className="mt-0.5 h-6 w-6 shrink-0 text-[var(--escola)]" /><h2 className="text-xl font-semibold leading-tight">{p.titulo}</h2></div>
       {p.texto && <p className="mb-5 mt-2 max-w-2xl whitespace-pre-line text-ink-muted">{p.texto}</p>}
-      <Explicacao p={p} />
+      <Explicacao p={p} deitada />
       <Button className="mt-6 h-11 rounded-full px-6" loading={indo} onClick={async () => { setIndo(true); await onEntendi(p.id).catch(() => undefined); setIndo(false); }}>Entendi</Button>
     </section>
   );

@@ -82,10 +82,10 @@ const Pontos = ({ itens, className }: { itens: O.Item[]; className?: string }) =
     <li key={n} className="flex gap-4"><Icone nome={i.icone} className="mt-0.5 h-6 w-6 shrink-0 text-[var(--escola,#ff6f21)]" /><span className="min-w-0">{i.titulo && <span className="block font-semibold">{i.titulo}</span>}<span className="block leading-relaxed text-ink-muted">{i.texto}</span></span></li>))}</ul>
 );
 /** uma etapa leva à outra: a linha liga os números */
-const Etapas = ({ itens }: { itens: O.Item[] }) => (
-  <ol data-visual="etapas">{itens.map((i, n) => (
-    <li key={n} className="relative flex gap-4 pb-6 last:pb-0">
-      {n < itens.length - 1 && <span className="absolute bottom-0 left-[21px] top-11 w-0.5 bg-[var(--escola,#ff6f21)] opacity-30" aria-hidden />}
+const Etapas = ({ itens, deitada }: { itens: O.Item[]; /** no painel, em tela larga, as etapas ficam lado a lado */ deitada?: boolean }) => (
+  <ol data-visual="etapas" className={cn(deitada && "lg:grid lg:auto-cols-fr lg:grid-flow-col lg:gap-6")}>{itens.map((i, n) => (
+    <li key={n} className={cn("relative flex gap-4 pb-6 last:pb-0", deitada && "lg:flex-col lg:gap-2 lg:pb-0")}>
+      {n < itens.length - 1 && <span className={cn("absolute bottom-0 left-[21px] top-11 w-0.5 bg-[var(--escola,#ff6f21)] opacity-30", deitada && "lg:-right-6 lg:bottom-auto lg:left-11 lg:top-[21px] lg:h-0.5 lg:w-auto")} aria-hidden />}
       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-[var(--escola,#ff6f21)]"><Icone nome={i.icone} className="h-5 w-5 text-[var(--escola,#ff6f21)]" /></span>
       <span className="min-w-0 pt-0.5"><span className="block font-semibold">{n + 1}. {i.titulo}</span><span className="block leading-relaxed text-ink-muted">{i.texto}</span></span>
     </li>))}</ol>
@@ -98,13 +98,13 @@ const Divisao = ({ itens }: { itens: O.Item[] }) => { const meio = Math.floor(it
   </div>); };
 
 /** o conteúdo de uma explicação: na entrada e nos cartões do painel */
-export function Explicacao({ p }: { p: O.Passo }) {
+export function Explicacao({ p, deitada }: { p: O.Passo; deitada?: boolean }) {
   const video = p.video ? embedDe(p.video) : null;
   return (
     <div className="space-y-6">
       {video ? <div className="aspect-video overflow-hidden rounded-2xl bg-black"><iframe src={video} title={p.titulo} className="h-full w-full" allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen /></div>
         : p.video ? <a href={p.video} target="_blank" rel="noreferrer" className="font-semibold text-[var(--escola,#ff6f21)] underline underline-offset-4">Assistir ao vídeo</a> : null}
-      {p.itens.length > 0 && (p.visual === "etapas" ? <Etapas itens={p.itens} /> : p.visual === "divisao" ? <Divisao itens={p.itens} /> : <Pontos itens={p.itens} className="gap-x-8 sm:grid-cols-2" />)}
+      {p.itens.length > 0 && (p.visual === "etapas" ? <Etapas itens={p.itens} deitada={deitada} /> : p.visual === "divisao" ? <Divisao itens={p.itens} /> : <Pontos itens={p.itens} className="gap-x-8 sm:grid-cols-2" />)}
       {p.link && <a href={p.link.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-full px-5 font-semibold ring-1 ring-line hover:ring-ink-soft">{p.link.rotulo}</a>}
     </div>
   );

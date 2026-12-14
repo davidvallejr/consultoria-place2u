@@ -31,8 +31,8 @@ export const BarraForca = ({ jogo }: { jogo: { nivel: number; no_nivel: { feito:
 );
 /** o que cada pilar já pôs no negócio e o próximo equipamento */
 export const Equipamentos = ({ pecas }: { pecas: J.Jogo["pecas"] }) => (
-  <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-equipamentos>{pecas.map((p) => { const e = J.EQUIPAMENTOS[p.id], tem = p.nivel > 0; return (
-    <li key={p.id} className={cn("flex gap-3.5 rounded-2xl p-4 ring-1 ring-line", tem ? "bg-surface" : "bg-canvas")}>
+  <ul className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3" data-equipamentos>{pecas.map((p) => { const e = J.EQUIPAMENTOS[p.id], tem = p.nivel > 0; return (
+    <li key={p.id} className={cn("flex flex-col gap-2.5 rounded-2xl p-3.5 ring-1 ring-line xl:flex-row xl:gap-3.5 xl:p-4", tem ? "bg-surface" : "bg-canvas")}>
       <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-xl", tem ? "bg-[var(--escola,#ff6f21)] text-black" : "text-ink-soft ring-1 ring-dashed ring-line")}><IconePeca id={p.id} className="h-6 w-6" /></span>
       <div className="min-w-0"><p className="text-sm text-ink-muted">{p.poder}</p><p className="font-semibold leading-snug">{tem ? e[p.nivel - 1] : e[0]}</p>
         <p className="mt-1.5 flex gap-1" role="img" aria-label={`Nível ${p.nivel} de 3`}>{[1, 2, 3].map((n) => <span key={n} className={cn("h-1.5 w-7 rounded-full", p.nivel >= n ? "bg-[var(--escola,#ff6f21)]" : "bg-ink/15")} />)}</p>
