@@ -1,4 +1,4 @@
-/** As competências do seller: o cinto (técnicas, cada uma com a sua ferramenta) e os amuletos (comportamentos de empresário). */
+/** As competências do seller: a caixa de ferramentas (técnicas) e os comportamentos de empresário. */
 import { useState, type ReactNode } from "react";
 import { Anchor, BadgePercent, BellRing, Calculator, CalendarCheck, Camera, Crown, Flame, Gauge, Hourglass, KeyRound, ListChecks, Lock, Megaphone, MessageCircle, PackageCheck, ShieldCheck, Sprout, Star, Target, Telescope, Truck, Zap, type LucideIcon } from "lucide-react";
 import { evolucao as Ev, ferramentas as F, jogo as J } from "@place2u/domain";
@@ -19,7 +19,7 @@ export function Cinto(p: Props) {
   const hs = p.habilidades.filter((h) => h.tipo === "tecnica"), [id, setId] = useState(() => (hs.find((h) => h.id === p.treinando) ?? hs.find((h) => h.nivel > 0 && h.nivel < 3) ?? hs[0]!).id), h = hs.find((x) => x.id === id)!;
   return (
     <div data-cinto>
-      <div className="relative rounded-2xl bg-[#141d29] p-2 sm:p-3" role="group" aria-label="Cinto de ferramentas">
+      <div className="relative rounded-2xl bg-[#141d29] p-2 sm:p-3" role="group" aria-label="Caixa de ferramentas">
         <div className="grid grid-cols-6 gap-1.5 sm:gap-2 lg:grid-cols-12">
           {hs.map((x) => { const I = ICONE[x.id] ?? Star; return (
             <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} aria-label={`${x.nome}: ${x.nivel_nome}`} title={x.nome}
@@ -38,14 +38,10 @@ export function Amuletos(p: Props) {
   const hs = p.habilidades.filter((h) => h.tipo === "comportamento"), [id, setId] = useState(() => (hs.find((h) => h.id === p.treinando) ?? [...hs].sort((a, b) => b.nivel - a.nivel)[0]!).id), h = hs.find((x) => x.id === id)!;
   return (
     <div data-amuletos>
-      <div className="grid grid-cols-5 gap-y-2" role="group" aria-label="Amuletos">
+      <div className="grid grid-cols-5 gap-y-2" role="group" aria-label="Comportamentos">
         {hs.map((x) => { const I = ICONE[x.id] ?? Star; return (
           <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} aria-label={`${x.nome}: ${x.nivel_nome}`} className={cn("flex min-w-0 flex-col items-center rounded-2xl px-0.5 pb-2 transition", id === x.id ? "bg-ink/[.07]" : "hover:bg-ink/[.04]")}>
-            <svg viewBox="0 0 64 84" className="h-[78px] w-[60px]" aria-hidden>
-              <path d="M16 0Q22 18 32 22 42 18 48 0" fill="none" stroke="rgb(var(--c-ink-soft))" strokeWidth="2" /><circle cx="32" cy="23" r="4" fill="none" stroke="rgb(var(--c-ink-soft))" strokeWidth="2" />
-              <path d="M32 28 54 40V62L32 82 10 62V40Z" fill={FUNDO[x.nivel]} stroke={x.nivel ? "#141d29" : "rgb(var(--c-ink-soft))"} strokeWidth="2" strokeLinejoin="round" strokeDasharray={x.nivel ? undefined : "4 4"} />{x.nivel === 3 && <path d="M32 33 49 42.500V60L32 75.500 15 60V42.500Z" fill="none" stroke="#c98a1c" strokeWidth="1.500" />}
-              <foreignObject x="21" y="43" width="22" height="22"><I style={{ width: 22, height: 22 }} color={TRACO[x.nivel]} strokeWidth={2} /></foreignObject>{x.id === p.treinando && <circle cx="54" cy="36" r="5" fill="#34d399" stroke="rgb(var(--c-surface))" strokeWidth="2" />}
-            </svg>
+            <span className={cn("relative mt-2 grid h-12 w-12 place-items-center rounded-full border-2 sm:h-14 sm:w-14", !x.nivel && "border-dashed")} style={{ background: FUNDO[x.nivel], borderColor: x.nivel ? "transparent" : "rgb(var(--c-ink-soft))" }} aria-hidden><I className="h-5 w-5" color={TRACO[x.nivel]} />{x.id === p.treinando && <span className="absolute right-0 top-0 h-3 w-3 rounded-full bg-emerald-400 ring-2 ring-surface" />}</span>
             <span className={cn("mt-1 w-full truncate text-center text-[11px] font-medium sm:text-sm", !x.nivel && "text-ink-muted")}>{x.nome}</span>
           </button>); })}
       </div>
@@ -61,7 +57,7 @@ function Detalhe({ h, treinando, onTreinar, treinandoAgora, acao, tirar, caixa, 
       <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
         <div className="min-w-0 flex-1 basis-72">
           <h4 className="text-lg font-semibold leading-snug">{h.nome}</h4>
-          <p className="mt-0.5 flex items-center gap-2 text-sm"><span className="flex gap-1" aria-hidden>{[1, 2, 3].map((n) => <span key={n} className={cn("h-1.5 w-6 rounded-full", h.nivel >= n ? "bg-[var(--escola,#ff6f21)]" : "bg-ink/15")} />)}</span>{h.nivel_nome}{h.amuleto && <span className="text-ink-muted">Amuleto: {h.amuleto.toLowerCase()}</span>}</p>
+          <p className="mt-0.5 flex items-center gap-2 text-sm"><span className="flex gap-1" aria-hidden>{[1, 2, 3].map((n) => <span key={n} className={cn("h-1.5 w-6 rounded-full", h.nivel >= n ? "bg-[var(--escola,#ff6f21)]" : "bg-ink/15")} />)}</span>{h.nivel_nome}</p>
           <p className="mt-3 text-ink-muted">{h.porque}</p>
           {h.proximo && <p className="mt-2 text-sm font-medium">{h.proximo}</p>}
         </div>

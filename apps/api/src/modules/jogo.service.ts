@@ -1,6 +1,6 @@
 /**
  * O jogo do cliente: junta tarefas, aulas fixadas, reuniões e respostas da semana e entrega o estado do personagem.
- * As missões da trilha só viram tarefa quando o cliente começa; até lá são só o caminho. As regras estão em domain/jogo.ts.
+ * As tarefas da trilha só viram tarefa quando o cliente começa; até lá são só o caminho. As regras estão em domain/jogo.ts.
  */
 import { avaliacao as A, faseDoContrato, evolucao as Ev, jogo as J, jornada as Jo, todaySP, type Fase } from "@place2u/domain";
 import { sql } from "../db.ts";
@@ -128,7 +128,7 @@ export async function reconhecer(contratoId: string, b: { habilidade: string; mo
   if (!r.count) throw new AppError(409, "Esta competência já foi reconhecida hoje.");
 }
 
-/** o cliente começa uma missão destrancada: ela vira tarefa do plano, com prazo e passo a passo */
+/** o cliente começa uma tarefa destrancada: ela vira tarefa do plano, com prazo e passo a passo */
 export async function comecarMissao(contratoId: string, treinoId: string, por: Autor) {
   const e = await estado(contratoId);
   if (e.k.status !== "ativo") throw new AppError(409, "Este contrato não está ativo.");
@@ -136,13 +136,13 @@ export async function comecarMissao(contratoId: string, treinoId: string, por: A
   if (!m) { // dois toques seguidos, ou já começada em outra aba: abre a que existe
     const [t] = await sql<Row[]>`SELECT id FROM tarefas WHERE contrato_id = ${contratoId} AND treino_id = ${treinoId} AND status <> 'cancelada' ORDER BY criado_em DESC LIMIT 1`;
     if (t) return t.id as string;
-    throw notFound("Missão não encontrada.");
+    throw notFound("Tarefa não encontrada.");
   }
-  if (m.estado !== "disponivel") throw new AppError(409, "Esta missão ainda está trancada. Complete a etapa anterior.");
+  if (m.estado !== "disponivel") throw new AppError(409, "Esta tarefa ainda está trancada. Complete a etapa anterior.");
   const [t] = await sql<Row[]>`SELECT * FROM treinos WHERE id = ${treinoId} AND ativo`;
-  if (!t) throw notFound("Esta missão saiu da biblioteca. Fale com o seu consultor.");
+  if (!t) throw notFound("Esta tarefa saiu da biblioteca. Fale com o seu consultor.");
   const [minha] = await sql`UPDATE jogos SET comecadas = array_append(comecadas, ${treinoId}) WHERE contrato_id = ${contratoId} AND NOT (${treinoId} = ANY(comecadas)) RETURNING contrato_id`;
-  if (!minha) throw new AppError(409, "Esta missão já está sendo aberta. Atualize a página.");
+  if (!minha) throw new AppError(409, "Esta tarefa já está sendo aberta. Atualize a página.");
   try { return await aplicarTreino(t, contratoId, { responsavel: "cliente", por }); }
   catch (err) { await sql`UPDATE jogos SET comecadas = array_remove(comecadas, ${treinoId}) WHERE contrato_id = ${contratoId}`; throw err; }
 }
@@ -164,16 +164,16 @@ export async function tirarMissao(contratoId: string, treinoId: string, apoio: b
   const [r] = await sql`UPDATE jogos SET fora = array_append(array_remove(fora, ${treinoId}), ${treinoId}), atualizado_em = now() ${reabrir(apoio)},
       trilha = (SELECT coalesce(jsonb_agg(x ORDER BY o), '[]'::jsonb) FROM jsonb_array_elements(trilha) WITH ORDINALITY AS t(x, o) WHERE x->>'treino_id' <> ${treinoId})
     WHERE contrato_id = ${contratoId} AND NOT (${treinoId} = ANY(comecadas)) RETURNING contrato_id`;
-  if (!r) throw new AppError(409, "Esta missão já foi começada. Cancele a tarefa no plano de ação.");
+  if (!r) throw new AppError(409, "Esta tarefa já foi começada. Cancele a tarefa no plano de ação.");
 }
 export async function porMissao(contratoId: string, treinoId: string, fase: string, apoio: boolean) {
   const [t] = await sql<Row[]>`SELECT id, titulo, frente FROM treinos WHERE id = ${treinoId} AND ativo`;
-  if (!t) throw notFound("Missão não encontrada na biblioteca.");
+  if (!t) throw notFound("Tarefa não encontrada na biblioteca.");
   const [r] = await sql`UPDATE jogos SET fora = array_remove(fora, ${treinoId}), atualizado_em = now() ${reabrir(apoio)}, trilha = trilha || ${sql.json([{ treino_id: t.id, fase, titulo: t.titulo, frente: t.frente }] as never)}::jsonb
     WHERE contrato_id = ${contratoId} AND NOT (trilha @> ${sql.json([{ treino_id: treinoId }] as never)}::jsonb) RETURNING contrato_id`;
-  if (!r) throw new AppError(409, "Esta missão já está na trilha.");
+  if (!r) throw new AppError(409, "Esta tarefa já está na trilha.");
 }
-/** missões da biblioteca que ainda não estão na trilha deste cliente */
+/** tarefas da biblioteca que ainda não estão na trilha deste cliente */
 export async function missoesParaPor(contratoId: string) {
   const [g] = await sql<Row[]>`SELECT trilha FROM jogos WHERE contrato_id = ${contratoId}`;
   const tem = new Set(((g?.trilha ?? []) as J.PassoTrilha[]).map((t) => t.treino_id));

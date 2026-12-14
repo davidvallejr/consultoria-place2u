@@ -1,4 +1,4 @@
-/** A trilha do cliente vista pela equipe: o mesmo mapa, com ajuste das missões e a conferência da estratégia. */
+/** A trilha do cliente vista pela equipe: o mesmo mapa, com ajuste das tarefas e a conferência da estratégia. */
 import "./jogo.css";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,15 +26,15 @@ export function JogoEquipe({ contratoId }: { contratoId: string }) {
   if (q.error) return <LoadError error={q.error} retry={() => q.refetch()} />;
   if (!q.data) return <div className="card flex h-40 items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   const j = q.data, v = j.validacao, trancada = j.etapas.find((e) => e.estado === "trancada");
-  const acao = (m: J.Missao) => (m.tipo === "modelo" && j.personagem ? <Button variant="secondary" loading={fazer.isPending} onClick={() => ir("Missão tirada da trilha.", () => api.del(`${url}/missao/${encodeURIComponent(m.ref_id)}`))}>Tirar da trilha</Button> : null);
+  const acao = (m: J.Missao) => (m.tipo === "modelo" && j.personagem ? <Button variant="secondary" loading={fazer.isPending} onClick={() => ir("Tarefa tirada da trilha.", () => api.del(`${url}/missao/${encodeURIComponent(m.ref_id)}`))}>Tirar da trilha</Button> : null);
   return (
     <section className="card overflow-hidden" data-jogo-equipe>
       <div className="flex flex-wrap items-center gap-4 p-5">
-        <Heroi avatar={j.avatar} forma={j.forma} pecas={j.pecas} className="h-20 w-16 shrink-0" />
+        <Heroi avatar={j.avatar} forma={j.forma} className="h-20 w-16 shrink-0" />
         <div className="min-w-0 flex-1 basis-60"><h2 className="text-lg font-semibold">A trilha de {j.cliente}</h2>
-          <p className="text-sm text-ink-muted">{j.personagem ? <>{j.titulo}, nível {j.nivel}. {j.feitas} de {j.total} missões e {j.medalhas.filter((m) => m.ganha).length} medalhas.</> : "A trilha ainda não foi montada. Ele responde no painel dele, ou vocês respondem juntos por aqui."}</p></div>
-        <div className="flex flex-wrap gap-2"><Button variant={j.personagem ? "secondary" : "primary"} onClick={() => setJanela("personagem")}>{j.personagem ? "Ver respostas" : "Montar a trilha dele"}</Button>{j.personagem && <Button variant="secondary" onClick={() => setJanela("missao")}>Pôr missão</Button>}
-          {j.personagem && trancada && <Button variant="secondary" loading={fazer.isPending} onClick={() => { if (confirm(`Abrir ${trancada.nome} agora? O cliente passa a ver as missões dela destrancadas.`)) ir(`${trancada.nome} aberta.`, () => api.post(`${url}/abrir`, { fase: trancada.id })); }}>Abrir etapa</Button>}</div>
+          <p className="text-sm text-ink-muted">{j.personagem ? <>{j.titulo}, nível {j.nivel}. {j.feitas} de {j.total} tarefas e {j.medalhas.filter((m) => m.ganha).length} conquistas.</> : "A trilha ainda não foi montada. Ele responde no painel dele, ou vocês respondem juntos por aqui."}</p></div>
+        <div className="flex flex-wrap gap-2"><Button variant={j.personagem ? "secondary" : "primary"} onClick={() => setJanela("personagem")}>{j.personagem ? "Ver respostas" : "Montar a trilha dele"}</Button>{j.personagem && <Button variant="secondary" onClick={() => setJanela("missao")}>Pôr tarefa</Button>}
+          {j.personagem && trancada && <Button variant="secondary" loading={fazer.isPending} onClick={() => { if (confirm(`Abrir ${trancada.nome} agora? O cliente passa a ver as tarefas dela destrancadas.`)) ir(`${trancada.nome} aberta.`, () => api.post(`${url}/abrir`, { fase: trancada.id })); }}>Abrir etapa</Button>}</div>
       </div>
       {j.total > 0 && <><Mundo jogo={j} escolhida={escolhida} onEscolher={setEscolhida} /><div className="p-5"><MissaoAberta jogo={j} chave={escolhida} acao={acao} /></div></>}
       <div className="grid gap-6 border-t border-line p-5 md:grid-cols-3">
@@ -55,8 +55,8 @@ export function JogoEquipe({ contratoId }: { contratoId: string }) {
         <C equipe habilidades={j.habilidades} treinando={j.treinando} caixa={j.contrato_id} acao={(h) => (j.ativo && h.reconhece ? <Button onClick={() => setReconhecer({ id: h.id })}>Reconhecer</Button> : null)}
           tirar={(r) => (eu?.isAdmin || eu?.papel === "head" || r.por_id === eu?.id ? <button type="button" className="min-h-9 shrink-0 text-ink-muted underline underline-offset-4 hover:text-ink" onClick={() => { if (confirm("Tirar este reconhecimento?")) ir("Reconhecimento tirado.", () => api.del(`${url}/reconhecer/${r.id}`)); }}>Tirar</button> : null)} /></div>)}</div>
       {reconhecer && <Reconhecer contratoId={contratoId} cliente={j.cliente} inicial={reconhecer.id} onClose={() => setReconhecer(null)} />}
-      <Dialog open={janela === "personagem"} onOpenChange={(x) => { if (!x) { setJanela(null); setHeroi(null); } }} size="lg" title={`As respostas de ${j.cliente}`} description="Mudar uma resposta refaz as missões que ele ainda não começou."><CriarPersonagem equipe avatar={heroi ?? (j.avatar as J.AvatarId | null)} onAvatar={setHeroi} jogo={j} salvando={fazer.isPending} onSalvar={(p) => ir("Trilha pronta.", () => api.put(`${url}/personagem`, p))} /></Dialog>
-      {janela === "missao" && <PorMissao url={url} salvando={fazer.isPending} onClose={() => setJanela(null)} onSalvar={(b) => ir("Missão na trilha.", () => api.post(`${url}/missao`, b))} />}
+      <Dialog open={janela === "personagem"} onOpenChange={(x) => { if (!x) { setJanela(null); setHeroi(null); } }} size="lg" title={`As respostas de ${j.cliente}`} description="Mudar uma resposta refaz as tarefas que ele ainda não começou."><CriarPersonagem equipe avatar={heroi ?? (j.avatar as J.AvatarId | null)} onAvatar={setHeroi} jogo={j} salvando={fazer.isPending} onSalvar={(p) => ir("Trilha pronta.", () => api.put(`${url}/personagem`, p))} /></Dialog>
+      {janela === "missao" && <PorMissao url={url} salvando={fazer.isPending} onClose={() => setJanela(null)} onSalvar={(b) => ir("Tarefa na trilha.", () => api.post(`${url}/missao`, b))} />}
       {(janela === "pedir" || janela === "devolver") && <Conferir pedir={janela === "pedir"} atual={v?.apoio_id ?? null} fora={j.consultor_id} salvando={fazer.isPending} onClose={() => setJanela(null)} onSalvar={(b) => ir(janela === "pedir" ? "Conferência pedida. O especialista recebeu o aviso." : "Ajuste pedido ao consultor.", () => api.post(`${url}/validacao`, { acao: janela, ...b }))} />}
     </section>
   );
@@ -66,8 +66,8 @@ function PorMissao({ url, salvando, onClose, onSalvar }: { url: string; salvando
   const q = useQuery({ queryKey: ["jogo-missoes", url], queryFn: () => api.get<{ items: { id: string; titulo: string; frente: string | null; fase: string }[] }>(`${url}/missoes`), staleTime: 0 });
   const [id, setId] = useState(""), [fase, setFase] = useState("");
   return (
-    <Dialog open onOpenChange={(x) => !x && onClose()} size="sm" title="Pôr missão na trilha" footer={<Button loading={salvando} disabled={!id || !fase} onClick={() => onSalvar({ treino_id: id, fase })}>Pôr na trilha</Button>}>
-      <div className="space-y-4"><Field label="Missão"><Select value={id} onChange={(e) => { setId(e.target.value); setFase(q.data?.items.find((t) => t.id === e.target.value)?.fase ?? ""); }}><option value="">{q.isLoading ? "Carregando" : "Escolher"}</option>{q.data?.items.map((t) => <option key={t.id} value={t.id}>{t.titulo}</option>)}</Select></Field>
+    <Dialog open onOpenChange={(x) => !x && onClose()} size="sm" title="Pôr tarefa na trilha" footer={<Button loading={salvando} disabled={!id || !fase} onClick={() => onSalvar({ treino_id: id, fase })}>Pôr na trilha</Button>}>
+      <div className="space-y-4"><Field label="Tarefa"><Select value={id} onChange={(e) => { setId(e.target.value); setFase(q.data?.items.find((t) => t.id === e.target.value)?.fase ?? ""); }}><option value="">{q.isLoading ? "Carregando" : "Escolher"}</option>{q.data?.items.map((t) => <option key={t.id} value={t.id}>{t.titulo}</option>)}</Select></Field>
         <Field label="Etapa"><Select value={fase} onChange={(e) => setFase(e.target.value)}><option value="">Escolher</option>{Jo.ETAPAS.map((e) => <option key={e.id} value={e.id}>{J.NOME_ETAPA[e.id]}</option>)}</Select></Field></div>
     </Dialog>
   );

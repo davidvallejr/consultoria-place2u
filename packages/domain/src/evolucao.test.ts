@@ -14,7 +14,7 @@ describe("competências do seller", () => {
   });
   it("dominar pede todas as missões e a confirmação de alguém da equipe", () => {
     expect([tec("margem", 0, 4), tec("margem", 1, 4), tec("margem", 2, 4), tec("margem", 4, 4), tec("margem", 4, 4, rec("margem")), tec("margem", 1, 4, rec("margem", 5))].map((h) => h.nivel)).toEqual([0, 1, 2, 2, 3, 1]);
-    expect(tec("ads", 0, 0, rec("ads", 2)).nivel).toBe(2); expect(tec("margem", 4, 4).proximo).toMatch(/Mostre na reunião/); expect(tec("margem", 3, 4).proximo).toMatch(/^Falta 1 missão/); expect(tec("margem", 6, 18).proximo).toMatch(/^Mais 3/); expect(tec("margem", 9, 21 - 3).proximo).toMatch(/^Faltam 9/);
+    expect(tec("ads", 0, 0, rec("ads", 2)).nivel).toBe(2); expect(tec("margem", 4, 4).proximo).toMatch(/Mostre na reunião/); expect(tec("margem", 3, 4).proximo).toMatch(/^Falta 1 tarefa/); expect(tec("margem", 6, 18).proximo).toMatch(/^Mais 3/); expect(tec("margem", 9, 21 - 3).proximo).toMatch(/^Faltam 9/);
   });
   it("comportamento medido não depende de elogio; os outros só a equipe reconhece", () => {
     expect([0, 1, 4, 8].map((n) => comp("constancia", n).nivel)).toEqual([0, 1, 2, 3]); expect(comp("constancia", 0, rec("constancia", 3)).nivel).toBe(0); expect(comp("decisao", 99, rec("decisao")).nivel).toBe(1);

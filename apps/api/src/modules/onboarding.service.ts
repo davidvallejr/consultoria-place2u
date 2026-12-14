@@ -2,13 +2,18 @@
  * A entrada do cliente: em que etapa ele está, o passo da vez e o que já pode abrir. As regras e os textos padrão estão em
  * domain/onboarding.ts; o que a equipe editou fica em config.onboarding. Aqui também nasce o cadastro quando a venda é ganha.
  */
-import { fechamento as F, normalizarNicho, onboarding as O, type jogo as J } from "@place2u/domain";
+import { addDaysIso, distribuicao as D, fechamento as F, jogo as J, liberacao as L, normalizarNicho, onboarding as O, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import { avisar as avisarCanais } from "./avisos.service.ts";
 import { conferirLimite } from "../plataforma/consultorias.service.ts";
 import { acertarUsuario } from "./acesso-cliente.service.ts";
 import { salvarPersonagem } from "./jogo.service.ts";
+import { lerLiberacao } from "./implantacao.service.ts";
+import { emitirRotina } from "./automacao.service.ts";
+import { telefoneWhats } from "./avisos.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
+import type { Evento } from "@place2u/domain";
 
 type Row = Record<string, any>;
 export interface Alvo { cliente: Row; contrato: Row | null; ativos: Row[]; historico: Row | null }
@@ -43,13 +48,14 @@ export async function situacao(a: Alvo, config?: Awaited<ReturnType<typeof lerCo
   const encontros = Math.max(m!.encontros as number, r?.veterano ? 1 : 0), refazer = !!r?.refazer, jogo = m!.jogo as Row | null;
   // pausado e encerrado só consultam a própria história: nada trava
   const aplica = !!a.contrato || (!a.historico && !!m!.comprou);
-  const daTrilha = (jogo ? { ...jogo.personagem, avatar: jogo.avatar } : {}) as O.Respostas;
-  const respostas = { ...(refazer ? {} : daTrilha), ...(r?.respostas ?? {}) } as O.Respostas, feitos = (r?.feitos ?? []) as string[];
+  const daTrilha = (jogo ? { ...jogo.personagem, base: J.baseDe(jogo.personagem), avatar: jogo.avatar } : {}) as O.Respostas;
+  // quem concluiu antes da pergunta do cenário não volta para a entrada, e a trilha dele precisa nascer mesmo assim
+  const respostas = { ...(refazer ? {} : daTrilha), ...(r?.concluido_em ? { base: J.baseDe(r.respostas) } : {}), ...(r?.respostas ?? {}) } as O.Respostas, feitos = (r?.feitos ?? []) as string[];
   const tipo = (a.contrato?.tipo ?? (/assessoria/i.test(m!.produto ?? "") ? "assessoria" : "consultoria")) as "consultoria" | "assessoria";
   const entrada = O.passosDaEntrada(cfg.passos, encontros > 0 && !refazer, tipo), faltam = entrada.filter((p) => !O.cumprido(p, respostas, feitos));
   const concluida = !!r?.concluido_em || (!refazer && !faltam.length);
   const etapa = O.etapaDe({ aplica, concluida, encontros, liberado: !!r?.liberado_em });
-  return { etapa, aplica, concluida, encontros, refazer, respostas, feitos, entrada, faltam, passos: cfg.passos, sugestao: daTrilha, concluido_em: (r?.concluido_em ?? null) as string | null, liberado_em: (r?.liberado_em ?? null) as string | null, mexeu_em: (r?.atualizado_em ?? null) as string | null };
+  return { etapa, tipo, aplica, concluida, encontros, refazer, respostas, feitos, entrada, faltam, passos: cfg.passos, sugestao: daTrilha, concluido_em: (r?.concluido_em ?? null) as string | null, liberado_em: (r?.liberado_em ?? null) as string | null, mexeu_em: (r?.atualizado_em ?? null) as string | null };
 }
 export type Situacao = Awaited<ReturnType<typeof situacao>>;
 
@@ -60,8 +66,60 @@ export async function exigirEtapa(a: Alvo, minimo: "encontro" | "livre") {
   if (minimo === "livre" && etapa === "encontro") throw new AppError(403, "Isto abre depois do seu primeiro encontro.", "primeiro_encontro");
 }
 
+/** o que segura a agenda; null = nada segura (já foi atendido, ou contrato de antes do processo) */
+const trava = async (a: Alvo, encontros: number) => (a.contrato && !encontros ? lerLiberacao(a.contrato.id) : null);
+/** marcar encontro pede mais que a entrada: contrato, acesso e o que o tipo de contrato exigir. Vale para o cliente e para a equipe. */
+export async function exigirAgenda(a: Alvo) {
+  const s = await situacao(a), t = await trava(a, s.encontros);
+  if (s.etapa === "perfil") throw new AppError(403, "Termine a sua entrada no painel: é dela que sai a sua trilha.", "onboarding");
+  if (t && !t.aberta) throw new AppError(403, `A agenda abre quando a conta estiver pronta. Falta: ${t.faltam.join(", ")}.`, "liberacao");
+}
+/** contrato recém-criado: já dá para marcar os encontros? */
+export async function podeMarcar(a: Alvo) {
+  const s = await situacao(a);
+  return s.etapa !== "perfil" && (s.encontros > 0 || (!!a.contrato && (await trava(a, 0))?.aberta !== false));
+}
+/** mensagem ao cliente (e a quem conduz) pela fila das automações: uma vez por marco, no texto que a gestão editar */
+async function mandar({ id }: Row, evento: Evento, marco: string, vars: Record<string, unknown> = {}, consultorId?: string | null) {
+  const [cliente] = await sql<Row[]>`SELECT id, nome, empresa, telefone, token_publico FROM clientes WHERE id = ${id}`; // quem chama nem sempre traz telefone e link
+  if (!cliente) return;
+  const [e] = consultorId ? await sql<Row[]>`SELECT nome, telefone FROM especialistas WHERE id = ${consultorId}` : [];
+  await emitirRotina(evento, `onb:${cliente.id}:${marco}`, { cliente: String(cliente.nome).split(" ")[0], empresa: cliente.empresa || cliente.nome, consultor: e ? String(e.nome).split(" ")[0] : "seu consultor", link_cliente: `${urlBase()}/c/${cliente.token_publico}`, ...vars },
+    { cliente: [{ fone: telefoneWhats(cliente.telefone), nome: cliente.nome }], consultor: e ? [{ fone: telefoneWhats(e.telefone), nome: e.nome }] : [] }).catch((x) => console.error("[onboarding] mensagem:", (x as Error).message));
+}
+const emTexto = (r: O.Respostas) => O.resumo(r).map(([t, x]) => `${t}: ${x}`).join("\n");
+/** grava e, se foi isto que abriu a agenda, avisa o cliente e entrega o resumo a quem conduz */
+export async function mudarLiberacao(a: Alvo, contratoId: string, patch: L.Marcas) {
+  const antes = await lerLiberacao(contratoId);
+  if (!antes) throw new AppError(409, "Abra a implantação deste contrato primeiro.");
+  await sql`UPDATE implantacoes SET liberacao = liberacao || ${sql.json(patch as never)} WHERE contrato_id = ${contratoId}`;
+  const agora = (await lerLiberacao(contratoId))!, s = await situacao(a);
+  if (antes.aberta || !agora.aberta || s.encontros || s.etapa === "perfil") return;
+  const quem = a.cliente.empresa || a.cliente.nome, texto = agora.alertas.length ? `Ainda falta, sem travar: ${agora.alertas.join(", ")}.` : "Tudo conferido.";
+  const consultor = a.ativos.find((k) => k.id === contratoId)?.especialista_id as string | undefined, resumo = emTexto(s.respostas);
+  if (consultor) await avisar([consultor], `${quem} já pode marcar: leia o resumo antes do encontro`, `${resumo}\n\n${texto}`.trim(), `/clientes/${a.cliente.id}`);
+  await mandar(a.cliente, "onboarding.liberado", `aberta:${contratoId}`, { resumo: resumo || texto }, consultor);
+  void avisarCanais(`onboarding:liberou:${contratoId}`, `🔓 ${quem} já pode marcar os encontros. ${texto}`, { discord: "cs" });
+}
+/**
+ * O cliente diz que fez a parte dele. Consultoria: vale a palavra dele e o item fica pronto na hora. Planilha colada: o sistema confere
+ * linha a linha e devolve o que falta. Só o que sobra (assessoria) vai para a equipe conferir.
+ */
+export async function enviarItem(a: Alvo, chave: string, x: { link?: string | null; planilha?: string | null; arquivos?: string[] } = {}) {
+  const i = a.contrato ? (await lerLiberacao(a.contrato.id))?.itens.find((y) => y.chave === chave) : null;
+  if (!i || i.quem !== "cliente" || i.chave === "contrato") throw new AppError(404, "Item não encontrado.");
+  if (i.estado === "enviado" || i.estado === "aprovado") return; // toque duplo ou outra aba
+  const conf = i.chave === "planilha" && x.planilha ? L.conferirPlanilha(x.planilha) : null, vale = L.declara(a.contrato!.tipo);
+  if (!conf && L.COM_LINK.includes(i.chave) && !x.link && !x.arquivos?.length) throw new AppError(422, i.chave === "planilha" ? "Cole as linhas da planilha." : "Envie as fotos ou cole o link da pasta.");
+  const m: Omit<L.Marca, "em"> = conf ? (conf.ok ? { estado: "aprovado", por: "Sistema", nota: `${conf.produtos} ${conf.produtos === 1 ? "produto conferido" : "produtos conferidos"}` } : { estado: "devolvido", por: "Sistema", nota: conf.erros.slice(0, 4).join(" ") + (conf.erros.length > 4 ? ` E mais ${conf.erros.length - 4}.` : "") })
+    : { estado: vale ? "aprovado" : "enviado", por: vale ? `${a.cliente.nome} (declarou)` : a.cliente.nome };
+  await mudarLiberacao(a, a.contrato!.id, { [i.chave]: { ...m, em: new Date().toISOString(), link: x.link ?? null, arquivos: x.arquivos } });
+  if (m.estado === "enviado") await avisar(await doCS(), `Para conferir: ${a.cliente.empresa || a.cliente.nome}`, i.titulo, "/onboarding");
+  return m.estado;
+}
+
 /** só o que monta a trilha: o objetivo fica no onboarding */
-const paraTrilha = ({ objetivo: _, ...r }: O.Respostas) => r as J.Personagem & { avatar: J.AvatarId };
+const paraTrilha = ({ objetivo: _, numeros: __, fiscal: ___, ...r }: O.Respostas) => r as J.Personagem & { avatar: J.AvatarId };
 /** contrato novo de quem já respondeu: a trilha nasce das mesmas respostas */
 async function montarTrilhas(a: Alvo, r: O.Respostas) {
   if (!a.ativos.length) return;
@@ -73,14 +131,15 @@ async function montarTrilhas(a: Alvo, r: O.Respostas) {
 export async function painelDeEntrada(a: Alvo) {
   const s = await situacao(a);
   if (s.etapa !== "perfil" && s.aplica && O.PERFIL.every((p) => O.respondida(p, s.respostas))) await montarTrilhas(a, s.respostas);
-  const noPainel = s.aplica && s.etapa !== "perfil" ? s.passos.filter((p) => p.ativo && p.onde === (s.etapa === "encontro" ? "preparo" : "depois") && !s.feitos.includes(p.id)) : [];
-  const mostrar = s.etapa === "perfil" ? s.entrada : noPainel;
+  const noPainel = s.aplica && s.etapa !== "perfil" ? s.passos.filter((p) => p.ativo && (p.para === "todos" || p.para === s.tipo) && p.onde === (s.etapa === "encontro" ? "preparo" : "depois") && !s.feitos.includes(p.id)) : [];
+  const mostrar = s.etapa === "perfil" ? s.entrada : noPainel, t = await trava(a, s.encontros);
   const equipe = mostrar.some((p) => p.tipo === "consultor" || p.tipo === "equipe") ? await equipeParaApresentar() : [], consultor = equipe.find((e) => e.id === a.contrato?.especialista_id) ?? null;
   return {
     etapa: s.etapa, nome: String(a.cliente.nome).split(" ")[0]!, contrato_id: (a.contrato?.id ?? null) as string | null,
     passos: s.etapa === "perfil" ? s.entrada.map((p) => ({ ...p, feito: O.cumprido(p, s.respostas, s.feitos), apresentados: O.resolverPessoas(p.pessoas, equipe, consultor) })) : [],
     respostas: s.respostas, sugestao: { uf: a.cliente.uf ?? null, nicho: a.cliente.nicho ?? null, canais: a.contrato?.canais ?? [], ...s.sugestao },
     consultor: consultor ? { ...O.apresentar(consultor), canais: (a.contrato?.canais ?? []) as string[] } : null, dicas: noPainel,
+    agenda: t && { aberta: t.aberta, itens: t.itens.map(({ por: _, em: __, ...i }) => i) },
   };
 }
 export type PainelDeEntrada = Awaited<ReturnType<typeof painelDeEntrada>>;
@@ -98,12 +157,11 @@ export async function cumprirPasso(a: Alvo, id: string, valor: unknown) {
   const i = s.entrada.findIndex((p) => p.id === id), p = s.entrada[i];
   if (!p) throw new AppError(409, "Este passo mudou. Atualize a página.");
   if (s.entrada.slice(0, i).some((x) => !O.cumprido(x, s.respostas, s.feitos))) throw new AppError(409, "Termine o passo anterior primeiro.");
-  const objetivo = p.tipo === "objetivo" ? O.lerObjetivo(valor) : null;
-  const nova: O.Respostas | null = O.ehPergunta(p.tipo) ? O.lerResposta(p.tipo, valor) : p.tipo === "objetivo" ? (objetivo ? { objetivo } : null) : {};
-  if (!nova) throw new AppError(422, p.tipo === "avatar" ? "Escolha um avatar para continuar." : p.tipo === "objetivo" ? "Conte em uma frase o que você espera alcançar." : "Escolha uma resposta para continuar.");
+  const nova: O.Respostas | null = O.ehPergunta(p.tipo) ? O.lerResposta(p.tipo, valor) : O.ehDado(p.tipo) ? O.lerDado(p.tipo, valor) : {};
+  if (!nova) throw new AppError(422, p.tipo === "avatar" ? "Escolha um avatar para continuar." : p.tipo === "objetivo" ? "Conte em uma frase o que você espera alcançar." : p.tipo === "fiscal" ? "Confira o CNPJ e preencha quem decide e quem paga." : p.tipo === "numeros" ? "Preencha os números do seu negócio. Pode ser aproximado." : "Escolha uma resposta para continuar.");
   if (p.conferir && Number((valor as Row | null)?.resposta) !== p.conferir.certa) throw new AppError(422, "Responda a pergunta deste passo para continuar.");
   if (nova.nicho) nova.nicho = normalizarNicho(nova.nicho) ?? nova.nicho;
-  const respostas = { ...s.respostas, ...nova }, feitos = O.ehPergunta(p.tipo) || p.tipo === "objetivo" ? s.feitos : [...new Set([...s.feitos, id])];
+  const respostas = { ...s.respostas, ...nova }, feitos = O.ehPergunta(p.tipo) || O.ehDado(p.tipo) ? s.feitos : [...new Set([...s.feitos, id])];
   const acabou = s.entrada.every((x) => O.cumprido(x, respostas, feitos));
   // primeiro a trilha, depois a conclusão: se a trilha falhar, o painel não abre pela metade
   if (acabou) {
@@ -117,8 +175,9 @@ export async function cumprirPasso(a: Alvo, id: string, valor: unknown) {
   const quem = a.cliente.empresa || a.cliente.nome;
   if (a.contrato) await avisar([a.contrato.especialista_id], `${quem} terminou o onboarding`, "A trilha já está montada. Veja as respostas antes do encontro.", `/clientes/${cid}?aba=jornada`);
   if (!s.encontros) {
-    await avisar(await doCS(), `${quem} terminou o onboarding`, a.contrato ? "A agenda do consultor já abriu para ele. Se ele não marcar, marque você." : "Falta criar o contrato e escolher o consultor.", "/onboarding");
-    void avisarCanais(`onboarding:concluiu:${cid}:${Date.now()}`, `✅ ${quem} terminou o onboarding. ${a.contrato ? "Agenda liberada para marcar." : "Falta criar o contrato."}`, { discord: "cs" });
+    const t = await trava(a, 0), falta = t && !t.aberta ? t.faltam.join(", ") : "";
+    if (!a.contrato) await avisar(await doCS(), `${quem} terminou o onboarding`, "Falta o contrato ou o consultor.", "/onboarding"); // só a exceção chama gente; o resto o sistema lembra
+    void avisarCanais(`onboarding:concluiu:${cid}:${Date.now()}`, `✅ ${quem} terminou o onboarding. ${!a.contrato ? "Falta o contrato ou o consultor." : falta ? `Falta para liberar a agenda: ${falta}.` : "Agenda liberada para marcar."}`, { discord: "cs" });
   }
 }
 /** "travei aqui": o cliente não fica preso. O CS recebe o passo e a dúvida e chama. */
@@ -148,7 +207,7 @@ export async function alvoDoCliente(clienteId: string): Promise<Alvo | null> {
 }
 export async function resumoParaEquipe(a: Alvo) {
   const s = await situacao(a);
-  return { etapa: s.etapa, aplica: s.aplica, feitos: s.entrada.length - s.faltam.length, total: s.entrada.length, passo: s.etapa === "perfil" ? s.faltam[0]?.titulo ?? null : null, encontros: s.encontros, concluido_em: s.concluido_em, liberado_em: s.liberado_em };
+  return { resumo: O.resumo(s.respostas), etapa: s.etapa, aplica: s.aplica, feitos: s.entrada.length - s.faltam.length, total: s.entrada.length, passo: s.etapa === "perfil" ? s.faltam[0]?.titulo ?? null : null, encontros: s.encontros, concluido_em: s.concluido_em, liberado_em: s.liberado_em };
 }
 export async function liberar(a: Alvo, por: string) {
   const s = await situacao(a);
@@ -174,10 +233,11 @@ async function linhaDoCS(a: Alvo, cfg: Awaited<ReturnType<typeof lerConfig>>) {
       (SELECT min(pago_em) FROM pp_cobrancas c JOIN pp_pedidos p ON p.id = c.pedido_id WHERE p.cliente_id = ${id} AND c.status = 'pago') AS pagou_em,
       (SELECT coalesce(json_agg(json_build_object('motivo', o.motivo, 'nota', o.nota, 'por', o.por_nome, 'em', o.criado_em) ORDER BY o.criado_em DESC), '[]') FROM onboarding_contatos o WHERE o.cliente_id = ${id}) AS contatos`;
   const desde = a.contrato?.criado_em ?? x!.pagou_em ?? a.cliente.criado_em, feitos = s.entrada.length - s.faltam.length, ultimo = s.mexeu_em ?? desde;
-  const st = O.situacaoCS({ etapa: s.etapa, feitos, horas_parado: (Date.now() - Date.parse(ultimo)) / HORA, tem_contrato: !!a.contrato, proximo: x!.proximo, encontros: s.encontros });
+  const t = await trava(a, s.encontros);
+  const st = O.situacaoCS({ agenda_aberta: t?.aberta !== false, etapa: s.etapa, feitos, horas_parado: (Date.now() - Date.parse(ultimo)) / HORA, tem_contrato: !!a.contrato, proximo: x!.proximo, encontros: s.encontros });
   return { cliente_id: id, nome: (a.cliente.empresa || a.cliente.nome) as string, contato: a.cliente.nome as string, telefone: (a.cliente.telefone ?? null) as string | null, token: a.cliente.token_publico as string,
     contrato_id: (a.contrato?.id ?? null) as string | null, tipo: (a.contrato?.tipo ?? null) as string | null, consultor: (x!.consultor ?? null) as string | null, situacao: st, refazendo: s.refazer, feitos, total: s.entrada.length, passo: s.faltam[0]?.titulo ?? null,
-    desde, mexeu_em: s.mexeu_em, concluido_em: s.concluido_em, proximo: (x!.proximo ?? null) as string | null, novo: s.encontros === 0 || s.refazer, objetivo: s.respostas.objetivo ?? null, cenario: O.cenario(s.respostas.momento),
+    desde, mexeu_em: s.mexeu_em, concluido_em: s.concluido_em, proximo: (x!.proximo ?? null) as string | null, novo: s.encontros === 0 || s.refazer, objetivo: s.respostas.objetivo ?? null, cenario: O.cenario(s.respostas.momento), falta: t && !t.aberta ? t.faltam : [], conferir: t?.conferir ?? 0,
     contatos: x!.contatos as { motivo: O.Dificuldade; nota: string | null; por: string; em: string }[] };
 }
 export type LinhaCS = NonNullable<Awaited<ReturnType<typeof linhaDoCS>>>;
@@ -192,19 +252,36 @@ export async function painelDoCS(so: string | null): Promise<LinhaCS[]> {
 export async function registrarContato(clienteId: string, b: { motivo: O.Dificuldade; nota: string | null }, por: { id: string; nome: string }) {
   await sql`INSERT INTO onboarding_contatos (cliente_id, motivo, nota, por, por_nome) VALUES (${clienteId}, ${b.motivo}, ${b.nota}, ${por.id}, ${por.nome})`;
 }
-/** de hora em hora, em horário de trabalho: cliente novo que parou há mais de 24 horas vira um aviso para o CS, uma vez por parada */
-export async function rodadaOnboarding() {
-  const agora = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
-  if (agora.getHours() < 9 || agora.getHours() >= 18 || [0, 6].includes(agora.getDay())) return 0;
-  const cfg = await lerConfig(), ids = await sql<{ id: string }[]>`SELECT cl.id FROM clientes cl LEFT JOIN onboarding_clientes o ON o.cliente_id = cl.id WHERE o.cs_avisado_em IS NULL AND o.concluido_em IS NULL AND o.veterano IS NOT TRUE
+/** o que este cliente ainda precisa fazer até o primeiro encontro, nas palavras que vão para ele */
+export async function pendencias(a: Alvo, cfg?: Awaited<ReturnType<typeof lerConfig>>) {
+  const l = await linhaDoCS(a, cfg ?? (await lerConfig()));
+  const falta = !l || !l.novo ? [] : ["nao_comecou", "parado", "andando"].includes(l.situacao) ? [l.feitos ? `Terminar a sua entrada: você parou em "${l.passo}"` : "Começar a sua entrada: são poucos minutos"] : l.situacao === "liberar" ? l.falta : l.situacao === "agendar" ? ["Escolher o horário do primeiro encontro"] : [];
+  return { l, falta };
+}
+/** último caso: o sistema não resolveu e uma pessoa precisa falar com o cliente */
+export async function chamarPessoa(a: Alvo, nota: string) {
+  await sql`INSERT INTO onboarding_contatos (cliente_id, motivo, nota, por_nome) VALUES (${a.cliente.id}, 'pediu_ajuda', ${nota.slice(0, 500)}, 'Sistema')`;
+  await avisar(await doCS(), `${a.cliente.empresa || a.cliente.nome} precisa de uma pessoa`, nota, "/onboarding");
+}
+/**
+ * De hora em hora, em horário de trabalho: quem comprou e ainda não teve encontro recebe o lembrete do que falta (entrada, conta pronta ou
+ * escolher o horário) em 1, 2 e 4 dias. Só depois do último prazo uma pessoa é chamada, uma vez por parada.
+ */
+export async function rodadaOnboarding(agora = new Date()) {
+  const sp = new Date(agora.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
+  if (sp.getHours() < 9 || sp.getHours() >= 18 || [0, 6].includes(sp.getDay())) return 0;
+  const cfg = await lerConfig(), ids = await sql<{ id: string; avisado: boolean }[]>`SELECT cl.id, o.cs_avisado_em IS NOT NULL AS avisado FROM clientes cl LEFT JOIN onboarding_clientes o ON o.cliente_id = cl.id WHERE o.veterano IS NOT TRUE
     AND (EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.status IN ('ativo','pendente')) OR EXISTS (SELECT 1 FROM pp_pedidos p WHERE p.cliente_id = cl.id AND p.origem IS DISTINCT FROM 'portal' AND p.status IN ('parcial','pago')))
     AND NOT EXISTS (SELECT 1 FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE cl.id IN (ev.cliente_id, k.cliente_id) AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado')`;
   let n = 0;
-  for (const { id } of ids) {
-    const l = await linhaDoCS((await alvoDoCliente(id))!, cfg);
-    if (!l || !["nao_comecou", "parado"].includes(l.situacao) || Date.now() - Date.parse(l.mexeu_em ?? l.desde) < O.HORAS_PARA_CHAMAR * HORA) continue;
+  for (const { id, avisado } of ids) {
+    const a = (await alvoDoCliente(id))!, { l, falta } = await pendencias(a, cfg);
+    if (!l || !falta.length) continue;
+    const parado = Math.floor((agora.getTime() - Date.parse(l.mexeu_em ?? l.desde)) / (24 * HORA)), marco = O.marcoDe(Math.floor((agora.getTime() - Date.parse(l.desde)) / (24 * HORA)));
+    if (marco && parado >= 1) { await mandar(a.cliente, "onboarding.lembrete", `d${marco}`, { lista: falta.map((f) => `• ${f}`).join("\n") }); n++; }
+    if (avisado || parado < O.DIAS_PARA_PESSOA) continue;
     await sql`INSERT INTO onboarding_clientes (cliente_id, cs_avisado_em, atualizado_em) VALUES (${id}, now(), ${l.mexeu_em ?? l.desde}) ON CONFLICT (cliente_id) DO UPDATE SET cs_avisado_em = now()`;
-    await avisar(await doCS(), `${l.nome} ainda não terminou o onboarding`, l.situacao === "parado" ? `Parou em "${l.passo}". Chame e pergunte se teve dificuldade.` : "Ainda não começou. Chame e confira se o link chegou.", "/onboarding"); n++;
+    await avisar(await doCS(), `${l.nome} parou no onboarding mesmo com os lembretes`, `Falta: ${falta.join(", ")}. Vale uma ligação.`, "/onboarding");
   }
   return n;
 }
@@ -228,7 +305,12 @@ async function acharOuCriar(v: Venda): Promise<{ id: string; novo: boolean } | n
 }
 async function avisarVenda(cliente: { id: string } | null, nome: string) {
   if (cliente && (await sql`SELECT 1 FROM contratos WHERE cliente_id = ${cliente.id} AND status = 'ativo' LIMIT 1`).length) return; // renovação: já tem consultor
-  await avisar(await doCS(), `Venda ganha: ${nome}`, cliente ? "O onboarding já está aberto para o cliente. Falta criar o contrato e escolher o consultor." : "Há mais de um cadastro com os mesmos dados. Confira qual é o certo e crie o contrato.", cliente ? "/onboarding" : "/clientes");
+  await avisar(await doCS(), `Venda ganha: ${nome}`, cliente ? "O onboarding já está aberto para o cliente. Com o contrato assinado e o número de encontros na venda, o consultor é escolhido sozinho. Senão, crie o contrato." : "Há mais de um cadastro com os mesmos dados. Confira qual é o certo e crie o contrato.", cliente ? "/onboarding" : "/clientes");
+}
+/** o link do painel vai sozinho para o cliente novo; quem já é atendido (renovação) não recebe */
+async function boasVindas(id: string) {
+  const [cl] = await sql<Row[]>`SELECT * FROM clientes cl WHERE id = ${id} AND NOT EXISTS (SELECT 1 FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE cl.id IN (ev.cliente_id, k.cliente_id) AND ev.status = 'realizado')`;
+  if (cl) await mandar(cl, "onboarding.boas_vindas", "boas-vindas");
 }
 /** primeira parcela paga: liga o pedido ao cadastro (ou cria) e o painel do cliente já abre no onboarding */
 export async function aoGanhar(pedidoId: string) {
@@ -238,11 +320,42 @@ export async function aoGanhar(pedidoId: string) {
   const cl = ped.cliente_id ? { id: ped.cliente_id as string } : await acharOuCriar({ nome, empresa, email: d?.email || ped.email, telefone: ped.telefone, documento: d?.tem_cnpj ? d.cnpj : ped.documento });
   if (cl && !ped.cliente_id) await sql`UPDATE pp_pedidos SET cliente_id = ${cl.id} WHERE id = ${pedidoId} AND cliente_id IS NULL`;
   await avisarVenda(cl, empresa || nome);
+  if (cl) await boasVindas(cl.id);
+  await contratoDaVenda(pedidoId);
+}
+/**
+ * Pago e assinado: o contrato nasce sozinho, com o consultor da vez, e o cliente segue sem esperar ninguém. Pelo menos 2 encontros de
+ * 1 hora por mês. Assessoria, venda sem número de encontros, pendência do contrato anterior ou equipe cheia: o CS decide.
+ */
+export async function contratoDaVenda(pedidoId: string) {
+  const [p] = await sql<Row[]>`SELECT * FROM pp_pedidos WHERE id = ${pedidoId} AND cliente_id IS NOT NULL AND origem IS DISTINCT FROM 'portal' AND status IN ('parcial','pago') AND contrato->>'status' = 'assinado'`;
+  if (!p) return;
+  const id = p.cliente_id as string, porMes = 2, { gravarContrato } = await import("./clientes.routes.ts"), { pendenciasDoCliente } = await import("./entregaveis.service.ts");
+  const pend = (await pendenciasDoCliente(id)).length > 0, r = await sql.begin(async (tx) => {
+    const [cl] = await tx<Row[]>`SELECT nome, empresa FROM clientes WHERE id = ${id} FOR UPDATE`; // dois avisos ao mesmo tempo: só um cria
+    if (!cl || (await tx`SELECT 1 FROM contratos WHERE cliente_id = ${id} AND status IN ('ativo','pendente','pausado') LIMIT 1`).length) return null;
+    const quem = (cl.empresa || cl.nome) as string;
+    if (/assessoria/i.test(p.produto)) return { quem, motivo: "Assessoria: escolha o consultor." };
+    if (!p.encontros) return { quem, motivo: "A venda não diz quantos encontros foram contratados." };
+    if (pend) return { quem, motivo: "O contrato anterior tem entrega faltando." };
+    const gente = await tx<{ id: string; nome: string; nivel: D.Nivel | null; janelas: any; cota: number | null; por_mes: number }[]>`SELECT e.id, e.nome, e.nivel_fila AS nivel, e.janelas, e.capacidade_consultoria AS cota,
+      (SELECT coalesce(sum(k.reunioes_por_mes), 0)::int FROM contratos k WHERE k.especialista_id = e.id AND k.status = 'ativo' AND k.tipo = 'consultoria') AS por_mes FROM especialistas e WHERE e.ativo`;
+    const especialista_id = D.escolherConsultor(gente, porMes);
+    if (!especialista_id) return { quem, motivo: "Nenhum consultor com vaga na fila." };
+    const total = Math.max(porMes, p.encontros as number), inicio = todaySP();
+    await gravarContrato(tx, { cliente_id: id, especialista_id, tipo: "consultoria", inicio, fim: addDaysIso(inicio, 30 * Math.ceil(total / porMes)), reunioes_por_mes: porMes, duracao_min: 60, reunioes_total: total, produtos: [p.produto], canais: p.canais ?? [], status: "ativo" }, [], null);
+    return { quem, especialista_id, consultor: gente.find((g) => g.id === especialista_id)!.nome };
+  });
+  if (!r) return;
+  if (r.motivo) return void (await avisar(await doCS(), `Crie o contrato de ${r.quem}`, `Assinado e pago. ${r.motivo}`, "/contratos"));
+  await sql`UPDATE clientes SET produtos = (SELECT array_agg(DISTINCT x) FROM unnest(coalesce(produtos, '{}') || ${[p.produto as string]}) x) WHERE id = ${id}`;
+  await avisar([...(await doCS()), r.especialista_id!], `${r.quem} começa com ${r.consultor}`, "Contrato assinado e consultor escolhido pela fila. O cliente já segue no painel.", `/clientes/${id}`);
 }
 /** venda marcada como ganha fora do PlacePay (CRM): mesma porta de entrada. Repetir o mesmo negócio devolve o mesmo cliente. */
 export async function vendaDoCRM(v: Venda) {
   const cl = await acharOuCriar(v);
   if (cl?.novo !== false) await avisarVenda(cl, v.empresa || v.nome);
+  if (cl?.novo) await boasVindas(cl.id);
   if (!cl) throw new AppError(409, "Há mais de um cadastro com os mesmos dados. Confira em Clientes.");
   const [r] = await sql<{ token_publico: string }[]>`SELECT token_publico FROM clientes WHERE id = ${cl.id}`;
   return { cliente_id: cl.id, novo: cl.novo, token: r!.token_publico };

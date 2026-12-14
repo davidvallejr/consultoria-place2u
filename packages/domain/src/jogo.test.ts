@@ -71,7 +71,7 @@ describe("o personagem fica mais forte", () => {
   it("o nível cresce com a força", () => {
     expect([0, 19, 20, 60, 120].map(J.nivelDe)).toEqual([1, 1, 2, 3, 4]); });
   it("o título é o estágio do seller e concorda com o personagem", () => {
-    expect(J.tituloDe(1)).toBe("Vendedor iniciante"); expect(J.tituloDe(5)).toBe("Empresário do e-commerce"); expect(J.tituloDe(5, "yara")).toBe("Empresária do e-commerce"); expect(J.tituloDe(2, "dante")).toBe("Vendedor em operação");
+    expect(J.tituloDe(1)).toBe("Vendedor"); expect(J.tituloDe(5)).toBe("Empresário do e-commerce"); expect(J.tituloDe(5, "yara")).toBe("Empresária do e-commerce"); expect(J.tituloDe(2, "dante")).toBe("Analista de marketplace");
     // estágio alcançado não se perde; força sozinha não dá estágio
     expect(J.montarJogo(dados({ estagio: 3 }))).toMatchObject({ estagio: 3, forma: 3, falta_estagio: [] }); expect(J.montarJogo(dados({ reunioes: 100 })).estagio).toBe(1);
   });
@@ -93,5 +93,6 @@ describe("o consultor", () => {
     expect(J.lerConsultor(v).medalhas.some((m) => m.ganha)).toBe(false);
     expect(J.lerConsultor({ ...v, clientes: 1, com_personagem: 1, missoes: 10 })).toMatchObject({ forca: 20, nivel: 2 });
   });
+  it("cenário de quem entrou antes da pergunta sai do que ele já respondeu", () => { expect(J.baseDe(null)).toBe("casa"); expect(J.baseDe({ modelo: "fabricante" })).toBe("fabrica"); expect(J.baseDe({ estrutura: "equipe" })).toBe("distribuidora"); expect(J.baseDe({ base: "loja", modelo: "fabricante" })).toBe("loja"); });
   it("parado: 14 dias sem concluir missão", () => { expect(J.estaParado({ faltam: 1, desde: "2026-11-29", hoje: "2026-12-13" })).toBe(true); expect(J.estaParado({ faltam: 0, desde: "2026-01-01", hoje: "2026-12-13" })).toBe(false); });
 });

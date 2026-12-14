@@ -8,10 +8,12 @@ import { toast } from "sonner";
 import { Check, Link2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button, Input, Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui";
+import type { liberacao as L } from "@place2u/domain";
+import { LiberacaoContrato } from "@/components/LiberacaoContrato";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 
 interface Passo { chave: string; titulo: string; dia: number; quem: string; auto?: string; feito: boolean; vence: string; atrasado: boolean; marca: { em: string; por: string; link: string | null } | null }
-interface Estado { d0: string; dia: number; passos: Passo[]; atrasados: number; feitos: number; concluida: boolean; prerequisitos: Pre; faltam: string[]; concluida_em: string | null }
+interface Estado { d0: string; dia: number; passos: Passo[]; atrasados: number; feitos: number; concluida: boolean; prerequisitos: Pre; faltam: string[]; concluida_em: string | null; liberacao: L.Liberacao | null }
 
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -39,6 +41,7 @@ export function ImplantacaoContrato({ contratoId }: { contratoId: string }) {
 
   return (
     <div className="mt-3 rounded-xl bg-canvas p-3">
+      {s.liberacao && <div className="mb-5"><LiberacaoContrato<Estado> contratoId={contratoId} l={s.liberacao} onMudou={(x) => { set(x); void qc.invalidateQueries({ queryKey: ["onboarding-clientes"] }); }} /></div>}
       <p className="mb-2 text-xs font-semibold text-ink-muted">
         Implantação · D{Math.max(0, s.dia)} de 7 · {s.feitos} de {s.passos.length} feitos{s.atrasados ? <span className="text-coral-700"> · {s.atrasados} atrasado(s)</span> : null}
       </p>

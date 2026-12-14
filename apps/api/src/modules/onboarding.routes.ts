@@ -6,13 +6,14 @@ import { sql } from "../db.ts";
 import { AppError, body, notFound } from "../lib/http.ts";
 import { podeNoContrato, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
-import { alvoDoCliente, equipeParaApresentar, lerConfig, liberar, painelDoCS, recomecar, registrarContato, resumoParaEquipe, salvarConfig } from "./onboarding.service.ts";
+import { alvoDoCliente, equipeParaApresentar, exigirAgenda, lerConfig, liberar, painelDoCS, recomecar, registrarContato, resumoParaEquipe, salvarConfig } from "./onboarding.service.ts";
 import { contratoParaAgenda, horariosDoContrato, marcarEncontro } from "./publico.routes.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
 
 export const onboardingRoutes = new Hono();
-const gere = (v: Viewer) => v.isAdmin || (v.papel !== "cliente" && v.telas?.["/onboarding"] === "editar");
+/** Sucesso do cliente e gestão */
+export const gere = (v: Viewer) => v.isAdmin || (v.papel !== "cliente" && v.telas?.["/onboarding"] === "editar");
 const daEquipe = (c: Context) => { const v = c.get("viewer"); if (["cliente", "prestador"].includes(v.papel)) throw new AppError(403, "Sem acesso."); return v; };
 const uuid = (c: Context) => { const id = c.req.param("id") ?? ""; if (!z.string().uuid().safeParse(id).success) throw notFound("Não encontrado."); return id; };
 
@@ -89,6 +90,7 @@ const agenda = async (c: Context) => {
   const { v, a } = await cliente(c), s = await resumoParaEquipe(a), r = await contratoParaAgenda(a.cliente.id);
   if (s.etapa === "perfil") throw new AppError(409, "A agenda abre quando o cliente terminar o onboarding.", "onboarding");
   if (!r.contrato) throw new AppError(409, "Primeiro crie o contrato e escolha o consultor.");
+  await exigirAgenda(a);
   return { v, r };
 };
 onboardingRoutes.get("/cliente/:id/slots", async (c) => { const { r } = await agenda(c), de = c.req.query("de"); return c.json(await horariosDoContrato(r.contrato, de && isIsoDate(de) ? de : undefined)); });

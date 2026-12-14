@@ -103,6 +103,7 @@ export async function contratoAssinado(pedidoId: string) {
   const ped = await pedido(pedidoId);
   await mudarContrato(pedidoId, { status: "assinado", assinado_em: agora() });
   await avisarSala(ped, "Contrato assinado ✓");
+  await import("./onboarding.service.ts").then((o) => o.contratoDaVenda(pedidoId)).catch((e) => console.error("[onboarding] contrato da venda:", (e as Error).message));
   return { status: "assinado" as const };
 }
 

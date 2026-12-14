@@ -70,11 +70,12 @@ export async function rodadaAvisos() {
     for (const a of atr) await emitirRotina("tarefa.atrasada", `atraso:${a.id}:${hoje}`, { consultor: a.nome, quantidade: a.n, lista: a.lista }, { consultor: [{ fone: telefoneWhats(a.telefone), nome: a.nome }] });
     if (Number(hoje.slice(8, 10)) >= 20) {
       const mes = hoje.slice(0, 7);
-      const sem = await sql<Row[]>`SELECT k.id, coalesce(cl.empresa, cl.nome) AS cliente, e.nome AS especialista, e.telefone, k.reunioes_por_mes
+      const sem = await sql<Row[]>`SELECT k.id, coalesce(cl.empresa, cl.nome) AS cliente, cl.nome AS contato, cl.telefone AS contato_fone, cl.token_publico, e.nome AS especialista, e.telefone, k.reunioes_por_mes
         FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
         WHERE k.status = 'ativo' AND k.reunioes_por_mes > 0 AND k.inicio <= ${hoje} AND k.fim >= ${hoje}
           AND NOT EXISTS (SELECT 1 FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado' AND to_char(ev.inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes})`;
-      for (const k of sem) await emitirRotina("cota.parada", `cota:${k.id}:${mes}`, { consultor: k.especialista, empresa: k.cliente, mes: `${mes.slice(5)}/${mes.slice(0, 4)}`, cota: k.reunioes_por_mes }, { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.especialista }] });
+      for (const k of sem) await emitirRotina("cota.parada", `cota:${k.id}:${mes}`, { consultor: k.especialista, empresa: k.cliente, mes: `${mes.slice(5)}/${mes.slice(0, 4)}`, cota: k.reunioes_por_mes, cliente: String(k.contato).split(" ")[0], link_cliente: `${(await import("../plataforma/consultorias.service.ts")).urlBase()}/c/${k.token_publico}` },
+        { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.especialista }], cliente: [{ fone: telefoneWhats(k.contato_fone), nome: k.contato }] });
     }
   }
   // deveres de casa do plano no WhatsApp do cliente (24 h antes da reunião; 9h vencendo/atrasados)

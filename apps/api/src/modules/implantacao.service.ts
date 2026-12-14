@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { sql } from "../db.ts";
-import { implantacao as I, todaySP } from "@place2u/domain";
+import { implantacao as I, liberacao as L, todaySP } from "@place2u/domain";
 import { emitirRotina } from "./automacao.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
@@ -18,20 +18,38 @@ export async function abrirImplantacao(contratoId: string, inicio: string, db: a
   await db`INSERT INTO implantacoes (contrato_id, d0) VALUES (${contratoId}, ${inicio > hoje ? inicio : hoje}) ON CONFLICT DO NOTHING`;
 }
 
+/** O que segura a agenda deste contrato. Null = contrato sem implantação (de antes do processo): nada trava. */
+export async function lerLiberacao(contratoId: string): Promise<L.Liberacao | null> {
+  const [r] = await sql<Row[]>`SELECT i.liberacao, i.passos, k.tipo, (array_to_string(k.produtos, ' ') || ' ' || k.entregaveis_padrao::text) ~* 'cadastro' AS bonus,
+      o.respostas->'fiscal' AS fiscal, coalesce(o.respostas->>'momento', (SELECT j.personagem->>'momento' FROM jogos j WHERE j.contrato_id = k.id)) AS momento,
+      (EXISTS (SELECT 1 FROM documentos d WHERE d.contrato_id = k.id AND d.assinado_em IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM pp_pedidos p WHERE p.cliente_id = k.cliente_id AND p.origem IS DISTINCT FROM 'portal' AND p.contrato->>'status' = 'assinado')) AS assinado
+    FROM implantacoes i JOIN contratos k ON k.id = i.contrato_id LEFT JOIN onboarding_clientes o ON o.cliente_id = k.cliente_id WHERE i.contrato_id = ${contratoId}`;
+  if (!r) return null;
+  const marcas = r.liberacao as L.Marcas, antigo = r.passos?.acessos; // marcado no checklist antes de existir a liberação
+  if (antigo && !marcas.acesso) marcas.acesso = { estado: "aprovado", em: antigo.em, por: antigo.por };
+  return L.situacao({ tipo: r.tipo, momento: r.momento, bonus: !!r.bonus, assinado: r.assinado, marcas, fiscal: r.fiscal });
+}
+
 export async function estadoImplantacao(contratoId: string, hoje = todaySP()) {
-  const [im] = await sql<Row[]>`SELECT i.*, k.cliente_id FROM implantacoes i JOIN contratos k ON k.id = i.contrato_id WHERE i.contrato_id = ${contratoId}`;
+  const [im] = await sql<Row[]>`SELECT i.*, k.cliente_id, o.respostas->'fiscal' AS fiscal, o.concluido_em AS entrada_em FROM implantacoes i JOIN contratos k ON k.id = i.contrato_id LEFT JOIN onboarding_clientes o ON o.cliente_id = k.cliente_id WHERE i.contrato_id = ${contratoId}`;
   if (!im) return null;
   const d0 = iso(im.d0), desde = `${d0}T00:00:00-03:00`;
   const [auto] = await sql<Row[]>`SELECT
       EXISTS (SELECT 1 FROM whatsapp_grupos g WHERE g.cliente_id = ${im.cliente_id}) AS grupo,
       EXISTS (SELECT 1 FROM eventos ev WHERE ev.contrato_id = ${contratoId} AND ev.status = 'realizado' AND ev.inicio >= ${desde}) AS kickoff,
       EXISTS (SELECT 1 FROM planos p WHERE p.contrato_id = ${contratoId} AND p.aprovado_em >= ${desde}) AS plano30`;
-  const falta = I.faltam(im.prerequisitos ?? {});
+  const lib = await lerLiberacao(contratoId), acesso = !!lib?.itens.some((i) => i.chave === "acesso" && i.estado === "aprovado");
+  // um formulário só: o que ele informou na entrada vale aqui, e o que a equipe corrigiu na ficha fica por cima
+  const pre: I.PreRequisitos = { ...(im.fiscal ? { ...im.fiscal, inscricao_estadual: im.fiscal.inscricao_estadual || "Isento ou não informado" } : {}), ...(acesso ? { subconta: true } : {}), ...(im.prerequisitos ?? {}) }, falta = I.faltam(pre);
   const manuais = im.passos ?? {};
   const feitos: Partial<Record<I.Chave, boolean>> = { ...Object.fromEntries(Object.keys(manuais).map((k) => [k, true])), prerequisitos: !falta.length };
   for (const k of ["grupo", "kickoff", "plano30"] as const) if (auto![k]) feitos[k] = true;
+  if (acesso) feitos.acessos = true;
+  if (im.entrada_em) feitos.contexto = true; // o resumo do onboarding chega pronto ao consultor
+  if (lib?.completa) feitos.apta = true;
   const s = I.situacao(feitos, d0, hoje);
-  return { d0, ...s, passos: s.passos.map((p) => ({ ...p, marca: manuais[p.chave] ?? null })), prerequisitos: im.prerequisitos ?? {}, faltam: falta, concluida_em: im.concluida_em };
+  return { d0, ...s, passos: s.passos.map((p) => ({ ...p, marca: manuais[p.chave] ?? null })), prerequisitos: pre, faltam: falta, concluida_em: im.concluida_em, liberacao: lib };
 }
 
 /** Rodada (a cada 30 min, das 9h em diante): fecha as concluídas, cobra o cliente em D2/D4, avisa D7 vencido. */

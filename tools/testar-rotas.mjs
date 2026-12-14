@@ -23,7 +23,9 @@ async function subir(env = {}) {
   throw new Error(`a API não subiu:\n${p.log.slice(-3000)}`);
 }
 const H = { "content-type": "application/json", "x-requested-with": "place2u" };
-const chamar = async (B, cookie, caminho, metodo = "GET", corpo, extra = {}) => { const r = await fetch(B + caminho, { method: metodo, headers: { ...H, ...extra, ...(cookie ? { cookie } : {}) }, body: corpo ? JSON.stringify(corpo) : undefined }); return { s: r.status, j: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] }; };
+// cada cliente entra da internet dele: o limite do link público é por IP, e aqui todos sairiam do mesmo
+const deQuem = (caminho) => { const t = /\/public\/c\/([0-9a-f]{6})/.exec(caminho)?.[1]; return t ? { "cf-connecting-ip": t.match(/../g).map((h) => parseInt(h, 16)).join(".").replace(/^/, "9.") } : {}; };
+const chamar = async (B, cookie, caminho, metodo = "GET", corpo, extra = {}) => { const r = await fetch(B + caminho, { method: metodo, headers: { ...H, ...deQuem(caminho), ...extra, ...(cookie ? { cookie } : {}) }, body: corpo ? JSON.stringify(corpo) : undefined }); return { s: r.status, j: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] }; };
 const entrar = async (B, email) => { const r = await chamar(B, null, "/api/auth/login", "POST", { email, senha: "place2u2026" }); assert.equal(r.s, 200, `login ${email}`); return r.cookie; };
 let n = 0; const ok = (t) => { n++; console.log(`✓ ${t}`); };
 
@@ -64,7 +66,8 @@ try {
   const hoje = new Date().toISOString().slice(0, 10), k = (await c(adm, "/api/contratos")).j.items.find((x) => x.especialista_nome === "Ricardo");
   const gente = (await c(adm, `/api/agenda?de=${hoje}&dias=31`)).j.especialistas, outro = gente.find((e) => e.id !== k.especialista_id);
   const de = new Date(Date.now() + 18 * 864e5).toISOString().slice(0, 10), pub = `/api/public/c/${k.token_publico}`;
-  const PERFIL = { avatar: { avatar: "aurora" }, momento: { momento: "comecando" }, canais: { canais: ["ML"] }, modelo: { modelo: "revenda" }, estrutura: { estrutura: "sozinho" }, estilo: { estilo: "passo" }, negocio: { uf: "SP", nicho: "Casa" }, objetivo: { objetivo: "Vender todo dia com lucro" } };
+  const PERFIL = { avatar: { avatar: "aurora" }, base: { base: "casa" }, momento: { momento: "comecando" }, canais: { canais: ["ML"] }, modelo: { modelo: "revenda" }, estrutura: { estrutura: "sozinho" }, estilo: { estilo: "passo" }, negocio: { uf: "SP", nicho: "Casa" }, objetivo: { objetivo: "Vender todo dia com lucro" },
+    numeros: { numeros: { faturamento: 10000, margem: null, preco: "chute", estoque: "proprio", ads: 0, erp: "", meta: 50000, indicador: "faturamento" } }, fiscal: { fiscal: { cnpj: "11.222.333/0001-81", inscricao_estadual: "", certificado_a1: "tem", regime: "simples", decisor: "Ana", quem_paga: "Ana" } } };
   /** responde a entrada inteira, um passo por vez, como o cliente faz */
   const completar = async (P, q = "") => { let e = (await c(null, `${P}/onboarding${q}`)).j; for (let i = 0; e.etapa === "perfil" && i < 40; i++) { const x = e.passos.find((y) => !y.feito), r = await c(null, `${P}/onboarding/${x.id}${q}`, "PUT", { valor: PERFIL[x.tipo] ?? { resposta: x.conferir?.certa } }); assert.equal(r.s, 200, `${x.id}: ${JSON.stringify(r.j)}`); e = r.j; } return e; };
   {
@@ -89,10 +92,13 @@ try {
     assert.equal((await c(null, `${pub}/slots${q}`)).s, 200); assert.equal((await c(con, `${X}/slots`)).s, 200);
     { // reunião só com o cliente (veio do Google) e cliente de antes do onboarding: os dois contam como já atendidos
       const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const v = ks.find((x) => x.status === "ativo" && ![k.cliente_id, alvo.id].includes(x.cliente_id)), Pv = `/api/public/c/${v.token_publico}/onboarding?contrato=${v.id}`;
-      await d.query("DELETE FROM onboarding_clientes WHERE cliente_id = $1", [v.cliente_id]); await d.query("INSERT INTO onboarding_clientes (cliente_id, veterano) VALUES ($1, true)", [v.cliente_id]); assert.equal((await c(null, Pv)).j.passos.length, 7);
+      await d.query("DELETE FROM onboarding_clientes WHERE cliente_id = $1", [v.cliente_id]); await d.query("INSERT INTO onboarding_clientes (cliente_id, veterano) VALUES ($1, true)", [v.cliente_id]); assert.equal((await c(null, Pv)).j.passos.length, 8);
       await d.query("DELETE FROM onboarding_clientes WHERE cliente_id = $1", [v.cliente_id]); await d.query("INSERT INTO eventos (especialista_id, tipo, titulo, inicio, fim, cliente_id, status) VALUES ($1, 'reuniao_cliente', 'Do Google', now() - interval '9 days', now() - interval '9 days' + interval '1 hour', $2, 'realizado')", [v.especialista_id, v.cliente_id]);
-      assert.equal((await c(null, Pv)).j.passos.length, 7); await d.end(); }
+      assert.equal((await c(null, Pv)).j.passos.length, 8); await d.end(); }
     assert.equal((await naLista(adm)).find((x) => x.cliente_id === k.cliente_id).objetivo, "Vender todo dia com lucro");
+    { // concluiu antes de existir a pergunta do cenário e o contrato só saiu depois: a trilha nasce do mesmo jeito
+      const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); await d.query("UPDATE onboarding_clientes SET respostas = respostas - 'base' WHERE cliente_id = $1", [k.cliente_id]); await d.query("DELETE FROM jogos WHERE contrato_id = $1", [k.id]); await d.end();
+      assert.notEqual((await c(null, O + q)).j.etapa, "perfil"); assert.equal((await c(null, `${pub}/jogo${q}`)).j.personagem.base, "casa"); }
     ok("onboarding concluído: a trilha nasce das respostas e a agenda do consultor abre para o cliente e para a equipe");
     const cfg = (await c(adm, "/api/onboarding")).j, passos = cfg.passos.map((x) => (x.id === "parceria" ? { ...x, titulo: "Nossa parceria", icone: "Trophy" } : x));
     assert.equal((await c(con, "/api/onboarding", "PUT", { passos, versao: cfg.versao })).s, 403);
@@ -109,18 +115,51 @@ try {
     const chave = (await c(adm, "/api/placepay/config/integracao", "POST", {})).j.chave, v = { nome: "Nina Nova", empresa: "Loja Nina", telefone: "11999990001", email: "nina@exemplo.test", cnpj: "11.222.333/0001-81" };
     const ganhar = (k) => chamar(B, null, "/api/public/integracao/venda-ganha", "POST", v, { "x-api-key": k });
     assert.equal((await ganhar("errada")).s, 401); const g1 = await ganhar(chave), g2 = await ganhar(chave); assert.equal(g1.s, 201, JSON.stringify(g1.j)); assert.equal(g2.s, 200); assert.equal(g1.j.cliente_id, g2.j.cliente_id);
-    ok("venda ganha cria o cliente uma vez só, mesmo se o CRM repetir");
+    { const d = pg.getPgClient("teste"); await d.connect(); assert.equal((await d.query("SELECT destino FROM fila WHERE automacao_id = 'onboarding_boas_vindas_cliente' AND chave LIKE $1", [`%onb:${g1.j.cliente_id}:boas-vindas%`])).rows[0]?.destino, "5511999990001"); await d.end(); }
+    ok("venda ganha cria o cliente uma vez só, mesmo se o CRM repetir, e o link do painel vai sozinho para ele");
     const cid = g1.j.cliente_id, P = `/api/public/c/${g1.j.link.split("/c/")[1]}`, X = `/api/onboarding/cliente/${cid}`, ini = new Date().toISOString().slice(0, 10), fim = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
     const ct = await c(adm, "/api/contratos", "POST", { cliente_id: cid, especialista_id: k.especialista_id, tipo: "consultoria", inicio: ini, fim, duracao_min: 60 }); assert.equal(ct.s, 201, JSON.stringify(ct.j)); assert.equal(ct.j.espera_onboarding, true); assert.equal(ct.j.pre_agenda, null);
     assert.equal((await c(adm, `${X}/liberar`, "POST")).s, 409); assert.equal((await completar(P)).etapa, "encontro");
     assert.equal((await c(null, `${P}/cursos`)).s, 403); assert.equal((await c(null, `${P}/jornada`)).j, null);
-    const linha = async () => (await c(adm, "/api/onboarding/clientes")).j.items.find((x) => x.cliente_id === cid); assert.equal((await linha()).situacao, "agendar");
+    const linha = async () => (await c(adm, "/api/onboarding/clientes")).j.items.find((x) => x.cliente_id === cid); assert.equal((await linha()).situacao, "liberar");
+    { // a conta pronta: só abre com o obrigatório conferido pela equipe, para o cliente e para o CS
+      const KL = `/api/contratos/${ct.j.id}/implantacao`, itens = async () => (await c(null, `${P}/onboarding`)).j.agenda, conf = (quem, chave, corpo) => c(quem, `${KL}/liberacao/${chave}`, "PATCH", corpo), amanha = { inicio: new Date(Date.now() + 5 * 864e5).toISOString() };
+      const fechada = async (marcar = false) => { for (const r of [await c(null, `${P}/slots`), ...(marcar ? [await c(null, `${P}/marcar`, "POST", amanha)] : []), await c(adm, `${X}/slots`), await c(adm, `${X}/agendar`, "POST", amanha), await c(adm, `${X}/agendar-todos`, "POST", {})]) { assert.equal(r.s, 403, JSON.stringify(r.j)); assert.match(r.j.error, /Falta:/); } };
+      await fechada(true); assert.deepEqual((await itens()).itens.filter((i) => i.bloqueia).map((i) => i.chave), ["contrato", "acesso"]); assert.ok(!("por" in (await itens()).itens[0]));
+      assert.equal((await c(null, `${P}/liberacao/contrato`, "PUT", {})).s, 404); assert.equal((await c(null, `${P}/liberacao/grant`, "PUT", {})).s, 404);
+      { const ac = (await c(null, `${P}/liberacao/acesso`, "PUT", {})).j.agenda.itens; assert.deepEqual(["acesso", "cnpj", "fiscal"].map((x) => ac.find((i) => i.chave === x).estado), ["aprovado", "aprovado", "aprovado"]); } await fechada(); assert.equal((await linha()).conferir, 0); // consultoria: vale a palavra do cliente, e CNPJ e fiscal saem do que ele informou
+      assert.equal((await conf(con, "acesso", { estado: "devolvido" })).s, 422); assert.equal((await conf(con, "acesso", { estado: "devolvido", nota: "O convite expirou" })).s, 200);
+      assert.equal((await itens()).itens.find((i) => i.chave === "acesso").nota, "O convite expirou"); assert.equal((await conf(con, "acesso", { estado: "aprovado" })).s, 200); await fechada();
+      assert.equal((await conf(con, "contrato", { estado: "aprovado", nota: "No Drive" })).s, 403); assert.equal((await conf(adm, "contrato", { estado: "aprovado" })).s, 422); assert.equal((await c(con, `${KL}/excecao`, "POST", { motivo: "Conta no CPF" })).s, 403);
+      const r = await conf(adm, "contrato", { estado: "aprovado", nota: "No Drive" }); assert.equal(r.s, 200); assert.equal(r.j.liberacao.aberta, true); assert.equal(r.j.passos.find((x) => x.chave === "acessos").feito, true); assert.equal((await itens()).aberta, true);
+      assert.equal((await conf(adm, "acesso", { estado: "pendente" })).j.liberacao.aberta, false); await fechada();
+      assert.ok((await c(adm, `${KL}/excecao`, "POST", { motivo: "x" })).s >= 400); assert.equal((await c(adm, `${KL}/excecao`, "POST", { motivo: "Conta no CPF por enquanto" })).j.liberacao.aberta, true);
+      assert.equal((await linha()).situacao, "agendar"); ok("agenda só abre com contrato e acesso conferidos, ou por exceção com motivo da gestão");
+    }
     const hs = (await c(con, `${X}/slots?de=${new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10)}`)).j.slots; assert.ok(hs.length); assert.equal((await c(con, `${X}/agendar`, "POST", { inicio: hs[0].inicio })).s, 201);
     assert.equal((await linha()).situacao, "marcado"); assert.equal((await c(con, `${X}/agendar-todos`, "POST", {})).s, 409);
     const d = pg.getPgClient("teste"); await d.connect(); await d.query("UPDATE eventos SET status = 'realizado' WHERE cliente_id = $1", [cid]); await d.end();
     assert.equal((await c(null, `${P}/onboarding`)).j.etapa, "livre"); assert.equal((await c(null, `${P}/cursos`)).s, 200); assert.equal((await linha()).situacao, "pronto");
     const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("DELETE FROM contratos WHERE cliente_id = $1", [cid]).catch(() => d2.query("UPDATE contratos SET status = 'cancelado' WHERE cliente_id = $1", [cid])); await d2.end();
     ok("cliente novo: contrato não marca antes da hora, o CS agenda quando ele conclui, e aulas e plano abrem depois do encontro");
+    { // pagou e assinou: contrato e consultor saem sozinhos, uma vez só, e o cliente marca os dois encontros sem ninguém
+      const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const q = async (t, v) => (await d.query(t, v)).rows;
+      const venda = async (nome, produto, encontros) => { const [cl] = await q("INSERT INTO public.clientes (nome, empresa, telefone) VALUES ($1, $1, '11988887777') RETURNING id, token_publico", [nome]); const [p] = await q("INSERT INTO public.pp_pedidos (codigo, token, nome, produto, total_centavos, forma, cliente_id, status, encontros) VALUES ($1, $1, $1, $2, 10000, 'personalizado', $3, 'parcial', $4) RETURNING id", [nome, produto, cl.id, encontros]); return { ...cl, pedido: p.id }; };
+      const assinar = (v) => c(adm, `/api/placepay/pedidos/${v.pedido}/assinado`, "POST", {}), ks2 = (v) => q("SELECT * FROM public.contratos WHERE cliente_id = $1", [v.id]);
+      await q("UPDATE public.especialistas SET cargo = 'Sucesso do cliente' WHERE id = (SELECT id FROM public.especialistas WHERE ativo AND id <> $1 LIMIT 1)", [k.especialista_id]); await q("UPDATE public.especialistas SET nivel_fila = 'consultoria', capacidade_consultoria = NULL WHERE id = $1", [k.especialista_id]);
+      const a1 = await venda("Auto", "Place Prime", 6); await Promise.all([assinar(a1), assinar(a1)]); const [kk, ...mais] = await ks2(a1);
+      assert.equal(mais.length, 0); assert.equal(kk.especialista_id, k.especialista_id); assert.deepEqual([kk.tipo, kk.status, kk.reunioes_por_mes, kk.duracao_min, kk.reunioes_total], ["consultoria", "ativo", 2, 60, 6]);
+      for (const v of [await venda("Sem numero", "Place Prime", null), await venda("Asse", "Assessoria Performance", 4)]) { await assinar(v); assert.equal((await ks2(v)).length, 0); assert.ok((await q("SELECT 1 FROM public.notificacoes WHERE titulo = $1", [`Crie o contrato de ${v.id && (await q("SELECT nome FROM public.clientes WHERE id = $1", [v.id]))[0].nome}`])).length); }
+      const PA = `/api/public/c/${a1.token_publico}`; await completar(PA); assert.equal((await c(null, `${PA}/slots`)).s, 403); assert.equal((await c(null, `${PA}/liberacao/acesso`, "PUT", {})).j.agenda.aberta, true); // ninguém da equipe aprovou nada
+      const fila = (await q("SELECT automacao_id FROM public.fila WHERE chave LIKE $1", [`%onb:${a1.id}:%`])).map((x) => x.automacao_id); assert.ok(fila.includes("onboarding_liberado_cliente"), fila.join()); 
+      const rs = (await c(adm, `/api/onboarding/cliente/${a1.id}`)).j.resumo.map(([t]) => t); assert.deepEqual(rs.slice(0, 5), ["Sucesso para ele", "Negócio", "Números", "Empresa", "Atenção"]);
+      assert.match((await q("SELECT texto FROM public.notificacoes WHERE especialista_id = $1 AND titulo LIKE 'Auto já pode marcar%'", [kk.especialista_id]))[0].texto, /Números: Fatura R\$ 10\.000/);
+      assert.equal((await c(adm, `/api/contratos/${kk.id}/implantacao`)).j.passos.filter((x) => ["prerequisitos", "acessos", "contexto"].includes(x.chave)).every((x) => x.feito), true);
+      const mes = new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 8) + "01", hs2 = (await c(null, `${PA}/slots?de=${mes}`)).j.slots; assert.ok(hs2.length > 1);
+      assert.equal((await c(null, `${PA}/marcar`, "POST", { inicio: hs2[0].inicio })).s, 201); assert.equal((await c(null, `${PA}/marcar`, "POST", { inicio: hs2.at(-1).inicio })).s, 201); assert.equal((await c(null, `${PA}/marcar`, "POST", { inicio: hs2[3].inicio })).s, 409);
+      await q("DELETE FROM public.eventos WHERE contrato_id = $1", [kk.id]); await q("DELETE FROM public.contratos WHERE id = $1", [kk.id]); await q("DELETE FROM public.pp_pedidos WHERE nome IN ('Auto','Sem numero','Asse')", []); await q("DELETE FROM public.clientes WHERE nome IN ('Auto','Sem numero','Asse')", []); await d.end();
+      ok("venda paga e assinada: contrato e consultor automáticos, e o cliente marca os 2 encontros do mês sozinho");
+    }
   }
   const livres = async () => (await c(null, `${pub}/slots?contrato=${k.id}&de=${de}`)).j.slots.map((s) => s.inicio);
   const slots = await livres(), [h1] = slots, h2 = slots.at(-1), evento = (p) => c(adm, "/api/eventos", "POST", { tipo: "interno", titulo: "Teste", duracao_min: 60, ...p });
@@ -245,7 +284,7 @@ try {
     const ele = { modelo: "revenda", estrutura: "sozinho", momento: "zero", estilo: "passo", canais: ["ML"], uf: "SP", nicho: "Pet" };
     assert.equal((await c(null, `${pub}/jogo${qk}`)).j.personagem, null);
     assert.equal((await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, canais: [] })).s, 422);
-    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, avatar: "yara" })).j; assert.equal(j.avatar, "yara"); assert.equal(j.titulo, "Vendedora iniciante"); assert.equal(j.desenvolver, undefined);
+    let j = (await c(null, `${pub}/jogo/personagem${qk}`, "PUT", { ...ele, avatar: "yara" })).j; assert.equal(j.avatar, "yara"); assert.equal(j.titulo, "Vendedora"); assert.equal(j.desenvolver, undefined);
     const missoes = (est) => j.etapas.flatMap((e) => e.missoes).filter((m) => m.tipo === "modelo" && m.estado === est), tranc = missoes("trancada")[0], livre = missoes("disponivel")[0];
     assert.ok(tranc && livre);
     assert.equal((await c(null, `${pub}/jogo/missao/${tranc.ref_id}${qk}`, "POST")).s, 409);

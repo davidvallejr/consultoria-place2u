@@ -55,7 +55,14 @@ export async function aoReceber(telefone: string, texto: string, pushName: strin
   const assinatura = await aceitePeloWhatsApp(telefone, texto, waId).catch((e) => { console.error("[contrato aceite]", (e as Error).message); return null; });
   if (assinatura) { await registrarMensagem(cv.id, { direcao: "saida", conteudo: assinatura, status: "enviada", autor_nome: "Resposta automática" }); return assinatura; }
   const acao = interpretarResposta(texto);
-  if (!acao) return null;
+  if (!acao) { // ainda no onboarding: o cobrador responde com o que falta; se não for com ele, chama uma pessoa
+    const { responderCobrador, AUTOR } = await import("./cobrador.service.ts");
+    const r = await responderCobrador(cv.cliente_id, cv.id).catch((e) => { console.error("[cobrador]", (e as Error).message); return null; });
+    if (!r) return null;
+    await registrarMensagem(cv.id, { direcao: "saida", conteudo: r.texto, status: "enviada", autor_nome: AUTOR });
+    if (r.resolveu) await (await import("./atendimento.service.ts")).aoRespostaEquipe(cv.id, AUTOR).catch(() => undefined);
+    return r.texto;
+  }
   const [prox] = await sql<Row[]>`SELECT ev.*, e.nome AS consultor FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.cliente_id = ${cv.cliente_id} AND ev.status = 'marcado' AND ev.inicio > now() ORDER BY ev.inicio LIMIT 1`;
   const [cli] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${cv.cliente_id}`;
   const link = `${urlBase()}/c/${cli?.token_publico}`;

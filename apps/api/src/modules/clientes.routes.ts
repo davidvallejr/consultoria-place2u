@@ -1,14 +1,15 @@
 /** Clientes e contratos (CRUD simples). Criar contrato gera as tarefas de entregaveis_padrao; o link público é o token do cliente. */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { entregaveis as E, implantacao as IM, isIsoDate, todaySP, permissoes as PM, relatorio as RS } from "@place2u/domain";
+import { entregaveis as E, implantacao as IM, liberacao as L, isIsoDate, todaySP, permissoes as PM, relatorio as RS } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
 import { requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { acertarUsuario } from "./acesso-cliente.service.ts";
-import { alvoDoCliente, situacao } from "./onboarding.service.ts";
+import { alvoDoCliente, mudarLiberacao, podeMarcar } from "./onboarding.service.ts";
+import { gere } from "./onboarding.routes.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
@@ -111,6 +112,16 @@ contratosRoutes.get("/", async (c) => {
   return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });
 });
 
+/** o contrato e o que nasce com ele: entregáveis com quantidade, implantação D0–D7 e as tarefas do especialista */
+export async function gravarContrato(tx: any, dados: Row, entregaveis: string[], userId: string | null): Promise<string> {
+  const [k] = await tx`INSERT INTO contratos ${tx({ ...dados, entregaveis_padrao: tx.json(entregaveis) })} RETURNING *`;
+  await lerEntregaveisDoContrato(k, tx); // as linhas viram o checklist com quantidade e período
+  await abrirImplantacao(k.id, String(k.inicio).slice(0, 10), tx); // PR-01: checklist D0–D7 nasce com o contrato
+  for (const t of entregaveis) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${dados.fim})`;
+  await audit(tx, { userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: dados });
+  return k.id;
+}
+
 contratosRoutes.post("/", async (c) => {
   const v = c.get("viewer"); requirePode(v, "contratos");
   const b = await body(c, contratoSchema);
@@ -123,18 +134,10 @@ contratosRoutes.post("/", async (c) => {
     throw new AppError(409, `O contrato anterior deste cliente tem entrega faltando: ${pend.map((p) => `${p.faltam} × ${p.titulo}`).join(", ")}. Entregue antes ou escreva o acordo com o cliente no campo "Pendências do contrato anterior".`, "pendencias");
   // com assinatura exigida (config do contrato), nasce "pendente" e vira ativo quando o cliente assina
   const { pre_agendar, ...dados } = { ...b, reunioes_por_mes: b.reunioes_por_mes ?? (b.tipo === "consultoria" ? 2 : 1), status: (await configContrato()).exigir ? "pendente" : "ativo" };
-  const id = await sql.begin(async (tx) => {
-    const [k] = await tx<Row[]>`INSERT INTO contratos ${tx({ ...dados, pendencias_acordadas: pend.length ? b.pendencias_acordadas! : null, entregaveis_padrao: tx.json(b.entregaveis_padrao) })} RETURNING *`;
-    await lerEntregaveisDoContrato(k!, tx); // as linhas viram o checklist com quantidade e período
-    await abrirImplantacao(k.id, String(k.inicio).slice(0, 10), tx); // PR-01: checklist D0–D7 nasce com o contrato
-    // os entregáveis padrão viram tarefas do especialista assim que o contrato nasce
-    for (const t of b.entregaveis_padrao) await tx`INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo) VALUES (${k.id}, ${t}, 'especialista', ${b.fim})`;
-    await audit(tx, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "criar", depois: b });
-    return k.id as string;
-  });
+  const id = await sql.begin((tx) => gravarContrato(tx, { ...dados, pendencias_acordadas: pend.length ? b.pendencias_acordadas! : null }, b.entregaveis_padrao, v.userId));
   const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${b.cliente_id}`;
-  // cliente novo ainda na entrada: os encontros esperam ele terminar (o CS marca em /onboarding)
-  const alvo = await alvoDoCliente(b.cliente_id), espera = !!alvo && (await situacao(alvo)).etapa === "perfil";
+  // cliente novo: os encontros esperam a entrada e a conta pronta. Ele mesmo marca no painel dele, ou o CS em /onboarding
+  const alvo = await alvoDoCliente(b.cliente_id), espera = !!alvo && !(await podeMarcar(alvo));
   const pre = !espera && (pre_agendar ?? b.tipo === "consultoria") ? await preAgendarEncontros(id, v.userId) : null;
   await sincronizarProdutos(b.cliente_id);
   return c.json({ id, link: linkPublico(cl.token_publico), pre_agenda: pre, espera_onboarding: espera && (pre_agendar ?? b.tipo === "consultoria") }, 201);
@@ -302,6 +305,37 @@ contratosRoutes.patch("/:id/implantacao/passos/:chave", async (c) => {
   await (b.feito ? sql`UPDATE implantacoes SET passos = jsonb_set(passos, ${[chave]}, ${sql.json(marca as never)}) WHERE contrato_id = ${k.id}`
     : sql`UPDATE implantacoes SET passos = passos - ${chave}, concluida_em = NULL WHERE contrato_id = ${k.id}`);
   return c.json(await estadoImplantacao(k.id));
+});
+/** liberação da agenda: conferir um item, dizer se há bônus de cadastro ou abrir por exceção */
+async function liberacaoDe(c: Context) {
+  const k = await implantacaoVisivel(c, c.req.param("id")!, true), v = c.get("viewer") as Viewer;
+  return { v, mudar: async (patch: L.Marcas, acao: string) => {
+    await mudarLiberacao((await alvoDoCliente(k.cliente_id))!, k.id, patch);
+    await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao, depois: patch });
+    return c.json(await estadoImplantacao(k.id));
+  } };
+}
+contratosRoutes.patch("/:id/implantacao/liberacao/:chave", async (c) => {
+  const { v, mudar } = await liberacaoDe(c), chave = c.req.param("chave") as L.Chave;
+  if (!L.CHAVES.includes(chave)) throw notFound("Item não encontrado.");
+  const b = await body(c, z.object({ estado: z.enum(["aprovado", "devolvido", "pendente"]), nota: z.string().trim().max(500).nullish() }));
+  if (b.estado === "devolvido" && !b.nota) throw new AppError(422, "Diga ao cliente o que ajustar.");
+  if (b.estado === "aprovado" && chave === "prazo" && !b.nota) throw new AppError(422, "Escreva o prazo combinado.");
+  if (chave === "contrato") {
+    if (!gere(v)) throw new AppError(403, "Contrato assinado fora do sistema quem confirma é o Sucesso do cliente ou a gestão.");
+    if (b.estado === "aprovado" && !b.nota) throw new AppError(422, "Diga onde está o contrato assinado.");
+  }
+  const atual = (await estadoImplantacao(c.req.param("id")))?.liberacao?.itens.find((i) => i.chave === chave);
+  return mudar({ [chave]: { estado: b.estado, nota: b.nota || null, link: atual?.link ?? null, por: v.nome, em: new Date().toISOString() } }, `liberacao_${b.estado}`);
+});
+contratosRoutes.put("/:id/implantacao/bonus", async (c) => {
+  const { mudar } = await liberacaoDe(c), b = await body(c, z.object({ bonus: z.boolean() }));
+  return mudar(b, "liberacao_bonus");
+});
+contratosRoutes.post("/:id/implantacao/excecao", async (c) => {
+  const { v, mudar } = await liberacaoDe(c), b = await body(c, z.object({ motivo: z.string().trim().min(5, "Escreva o motivo.").max(500) }));
+  if (!gere(v)) throw new AppError(403, "Liberar por exceção é do Sucesso do cliente e da gestão.");
+  return mudar({ excecao: { motivo: b.motivo, por: v.nome, em: new Date().toISOString() } }, "liberacao_excecao");
 });
 contratosRoutes.put("/:id/implantacao/prerequisitos", async (c) => {
   const k = await implantacaoVisivel(c, c.req.param("id"), true);

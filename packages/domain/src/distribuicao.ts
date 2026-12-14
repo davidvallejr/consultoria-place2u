@@ -88,6 +88,13 @@ export function distribuir(candidatos: Candidato[], inicio: string, fim: string)
   return { nivel_da_vez: vez, sugeridos, porNivel, oferecer_externo: !vez };
 }
 
+/** Consultor de um contrato novo: o primeiro nível da cadência com vaga e, nele, quem tem menos encontros por mês. Externo só à mão. */
+export function escolherConsultor(gente: { id: string; nome: string; nivel: Nivel | null; janelas: Janelas | null; por_mes: number; cota: number | null }[], reunioesPorMes: number): string | null {
+  const ordem = (n: Nivel | null) => (n ? NIVEIS.indexOf(n) : 99);
+  return gente.filter((g) => g.nivel && g.nivel !== "externo" && Object.values(g.janelas ?? {}).some((f) => f?.length) && (g.cota == null || g.por_mes + reunioesPorMes <= g.cota))
+    .sort((a, b) => ordem(a.nivel) - ordem(b.nivel) || a.por_mes - b.por_mes || a.nome.localeCompare(b.nome))[0]?.id ?? null;
+}
+
 /** De cargo para nível na fila (sugestão inicial; a gestão ajusta na ficha). */
 export function nivelDoCargo(cargo: string | null | undefined): Nivel | null {
   switch (cargo) {

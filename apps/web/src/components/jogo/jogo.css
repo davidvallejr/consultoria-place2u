@@ -1,5 +1,5 @@
 /* O jogo do cliente. Movimento com motivo: o personagem caminha quando avança; parado, só respira. */
-.mundo { overflow-x: auto; overflow-y: hidden; background: #0d1728; scrollbar-color: #4a5d73 #0a121d; scrollbar-width: thin; }
+.mundo { overflow-x: auto; overflow-y: hidden; background: #8796b0; scrollbar-color: #c3c9d1 #5d6470; scrollbar-width: thin; }
 .mundo:focus-visible { outline: 3px solid var(--escola, #ff6f21); outline-offset: 3px; }
 .heroi-lugar { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform 1.9s cubic-bezier(.45,.05,.35,1); }
 .heroi-corpo { animation: heroi-respira 3.6s ease-in-out infinite; }
@@ -22,12 +22,12 @@
 @keyframes conquista { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .heroi-lugar { transition: none; } .heroi *, .lampiao-vez, .conquista { animation: none !important; } }
 
-/* A entrada: o mesmo caminho da noite para o dia, um lampião por passo */
-.caminho { position: relative; overflow: hidden; height: 190px; background: linear-gradient(#0d1728, #2b3566); }
-.caminho-dia { position: absolute; inset: 0; background: linear-gradient(#6fa6cf, #ffdca6); transition: opacity 1.4s ease; }
-.caminho-lampiao { position: absolute; bottom: 26px; width: 22px; transform: translateX(-50%); }
-.caminho-lampiao path { transition: fill .6s ease; }
+/* A entrada: a mesma rua, do amanhecer ao dia, uma caixa por passo */
+.caminho { position: relative; overflow: hidden; height: 190px; background: linear-gradient(#7f93b8, #f3c3a4); }
+.caminho-dia { position: absolute; inset: 0; background: linear-gradient(#6fbbe8, #e2f3f7); transition: opacity 1.4s ease; }
+.caminho-caixa { position: absolute; bottom: 26px; width: 22px; transform: translateX(-50%); }
+.caminho-caixa path { transition: fill .6s ease; }
 .caminho-heroi { position: absolute; bottom: 24px; width: 84px; height: 105px; transform: translateX(-50%); transition: left 1.1s cubic-bezier(.45,.05,.35,1); pointer-events: none; }
 .passo-entra { animation: abrir 520ms cubic-bezier(.2,.8,.2,1) both; }
-@media (max-width: 640px) { .caminho { height: 150px; } .caminho-heroi { width: 66px; height: 83px; } .caminho-lampiao { width: 15px; } }
-@media (prefers-reduced-motion: reduce) { .caminho-dia, .caminho-heroi, .caminho-lampiao path { transition: none; } .passo-entra { animation: none; } }
+@media (max-width: 640px) { .caminho { height: 150px; } .caminho-heroi { width: 66px; height: 83px; } .caminho-caixa { width: 15px; } }
+@media (prefers-reduced-motion: reduce) { .caminho-dia, .caminho-heroi, .caminho-caixa path { transition: none; } .passo-entra { animation: none; } }
