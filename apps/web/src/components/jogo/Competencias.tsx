@@ -9,7 +9,7 @@ import { semanaTxt } from "./tipos";
 
 const ICONE: Record<string, LucideIcon> = { conta: KeyRound, rotina: CalendarCheck, fotos: Camera, cadastro: ListChecks, margem: Calculator, promocao: BadgePercent, estoque: PackageCheck, envio: Truck, atendimento: MessageCircle, reputacao: ShieldCheck, ads: Megaphone, estrategia: Gauge,
   constancia: Flame, compromisso: Hourglass, presenca: Anchor, franqueza: BellRing, aprendizado: Telescope, iniciativa: Zap, decisao: KeyRound, foco: Target, resiliencia: Sprout, delegacao: Crown };
-const COR = ["bg-white/[.07] text-white/45", "bg-[#a9b8c7] text-[#092933]", "bg-[var(--escola,#ff6f21)] text-white", "bg-[#ffc857] text-[#3c2a05]"];
+const COR = ["bg-white/[.07] text-white/45", "bg-[#a9b8c7] text-[#141d29]", "bg-[var(--escola,#ff6f21)] text-white", "bg-[#ffc857] text-[#3c2a05]"];
 const FUNDO = ["rgb(var(--c-canvas))", "#a9b8c7", "var(--escola,#ff6f21)", "#ffc857"], TRACO = ["rgb(var(--c-ink-soft))", "#141d29", "#fff", "#3c2a05"];
 
 /** `equipe`: quem vê é da Place2u, e a ação é reconhecer em vez de escolher o que desenvolver */
@@ -19,7 +19,7 @@ export function Cinto(p: Props) {
   const hs = p.habilidades.filter((h) => h.tipo === "tecnica"), [id, setId] = useState(() => (hs.find((h) => h.id === p.treinando) ?? hs.find((h) => h.nivel > 0 && h.nivel < 3) ?? hs[0]!).id), h = hs.find((x) => x.id === id)!;
   return (
     <div data-cinto>
-      <div className="relative rounded-2xl bg-[#092933] p-2 sm:p-3" role="group" aria-label="Caixa de ferramentas">
+      <div className="relative rounded-2xl bg-[#141d29] p-2 sm:p-3" role="group" aria-label="Caixa de ferramentas">
         <div className="grid grid-cols-6 gap-1.5 sm:gap-2 lg:grid-cols-12">
           {hs.map((x) => { const I = ICONE[x.id] ?? Star; return (
             <button key={x.id} type="button" aria-pressed={id === x.id} onClick={() => setId(x.id)} aria-label={`${x.nome}: ${x.nivel_nome}`} title={x.nome}

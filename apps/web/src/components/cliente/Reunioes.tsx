@@ -28,7 +28,7 @@ function Cartao({ r, destaque, onConfirmar, onRemarcar, onCancelar, confirmando 
   const dia = diaDe(r.inicio), link = r.link_sala ?? r.meet_link, ok = r.confirmacao === "confirmado";
   // perto da hora, entrar é o que importa; antes disso, confirmar a presença
   const perto = Date.parse(r.inicio) - Date.now() < 60 * 60_000, entrarPrimeiro = !!link && (ok || perto);
-  const entrar = link && <a key="entrar" href={link} target="_blank" rel="noreferrer" className={cn("inline-flex h-12 items-center justify-center gap-2 rounded-full px-5 text-[15px] font-semibold sm:h-11", entrarPrimeiro ? "bg-ink text-canvas" : "border border-line")}><Video className="h-4 w-4" />Entrar na reunião</a>;
+  const entrar = link && <a key="entrar" href={link} target="_blank" rel="noreferrer" className={cn("inline-flex h-12 items-center justify-center gap-2 rounded-full px-5 text-[15px] font-semibold sm:h-11", entrarPrimeiro ? "btn-escuro bg-ink text-canvas" : "btn-leve border border-line")}><Video className="h-4 w-4" />Entrar na reunião</a>;
   const confirmar = !ok && <Button key="confirmar" className="h-12 rounded-full text-[15px] sm:h-11" loading={confirmando === r.id} onClick={() => onConfirmar(r.id)}>Confirmar presença</Button>;
   return (
     <li className={cn("rounded-[20px] bg-canvas p-4 sm:p-5", destaque && "ring-2 ring-[var(--escola)]")} data-reuniao={r.id}>

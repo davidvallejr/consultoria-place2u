@@ -2,40 +2,34 @@
  * O Empresário: o guia do cliente, desenhado a partir do fundador da Place2u. Cabelo curto com degradê e topete, olhos claros,
  * rosto sem barba, porte forte, camiseta preta, aliança, cruz no punho esquerdo e a ponta da tatuagem tribal sob a manga
  * direita. Uma pose para cada momento do cliente: explica, pensa, aprova, reprova, comemora e sente a dor do problema.
- * Não depende de mais nada do site, de propósito: dá para desenhar fora dele (folha de poses, e-mail, roteiro de vídeo).
+ * Aqui fica o desenho do busto; as poses, em pontos, moram em poses.ts. Não depende de mais nada do site, de propósito: dá
+ * para desenhar fora dele.
  */
-import { useId, type ReactNode } from "react";
+import { useId } from "react";
+import { OD, OE, OSSOS, POSES, type Cara, type Membro, type Ossos, type P, type Pose } from "./poses";
 
-export const POSES = {
-  bracos: "de braços cruzados, confiante", pensa: "pensando, com o punho no queixo", explica: "explicando, com o dedo para cima", joia: "fazendo sinal de positivo",
-  dois: "com os dois polegares para cima", nao: "fazendo sinal de negativo", vitoria: "comemorando com o punho erguido", desespero: "com as mãos na cabeça", cabisbaixo: "de cabeça baixa",
-} as const;
-export type Pose = keyof typeof POSES;
+export { POSES, type Pose };
 
 const PELE = "#e8b792", SOMBRA = "#cb8f68", UNHA = "#f6dcc8", CABELO = "#241812", MECHA = "#513b2e", IRIS = "#7b8a52", TINTA = "#141d29";
 const TEE = "#17181c", DOBRA = "#32343d", BOCA = "#5b211f", LABIO = "#8f443b", LINGUA = "#d46a66", OURO = "#e2b23f", TATU = "#222a36", ESCOLA = "var(--escola, #ff6f21)";
 
-type P = readonly [number, number];
 const n1 = (v: number) => Math.round(v * 10) / 10;
 const mix = (a: P, b: P, t: number): P => [n1(a[0] + (b[0] - a[0]) * t), n1(a[1] + (b[1] - a[1]) * t)];
-/** ombro direito (à esquerda de quem olha) e ombro esquerdo */
-const OD: P = [60, 157], OE: P = [180, 157];
 
 /** braço em três pontos: ombro, cotovelo e punho. A manga cobre a parte de cima; `tribal` deixa a ponta da tatuagem aparecer sob ela. */
 function Braco({ o, c, p, manga = 0.56, tribal }: { o: P; c: P; p: P; manga?: number; tribal?: number }) {
-  const fim = mix(o, c, manga), rad = Math.atan2(c[1] - o[1], c[0] - o[0]), nx = n1(-Math.sin(rad) * 17.5), ny = n1(Math.cos(rad) * 17.5);
+  const fim = mix(o, c, manga), rad = Math.atan2(c[1] - o[1], c[0] - o[0]), nx = n1(-Math.sin(rad) * 19), ny = n1(Math.cos(rad) * 19);
   return (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <path d={`M${o}L${c}`} stroke={SOMBRA} strokeWidth="31.4" /><path d={`M${c}L${p}`} stroke={SOMBRA} strokeWidth="27.4" />
-      <path d={`M${o}L${c}`} stroke={PELE} strokeWidth="29" /><path d={`M${c}L${p}`} stroke={PELE} strokeWidth="25" />
+      <path d={`M${o}L${c}`} stroke={SOMBRA} strokeWidth="34.4" /><path d={`M${c}L${p}`} stroke={SOMBRA} strokeWidth="28.4" />
+      <path d={`M${o}L${c}`} stroke={PELE} strokeWidth="32" /><path d={`M${c}L${p}`} stroke={PELE} strokeWidth="26" />
       {tribal && <path transform={`translate(${mix(o, c, manga + 0.07)}) rotate(${n1((rad * 180) / Math.PI - 90)}) scale(${tribal})`} fill={TATU} stroke="none"
         d="M-11 -8C-4 -6 -1 0 0 12C1 0 5 -6 11 -8C9 3 5 11 0 18C-5 11 -9 3 -11 -8ZM-13 3C-9 5 -7 9 -6 14C-10 12 -13 8 -13 3ZM13 3C9 5 7 9 6 14C10 12 13 8 13 3Z" />}
-      <circle cx={o[0]} cy={o[1]} r="17.5" fill={TEE} /><path d={`M${o}L${fim}`} stroke={TEE} strokeWidth="35" strokeLinecap="butt" />
+      <circle cx={o[0]} cy={o[1]} r="19" fill={TEE} /><path d={`M${o}L${fim}`} stroke={TEE} strokeWidth="38" strokeLinecap="butt" />
       <path d={`M${n1(fim[0] + nx)} ${n1(fim[1] + ny)}L${n1(fim[0] - nx)} ${n1(fim[1] - ny)}`} stroke={DOBRA} strokeWidth="2.4" />
     </g>
   );
 }
-const SOLTO_E = <Braco o={OE} c={[197, 214]} p={[192, 268]} />;
 
 const MAO = { fill: PELE, stroke: SOMBRA, strokeWidth: 1.1 } as const;
 /** punho fechado visto de frente. Com `polegar`, é o sinal de positivo ou de negativo; `anel` é a aliança, na mão esquerda. */
@@ -51,8 +45,9 @@ function Punho({ em, gira = 0, espelha, polegar, anel }: { em: P; gira?: number;
     </g>
   );
 }
-const Aponta = ({ em }: { em: P }) => (
-  <g transform={`translate(${em})`}>
+/** dedo indicador esticado: para cima ou, com `gira`, para onde o braço aponta */
+const Aponta = ({ em, gira = 0, espelha }: { em: P; gira?: number; espelha?: boolean }) => (
+  <g transform={`translate(${em}) rotate(${gira}) scale(${espelha ? -1 : 1} 1)`}>
     <rect x="-4.5" y="-41" width="11" height="34" rx="5.5" {...MAO} />
     <rect x="-14" y="-12" width="28" height="26" rx="9" {...MAO} /><path d="M2.5 -3V9M9 -4V8" stroke={SOMBRA} strokeWidth="1.5" strokeLinecap="round" />
     <rect x="-15.5" y="-2" width="19" height="10.5" rx="5.2" {...MAO} />
@@ -70,13 +65,34 @@ const NaCabeca = ({ em, gira, anel }: { em: P; gira: number; anel?: boolean }) =
 const Dedos = ({ em, gira = 0 }: { em: P; gira?: number }) => (
   <g transform={`translate(${em}) rotate(${gira})`}>{[0, 1, 2, 3].map((i) => <rect key={i} x={n1(i * 5.9)} y={Math.abs(1.5 - i)} width="5.3" height="14" rx="2.65" {...MAO} />)}</g>
 );
+function MaoDe({ m }: { m: Membro }) {
+  const x = m.mao;
+  if (!x) return null;
+  switch (x.tipo) {
+    case "punho": return <Punho em={x.em} gira={x.gira} espelha={x.espelha} polegar={x.polegar} anel={x.anel} />;
+    case "aponta": return <Aponta em={x.em} gira={x.gira} espelha={x.espelha} />;
+    case "cabeca": return <NaCabeca em={x.em} gira={x.gira ?? 0} anel={x.anel} />;
+    case "dedos": return <Dedos em={x.em} gira={x.gira} />;
+    case "solta": return null; // mão solta ao lado do corpo: no busto ela fica abaixo da moldura
+  }
+}
+/** os dois braços de uma camada: atrás da cabeça ou na frente dela. Braços primeiro, mãos por cima. */
+function Bracos({ d, e, frente }: { d: Membro; e: Membro; frente: boolean }) {
+  const ms = ([[OD, d], [OE, e]] as const).filter(([, m]) => !!m.frente === frente);
+  return (
+    <>
+      {ms.map(([o, m]) => <Braco key={o[0]} o={o} c={m.c} p={m.p} manga={m.manga} tribal={m.tribal} />)}
+      {ms.map(([o, m]) => m.cruz !== undefined && <path key={o[0]} d="M-3.2 0H3.2M0 -3.2V3.2" transform={`translate(${mix(m.p, m.c, 0.25).join(" ")}) rotate(${m.cruz})`} stroke={TATU} strokeWidth="1.5" strokeLinecap="round" />)}
+      {ms.map(([o, m]) => <MaoDe key={o[0]} m={m} />)}
+    </>
+  );
+}
 
-const SOBR = {
+const SOBR: Record<Cara["sobr"], readonly [string, string]> = {
   normal: ["M97 72.5Q104 69 113 71.5", "M127 71.5Q136 69 143 72.5"], erguida: ["M97 72.5Q104 69 113 71.5", "M127 68.5Q136 64.5 143 69"],
   alta: ["M97 69.5Q104 65 113 68", "M127 68Q136 65 143 69.5"], franzida: ["M97 68.5L113 73.5", "M127 73.5L143 68.5"],
   triste: ["M97 73Q105 68.5 113 68", "M127 68Q135 68.5 143 73"], grito: ["M96 66Q104 60.5 112 65", "M128 65Q136 60.5 144 66"],
-} as const;
-interface Cara { sobr: keyof typeof SOBR; olhos: "normal" | "riso" | "bravo" | "baixos" | "arregalados"; boca: "sorriso" | "dentes" | "aberta" | "fala" | "reta" | "brava" | "grito"; /** para onde olha, em unidades do desenho */ olhar?: P }
+};
 
 function olho(cx: number, l: -1 | 1, tipo: Cara["olhos"], [dx, dy]: P) {
   if (tipo === "baixos") return <path key={cx} d={`M${cx - 6} 78.5Q${cx} 83 ${cx + 6} 78.5`} stroke={TINTA} strokeWidth="1.7" fill="none" strokeLinecap="round" />;
@@ -89,8 +105,20 @@ function olho(cx: number, l: -1 | 1, tipo: Cara["olhos"], [dx, dy]: P) {
     </g>
   );
 }
-function Boca({ tipo }: { tipo: Cara["boca"] }) {
+function Boca({ tipo, abre }: { tipo: Cara["boca"]; abre?: number }) {
   const linha = (d: string) => <path d={d} stroke={LABIO} strokeWidth="2.1" fill="none" strokeLinecap="round" />;
+  if (abre !== undefined) {
+    // falando: a boca abre com a voz e, entre uma palavra e outra, fecha no jeito da pose
+    if (abre < 0.12) return linha(tipo === "brava" ? "M111 107.5Q120 102 129 107.5" : tipo === "reta" ? "M113 105.5Q120 104.5 127 105.5" : "M111 104Q120 108.5 129 104");
+    const f = 4.5 + abre * 9.5;
+    return (
+      <>
+        <path d={`M111.5 103.4Q120 101.6 128.5 103.4Q${n1(129 - abre)} ${n1(104 + f * 0.62)} 120 ${n1(104.5 + f)}Q${n1(111 + abre)} ${n1(104 + f * 0.62)} 111.5 103.4Z`} fill={BOCA} />
+        <path d={`M113 103.6Q120 102.3 127 103.6L126.4 ${n1(105.2 + abre)}H113.6Z`} fill="#fff" />
+        {abre > 0.55 && <path d={`M115 ${n1(103.6 + f)}Q120 ${n1(100.4 + f)} 125 ${n1(103.6 + f)}Q120 ${n1(105 + f)} 115 ${n1(103.6 + f)}Z`} fill={LINGUA} />}
+      </>
+    );
+  }
   switch (tipo) {
     case "sorriso": return linha("M110 104Q120 110 130 103.5");
     case "reta": return linha("M113 105.5Q120 104.5 127 105.5");
@@ -103,12 +131,12 @@ function Boca({ tipo }: { tipo: Cara["boca"] }) {
 }
 function Cabeca({ cara }: { cara: Cara }) {
   // o queixo desce quando a boca abre
-  const q = cara.boca === "grito" ? 7 : cara.boca === "aberta" ? 3 : 0, olhar = cara.olhar ?? [0, 0], riso = cara.boca === "dentes" || cara.boca === "aberta";
+  const q = cara.abre !== undefined ? n1(cara.abre * 3) : cara.boca === "grito" ? 7 : cara.boca === "aberta" ? 3 : 0, olhar = cara.olhar ?? [0, 0], riso = cara.boca === "dentes" || cara.boca === "aberta";
   return (
     <>
       <path d="M89 75C83 72 81 80 83 86.5C84.5 91.5 88 92.5 90 90.5ZM151 75C157 72 159 80 157 86.5C155.5 91.5 152 92.5 150 90.5Z" fill={PELE} stroke={SOMBRA} strokeWidth="1.1" />
-      <path d={`M89 76C89 52 101 44 120 44C139 44 151 52 151 76V${91 + q * 0.4}C151 ${104 + q * 0.7} 142 ${114 + q} 129 ${118 + q}Q120 ${120.5 + q} 111 ${118 + q}C98 ${114 + q} 89 ${104 + q * 0.7} 89 ${91 + q * 0.4}Z`} fill={PELE} />
-      <path d={`M89 76C89 60 95 52 103 48C96 62 95 ${98 + q * 0.6} 109 ${117.3 + q}C97 ${113 + q} 89 ${104 + q * 0.7} 89 ${91 + q * 0.4}Z`} fill={SOMBRA} opacity=".4" />
+      <path d={`M89 76C89 52 101 44 120 44C139 44 151 52 151 76V${91 + q * 0.4}C151 ${106 + q * 0.7} 144 ${115 + q} 131 ${118.5 + q}Q120 ${121 + q} 109 ${118.5 + q}C96 ${115 + q} 89 ${106 + q * 0.7} 89 ${91 + q * 0.4}Z`} fill={PELE} />
+      <path d={`M89 76C89 60 95 52 103 48C96 62 95 ${98 + q * 0.6} 108 ${118 + q}C96 ${114.5 + q} 89 ${106 + q * 0.7} 89 ${91 + q * 0.4}Z`} fill={SOMBRA} opacity=".4" />
       {/* degradê nas laterais e topete */}
       <path d="M90.5 64.5C92.6 60 94.5 56.5 97 54.5V75C94.5 76.5 90.5 73 90.5 64.5ZM149.5 64.5C148.5 60 146.4 55.5 144 52V75C146.5 76.5 149.5 73 149.5 64.5Z" fill={CABELO} opacity=".42" />
       <path d="M89 66C85.5 47 91 33 103 27.5C108 24.5 116 23.5 122 24C128 23 137 25 143 30C151.5 37 154.5 48 151 66L149.5 64.5C148.5 60 146.4 55.5 144 52L143 55.5C141 51 137.5 48.5 133 48.5L133 53C129.5 49 125 47 120.5 47.5L121 52C117 48 112 47.5 107.5 49.5L109 54C105 51.5 100.5 52 97 54.5C94.5 56.5 92.6 60 90.5 64.5Z" fill={CABELO} />
@@ -117,47 +145,34 @@ function Cabeca({ cara }: { cara: Cara }) {
       {olho(105, -1, cara.olhos, olhar)}{olho(135, 1, cara.olhos, olhar)}
       <path d="M121 82L118 95.5Q120.5 98 124 96.8" stroke={SOMBRA} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
       {riso && <path d="M104.5 98.5Q102.5 103.5 105 109M135.5 98.5Q137.5 103.5 135 109" stroke={SOMBRA} strokeWidth="1.3" fill="none" strokeLinecap="round" />}
-      <Boca tipo={cara.boca} />
+      <Boca tipo={cara.boca} abre={cara.abre} />
     </>
   );
 }
 
-/** cada pose: o rosto, o quanto a cabeça inclina e os braços, atrás (`meio`) ou na frente da cabeça */
-function partes(pose: Pose): { gira?: number; desce?: number; cara: Cara; meio?: ReactNode; frente?: ReactNode } {
-  switch (pose) {
-    case "bracos": case "cabisbaixo": {
-      const meio = <><Braco o={OD} c={[47, 214]} p={[166, 202]} tribal={1} /><Braco o={OE} c={[193, 214]} p={[88, 230]} /><Dedos em={[60, 217]} /></>;
-      return pose === "bracos" ? { cara: { sobr: "erguida", olhos: "normal", boca: "sorriso" }, meio } : { gira: 9, desce: 4, cara: { sobr: "triste", olhos: "baixos", boca: "reta" }, meio };
-    }
-    case "pensa": return { gira: 4, cara: { sobr: "normal", olhos: "normal", boca: "sorriso", olhar: [1.8, -0.6] },
-      frente: <><Braco o={OD} c={[47, 212]} p={[152, 229]} tribal={1} /><Braco o={OE} c={[172, 228]} p={[143, 148]} /><Dedos em={[150, 222]} gira={8} /><Punho em={[138, 130]} gira={-14} anel /></> };
-    case "explica": return { cara: { sobr: "alta", olhos: "normal", boca: "fala" }, meio: SOLTO_E, frente: <><Braco o={OD} c={[36, 210]} p={[45, 144]} tribal={1} /><Aponta em={[46, 128]} /></> };
-    case "joia": return { cara: { sobr: "alta", olhos: "riso", boca: "dentes" }, meio: SOLTO_E, frente: <><Braco o={OD} c={[38, 208]} p={[60, 188]} tribal={1} /><Punho em={[66, 176]} polegar="cima" /></> };
-    case "dois": return { cara: { sobr: "alta", olhos: "riso", boca: "aberta" },
-      frente: <><Braco o={OD} c={[38, 208]} p={[60, 188]} tribal={1} /><Punho em={[66, 176]} polegar="cima" /><Braco o={OE} c={[202, 208]} p={[180, 188]} /><Punho em={[174, 176]} polegar="cima" espelha anel /></> };
-    case "nao": return { gira: -3, cara: { sobr: "franzida", olhos: "bravo", boca: "brava" }, meio: SOLTO_E, frente: <><Braco o={OD} c={[34, 202]} p={[58, 186]} tribal={1} /><Punho em={[66, 180]} polegar="baixo" /></> };
-    case "vitoria": return { gira: -10, cara: { sobr: "alta", olhos: "riso", boca: "aberta", olhar: [-1.5, -1] },
-      meio: <><Braco o={OE} c={[201, 208]} p={[180, 187]} /><Punho em={[174, 177]} espelha anel /></>, frente: <><Braco o={OD} c={[38, 98]} p={[46, 48]} manga={0.5} tribal={1.25} /><Punho em={[47, 32]} /></> };
-    case "desespero": return { cara: { sobr: "grito", olhos: "arregalados", boca: "grito" },
-      frente: <><Braco o={OD} c={[20, 106]} p={[76, 60]} manga={0.5} tribal={1.1} /><NaCabeca em={[90, 50]} gira={52} /><Braco o={OE} c={[220, 106]} p={[164, 60]} manga={0.5} />
-        <path d="M-3.2 0H3.2M0 -3.2V3.2" transform="translate(178 72) rotate(-39)" stroke={TATU} strokeWidth="1.5" strokeLinecap="round" /><NaCabeca em={[150, 50]} gira={-52} anel /></> };
-  }
+/** camiseta preta justa, de ombros largos e cintura fina, pescoço, braços e cabeça. `barra` é o caminho da camiseta de um lado ao outro, até a moldura do busto. */
+function Tronco({ x, barra }: { x: Ossos; barra: string }) {
+  return (
+    <>
+      <path d={`M95 126C83 132 66 137 54 144C46 149 44 160 47 172${barra}C196 160 194 149 186 144C174 137 157 132 145 126C137 135 103 135 95 126Z`} fill={TEE} />
+      <path d="M101 102V128C108 138 132 138 139 128V102Z" fill={PELE} /><path d="M101 102V112C110 125 130 125 139 112V102Z" fill={SOMBRA} />
+      <path d="M95 126C103 138 137 138 145 126" stroke={DOBRA} strokeWidth="4" fill="none" strokeLinecap="round" />
+      <path d="M82 184Q101 196 120 187Q139 196 158 184" stroke={DOBRA} strokeWidth="2" fill="none" strokeLinecap="round" opacity=".75" />
+      <Bracos d={x.d} e={x.e} frente={false} />
+      <g transform={`rotate(${x.gira ?? 0} 120 124) translate(0 ${x.desce ?? 0})`}><Cabeca cara={x.cara} /></g>
+      <Bracos d={x.d} e={x.e} frente />
+    </>
+  );
 }
 
 export function Empresario({ pose = "bracos", className, rotulo }: { pose?: Pose; className?: string; /** descreve a imagem para quem usa leitor de tela */ rotulo?: boolean }) {
-  const uid = useId().replace(/:/g, ""), x = partes(pose);
+  const uid = useId().replace(/:/g, "");
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 250" className={className} role={rotulo ? "img" : undefined} aria-label={rotulo ? `O Empresário ${POSES[pose]}` : undefined} aria-hidden={rotulo ? undefined : true} data-empresario={pose}>
       <defs><clipPath id={`e${uid}`}><rect width="240" height="250" rx="30" /></clipPath></defs>
       <g clipPath={`url(#e${uid})`}>
         <rect width="240" height="250" fill={ESCOLA} /><circle cx="120" cy="118" r="104" fill="#fff" opacity=".13" />
-        {/* camiseta preta, ombros largos */}
-        <path d="M95 126C83 132 66 137 54 144C46 149 44 160 47 172L60 250H180L193 172C196 160 194 149 186 144C174 137 157 132 145 126C137 135 103 135 95 126Z" fill={TEE} />
-        <path d="M101 102V128C108 138 132 138 139 128V102Z" fill={PELE} /><path d="M101 102V112C110 125 130 125 139 112V102Z" fill={SOMBRA} />
-        <path d="M95 126C103 138 137 138 145 126" stroke={DOBRA} strokeWidth="4" fill="none" strokeLinecap="round" />
-        {x.meio}
-        <g transform={`rotate(${x.gira ?? 0} 120 124) translate(0 ${x.desce ?? 0})`}><Cabeca cara={x.cara} /></g>
-        {x.frente}
+        <Tronco x={OSSOS[pose]} barra="C51 204 66 232 70 250H170C174 232 189 204 193 172" />
       </g>
     </svg>
   );

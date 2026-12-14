@@ -83,7 +83,7 @@ export function Passeio({ guia, modo, onFim }: { guia: Pick<Guia, "paradas" | "v
             {!obrigatorio && !ultimo && <button type="button" onClick={() => fim()} className="min-h-11 px-2 text-sm text-ink-muted hover:text-ink">Pular</button>}
             <span className="flex-1" />
             {i > 0 && <button type="button" onClick={() => setI(i - 1)} className="min-h-11 rounded-full px-3 text-sm font-semibold hover:bg-canvas">Voltar</button>}
-            <button ref={botao} type="button" data-seguir onClick={() => (ultimo ? fim() : setI(i + 1))} className="min-h-11 rounded-full bg-ink px-5 text-sm font-semibold text-canvas">{ultimo ? "Concluir" : "Próximo"}</button>
+            <button ref={botao} type="button" data-seguir onClick={() => (ultimo ? fim() : setI(i + 1))} className="btn-escuro min-h-11 rounded-full bg-ink px-5 text-sm font-semibold text-canvas">{ultimo ? "Concluir" : "Próximo"}</button>
           </div>
           {modo === "parar" && <button type="button" data-parar onClick={() => fim(true)} className="mt-1 min-h-11 w-full rounded-lg text-sm font-medium text-ink-muted underline underline-offset-4 hover:text-ink">Não mostrar mais os guias</button>}
         </div>

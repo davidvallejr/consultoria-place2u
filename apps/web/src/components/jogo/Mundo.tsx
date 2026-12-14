@@ -64,7 +64,7 @@ export function Mundo({ jogo, escolhida, onEscolher, guardar }: { jogo: JogoC; e
           {mapa.blocos.filter((b) => b.e.estado === "trancada").map((b) => <rect key={b.e.id} x={b.de} width={b.ate - b.de} height={ALT} fill="#e6ebf1" opacity=".38" />)}
         </svg>
         {mapa.blocos.map((b) => (
-          <div key={b.e.id} className="absolute top-4 flex items-center gap-2 rounded-full bg-[#092933]/85 px-3.5 py-1.5 text-sm font-semibold text-white" style={{ left: b.de + 20 }}>
+          <div key={b.e.id} className="absolute top-4 flex items-center gap-2 rounded-full bg-[#0a121d]/75 px-3.5 py-1.5 text-sm font-semibold text-white" style={{ left: b.de + 20 }}>
             {b.e.estado === "trancada" ? <Lock className="h-3.5 w-3.5" aria-hidden /> : b.e.estado === "vencida" ? <Check className="h-4 w-4 text-[#ffc857]" aria-hidden /> : null}{b.e.nome}
             <span className="font-normal text-white/75">{b.e.estado === "trancada" ? "trancada" : b.e.estado === "vencida" ? "concluída" : `${b.e.feitas} de ${b.e.total}`}</span>
           </div>
