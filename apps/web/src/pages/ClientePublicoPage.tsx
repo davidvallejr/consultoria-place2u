@@ -282,7 +282,8 @@ export default function ClientePublicoPage() {
 
 
         {agenda?.aberta && k && ativo && agenda.itens.some((i) => i.estado !== "aprovado") && <ContaPronta agenda={agenda} contrato={assinar} canais={entrada.data.respostas.canais ?? entrada.data.sugestao.canais ?? []} onEnviar={enviarItem} />}
-        <div className="grid items-start gap-4 sm:gap-5 empty:hidden lg:grid-cols-2 lg:[&>:only-child]:col-span-2">
+        {/* grid-cols-1: sem coluna declarada no celular, a faixa de dias de "Marcar reunião" alargava a página inteira */}
+        <div className="grid grid-cols-1 items-start gap-4 sm:gap-5 empty:hidden lg:grid-cols-2 lg:[&>:only-child]:col-span-2">
         {veReunioes && k && (
           <section className="secao" id="reunioes">
             <h2 className="titulo">{ativo ? "Próximas reuniões" : "Suas reuniões"}</h2>

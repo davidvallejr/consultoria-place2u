@@ -48,7 +48,7 @@ export function ContaPronta({ agenda, contrato, canais, onEnviar }: { agenda: Ag
               <span><span className="block font-semibold">{i.titulo}</span>
                 {i.estado === "aprovado" ? <span className="text-sm text-ink-muted">Pronto{i.nota ? `: ${i.nota}` : ""}</span> : i.estado === "enviado" ? <span className="text-sm text-ink-muted">A equipe está conferindo.</span> : <span className="text-sm text-ink-muted">{i.ajuda}{!i.bloqueia && !agenda.aberta ? " Não impede de marcar." : ""}</span>}
                 {i.estado === "devolvido" && <span className="mt-1 block text-sm font-semibold">Ajuste: {i.nota}</span>}</span></span>
-            {i.chave === "contrato" && i.estado !== "aprovado" && (contrato ? <a href={contrato} className="inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-ink px-6 text-sm font-semibold text-canvas">Assinar</a> : <span className="text-sm text-ink-muted">O link chega no seu WhatsApp.</span>)}
+            {i.chave === "contrato" && i.estado !== "aprovado" && (contrato ? <a href={contrato} className="inline-flex h-11 shrink-0 items-center justify-center btn-escuro rounded-full bg-ink px-6 text-sm font-semibold text-canvas">Assinar</a> : <span className="text-sm text-ink-muted">O link chega no seu WhatsApp.</span>)}
             {meu && !L.COM_LINK.includes(i.chave) && <Button className="h-11 shrink-0 rounded-full px-6" loading={indo === i.chave} disabled={!!indo} onClick={() => enviar(i.chave)}>Já fiz</Button>}
           </div>
           {meu && i.chave === "acesso" && acessos.length > 0 && <ul className="ml-8 mt-2 list-disc space-y-1 pl-4 text-sm text-ink-muted">{acessos.map((a) => <li key={a}>{a}</li>)}</ul>}

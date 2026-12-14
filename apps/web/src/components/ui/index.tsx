@@ -13,9 +13,9 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline" | 
 type ButtonSize = "sm" | "md" | "lg" | "icon";
 const BTN: Record<ButtonVariant, string> = {
   primary: "btn-principal bg-gradient-to-b from-brand-600 to-brand-700 text-white shadow-[0_1px_0_rgba(255,255,255,.15)_inset,0_6px_14px_-6px_rgba(13,96,125,.6)] hover:from-brand-700 hover:to-brand-800 active:scale-[.98]",
-  dark: "bg-ink text-canvas hover:opacity-90 shadow-sm active:scale-[.98]",
-  secondary: "bg-canvas text-ink hover:bg-surface",
-  outline: "bg-surface text-ink border border-line hover:border-ink hover:shadow-card active:scale-[.98]",
+  dark: "btn-escuro bg-ink text-canvas hover:opacity-90 shadow-sm active:scale-[.98]",
+  secondary: "btn-leve bg-canvas text-ink hover:bg-surface",
+  outline: "btn-leve bg-surface text-ink border border-line hover:border-ink hover:shadow-card active:scale-[.98]",
   ghost: "text-ink hover:bg-canvas",
   danger: "bg-coral-600 text-white hover:bg-coral-700 shadow-sm active:scale-[.98]",
 };
