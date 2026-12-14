@@ -5,6 +5,7 @@
 import { fechamento as F, normalizarNicho, onboarding as O, type jogo as J } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
+import { avisar as avisarCanais } from "./avisos.service.ts";
 import { conferirLimite } from "../plataforma/consultorias.service.ts";
 import { acertarUsuario } from "./acesso-cliente.service.ts";
 import { salvarPersonagem } from "./jogo.service.ts";
@@ -115,7 +116,10 @@ export async function cumprirPasso(a: Alvo, id: string, valor: unknown) {
   if (!acabou) return;
   const quem = a.cliente.empresa || a.cliente.nome;
   if (a.contrato) await avisar([a.contrato.especialista_id], `${quem} terminou o onboarding`, "A trilha já está montada. Veja as respostas antes do encontro.", `/clientes/${cid}?aba=jornada`);
-  if (!s.encontros) await avisar(await doCS(), `${quem} terminou o onboarding`, a.contrato ? "A agenda do consultor já abriu para ele. Se ele não marcar, marque você." : "Falta criar o contrato e escolher o consultor.", "/onboarding");
+  if (!s.encontros) {
+    await avisar(await doCS(), `${quem} terminou o onboarding`, a.contrato ? "A agenda do consultor já abriu para ele. Se ele não marcar, marque você." : "Falta criar o contrato e escolher o consultor.", "/onboarding");
+    void avisarCanais(`onboarding:concluiu:${cid}`, `✅ ${quem} terminou o onboarding. ${a.contrato ? "Agenda liberada para marcar." : "Falta criar o contrato."}`, { discord: true });
+  }
 }
 /** "travei aqui": o cliente não fica preso. O CS recebe o passo e a dúvida e chama. */
 export async function pedirAjuda(a: Alvo, texto: string) {
@@ -124,6 +128,7 @@ export async function pedirAjuda(a: Alvo, texto: string) {
   const nota = texto ? `${passo}: ${texto}` : passo;
   await sql`INSERT INTO onboarding_contatos (cliente_id, motivo, nota, por_nome) VALUES (${a.cliente.id}, 'pediu_ajuda', ${nota}, ${a.cliente.nome})`;
   await avisar(await doCS(), `${a.cliente.empresa || a.cliente.nome} pediu ajuda no onboarding`, nota, "/onboarding");
+  void avisarCanais(`onboarding:ajuda:${a.cliente.id}`, `🆘 ${a.cliente.empresa || a.cliente.nome} pediu ajuda no onboarding: ${nota}`, { discord: true });
 }
 /** o Sucesso do cliente; se ninguém tem esse cargo, os heads e a diretoria */
 async function doCS() {
