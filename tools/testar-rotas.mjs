@@ -87,6 +87,11 @@ try {
     let ult; for (let i = 0; i < 40; i++) { const a = (await c(null, O + q)).j; if (a.etapa !== "perfil") break; ult = a.passos.find((y) => !y.feito); if (ult.conferir) assert.equal((await put(ult.id, { resposta: (ult.conferir.certa + 1) % ult.conferir.opcoes.length })).s, 422); assert.equal((await put(ult.id, PERFIL[ult.tipo] ?? { resposta: ult.conferir?.certa })).s, 200, ult.id); }
     const fim = (await c(null, O + q)).j; assert.notEqual(fim.etapa, "perfil"); const jg = (await c(null, `${pub}/jogo${q}`)).j; assert.equal(jg.avatar, "aurora"); assert.ok(jg.total > 0); assert.ok(jg.medalhas.find((m) => m.id === "entrada").ganha);
     assert.equal((await c(null, `${pub}/slots${q}`)).s, 200); assert.equal((await c(con, `${X}/slots`)).s, 200);
+    { // reunião só com o cliente (veio do Google) e cliente de antes do onboarding: os dois contam como já atendidos
+      const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const v = ks.find((x) => x.status === "ativo" && ![k.cliente_id, alvo.id].includes(x.cliente_id)), Pv = `/api/public/c/${v.token_publico}/onboarding?contrato=${v.id}`;
+      await d.query("DELETE FROM onboarding_clientes WHERE cliente_id = $1", [v.cliente_id]); await d.query("INSERT INTO onboarding_clientes (cliente_id, veterano) VALUES ($1, true)", [v.cliente_id]); assert.equal((await c(null, Pv)).j.passos.length, 7);
+      await d.query("DELETE FROM onboarding_clientes WHERE cliente_id = $1", [v.cliente_id]); await d.query("INSERT INTO eventos (especialista_id, tipo, titulo, inicio, fim, cliente_id, status) VALUES ($1, 'reuniao_cliente', 'Do Google', now() - interval '9 days', now() - interval '9 days' + interval '1 hour', $2, 'realizado')", [v.especialista_id, v.cliente_id]);
+      assert.equal((await c(null, Pv)).j.passos.length, 7); await d.end(); }
     assert.equal((await naLista(adm)).find((x) => x.cliente_id === k.cliente_id).objetivo, "Vender todo dia com lucro");
     ok("onboarding concluído: a trilha nasce das respostas e a agenda do consultor abre para o cliente e para a equipe");
     const cfg = (await c(adm, "/api/onboarding")).j, passos = cfg.passos.map((x) => (x.id === "parceria" ? { ...x, titulo: "Nossa parceria", icone: "Trophy" } : x));

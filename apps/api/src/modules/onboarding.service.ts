@@ -32,13 +32,14 @@ export async function situacao(a: Alvo, config?: Awaited<ReturnType<typeof lerCo
   const id = a.cliente.id as string;
   const [[r], [m], cfg] = await Promise.all([
     sql<Row[]>`SELECT * FROM onboarding_clientes WHERE cliente_id = ${id}`,
-    sql<Row[]>`SELECT (SELECT count(*)::int FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id WHERE k.cliente_id = ${id} AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado') AS encontros,
+    sql<Row[]>`SELECT (SELECT count(*)::int FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE ${id} IN (ev.cliente_id, k.cliente_id) AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado') AS encontros,
       (SELECT row_to_json(j) FROM (SELECT j.personagem, j.avatar FROM jogos j JOIN contratos k ON k.id = j.contrato_id WHERE k.cliente_id = ${id} ORDER BY k.status = 'ativo' DESC, j.atualizado_em DESC LIMIT 1) j) AS jogo,
       (EXISTS (SELECT 1 FROM contratos WHERE cliente_id = ${id} AND status = 'pendente') OR EXISTS (SELECT 1 FROM pp_pedidos WHERE cliente_id = ${id} AND origem IS DISTINCT FROM 'portal' AND status IN ('parcial','pago'))) AS comprou,
       (SELECT produto FROM pp_pedidos WHERE cliente_id = ${id} AND origem IS DISTINCT FROM 'portal' AND status <> 'cancelado' ORDER BY criado_em DESC LIMIT 1) AS produto`,
     config ?? lerConfig(),
   ]);
-  const encontros = m!.encontros as number, refazer = !!r?.refazer, jogo = m!.jogo as Row | null;
+  // reunião que veio do Google tem cliente, mas não contrato; cliente de antes do onboarding conta como já atendido
+  const encontros = Math.max(m!.encontros as number, r?.veterano ? 1 : 0), refazer = !!r?.refazer, jogo = m!.jogo as Row | null;
   // pausado e encerrado só consultam a própria história: nada trava
   const aplica = !!a.contrato || (!a.historico && !!m!.comprou);
   const daTrilha = (jogo ? { ...jogo.personagem, avatar: jogo.avatar } : {}) as O.Respostas;
@@ -163,7 +164,7 @@ async function linhaDoCS(a: Alvo, cfg: Awaited<ReturnType<typeof lerConfig>>) {
   const s = await situacao(a, cfg);
   if (!s.aplica) return null;
   const id = a.cliente.id as string, [x] = await sql<Row[]>`SELECT
-      (SELECT min(inicio) FROM eventos WHERE contrato_id = ${a.contrato?.id ?? null} AND tipo IN ${ENCONTROS} AND status = 'marcado' AND fim > now()) AS proximo,
+      (SELECT min(inicio) FROM eventos WHERE (contrato_id = ${a.contrato?.id ?? null} OR cliente_id = ${id}) AND tipo IN ${ENCONTROS} AND status = 'marcado' AND fim > now()) AS proximo,
       (SELECT nome FROM especialistas WHERE id = ${a.contrato?.especialista_id ?? null}) AS consultor,
       (SELECT min(pago_em) FROM pp_cobrancas c JOIN pp_pedidos p ON p.id = c.pedido_id WHERE p.cliente_id = ${id} AND c.status = 'pago') AS pagou_em,
       (SELECT coalesce(json_agg(json_build_object('motivo', o.motivo, 'nota', o.nota, 'por', o.por_nome, 'em', o.criado_em) ORDER BY o.criado_em DESC), '[]') FROM onboarding_contatos o WHERE o.cliente_id = ${id}) AS contatos`;
@@ -190,9 +191,9 @@ export async function registrarContato(clienteId: string, b: { motivo: O.Dificul
 export async function rodadaOnboarding() {
   const agora = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
   if (agora.getHours() < 9 || agora.getHours() >= 18 || [0, 6].includes(agora.getDay())) return 0;
-  const cfg = await lerConfig(), ids = await sql<{ id: string }[]>`SELECT cl.id FROM clientes cl LEFT JOIN onboarding_clientes o ON o.cliente_id = cl.id WHERE o.cs_avisado_em IS NULL AND o.concluido_em IS NULL
+  const cfg = await lerConfig(), ids = await sql<{ id: string }[]>`SELECT cl.id FROM clientes cl LEFT JOIN onboarding_clientes o ON o.cliente_id = cl.id WHERE o.cs_avisado_em IS NULL AND o.concluido_em IS NULL AND o.veterano IS NOT TRUE
     AND (EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.status IN ('ativo','pendente')) OR EXISTS (SELECT 1 FROM pp_pedidos p WHERE p.cliente_id = cl.id AND p.origem IS DISTINCT FROM 'portal' AND p.status IN ('parcial','pago')))
-    AND NOT EXISTS (SELECT 1 FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id WHERE k.cliente_id = cl.id AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado')`;
+    AND NOT EXISTS (SELECT 1 FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE cl.id IN (ev.cliente_id, k.cliente_id) AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado')`;
   let n = 0;
   for (const { id } of ids) {
     const l = await linhaDoCS((await alvoDoCliente(id))!, cfg);

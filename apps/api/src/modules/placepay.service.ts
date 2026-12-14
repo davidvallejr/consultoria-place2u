@@ -368,8 +368,8 @@ export async function visaoPublica(token: string) {
 /** pagou a primeira parcela: o link do painel, para já começar o onboarding. Só enquanto ele está entrando: quem já é cliente usa o link dele. */
 async function painelDoNovoCliente(ped: Row): Promise<string | null> {
   if (!ped.cliente_id || ped.origem === "portal" || !["parcial", "pago"].includes(ped.status)) return null;
-  const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes cl WHERE id = ${ped.cliente_id} AND NOT EXISTS (SELECT 1 FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id WHERE k.cliente_id = cl.id AND ev.status = 'realizado')
-    AND NOT EXISTS (SELECT 1 FROM onboarding_clientes o WHERE o.cliente_id = cl.id AND o.concluido_em IS NOT NULL)`;
+  const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes cl WHERE id = ${ped.cliente_id} AND NOT EXISTS (SELECT 1 FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE cl.id IN (ev.cliente_id, k.cliente_id) AND ev.status = 'realizado')
+    AND NOT EXISTS (SELECT 1 FROM onboarding_clientes o WHERE o.cliente_id = cl.id AND (o.veterano OR o.concluido_em IS NOT NULL))`;
   return cl ? `${urlBase()}/c/${cl.token_publico}` : null;
 }
 const pixRecusado = new Map<string, number>();

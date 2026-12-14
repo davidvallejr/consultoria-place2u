@@ -98,7 +98,7 @@ onboardingRoutes.post("/cliente/:id/agendar", async (c) => {
 });
 /** todos os encontros do contrato de uma vez, nos primeiros horários livres */
 onboardingRoutes.post("/cliente/:id/agendar-todos", async (c) => {
-  const { v, r } = await agenda(c), [tem] = await sql`SELECT 1 FROM eventos WHERE contrato_id = ${r.contrato!.id} AND status = 'marcado' AND fim > now() LIMIT 1`;
+  const { v, r } = await agenda(c), [tem] = await sql`SELECT 1 FROM eventos WHERE (contrato_id = ${r.contrato!.id} OR cliente_id = ${r.cliente.id}) AND status = 'marcado' AND fim > now() LIMIT 1`;
   if (tem) throw new AppError(409, "Este contrato já tem encontro marcado. Marque os próximos pela agenda.");
   return c.json(await preAgendarEncontros(r.contrato!.id, v.userId), 201);
 });
