@@ -12,6 +12,6 @@ export function rotaNormal(caminho: string): string {
 export const ROTULO_ROTA: Record<string, string> = {
   "/hoje": "Início", "/agenda": "Agenda", "/agenda/pessoa/:id": "Agenda individual", "/gestao": "Central de entrega", "/c/:token": "Painel do cliente",
   "/meu": "Painel do cliente (logado)", "/sala/:codigo": "Sala de reunião", "/entrar": "Entrar", "/planos": "Planos", "/atendimento": "Atendimento",
-  "/especialistas": "Parceiros", "/clientes": "Clientes", "/termos-de-uso": "Termos de uso", "/ao-vivo": "Ao vivo e acessos",
+  "/especialistas": "Parceiros", "/clientes": "Clientes", "/onboarding": "Onboarding do cliente", "/termos-de-uso": "Termos de uso", "/ao-vivo": "Ao vivo e acessos",
 };
 export const rotuloRota = (r: string) => ROTULO_ROTA[r] ?? r;

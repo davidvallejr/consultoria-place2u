@@ -5,6 +5,7 @@
  *  POST /api/public/integracao/placepay/pedidos          → cria o pedido (mesmo corpo do painel + crm_deal_id) e devolve o link
  *  GET  /api/public/integracao/placepay/pedidos/:id      → status, cobranças, aprovação e contrato  (também ?crm_deal_id=)
  *  POST /api/public/integracao/placepay/contrato         → {pedido_id|codigo, evento: gerado|assinado|erro, link_assinatura, pdf_url, documento_id, crm_contrato_id}
+ *  POST /api/public/integracao/venda-ganha               → {nome, empresa?, email?, telefone?, cnpj?}: abre o painel do cliente e devolve o link
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
@@ -16,6 +17,8 @@ import { audit } from "../lib/audit.ts";
 import { configPP, criarPedido, enviarLinkWhats, linkPedido, mostrarNaSala, type NovoPedido } from "./placepay.service.ts";
 import { iniciarAprovacao } from "./cobrancas.service.ts";
 import { contratoAssinado, contratoGerado } from "./contrato-fluxo.service.ts";
+import { vendaDoCRM } from "./onboarding.service.ts";
+import { urlBase } from "../plataforma/consultorias.service.ts";
 import { pedidoSchema } from "./placepay.routes.ts";
 
 type Row = Record<string, any>;
@@ -78,4 +81,13 @@ integracaoRoutes.post("/placepay/contrato", async (c) => {
   if (b.evento === "assinado") return c.json(await contratoAssinado(p.id));
   await sql`UPDATE pp_pedidos SET contrato = contrato || ${sql.json({ status: "erro", erro: b.erro ?? "erro no CRM" })} WHERE id = ${p.id} AND coalesce(contrato->>'status','') <> 'assinado'`;
   return c.json({ status: "erro" });
+});
+
+/** negócio ganho no CRM: o painel do cliente nasce com o onboarding aberto. Nada é enviado ao cliente por aqui. */
+integracaoRoutes.post("/venda-ganha", async (c) => {
+  const b = await body(c, z.object({ nome: z.string().trim().min(2).max(120), empresa: z.string().trim().max(120).nullish(), email: z.string().trim().toLowerCase().email().nullish(), telefone: z.string().trim().max(30).nullish(), cnpj: z.string().trim().max(20).nullish() })
+    .refine((x) => x.email || x.telefone || x.cnpj, "Informe e-mail, telefone ou CNPJ."));
+  const r = await vendaDoCRM({ ...b, documento: b.cnpj });
+  await audit(sql, { origem: "integracao", entidade: "cliente", entidadeId: r.cliente_id, acao: r.novo ? "criar_venda" : "venda_ganha" });
+  return c.json({ cliente_id: r.cliente_id, novo: r.novo, link: `${urlBase()}/c/${r.token}` }, r.novo ? 201 : 200);
 });

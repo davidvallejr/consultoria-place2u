@@ -33,6 +33,9 @@ import { Heroi } from "@/components/jogo/Heroi";
 import type { JogoC } from "@/components/jogo/tipos";
 import { useMarketplace } from "@/lib/consultoria";
 import { Avaliar } from "@/components/Avaliar";
+import { Entrada, PortaoAberto, type DadosEntrada, type PassoDaEntrada } from "@/components/onboarding/Entrada";
+import { Dicas, EsperaEncontro } from "@/components/onboarding/NoPainel";
+import { entradaQuery } from "@/lib/entrada";
 import { ContinuarAula, FiltroCursos, situacaoDe, type Continuar } from "@/components/FiltroCursos";
 
 
@@ -76,7 +79,21 @@ export default function ClientePublicoPage() {
   const jornada = useQuery({ queryKey: ["cliente-jornada", token, contratoId], queryFn: () => api.get<JornadaJ | null>(no(`${base}/jornada`)) });
   const jogo = useQuery({ queryKey: ["cliente-jogo", token, contratoId], queryFn: () => api.get<JogoC | null>(no(`${base}/jogo`)) }).data ?? null;
   const pedirNota = useQuery({ queryKey: ["avaliacao-pendente", base], queryFn: () => api.get<{ id: string; inicio: string; consultor: string } | null>(`${base}/avaliacao/pendente`) });
-  const temAulas = !!useQuery(cursosDoCliente(base)).data?.items.length;
+  // a entrada: até terminar, só ela aparece; as aulas e o plano esperam o primeiro encontro
+  const entrada = useQuery(entradaQuery(base, contratoId)), etapa = entrada.data?.etapa, livre = etapa === "livre";
+  const [portao, setPortao] = useState<DadosEntrada | null>(null);
+  const cumprir = useMutation({
+    mutationFn: ({ id, valor }: { id: string; valor?: unknown }) => api.put<DadosEntrada>(no(`${base}/onboarding/${id}`), { valor }),
+    onSuccess: (r) => {
+      const antes = entrada.data;
+      // terminou: primeiro a conquista, depois o painel já com tudo atualizado
+      if (antes?.etapa === "perfil" && r.etapa !== "perfil") { setPortao({ ...antes, etapa: r.etapa, respostas: r.respostas, contrato_id: r.contrato_id }); scrollTo({ top: 0 }); void qc.invalidateQueries({ predicate: (x) => x.queryKey[0] !== "cliente-entrada" }); }
+      qc.setQueryData(entradaQuery(base, contratoId).queryKey, r);
+    },
+    onError: (e) => { toast.error((e as Error).message); void entrada.refetch(); },
+  });
+  const salvarPasso = (p: Pick<PassoDaEntrada, "id">, valor?: unknown) => cumprir.mutateAsync({ id: p.id, valor });
+  const temAulas = !!useQuery({ ...cursosDoCliente(base), enabled: livre }).data?.items.length;
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ inicio: string; meet_link: string | null; link_sala?: string | null } | null>(null);
@@ -101,7 +118,8 @@ export default function ClientePublicoPage() {
     onError: (e) => toast.error((e as Error).message),
   });
   if (q.error) return <div className="page py-16"><LoadError error={q.error} retry={() => q.refetch()} /></div>;
-  if (!q.data) return <div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
+  if (entrada.error && !entrada.data) return <div className="page py-16"><LoadError error={entrada.error} retry={() => entrada.refetch()} /></div>;
+  if (!q.data || !entrada.data) return <div className="flex h-[50vh] items-center justify-center"><Spinner className="h-7 w-7" /></div>;
   // defensivo: resposta antiga/parcial da API não derruba a tela
   const d = { ...q.data, reunioes: q.data.reunioes ?? [], planos: q.data.planos ?? [], tarefas: q.data.tarefas ?? [], diagnosticos: q.data.diagnosticos ?? [], mes: q.data.mes ?? new Date().toISOString().slice(0, 7), usadas_no_mes: q.data.usadas_no_mes ?? 0 }, k = d.contrato;
   const ativo = !!k && (k.situacao ?? "ativo") === "ativo"; // pausado/encerrado: a história fica, as ações somem
@@ -114,6 +132,18 @@ export default function ClientePublicoPage() {
   const prox = d.processo?.proximo_passo ?? null;
   // pausado ou encerrado sem personagem: não faz sentido criar um agora
   const trilha = ve("trilha") && k && jogo && (ativo || jogo.personagem) ? jogo : null, missao = trilha?.personagem ? trilha.proxima : null;
+  const conta = !token && <><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setSenha(true)}>Senha</button><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button><TrocarSenhaDialog aberto={senha} onClose={() => setSenha(false)} /></>;
+  if (portao || etapa === "perfil") {
+    const hoje = proximas.find((r) => r.link_sala && Date.parse(r.inicio) - Date.now() < 12 * 3600_000), pagar = d.pagamentos?.find((p) => p.proxima);
+    const urgente = [...(d.assinatura?.status === "assinar" ? [["Assinar o contrato", d.assinatura.link]] : []), ...(hoje ? [[`Entrar na reunião das ${hora(hoje.inicio)}`, hoje.link_sala!]] : []), ...(pagar ? [["Pagar a parcela", pagar.link]] : [])] as [string, string][];
+    return (
+      <ClienteShell base={base} acoes={conta}>
+        {portao ? <PortaoAberto d={portao} onIr={(para) => { setPortao(null); setTimeout(() => (para === "marcar" ? irPara("marcar") : scrollTo({ top: 0 })), 60); }} />
+          : <Entrada d={entrada.data} salvando={cumprir.isPending} onSalvar={salvarPasso} ajuda={(texto) => api.post(no(`${base}/onboarding/ajuda`), { texto }).catch((e) => { toast.error((e as Error).message); throw e; })}
+              rodape={urgente.length > 0 && <p className="flex flex-wrap gap-x-5 gap-y-1">{urgente.map(([t, l]) => <a key={t} href={l} className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-4">{t}</a>)}</p>} />}
+      </ClienteShell>
+    );
+  }
   return (
     <ClienteShell base={base} acoes={<>{botao}{!token && <><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={() => setSenha(true)}>Senha</button><button type="button" className="text-sm text-ink-muted hover:text-ink" onClick={logout}>Sair</button><TrocarSenhaDialog aberto={senha} onClose={() => setSenha(false)} /></>}</>}>
       <div className="space-y-9 pb-12 sm:space-y-14 sm:pb-0">
@@ -123,7 +153,7 @@ export default function ClientePublicoPage() {
           <div className="grid gap-7 p-5 sm:gap-10 sm:p-12 lg:grid-cols-[1fr_auto] lg:items-center">
             <div className="min-w-0">
               <h1 className="text-[34px] font-semibold leading-[1.05] sm:text-[60px]">Olá, {d.cliente.nome.split(" ")[0]}.</h1>
-              {!k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : !ativo ? (
+              {!k && etapa === "encontro" ? <p className="mt-4 max-w-xl text-lg text-ink-muted">A sua entrada está completa. Estamos definindo o seu consultor e, assim que ele estiver pronto, a agenda aparece aqui.</p> : !k ? <p className="mt-4 max-w-xl text-lg text-ink-muted">Você não tem um contrato ativo no momento. Fale com a sua consultoria.</p> : !ativo ? (
                 <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-muted sm:mt-4 sm:text-lg">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>. {k.situacao === "pausado" ? <>O contrato está pausado{k.retorno_em ? <>, com volta em <span className="text-ink">{dayMonth(k.retorno_em)}</span></> : null}.</> : "O contrato foi encerrado."} Tudo o que fizemos continua aqui para você consultar.</p>
               ) : (
                 <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-muted sm:mt-4 sm:text-lg">{cap(k.tipo)} com <span className="text-ink">{k.especialista.nome}</span>, até {dayMonth(k.fim)}.{d.processo ? <> Hoje é o dia {d.processo.dia}, na etapa <span className="text-ink">{FASE_TXT[d.processo.fase].replace(/ \(.*\)$/, "")}</span>.</> : null}</p>
@@ -139,7 +169,13 @@ export default function ClientePublicoPage() {
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo</span><span className="mt-0.5 block text-lg font-semibold">Assinar o contrato</span><span className="block text-sm text-ink-muted">Leva 1 minuto, com código no seu WhatsApp. É o que libera o seu acompanhamento completo.</span></span>
                 </a>
               )}
-              {ve("proximo") && k && ativo && (prox ? (
+              {ve("proximo") && k && ativo && (etapa === "encontro" && !proximas.length ? (
+                <button type="button" onClick={() => irPara("marcar")} className="group mt-6 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 text-left transition hover:bg-line/60 sm:mt-9 sm:gap-5 sm:px-5">
+                  <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
+                  <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo</span><span className="mt-0.5 block text-lg font-semibold leading-snug">Marcar o primeiro encontro com {k.especialista.nome.split(" ")[0]}</span></span>
+                  <span className="shrink-0 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-canvas transition group-hover:scale-[1.03]">Escolher</span>
+                </button>
+              ) : prox ? (
                 <button type="button" onClick={() => nav(token ? `/c/${token}/t/${prox.id}` : `/meu/t/${prox.id}`)} className="group mt-6 sm:mt-9 flex w-full max-w-xl items-center gap-4 rounded-[22px] bg-canvas px-4 py-4 sm:gap-5 sm:px-5 text-left transition hover:bg-line/60">
                   <span className="h-11 w-1.5 shrink-0 rounded-full bg-[var(--escola)]" aria-hidden />
                   <span className="min-w-0 flex-1"><span className="block text-sm text-ink-muted">Seu próximo passo{prox.prazo ? `, até ${dayMonth(prox.prazo)}` : ""}</span><span className="mt-0.5 line-clamp-2 block text-lg font-semibold leading-snug">{prox.titulo}</span></span>
@@ -200,6 +236,8 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
+        <Dicas itens={entrada.data.dicas} onEntendi={(id) => salvarPasso({ id })} />
+
         {trilha && <JogoCliente key={trilha.contrato_id} jogo={trilha} base={base} no={no} raiz={token ? `/c/${token}` : "/meu"} />}
 
         {d.implantacao && d.implantacao.faltam.length > 0 && (
@@ -236,7 +274,7 @@ export default function ClientePublicoPage() {
         {(ve("marcar") || remarcando) && k && ativo && (
           <section className="secao" id="marcar">
             <h2 className="titulo">{remarcando ? "Escolha o novo horário" : "Marcar reunião"}</h2>
-            <p className="mb-5 mt-2 text-ink-muted">{k.duracao_min} minutos com {k.especialista.nome.split(" ")[0]}. Marque com pelo menos 24 horas de antecedência.{remarcando && <button type="button" className="ml-2 underline" onClick={() => { setRemarcando(null); setEscolhido(null); }}>desistir de remarcar</button>}</p>
+            <p className="mb-5 mt-2 text-ink-muted">{k.duracao_min} minutos com {k.especialista.nome.split(" ")[0]}. {etapa === "encontro" && !remarcando ? "É o seu primeiro encontro. " : ""}Marque com pelo menos 24 horas de antecedência.{remarcando && <button type="button" className="ml-2 underline" onClick={() => { setRemarcando(null); setEscolhido(null); }}>desistir de remarcar</button>}</p>
             <EscolherHorario base={`${base}/slots?contrato=${k.id}${remarcando ? `&ignorar=${remarcando}` : ""}`} escolhido={escolhido} onEscolher={setEscolhido} />
             {escolhido && (
               <div className="sticky bottom-[76px] z-20 mt-4 flex flex-col gap-3 rounded-[22px] bg-surface p-4 shadow-lg ring-2 ring-[var(--escola)] sm:static sm:flex-row sm:items-center sm:shadow-none">
@@ -247,7 +285,9 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
-        {ve("plano") && k && d.tarefas.length > 0 && (
+        {etapa === "encontro" && k && <EsperaEncontro marcado={proximas[0] ? `${fullDate(diaDe(proximas[0].inicio)).toLowerCase()}, às ${hora(proximas[0].inicio)}` : null} />}
+
+        {ve("plano") && livre && k && d.tarefas.length > 0 && (
           <section className="secao" id="tarefas">
             <h2 className="titulo">Seu plano de ação</h2>
             {d.progresso != null && <div className="mb-6 mt-3 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-ink/10 sm:max-w-xs"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${d.progresso}%` }} /></div><span className="whitespace-nowrap text-sm text-ink-muted">{d.progresso}% concluído</span></div>}
@@ -273,7 +313,7 @@ export default function ClientePublicoPage() {
           </section>
         )}
 
-        {ve("aulas") && <SuasAulas base={base} token={token} />}
+        {ve("aulas") && livre && <SuasAulas base={base} token={token} />}
 
         {ve("evolucao") && mkt && k && d.diagnosticos.length > 0 && (
           <section className="secao">
@@ -299,7 +339,7 @@ export default function ClientePublicoPage() {
         )}
       </div>
       <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(trilha ? [{ id: "trilha", rotulo: "Trilha", Icone: Mapa }] : []), ...(ve("reunioes") && k && (ativo || passadas.length) ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
-        ...(ve("plano") && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
+        ...(ve("plano") && livre && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
         ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>
         {feito && (

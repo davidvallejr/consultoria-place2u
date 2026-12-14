@@ -19,6 +19,7 @@ export interface VisaoPP {
   categoria: string; imagens: { url: string; titulo: string | null }[]; confirmacao: "manual" | "mercadopago";
   cs: { link: string | null; nome: string | null } | null;
   fechamento: VisaoFechamento;
+  /** primeira parcela paga e cliente novo: o endereço do painel dele */ painel?: string | null;
   aguardando_gestor?: boolean;
   escolher?: { id: string; rotulo: string; recomendada: boolean; entrada_centavos: number; parcelas: { vencimento: string; centavos: number; tipo: string; meio_fixo: string | null; descricao: string | null }[] }[] | null;
   cobrancas: { codigo: string; n: number; tipo: string; centavos: number; vencimento: string; status: string; vencida: boolean; meio: string | null; meio_fixo: string | null }[];
@@ -71,9 +72,10 @@ export function CheckoutPlacePay({ token, naCall = false, onFechar }: { token: s
         {d.aguardando_gestor ? <div className="space-y-2 py-6 text-center"><span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-white/25" style={{ borderTopColor: t.primaria }} /><p className="font-semibold">Seu consultor está finalizando a proposta</p><p className="text-sm text-white/60">Em instantes o pagamento libera aqui mesmo.</p></div>
           : d.escolher ? <EscolherModalidade token={token} opcoes={d.escolher} cor={t.primaria} onEscolheu={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />
           : d.fechamento?.etapa === "aguardando_dados" ? <FormDadosContrato token={token} cor={t.primaria} onSalvo={() => qc.invalidateQueries({ queryKey: ["pp", token] })} />
-          : pago ? <><Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} />{d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}</> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
+          : pago ? <><Aprovado nome={d.nome} produto={d.produto} codigo={d.codigo} cs={d.cs} cor={t.primaria} painel={d.painel} />{d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}</> : !a ? <p className="text-center text-sm text-white/70">Nenhuma cobrança em aberto.</p> : (
           <>
             {d.fechamento && <BlocoContrato f={d.fechamento} cor={t.primaria} />}
+            {d.painel && <ComecarOnboarding link={d.painel} cor={t.primaria} />}
             {d.cobrancas.some((c) => c.status === "pago") && <p className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-400/15 py-2.5 text-sm font-semibold text-emerald-200"><Check className="h-4 w-4" />{d.cobrancas.filter((c) => c.status === "pago").length === 1 ? "Primeiro pagamento aprovado" : `${d.cobrancas.filter((c) => c.status === "pago").length} pagamentos aprovados`}</p>}
             {d.cs?.link && <BotaoCS link={d.cs.link} nome={d.cs.nome} cor={t.primaria} compacto />}
             {a.de > 1 && <p className="text-center text-xs uppercase tracking-[.16em] text-white/50">Pagamento {a.n} de {a.de} · {a.encargos || d.cobrancas.find((c) => c.codigo === a.codigo)?.vencida ? `venceu ${dataBR(a.vencimento)}` : a.n === 1 ? "hoje" : `vence ${dataBR(a.vencimento)}`}</p>}
@@ -295,7 +297,8 @@ function BotaoCS({ link, nome, cor, compacto = false }: { link: string; nome: st
   );
 }
 
-function Aprovado({ nome, produto, codigo, cs, cor }: { nome: string; produto: string; codigo: string; cs: VisaoPP["cs"]; cor: string }) {
+const ComecarOnboarding = ({ link, cor }: { link: string; cor: string }) => <a href={link} data-comecar-onboarding className="flex min-h-14 items-center justify-center rounded-2xl px-6 text-base font-bold text-[#111]" style={{ background: cor }}>Começar meu onboarding</a>;
+function Aprovado({ nome, produto, codigo, cs, cor, painel }: { painel?: string | null; nome: string; produto: string; codigo: string; cs: VisaoPP["cs"]; cor: string }) {
   return (
     <div className="py-4 text-center">
       <style>{`@keyframes pp-ok{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
@@ -307,10 +310,11 @@ function Aprovado({ nome, produto, codigo, cs, cor }: { nome: string; produto: s
       <p className="mt-6 text-2xl font-bold">Obrigado, {nome.split(" ")[0]}!</p>
       <p className="mt-1 text-sm text-white/70">Pagamento aprovado. Bem-vindo(a) à Place2u. 🚀</p>
       <ol className="mx-auto mt-6 max-w-xs space-y-2.5 text-left text-sm text-white/80">
-        {["Você recebe a confirmação no WhatsApp.", "Nosso time de Sucesso do Cliente te chama para o onboarding.", `Começamos o ${produto} com você.`].map((x, i) => (
+        {["Você recebe a confirmação no WhatsApp.", painel ? "Você faz o onboarding no seu painel. São poucos minutos." : "Nosso time de Sucesso do Cliente te chama para o onboarding.", `Começamos o ${produto} com você.`].map((x, i) => (
           <li key={i} className="flex gap-3"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-[#111]" style={{ background: cor }}>{i + 1}</span>{x}</li>
         ))}
       </ol>
+      {painel && <div className="mt-6"><ComecarOnboarding link={painel} cor={cor} /></div>}
       {cs?.link && <div className="mt-6"><BotaoCS link={cs.link} nome={cs.nome} cor={cor} /><p className="mt-2 text-[11px] text-white/45">Quer adiantar? Chame agora — a mensagem já vai pronta.</p></div>}
       <p className="mt-5 text-[11px] text-white/35">Pedido {codigo}</p>
     </div>

@@ -19,7 +19,7 @@ const ENCONTROS = sql`('reuniao_cliente','encontro_consultoria','assessoria')`;
 export async function estados(ids: string[]) {
   if (!ids.length) return [];
   const hoje = todaySP();
-  const [ks, jogos, tarefas, aulas, encontros, semanas, certs, recs, vistas] = await Promise.all([
+  const [ks, jogos, tarefas, aulas, encontros, semanas, certs, recs, vistas, entradas] = await Promise.all([
     sql<Row[]>`SELECT k.id, k.inicio, k.fim, k.status, k.tipo, k.especialista_id, k.cliente_id, k.canais, e.nome AS consultor, cl.nome AS cliente, cl.empresa, cl.uf, cl.nicho, cl.faturamento_medio
       FROM contratos k JOIN especialistas e ON e.id = k.especialista_id JOIN clientes cl ON cl.id = k.cliente_id WHERE k.id = ANY(${ids})`,
     sql<Row[]>`SELECT j.*, u.nome AS validada_por_nome, a.nome AS apoio FROM jogos j LEFT JOIN usuarios u ON u.id = j.validada_por LEFT JOIN especialistas a ON a.id = j.apoio_id WHERE j.contrato_id = ANY(${ids})`,
@@ -34,6 +34,7 @@ export async function estados(ids: string[]) {
     sql<Row[]>`SELECT contrato_id FROM certificados WHERE contrato_id = ANY(${ids}) AND tipo = 'consultoria'`,
     sql<Row[]>`SELECT id, contrato_id, habilidade, motivo, por_nome, por, criado_em FROM jogo_reconhecimentos WHERE contrato_id = ANY(${ids}) ORDER BY criado_em DESC`,
     sql<Row[]>`SELECT k.id AS contrato_id, count(*)::int AS n FROM contratos k JOIN curso_progresso cp ON cp.cliente_id = k.cliente_id WHERE k.id = ANY(${ids}) GROUP BY 1`,
+    sql<Row[]>`SELECT k.id AS contrato_id FROM contratos k JOIN onboarding_clientes o ON o.cliente_id = k.cliente_id WHERE k.id = ANY(${ids}) AND o.concluido_em IS NOT NULL`,
   ]);
   const por = (xs: Row[]) => { const m = new Map<string, Row[]>(); for (const x of xs) m.set(x.contrato_id, [...(m.get(x.contrato_id) ?? []), x]); return m; };
   const tPor = por(tarefas), aPor = por(aulas), sPor = por(semanas), rPor = por(recs);
@@ -47,7 +48,7 @@ export async function estados(ids: string[]) {
     ];
     const enc = encontros.find((e) => e.contrato_id === k.id), sem = sPor.get(k.id) ?? [];
     const jogo = J.montarJogo({ inicio: g?.inicio ?? atual, aberta_ate: g?.aberta_ate ?? null, trilha: g?.trilha ?? [], comecadas: g?.comecadas ?? [], reais, reunioes: enc?.n ?? 0, notas_reuniao: enc?.notas ?? 0, semanas: sem.map((s) => dia(s.semana)), hoje, certificado: certs.some((c) => c.contrato_id === k.id),
-      reconhecimentos: (rPor.get(k.id) ?? []).map((r) => ({ id: r.id, habilidade: r.habilidade, motivo: r.motivo, por: r.por_nome, por_id: r.por, em: diaBR(r.criado_em) })), treinando: g?.treinando ?? null, aulas_feitas: vistas.find((x) => x.contrato_id === k.id)?.n ?? 0, estagio: g?.estagio ?? 1 });
+      reconhecimentos: (rPor.get(k.id) ?? []).map((r) => ({ id: r.id, habilidade: r.habilidade, motivo: r.motivo, por: r.por_nome, por_id: r.por, em: diaBR(r.criado_em) })), treinando: g?.treinando ?? null, aulas_feitas: vistas.find((x) => x.contrato_id === k.id)?.n ?? 0, estagio: g?.estagio ?? 1, entrada: entradas.some((x) => x.contrato_id === k.id) });
     return { k, g, jogo, reunioes: (enc?.n ?? 0) as number, semanas: sem.map((s) => ({ semana: dia(s.semana), nota: s.nota as number, comentario: s.comentario as string | null })) };
   });
 }
@@ -66,11 +67,13 @@ async function estado(contratoId: string): Promise<Estado> {
 const visual = (e: Estado) => ({ avatar: (e.g?.avatar ?? null) as string | null, titulo: J.tituloDe(e.jogo.estagio, e.g?.avatar) });
 
 /** o que o cliente vê */
-export async function jogoDoCliente(contratoId: string) {
+export async function jogoDoCliente(contratoId: string, aulasAbertas = true) {
   const e = await estado(contratoId), hoje = todaySP(), semana = J.semanaParaContar(hoje), ativo = e.k.status === "ativo";
   // pergunta da semana: só de semana em que o contrato já existia havia alguns dias
   const perguntar = ativo && Date.parse(`${semana}T12:00:00Z`) + 2 * 86_400_000 >= Date.parse(`${dia(e.k.inicio)}T12:00:00Z`);
   // a orientação de como conduzir é da equipe: não vai para o cliente
+  if (!aulasAbertas) e.jogo.etapas.forEach((x) => x.missoes.forEach((m) => { if (m.tipo === "aula" && m.estado !== "feita") m.estado = "trancada"; }));
+  if (!aulasAbertas && e.jogo.proxima?.tipo === "aula") e.jogo.proxima = e.jogo.etapas.flatMap((x) => x.missoes).find((m) => m.estado === "aberta" || m.estado === "disponivel") ?? e.jogo.proxima;
   const { desenvolver: _, ...resto } = e.jogo, jogo = { ...resto, habilidades: resto.habilidades.map((h) => ({ ...h, reconhecimentos: h.reconhecimentos.map((r) => ({ ...r, por_id: null })) })) };
   return { contrato_id: e.k.id as string, nome: (e.k.cliente as string).split(" ")[0]!, ativo, personagem: (e.g?.personagem ?? null) as J.Personagem | null,
     sugestao: { canais: (e.k.canais ?? []).filter((c: string) => (J.CANAIS_JOGO as readonly string[]).includes(c)) as string[], uf: (e.k.uf ?? null) as string | null, nicho: (e.k.nicho ?? null) as string | null },

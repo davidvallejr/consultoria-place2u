@@ -353,6 +353,7 @@ export async function visaoPublica(token: string) {
     codigo: ped.codigo, produto: ped.produto, descricao: ped.descricao, nome: ped.nome, total_centavos: ped.total_centavos, forma: ped.forma, forma_rotulo: PP.FORMA_ROTULO[ped.forma as PP.Forma],
     status: pedAtual.status, tema: PP.temaDosCanais(ped.canais), categoria: ped.categoria, imagens: [...imagens, ...extra].map((i) => ({ url: i.arquivo, titulo: i.titulo })),
     confirmacao: ped.confirmacao, fechamento, aguardando_gestor: aguardandoGestor, escolher, cs: ped.origem !== "portal" && cobs.some((c) => c.status === "pago") ? { link: linkCS(cfg, ped), nome: cfg.cs.nome } : null,
+    painel: await painelDoNovoCliente(pedAtual),
     cobrancas: cobs.map((c) => ({ codigo: c.codigo, n: c.n, tipo: c.tipo, centavos: c.centavos, vencimento: c.vencimento, status: c.status, vencida: c.status === "pendente" && c.vencimento < hoje, meio: c.meio, pago_centavos: c.pago_centavos, meio_fixo: c.meio_fixo, descricao: c.descricao })),
     atual: atual ? {
       codigo: atual.codigo, n: atual.n, de: cobs.length, centavos: devido!.total, original_centavos: atual.centavos, encargos: devido!.total > atual.centavos ? devido : null,
@@ -364,6 +365,13 @@ export async function visaoPublica(token: string) {
   };
 }
 
+/** pagou a primeira parcela: o link do painel, para já começar o onboarding. Só enquanto ele está entrando: quem já é cliente usa o link dele. */
+async function painelDoNovoCliente(ped: Row): Promise<string | null> {
+  if (!ped.cliente_id || ped.origem === "portal" || !["parcial", "pago"].includes(ped.status)) return null;
+  const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes cl WHERE id = ${ped.cliente_id} AND NOT EXISTS (SELECT 1 FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id WHERE k.cliente_id = cl.id AND ev.status = 'realizado')
+    AND NOT EXISTS (SELECT 1 FROM onboarding_clientes o WHERE o.cliente_id = cl.id AND o.concluido_em IS NOT NULL)`;
+  return cl ? `${urlBase()}/c/${cl.token_publico}` : null;
+}
 const pixRecusado = new Map<string, number>();
 /** Pix da cobrança: Mercado Pago (automático) se o pedido pediu e está ligado; senão BR Code na chave da Place2u. */
 async function pixDaCobranca(cfg: ConfigPP, ped: Row, cobOriginal: Row): Promise<{ automatico: boolean; copia_e_cola: string; qr_svg: string; expira_em?: string | null }> {

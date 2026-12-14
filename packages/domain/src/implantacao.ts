@@ -3,13 +3,15 @@
  * Cada passo tem prazo em dias corridos a partir do D0; alguns se marcam sozinhos (grupo ligado, pré-requisitos completos,
  * kickoff realizado, plano aprovado), os outros o consultor marca.
  */
-export type Chave = "grupo" | "boas_vindas" | "prerequisitos" | "acessos" | "pendencias" | "kickoff" | "diagnostico" | "plano30";
+export type Chave = "grupo" | "boas_vindas" | "prerequisitos" | "acessos" | "apta" | "contexto" | "pendencias" | "kickoff" | "diagnostico" | "plano30";
 
-export const PASSOS: { chave: Chave; titulo: string; dia: number; quem: "consultor" | "cliente"; auto?: string }[] = [
+export const PASSOS: { chave: Chave; titulo: string; dia: number; quem: "consultor" | "cliente" | "cs"; auto?: string }[] = [
   { chave: "grupo", titulo: "Grupo do WhatsApp criado com o nome padrão e ligado ao cliente", dia: 1, quem: "consultor", auto: "marca sozinho quando o grupo é ligado ao cliente na Fila de atendimento" },
   { chave: "boas_vindas", titulo: "Boas-vindas no grupo dizendo quem é o dono da conta e quem é o reserva", dia: 1, quem: "consultor" },
   { chave: "prerequisitos", titulo: "Pré-requisitos completos (CNPJ, IE, certificado A1, regime, acessos, decisor e quem paga)", dia: 3, quem: "cliente", auto: "marca sozinho quando o formulário fica completo" },
   { chave: "acessos", titulo: "Acessos testados pelo consultor", dia: 3, quem: "consultor" },
+  { chave: "apta", titulo: "Conta apta a vender: CNPJ, parte fiscal e produtos ativos (ou cadastro com prazo combinado)", dia: 3, quem: "cs" },
+  { chave: "contexto", titulo: "Contexto passado ao consultor: objetivo, dores, metas e o que foi prometido na venda", dia: 3, quem: "cs" },
   { chave: "pendencias", titulo: "Pendências do cliente listadas no grupo, com prazo", dia: 3, quem: "consultor" },
   { chave: "kickoff", titulo: "Reunião de kickoff com meta escrita", dia: 3, quem: "consultor", auto: "marca sozinho quando a primeira reunião é realizada" },
   { chave: "diagnostico", titulo: "Primeira entrega visível: diagnóstico em documento (com link)", dia: 7, quem: "consultor" },

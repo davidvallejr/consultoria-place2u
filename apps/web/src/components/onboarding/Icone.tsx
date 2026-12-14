@@ -1,0 +1,6 @@
+/** Os desenhos que a equipe pode escolher nos passos do onboarding (nomes em domain/onboarding.ts). */
+import { UserRound, Users, HeartHandshake, Handshake, MessageCircle, Phone, Headphones, CircleHelp, LifeBuoy, CalendarDays, Clock, Video, BookOpen, GraduationCap, Map as Mapa, Route, Flag, Target, Trophy, Star, Rocket, Sparkles, Lightbulb, Compass, Store, ShoppingBag, ShoppingCart, Package, Truck, Tag, Megaphone, TrendingUp, Wallet, Receipt, FileText, ListChecks, ClipboardCheck, Key, ShieldCheck, Lock, Bell, Camera, Gift, Home, type LucideIcon } from "lucide-react";
+import type { onboarding as O } from "@place2u/domain";
+
+const DESENHOS: Record<O.Icone, LucideIcon> = { UserRound, Users, HeartHandshake, Handshake, MessageCircle, Phone, Headphones, CircleHelp, LifeBuoy, CalendarDays, Clock, Video, BookOpen, GraduationCap, Map: Mapa, Route, Flag, Target, Trophy, Star, Rocket, Sparkles, Lightbulb, Compass, Store, ShoppingBag, ShoppingCart, Package, Truck, Tag, Megaphone, TrendingUp, Wallet, Receipt, FileText, ListChecks, ClipboardCheck, Key, ShieldCheck, Lock, Bell, Camera, Gift, Home };
+export function Icone({ nome, className }: { nome: O.Icone; className?: string }) { const I = DESENHOS[nome] ?? Star; return <I className={className} aria-hidden />; }

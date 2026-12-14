@@ -40,11 +40,12 @@ export function GuiaEquipe({ me }: { me: Me }) {
 const CHAVE = "p2u-guias-cliente";
 let memoria: G.EstadoGuias = G.GUIA_VAZIO; // navegador sem armazenamento: vale até fechar a página
 const ler = () => { try { return G.lerGuias(JSON.parse(localStorage.getItem(CHAVE) ?? "null") ?? memoria); } catch { return memoria; } };
-export function GuiaCliente() {
+/** `automatico`: só quando o painel está todo aberto; antes disso, quem explica é o onboarding */
+export function GuiaCliente({ automatico = true }: { automatico?: boolean }) {
   const rota = useLocation().pathname, guia = guiaDa(rota);
   const [estado] = useState(ler);
   if (!guia) return null;
-  return <Controle key={rota} guia={guia} estado={estado} automatico marcar={(parar) => { memoria = G.marcarGuia(ler(), guia.id, parar); try { localStorage.setItem(CHAVE, JSON.stringify(memoria)); } catch { /* fica na memória */ } }} />;
+  return <Controle key={rota} guia={guia} estado={estado} automatico={automatico} marcar={(parar) => { memoria = G.marcarGuia(ler(), guia.id, parar); try { localStorage.setItem(CHAVE, JSON.stringify(memoria)); } catch { /* fica na memória */ } }} />;
 }
 
 export const temGuia = (rota: string) => !!guiaDa(rota);

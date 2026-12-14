@@ -86,7 +86,11 @@ export async function abrirFechamento(pedidoId: string) {
 /** Chamado depois de cada baixa no PlacePay (placepay.service › depoisDePago). */
 export async function aoPagarCobranca(cob: Row) {
   const [{ pagas }] = await sql<{ pagas: number }[]>`SELECT count(*)::int AS pagas FROM pp_cobrancas WHERE pedido_id = ${cob.pedido_id} AND status = 'pago'`;
-  if (pagas <= 1) await abrirFechamento(cob.pedido_id);
+  if (pagas <= 1) {
+    // venda ganha: o cadastro e o onboarding do cliente nascem aqui, mesmo que o CRM ou o Conta Azul falhem
+    await import("./onboarding.service.ts").then((o) => o.aoGanhar(cob.pedido_id)).catch((e) => console.error("[onboarding] venda ganha:", (e as Error).message));
+    await abrirFechamento(cob.pedido_id);
+  }
   // a baixa de cada parcela no Conta Azul (a da entrada também: sai depois que a conta a receber existir)
   await enfileirar({ pedidoId: cob.pedido_id, cobrancaId: cob.id, alvo: "contaazul", acao: "baixa", chave: `contaazul:baixa:${cob.id}` });
 }

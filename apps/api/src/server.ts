@@ -49,6 +49,7 @@ import { integracaoRoutes } from "./modules/integracao.routes.ts";
 import { minhaPjRoutes, prestadoresPjRoutes, prestadoresPjPublicRoutes } from "./modules/prestadores-pj.routes.ts";
 import { acessoPJ, podeVer as podeVerPJ } from "./modules/prestadores-pj.service.ts";
 import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cadastro-equipe.routes.ts";
+import { onboardingRoutes } from "./modules/onboarding.routes.ts";
 import { primeirosPassosRoutes } from "./modules/primeiros-passos.routes.ts";
 import { guiasRoutes } from "./modules/guias.routes.ts";
 import { permissoesRoutes, verComoRoutes } from "./modules/permissoes.routes.ts";
@@ -173,6 +174,7 @@ panel.route("/ia", iaRoutes);
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
 panel.route("/prestadores-pj", prestadoresPjRoutes); // Prestadores PJ: cadastro, sugestão de nota, NFS-e (XML ou gateway), aprovação e pagamento
+panel.route("/onboarding", onboardingRoutes); // a entrada do cliente: passos editáveis e apresentação da equipe
 panel.route("/primeiros-passos", primeirosPassosRoutes); // passo a passo de quem está começando
 panel.route("/guias", guiasRoutes); // guia de cada tela: o que a pessoa já viu
 panel.route("/permissoes/cadastro", cadastroEquipeRoutes); // link único de cadastro da equipe e aprovação dos pedidos

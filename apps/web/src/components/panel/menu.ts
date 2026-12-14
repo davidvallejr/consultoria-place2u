@@ -79,6 +79,7 @@ export const GRUPOS: Grupo[] = [
   // quatro pastas: quem compra, o que foi vendido, quem entrega e o que se ensina
   { id: "gestao", label: "Gestão", icon: UserRound, pastas: { Clientes: Users, Carteira: FileSignature, Parceiros: UserRound, "Capacitação": GraduationCap }, abas: [
     { secao: "Clientes", to: "/clientes", label: "Clientes", icon: Users, ve: areaToda("clientes"), busca: "cadastro empresa telefone notion ficha" },
+    { secao: "Clientes", to: "/onboarding", label: "Onboarding do cliente", icon: ClipboardCheck, ve: (me) => operacao(me) || me.papel === "marketing", dica: "Quem está entrando, quem parou e o que o sistema ensina", busca: "onboarding entrada cliente novo sucesso do cliente cs avatar boas-vindas primeiro encontro kickoff apresentação equipe parou" },
     { secao: "Carteira", to: "/carteira", label: "Minha carteira", icon: Briefcase, ve: (me) => operacao(me) && !!me.especialistaId, dica: "Seus sellers e as lições de casa", busca: "sellers clientes lições de casa tarefas próxima última reunião" },
     { secao: "Carteira", to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
     { secao: "Carteira", to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },

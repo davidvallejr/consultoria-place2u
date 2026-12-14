@@ -8,6 +8,7 @@ import { body, notFound, AppError } from "../lib/http.ts";
 import { requirePode, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { acertarUsuario } from "./acesso-cliente.service.ts";
+import { alvoDoCliente, situacao } from "./onboarding.service.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
@@ -132,9 +133,11 @@ contratosRoutes.post("/", async (c) => {
     return k.id as string;
   });
   const [cl] = await sql<Row[]>`SELECT token_publico FROM clientes WHERE id = ${b.cliente_id}`;
-  const pre = (pre_agendar ?? b.tipo === "consultoria") ? await preAgendarEncontros(id, v.userId) : null;
+  // cliente novo ainda na entrada: os encontros esperam ele terminar (o CS marca em /onboarding)
+  const alvo = await alvoDoCliente(b.cliente_id), espera = !!alvo && (await situacao(alvo)).etapa === "perfil";
+  const pre = !espera && (pre_agendar ?? b.tipo === "consultoria") ? await preAgendarEncontros(id, v.userId) : null;
   await sincronizarProdutos(b.cliente_id);
-  return c.json({ id, link: linkPublico(cl.token_publico), pre_agenda: pre }, 201);
+  return c.json({ id, link: linkPublico(cl.token_publico), pre_agenda: pre, espera_onboarding: espera && (pre_agendar ?? b.tipo === "consultoria") }, 201);
 });
 
 contratosRoutes.patch("/:id", async (c) => {
@@ -271,18 +274,26 @@ clientesRoutes.delete("/:id/acessos/:aid", async (c) => {
 });
 
 // ── PR-01: implantação D0–D7
+/** quem cuida do onboarding (Sucesso do cliente) faz os procedimentos internos de qualquer carteira */
+async function implantacaoVisivel(c: Context, id: string, mexer: boolean) {
+  const v = c.get("viewer");
+  if (v.papel === "cliente" || v.telas?.["/onboarding"] !== "editar") return contratoVisivel(c, id, mexer);
+  const [k] = await sql<Row[]>`SELECT id, especialista_id, cliente_id FROM contratos WHERE id = ${id}`;
+  if (!k) throw notFound("Contrato não encontrado.");
+  return k;
+}
 contratosRoutes.get("/:id/implantacao", async (c) => {
-  const k = await contratoVisivel(c, c.req.param("id"), false);
+  const k = await implantacaoVisivel(c, c.req.param("id"), false);
   return c.json(await estadoImplantacao(k.id));
 });
 /** contratos antigos: abrir a implantação na mão (D0 = hoje) */
 contratosRoutes.post("/:id/implantacao", async (c) => {
-  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const k = await implantacaoVisivel(c, c.req.param("id"), true);
   await abrirImplantacao(k.id, "0000-01-01");
   return c.json(await estadoImplantacao(k.id), 201);
 });
 contratosRoutes.patch("/:id/implantacao/passos/:chave", async (c) => {
-  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const k = await implantacaoVisivel(c, c.req.param("id"), true);
   const chave = c.req.param("chave") as IM.Chave;
   if (!IM.PASSOS.some((p) => p.chave === chave)) throw notFound("Passo não encontrado.");
   const b = await body(c, z.object({ feito: z.boolean(), link: z.string().trim().url().max(500).optional().or(z.literal("")) }));
@@ -293,7 +304,7 @@ contratosRoutes.patch("/:id/implantacao/passos/:chave", async (c) => {
   return c.json(await estadoImplantacao(k.id));
 });
 contratosRoutes.put("/:id/implantacao/prerequisitos", async (c) => {
-  const k = await contratoVisivel(c, c.req.param("id"), true);
+  const k = await implantacaoVisivel(c, c.req.param("id"), true);
   await salvarPreRequisitos(k.id, await body(c, preSchema));
   return c.json(await estadoImplantacao(k.id));
 });

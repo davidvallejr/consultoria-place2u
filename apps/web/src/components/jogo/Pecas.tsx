@@ -1,12 +1,12 @@
 /** Medalhas e barra de nível: o que o seller já conquistou e o que falta. */
-import { Award, Boxes, Compass, Crown, Flag, Footprints, Handshake, Hourglass, Lamp, Megaphone, Mountain, Shield, Shirt, Swords, type LucideIcon } from "lucide-react";
+import { Award, Boxes, Compass, Crown, DoorOpen, Flag, Footprints, Handshake, Hourglass, Lamp, Megaphone, Mountain, Shield, Shirt, Swords, type LucideIcon } from "lucide-react";
 import { jogo as J } from "@place2u/domain";
 import { cn } from "@/lib/cn";
 
 const ICONE: Record<J.PecaId, LucideIcon> = { armadura: Shirt, lanterna: Lamp, bussola: Compass, botas: Footprints, escudo: Shield, capa: Megaphone };
 export const IconePeca = ({ id, className }: { id: J.PecaId; className?: string }) => { const I = ICONE[id]; return <I className={className} aria-hidden />; };
 
-const DESENHO: Record<string, LucideIcon> = { primeira: Footprints, reuniao: Handshake, prazo: Hourglass, voz: Megaphone, dez: Flag, equipado: Swords, cinto: Boxes, dominio: Award, formador: Award, certificado: Crown, personagens: Flag, validadas: Shield, etapas: Mountain, missoes: Boxes, ouvido: Megaphone };
+const DESENHO: Record<string, LucideIcon> = { entrada: DoorOpen, primeira: Footprints, reuniao: Handshake, prazo: Hourglass, voz: Megaphone, dez: Flag, equipado: Swords, cinto: Boxes, dominio: Award, formador: Award, certificado: Crown, personagens: Flag, validadas: Shield, etapas: Mountain, missoes: Boxes, ouvido: Megaphone };
 export function Medalhas({ medalhas, className }: { medalhas: J.Medalha[]; className?: string }) {
   const lista = [...medalhas].sort((a, b) => Number(b.ganha) - Number(a.ganha) || b.feito / b.total - a.feito / a.total);
   return (

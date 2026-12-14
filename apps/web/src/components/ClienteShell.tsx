@@ -3,25 +3,31 @@
  * que fica no topo e a assinatura discreta da plataforma no pé. A cor da consultoria entra como --escola.
  */
 import { useQuery } from "@tanstack/react-query";
+import { Navigate, useLocation } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useConsultoria } from "@/lib/consultoria";
 import { Logo } from "@/components/Logo";
 import { TemaBotao } from "@/components/TemaBotao";
 import { cn } from "@/lib/cn";
+import { entradaQuery, raizDoCliente } from "@/lib/entrada";
 import { TermosGate } from "@/components/TermosGate";
 import { BotaoGuiaCliente, GuiaCliente } from "@/components/GuiaTela";
 
 export function ClienteShell({ children, acoes, base, estreito }: { children: React.ReactNode; acoes?: React.ReactNode; base?: string; estreito?: boolean }) {
   const c = useConsultoria().data;
   const escola = useQuery({ queryKey: ["cliente-escola", base], enabled: !!base, staleTime: 300_000, queryFn: () => api.get<{ cor: string }>(`${base}/escola`) });
+  // enquanto a entrada não termina, qualquer endereço do cliente volta para ela
+  const etapa = useQuery({ ...entradaQuery(base ?? ""), enabled: !!base }).data?.etapa, aqui = useLocation().pathname, raiz = base ? raizDoCliente(base) : aqui;
+  if (etapa === "perfil" && aqui.replace(/\/$/, "") !== raiz) return <Navigate to={raiz} replace />;
+  const guia = !base || (!!etapa && etapa !== "perfil");
   const cor = escola.data?.cor ?? c?.marca.cor ?? "#ff6f21";
   return (
     <div className="area-cliente min-h-dvh" style={{ ["--escola" as string]: cor }}>
       <header className="sticky top-0 z-30 border-b border-line/70 bg-canvas/80 backdrop-blur-xl">
-        <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1080px]")}><Logo /><div className="ml-auto flex items-center gap-3"><BotaoGuiaCliente />{acoes}<TemaBotao /></div></div>
+        <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1080px]")}><Logo /><div className="ml-auto flex items-center gap-3">{guia && <BotaoGuiaCliente />}{acoes}<TemaBotao /></div></div>
       </header>
       {base && <TermosGate base={base} />}
-      <GuiaCliente />
+      {guia && <GuiaCliente automatico={etapa !== "encontro"} />}
       <main className={cn("mx-auto px-4 pb-20 pt-5 sm:px-8 sm:pt-12", estreito ? "max-w-3xl" : "max-w-[1080px]")}>{children}</main>
       <footer className="pb-10 text-center text-xs text-ink-soft">{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</footer>
     </div>

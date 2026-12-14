@@ -122,6 +122,7 @@ export interface DadosJogo {
   reunioes: number; notas_reuniao: number; semanas: string[]; hoje: string; certificado?: boolean;
   /** o que a equipe viu e confirmou, o que ele quer desenvolver e o maior estágio a que já chegou */
   reconhecimentos?: Reconhecimento[]; treinando?: string | null; aulas_feitas?: number; estagio?: number;
+  /** terminou a entrada (onboarding) */ entrada?: boolean;
 }
 export type EstadoMissao = "feita" | "aberta" | "disponivel" | "trancada";
 export interface Missao { chave: string; tipo: "tarefa" | "aula" | "modelo"; ref_id: string; curso_id: string | null; titulo: string; peca: PecaId; tecnica: string; fase: Fase; obrigatoria: boolean; estado: EstadoMissao; prazo: string | null; feita_em: string | null; atrasada: boolean }
@@ -194,6 +195,7 @@ export function montarJogo(d: DadosJogo) {
   const estagio = Math.max(lido.estagio, d.estagio ?? 1);
   const med = (id: string, nome: string, como: string, feito: number, total: number): Medalha => ({ id, nome, como, feito: Math.min(feito, total), total, ganha: feito >= total });
   const medalhas: Medalha[] = [
+    med("entrada", "Portão aberto", "Conclua a entrada e conheça a sua consultoria.", d.entrada ? 1 : 0, 1),
     med("primeira", "Primeiro passo", "Conclua a primeira missão.", feitas.length, 1),
     med("reuniao", "Frente a frente", "Faça a primeira reunião.", d.reunioes, 1),
     ...etapas.filter((e, i) => i >= ini && e.total > 0).map((e) => med(`etapa-${e.id}`, `${e.nome} vencida`, `Complete as missões obrigatórias de ${e.nome}.`, e.total - e.faltam, e.estado === "vencida" ? e.total - e.faltam : e.total)),

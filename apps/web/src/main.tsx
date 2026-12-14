@@ -86,6 +86,7 @@ const PrestadoresConfigPage = lazy(() => import("@/pages/PrestadoresConfigPage")
 const PortalPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage"));
 const MinhasFinancasPage = lazy(() => import("@/pages/MinhasFinancasPage"));
 const FinanceiroPage = lazy(() => import("@/pages/FinanceiroPage"));
+const OnboardingPage = lazy(() => import("@/pages/OnboardingPage"));
 const DatasImportantesPage = lazy(() => import("@/pages/DatasImportantesPage"));
 const CadastroEquipePage = lazy(() => import("@/pages/CadastroEquipePage"));
 const PrimeirosPassosPage = lazy(() => import("@/pages/PrimeirosPassosPage"));
@@ -171,6 +172,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="propostas" element={<PropostaGeradorPage />} />
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />
+              <Route path="onboarding" element={<OnboardingPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />
               <Route path="treinos" element={<TreinosPage />} />
               <Route path="duvidas" element={<DuvidasPage />} />

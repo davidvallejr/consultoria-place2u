@@ -48,7 +48,7 @@ export function ImplantacaoContrato({ contratoId }: { contratoId: string }) {
             <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full ${p.feito ? "bg-emerald-600 text-white" : p.atrasado ? "ring-1 ring-coral-700" : "ring-1 ring-line"}`}>{p.feito && <Check className="h-3 w-3" />}</span>
             <span className="min-w-0 flex-1">
               <span className={p.feito ? "text-ink-muted" : ""}>{p.titulo}</span>
-              <span className={`ml-2 text-xs ${p.atrasado ? "text-coral-700" : "text-ink-muted"}`}>D{p.dia} · {dm(p.vence)}{p.quem === "cliente" ? " · cliente" : ""}</span>
+              <span className={`ml-2 text-xs ${p.atrasado ? "text-coral-700" : "text-ink-muted"}`}>D{p.dia} · {dm(p.vence)}{p.quem === "cliente" ? " · cliente" : p.quem === "cs" ? " · Sucesso do cliente" : ""}</span>
               {p.marca?.link && <a href={p.marca.link} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-0.5 text-xs underline"><Link2 className="h-3 w-3" />documento</a>}
               {p.chave === "prerequisitos" && !p.feito && <span className="block text-xs text-ink-muted">Falta: {s.faltam.join(", ")}. O cliente preenche no portal. <button type="button" className="underline" onClick={() => setAbrirPre((v) => !v)}>{abrirPre ? "fechar" : "preencher aqui"}</button></span>}
             </span>

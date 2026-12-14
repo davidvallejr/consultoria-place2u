@@ -47,3 +47,4 @@ export * as whatsapp from "./whatsapp.ts";
 export * as jogo from "./jogo.ts";
 export * as evolucao from "./evolucao.ts";
 export * as ferramentas from "./ferramentas.ts";
+export * as onboarding from "./onboarding.ts";
