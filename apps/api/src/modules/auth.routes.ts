@@ -76,6 +76,19 @@ authRoutes.get("/google/concluir", rateLimit("login-google-concluir", 20, 10 * 6
   return c.redirect(destinoAposLogin(u.papel, t.valor.volta));
 });
 
+// ── link de uso único (WhatsApp) para o cliente criar a própria senha
+authRoutes.get("/convite/:token", rateLimit("convite-senha-ver", 30, 10 * 60_000), async (c) => {
+  const { verConvite } = await import("./convite-senha.service.ts");
+  return c.json(await verConvite(c.req.param("token")));
+});
+authRoutes.post("/convite/:token", rateLimit("convite-senha", 10, 10 * 60_000), sameOriginWrites, async (c) => {
+  const b = await body(c, z.object({ nova: z.string().min(8, "A senha precisa de pelo menos 8 caracteres.").max(200) }));
+  const { usarConvite } = await import("./convite-senha.service.ts");
+  const u = await usarConvite(c.req.param("token"), b.nova);
+  await createSession(c, u.usuarioId);
+  return c.json({ ok: true, destino: destinoAposLogin(u.papel, null) });
+});
+
 authRoutes.post("/logout", sameOriginWrites, async (c) => {
   await destroySession(c);
   return c.json({ ok: true });

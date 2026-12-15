@@ -22,6 +22,7 @@ import { LembretePassos } from "@/components/LembretePassos";
 import { PrimeiroAcesso } from "@/components/PrimeiroAcesso";
 import { NovaReuniaoDialog } from "@/components/NovaReuniaoDialog";
 import { useMarketplace } from "@/lib/consultoria";
+import { PedidosGravacao } from "@/components/marketing/PedidosGravacao";
 
 const SEM = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 type Aba = "agora" | "proximas" | "feitas" | "sem_confirmacao" | "amanha";
@@ -102,6 +103,7 @@ export default function HojePage() {
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {ve("ceu") && <div className="mt-1 min-h-5"><TempoAgora q={clima.data} /></div>}
+      {me.data?.especialistaId && <PedidosGravacao />}
       {/* white label só para a equipe: o Início abre nos treinamentos de cada pessoa */}
       {me.data && !!me.data.usos?.length && !me.data.usos.includes("clientes") && (me.data.isAdmin || me.data.papel === "head") && <TreinamentosDaEquipe />}
       {q.error ? <div className="mt-6"><LoadError error={q.error} retry={() => q.refetch()} /></div> : !q.data ? <div className="mt-10"><Spinner /></div> : (

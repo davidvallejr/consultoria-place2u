@@ -22,6 +22,7 @@ import { permissoes } from "@place2u/domain";
 import { useMarketplace } from "@/lib/consultoria";
 import { BloquearDialog } from "@/components/agenda/BloquearDialog";
 import { AgendasDoTimeDialog } from "@/components/agenda/AgendasDoTimeDialog";
+import { CanceladasDialog } from "@/components/agenda/CanceladasDialog";
 import { MarcarConsultoriaDialog } from "@/components/agenda/MarcarConsultoriaDialog";
 import { ChipData } from "@/components/datas/IconeData";
 import { AvisoPrevio, FaixaAvisos, ateComAvisos, avisosDe } from "@/components/datas/AvisosPrevios";
@@ -83,6 +84,8 @@ export default function AgendaPage() {
   const [busca, setBusca] = useState("");
   const [livreAs, setLivreAs] = useState("");       // "14:00" → marca quem está livre/ocupado nesse horário do dia escolhido
   const [soLivres, setSoLivres] = useState(false);
+  const [soGravam, setSoGravam] = useState(false);
+  const [google, setGoogle] = useState<"" | "sim" | "nao">(""); // agenda do Google conectada (tem e-mail e o Google respondeu) ou não // só quem tem horário de gravação (o marketing usa para marcar gravação)
   const [mostrarContratos, setMostrarContratosRaw] = useState(() => localStorage.getItem("agenda-contratos") !== "0");
   const setMostrarContratos = (v: boolean) => { localStorage.setItem("agenda-contratos", v ? "1" : "0"); setMostrarContratosRaw(v); };
   const [contrato, setContrato] = useState<ContratoBarra | null>(null);
@@ -99,6 +102,7 @@ export default function AgendaPage() {
   const primeiro = cal.find((x) => x.data)?.data;
   const erro = cal.find((x) => x.error)?.error;
   const semGoogle = [...new Set(cal.flatMap((x) => x.data?.sem_google ?? []))];
+  const conectada = useCallback((p: { email_google: string | null; nome: string }) => !!p.email_google && !semGoogle.includes(p.nome), [semGoogle.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const carregando = cal.some((x) => x.isFetching);
   const dados = useMemo(() => {
     const prontos = cal.map((x) => x.data).filter(Boolean) as Agenda[];
@@ -128,9 +132,9 @@ export default function AgendaPage() {
     const [h, m] = livreAs.split(":").map(Number); const t = h * 60 + m;
     return (porCelula.get(`${pid}|${dia}`) ?? []).some((e) => e.status === "marcado" && minSP(e.inicio) <= t && minSP(e.fim) > t);
   }, [porCelula, dia, livreAs]);
-  const pessoas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || p.funcao === funcao) && (!canais.size || (p.canais ?? []).some((c) => canais.has(c))) && (!soLivres || !livreAs || !ocupadoAs(p.id))
+  const pessoas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || p.funcao === funcao) && (!soGravam || p.pode_gravar) && (!google || (google === "sim") === conectada(p)) && (!canais.size || (p.canais ?? []).some((c) => canais.has(c))) && (!soLivres || !livreAs || !ocupadoAs(p.id))
     && (!busca || p.nome.toLowerCase().includes(busca.toLowerCase()))),
-    [dados.especialistas, ocultos, funcao, canais, soLivres, livreAs, ocupadoAs, busca]);
+    [dados.especialistas, ocultos, funcao, soGravam, google, conectada, canais, soLivres, livreAs, ocupadoAs, busca]);
   const M = medidas(pessoas.length, celular);
   const colW = M.col;
   const cellW = visao === "semana" ? Math.max(celular ? 44 : 96, Math.floor((largura - colW - 8) / 7)) : celular ? 104 : 128;
@@ -141,6 +145,7 @@ export default function AgendaPage() {
   const setMostrarDatas = (v: boolean) => { localStorage.setItem("agenda-datas", v ? "1" : "0"); setMostrarDatasRaw(v); };
   const [novaData, setNovaData] = useState(false);
   const [agendasTime, setAgendasTime] = useState(false);
+  const [canceladas, setCanceladas] = useState(false);
   const qDatas = useQuery({ ...datasQuery(inicio, ateComAvisos(addDays(fim, -1))), enabled: mostrarDatas });
   const { datasEmpresa, datasDe, avisos } = useMemo(() => {
     const ds = mostrarDatas ? qDatas.data?.datas ?? [] : [], empresa = ds.filter((d) => d.alcance === "empresa"), m = new Map<string, DataImportante[]>();
@@ -225,7 +230,7 @@ export default function AgendaPage() {
           <MenuContent align="end" className="w-56">
             <MenuItem onSelect={() => setMarcar({ dia })}>Compromisso</MenuItem>
             {me.data?.lider && <MenuItem onSelect={() => setNovaReuniao(true)}>Nova reunião</MenuItem>}
-            {agendaDeTodos(me.data) && <MenuItem onSelect={() => setConsultoria(true)}>Consultoria</MenuItem>}
+            {(agendaDeTodos(me.data) || me.data?.cargo === "Atendimento") && <MenuItem onSelect={() => setConsultoria(true)}>Consultoria</MenuItem>}
             {(qDatas.data?.pode_criar || qDatas.data?.pode_gerir) && <MenuItem onSelect={() => setNovaData(true)}>Data importante</MenuItem>}
             {me.data?.especialistaId && <MenuItem onSelect={() => setBloquear(true)}>Bloquear horário</MenuItem>}
           </MenuContent>
@@ -247,6 +252,7 @@ export default function AgendaPage() {
               {visao !== "dia" && <button type="button" onClick={() => setMostrarContratos(!mostrarContratos)} className={cn("mt-2 chip h-8 px-3 text-xs", mostrarContratos && "chip-on")}>Contratos como barras</button>}
               <button type="button" onClick={() => setMostrarDatas(!mostrarDatas)} className={cn("ml-1 mt-2 chip h-8 px-3 text-xs", mostrarDatas && "chip-on")}>Datas importantes</button>
             </Secao>
+            <button type="button" className="w-full border-t border-line pt-3 text-left text-sm font-semibold text-brand-700 hover:underline" onClick={() => setCanceladas(true)}>Canceladas e excluídas</button>
             {me.data && permissoes.gere(me.data.papel, "equipe") && <button type="button" className="w-full border-t border-line pt-3 text-left text-sm font-semibold text-brand-700 hover:underline" onClick={() => setAgendasTime(true)}>Agendas do time: quem falta conectar</button>}
           </PopoverContent>
         </Popover>
@@ -265,6 +271,14 @@ export default function AgendaPage() {
         )}
         <Secao titulo="Função">
           <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Outros cargos"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-canvas" : "text-ink-muted")}>{t}</button>)}</div>
+        </Secao>
+        <Secao titulo="Agenda do Google" dica={`${dados.especialistas.filter(conectada).length} conectadas`}>
+          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["sim", "Conectada"], ["nao", "Sem agenda"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setGoogle(v)} className={cn("min-h-8 flex-1 rounded-lg", google === v ? "bg-ink text-canvas" : "text-ink-muted")}>{t}</button>)}</div>
+          <p className="mt-1 text-xs text-ink-muted">Sem agenda: a pessoa não conectou o Google ou ele não respondeu agora. O que está vazio pode estar ocupado.</p>
+        </Secao>
+        <Secao titulo="Gravação de conteúdo">
+          <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={soGravam} onChange={(e) => setSoGravam(e.target.checked)} />Só quem pode gravar ({dados.especialistas.filter((p) => p.pode_gravar).length})</label>
+          <p className="mt-1 text-xs text-ink-muted">Pode gravar quem tem horário de gravação nos horários de trabalho. Para marcar, use Gravar conteúdo.</p>
         </Secao>
         <Secao titulo="Pessoas" dica={`${pessoas.length} de ${dados.especialistas.length}`}>
           <div className="mb-1 flex gap-2 text-xs"><button type="button" className="underline" onClick={() => setOcultos(new Set())}>todas</button><button type="button" className="underline" onClick={() => setOcultos(new Set(dados.especialistas.map((p) => p.id)))}>nenhuma</button></div>
@@ -307,7 +321,7 @@ export default function AgendaPage() {
         {!celular && <Avatar name={p.nome} src={p.foto_url} className={cn("shrink-0", M.foto)} />}
         <div className="min-w-0">
           <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
-          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.cargo ?? (p.funcao === "especialista" ? "Especialista" : "Consultor")}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
+          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.cargo ?? (p.funcao === "especialista" ? "Especialista" : "Consultor")}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{p.pode_gravar && <span className="ml-1 rounded-full bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-700" title="Tem horário de gravação">grava</span>}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
           {oc != null && <span className={cn("mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold", oc ? "bg-coral-950 text-coral-700" : "bg-emerald-950/50 text-emerald-300")}>{oc ? `ocupado às ${livreAs}` : `livre às ${livreAs}`}</span>}
         </div>
       </Link>
@@ -453,9 +467,10 @@ export default function AgendaPage() {
       </Dialog>
       {novaData && <DataDialog aberto inicial={{ dia }} onClose={() => setNovaData(false)} />}
       <AgendasDoTimeDialog aberto={agendasTime} onClose={() => setAgendasTime(false)} />
+      <CanceladasDialog aberto={canceladas} onClose={() => setCanceladas(false)} />
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       {me.data?.especialistaId && <BloquearDialog aberto={bloquear} especialistaId={me.data.especialistaId} diaInicial={dia} onClose={() => setBloquear(false)} />}
-      <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} onClose={() => setConsultoria(false)} />
+      <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} soEquipe={!agendaDeTodos(me.data)} onClose={() => setConsultoria(false)} />
       <MarcarDialog aberto={!!marcar} inicial={marcar ?? {}} especialistas={dados.especialistas} onClose={() => setMarcar(null)} />
       <Dialog open={!!contrato} onOpenChange={(v) => !v && setContrato(null)} size="sm" title={contrato ? (contrato.cliente_empresa ?? contrato.cliente_nome) : ""} description={contrato ? `${contrato.tipo === "consultoria" ? "Consultoria" : "Assessoria"} · ${contrato.inicio.slice(8, 10)}/${contrato.inicio.slice(5, 7)}/${contrato.inicio.slice(0, 4)} → ${contrato.fim.slice(8, 10)}/${contrato.fim.slice(5, 7)}/${contrato.fim.slice(0, 4)} · ${contrato.reunioes_por_mes} reunião(ões)/mês · ${contrato.status}` : undefined}>
         {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-canvas">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}

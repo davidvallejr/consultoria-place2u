@@ -4,7 +4,7 @@ import { z } from "zod";
 import { equipeVe, jornada as J } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { pessoaDe, podeNoContrato, type Viewer } from "../lib/auth.ts";
+import { pessoaDe, podeNoContrato, type Viewer, exigirConduzPlano } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
@@ -32,7 +32,7 @@ const item = z.object({ tipo: z.enum(["tarefa", "aula"]), ref_id: z.string().uui
 jornadaRoutes.get("/contrato/:id", async (c) => c.json(await jornadaDoContrato((await contratoDe(c.get("viewer"), c.req.param("id"))).id)));
 /** fixar uma aula da biblioteca ou ajustar um item (etapa, obrigatório, reunião em que foi abordado, motivo) */
 jornadaRoutes.put("/contrato/:id/item", async (c) => {
-  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));
+  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id")); exigirConduzPlano(v, k.especialista_id);
   const b = await body(c, item);
   await salvarItem(k.id, b, v.userId);
   await audit(sql, { userId: v.userId, entidade: "contrato", entidadeId: k.id, acao: "jornada_item", depois: b });
@@ -40,13 +40,13 @@ jornadaRoutes.put("/contrato/:id/item", async (c) => {
 });
 /** reordenar dentro das etapas (arrastar): a lista inteira na nova ordem */
 jornadaRoutes.put("/contrato/:id/ordem", async (c) => {
-  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));
+  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id")); exigirConduzPlano(v, k.especialista_id);
   const b = await body(c, z.object({ itens: z.array(item.pick({ tipo: true, ref_id: true, fase: true })).max(300) }));
   for (const [i, x] of b.itens.entries()) await salvarItem(k.id, { ...x, ordem: i }, v.userId);
   return c.json(await jornadaDoContrato(k.id));
 });
 jornadaRoutes.delete("/contrato/:id/aula/:aula", async (c) => {
-  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));
+  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id")); exigirConduzPlano(v, k.especialista_id);
   await sql`DELETE FROM jornada_itens WHERE contrato_id = ${k.id} AND aula_id = ${c.req.param("aula")}`;
   return c.json(await jornadaDoContrato(k.id));
 });
@@ -68,7 +68,7 @@ jornadaRoutes.get("/aulas", async (c) => {
  * vídeo medido e checklist), entra na jornada como obrigatório ou recomendado e, se pedido, o cliente é avisado no WhatsApp.
  */
 jornadaRoutes.post("/contrato/:id/plano", async (c) => {
-  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id"));
+  const v = c.get("viewer"); const k = await contratoDe(v, c.req.param("id")); exigirConduzPlano(v, k.especialista_id);
   const b = await body(c, z.object({ treinos: z.array(z.string().min(1).max(80)).min(1, "Selecione pelo menos um conteúdo.").max(50), obrigatorio: z.boolean().default(true),
     fase: FASE.nullable().optional(), evento_id: z.string().uuid().nullable().optional(), prazo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), avisar: z.boolean().default(false),
     /** vindo da busca: por conteúdo, o prazo, o peso e o recado do consultor; o que é do consultor continua com ele */

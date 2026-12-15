@@ -96,8 +96,32 @@ export const GUIAS: Guia[] = [
     { alvo: "main h1", titulo: "Pedir ajuda", texto: "Quando o problema de um cliente trava, reserve um horário com quem resolve. A reunião entra nas duas agendas.", itens: [["Especialista", "Quem vai ajudar.", S], ["Contrato", "O cliente com o problema.", S], ["Marcar escalação", "Confirma o horário escolhido.", S]] },
   ] },
   { id: "gravar", rota: r("/gravar"), paradas: [
-    { alvo: "=Data da gravação", titulo: "Escolha o dia", texto: "A lista abaixo mostra quem está livre, sem bater com reunião.", itens: [["Dia anterior", "Volta um dia."], ["Próximo dia", "Avança um dia."], ["Duração", "Quanto tempo precisa."], ["Buscar pessoa", "Procura alguém da equipe."]] },
-    { alvo: ["#Livres neste dia", "#Ninguém livre", "main h2"], titulo: "Escolha a pessoa e a hora", texto: "Clique na pessoa, escolha o horário e escreva o título.", itens: [["Marcar gravação", "Confirma. Aparece na agenda da pessoa.", S], ["Não atendem gravação neste dia", "Quem não liberou horário para gravar."]] },
+    { alvo: "=Para onde é o conteúdo", titulo: "Comece pelo canal", texto: "O canal decide o formato: Instagram, TikTok e Shorts contam em minutos por vídeo; YouTube leva mais tempo. Depois diga quantos conteúdos e o dia.", itens: [["Quantos conteúdos", "Com o ritmo de cada pessoa, vira o tempo que ela precisa."], ["Dia anterior", "Volta um dia."], ["Próximo dia", "Avança um dia."], ["Buscar pessoa", "Procura alguém da equipe."]] },
+    { alvo: "main h1", titulo: "Pedido, não ordem", texto: "A gravação fica reservada e só entra na agenda da pessoa quando ela aceitar. O aceite fica registrado.", itens: [["Pedidos", "Quem aceitou, quem recusou e por quê. Desmarque por aqui."], ["Ritmo de cada pessoa", "Quantos minutos cada um leva por vídeo curto e longo."]] },
+  ] },
+  { id: "mkt-painel", rota: r("/marketing"), paradas: [
+    { alvo: "main h1", titulo: "O Marketing num lugar só", texto: "O que é seu agora, o que acabou de ser liberado para você, a rotina do cargo, os projetos, as gravações e os próximos eventos.", itens: [["É com você", "Tarefas que já podem andar. Toque na bolinha para avançar."], ["Esperando outras pessoas", "Tarefas que dependem de outra terminar."], ["Liberou para você", "Alguém terminou a parte dele: a sua pode começar."]] },
+  ] },
+  { id: "mkt-tarefas", rota: r("/marketing/tarefas"), paradas: [
+    { alvo: "main h1", titulo: "Tarefas", texto: "As suas, as do time por pessoa e a rotina de cada cargo.", itens: [["Minhas", "Atrasadas, andando, as que podem começar e as que esperam."], ["Do time", "Escolha a pessoa para ver as dela."], ["Rotinas do cargo", "O que se faz todo dia, toda semana ou todo mês."], ["Nova tarefa", "Tarefa solta, fora de projeto."]] },
+  ] },
+  { id: "mkt-projetos", rota: r("/marketing/projetos"), paradas: [
+    { alvo: "main h1", titulo: "Projetos", texto: "Trabalho que passa por várias pessoas. Cada uma faz a sua parte e o projeto só fecha em 100% com todas as tarefas feitas.", itens: [["Novo projeto", "Nome, dono, entrega e o evento ou objetivo ligado."], ["Rodar um processo", "Cria o projeto pronto a partir de um passo a passo."]] },
+  ] },
+  { id: "mkt-projeto", rota: r("/marketing/projetos/:id"), paradas: [
+    { alvo: "=Etapas", titulo: "As etapas", texto: "Cada coluna só anda quando a anterior está feita. O cadeado mostra quem a tarefa está esperando.", itens: [["Tarefa", "Crie e diga de quais tarefas ela depende."], ["Pausar", "Segura o projeto sem perder nada."]] },
+  ] },
+  { id: "mkt-eventos", rota: r("/marketing/eventos"), paradas: [
+    { alvo: "main h1", titulo: "Eventos", texto: "Feiras, lives, visitas e eventos da casa, por mês.", itens: [["Cadastrar evento", "Dia, local, link e quem cuida."], ["Montar o projeto do evento", "Abre um projeto ligado ao evento para dividir o preparo."]] },
+  ] },
+  { id: "mkt-plano", rota: r("/marketing/plano"), paradas: [
+    { alvo: "main h1", titulo: "Plano", texto: "Objetivos do mês ou do trimestre, com meta e onde está agora. Os projetos ligados aparecem embaixo de cada um.", itens: [["Onde está agora", "O dono do objetivo atualiza o número."], ["Situação", "No rumo, atenção ou fora do rumo."]] },
+  ] },
+  { id: "mkt-processos", rota: r("/marketing/processos"), paradas: [
+    { alvo: "main h1", titulo: "Processos", texto: "O passo a passo do que se repete, com quem faz, em quantos dias e de quais passos depende.", itens: [["Rodar", "Vira um projeto com tarefas, prazos e a ordem certa."], ["Novo processo", "Só o head de Marketing e a diretoria escrevem."]] },
+  ] },
+  { id: "mkt-produtividade", rota: r("/marketing/produtividade"), paradas: [
+    { alvo: "main h1", titulo: "Produtividade", texto: "Entregas de cada pessoa no período.", itens: [["No prazo", "Das feitas, quantas saíram até o prazo."], ["Segurando", "Tarefas abertas que outra pessoa está esperando."], ["Rotina", "Quanto da rotina do cargo foi cumprido."]] },
   ] },
 
   // ───────── Carteira
@@ -133,6 +157,10 @@ export const GUIAS: Guia[] = [
     { alvo: "main h1", titulo: "Onboarding do cliente", texto: "O cliente aprende sozinho no painel dele, um passo por vez. Só depois de concluir ele marca o primeiro encontro. Aqui você vê quem terminou e quem precisa de uma mão.", itens: [["Clientes", "Quem está entrando e em que passo."], ["Passos", "Os textos, ícones e perguntas que o cliente vê."], ["Apresentação da equipe", "Foto e texto de cada pessoa."]] },
     { alvo: "=Entrando agora", titulo: "Filtros", itens: [["Entrando agora", "Clientes que ainda não tiveram o primeiro encontro."], ["Para chamar", "Não começou, parou há mais de um dia ou pediu ajuda."], ["Para liberar", "Concluiu: falta a conta pronta, ou há item para conferir."], ["Para agendar", "Agenda liberada: falta marcar com o consultor ou criar o contrato."], ["Todos", "Inclui quem já passou do primeiro encontro."]] },
     { alvo: "table", titulo: "A lista", texto: `Clique em um cliente para ver as respostas, os procedimentos internos e os contatos. ${TABELA}`, itens: [["Chamar", "Mensagem pronta perguntando se ele teve dificuldade. Quem envia é você."], ["Conferir", "O que o cliente enviou. Aprove, devolva com o motivo ou libere por exceção."], ["Agendar", "Aparece quando a agenda está liberada. Mostra os horários livres do consultor."]] },
+  ] },
+  { id: "trilha-aulas", rota: r("/trilha-aulas"), paradas: [
+    { alvo: "main h1", titulo: "Trilha por perfil", texto: "Cada aula diz para quem serve: canal, onde o negócio funciona (casa, loja, distribuidora ou fábrica), momento de vendas e nível. A IA marca, a equipe confere. Cada cliente recebe, por etapa, as aulas que mais combinam com ele; o consultor ajusta na ficha do cliente." },
+    { alvo: "=Conferir", titulo: "Conferir", texto: "Abra, ajuste as marcas e salve. A marca conferida nunca é trocada pela IA." },
   ] },
   { id: "experiencia", rota: r("/experiencia"), paradas: [
     { alvo: "main h1", titulo: "Experiência do cliente", texto: "Como os clientes usam o painel deles: quem está com dificuldade, onde travam e o que disseram. Nada do que o cliente digita é guardado, e a equipe abrindo o painel de um cliente não conta." },
@@ -176,10 +204,18 @@ export const GUIAS: Guia[] = [
     { abrir: "Pedidos", titulo: "Pedidos", itens: [["Com você", "Esperam por você."], ["Você pediu", "Esperam por outra pessoa."], ["Vencidos", "Passaram do prazo."], ["Onde falar o quê", "Qual canal usar em cada situação."], ["Resolver", "Fecha o pedido com a resposta.", S], ["Reabrir", "Se ainda não foi resolvido.", S], ["Vencidos da equipe", "Todos os atrasados. Só a gestão vê."]] },
     { abrir: "Geral", alvo: ["=Escreva para a equipe", "main"], titulo: "Escrever", itens: [["Mensagem", "Só um recado."], ["Pedido", "Escolha a pessoa e o prazo. Ela é avisada no sino."], ["Decisão", "O que ficou combinado. Fica no topo."], ["Enviar", "Publica na conversa."]] },
   ] },
-  { id: "atendimento", rota: r("/atendimento"), volta: "Para responder", paradas: [
-    { alvo: "main h1", titulo: "Fila de atendimento", texto: "Cada mensagem de cliente vira um item com responsável e prazo, em horário útil (segunda a sexta, 9h às 18h).", itens: [["Implantações", "Clientes novos e os passos que faltam."], ["Relatórios", "Resumos da semana para conferir e enviar."], ["Grupos sem cliente", "Ligue o grupo a um cliente para as mensagens dele entrarem na fila."]] },
-    { abrir: "Para responder", alvo: ["table", "main ul"], titulo: "Para responder", texto: "Comece pelo prazo mais curto. Clique na linha para ler e responder.", itens: [["Tipo", "O assunto da mensagem. Troque se estiver errado.", S], ["Responsável", "Quem precisa responder."], ["Prazo", "Quanto tempo resta."], ["Não precisa", "Tira da fila o que não pede resposta, como um “obrigado”.", S], ["Resolvido", "O assunto terminou.", S], ["Buscar cliente, assunto ou responsável", "Filtra a lista enquanto você digita."]] },
-    { abrir: "Falta resolver", titulo: "Falta resolver", texto: "Você respondeu, mas o problema continua aberto. Clique em Resolvido quando terminar." },
+  { id: "atendimento", rota: r("/atendimento"), paradas: [
+    { alvo: "main h1", titulo: "Central de atendimento", texto: "Grupos de clientes e conversas diretas numa lista só. Cada mensagem de cliente vira pedido com responsável e prazo, em horário útil.", itens: [["Buscar grupo, cliente ou contato", "Acha a conversa."], ["Situação", "Aguardando atendimento, falta resolver, grupos de clientes, conversas diretas e grupos sem cliente."], ["Responsável", "Mostra só os de uma pessoa."]] },
+    { alvo: ["[aria-label='Módulos do atendimento']", "main"], titulo: "Os módulos", itens: [["Conversas", "A lista e a conversa aberta."], ["Prazos, implantações e relatórios", "A fila em tabela, as implantações e os relatórios da semana."], ["Agenda", "Abre a agenda."], ["Casos S.E.L.O.", "Problemas que só fecham com prova."]] },
+    { alvo: ["form", "main"], titulo: "Responder", texto: "Escreva e envie pelo número da Place2u. Os pedidos abertos aparecem como cartão na conversa.", itens: [["Agendar reunião com o consultor ou o CS do cliente", "Escolha o dia: aparecem só o consultor e o CS do cliente. Toque no horário e marque.", S], ["Usar modelo de mensagem", "Textos prontos com o nome do cliente e o link do painel."], ["Sugerir resposta com IA", "Escreve um rascunho; você confere antes de enviar."], ["Dados do cliente", "Contrato, quem cuida, próxima reunião, plano e casos abertos."], ["Não precisa", "Tira da fila o que não pede resposta.", S], ["Resolvido", "Fecha o pedido que precisava de solução.", S]] },
+  ] },
+  { id: "comunicar", rota: r("/comunicar"), paradas: [
+    { alvo: "main h1", titulo: "Falta comunicar", texto: "Trabalho feito que o cliente ainda não sabe. Entregar e comunicar são coisas diferentes.", itens: [["O que mostrar", "Feito e não comunicado, envio que falhou, reunião sem plano, cliente sem próxima reunião, contrato terminando e cliente sem grupo."], ["Responsável", "Mostra só os de uma pessoa."], ["Buscar cliente", "Filtra a lista enquanto você digita."]] },
+    { alvo: ["table", "main"], titulo: "Enviar", itens: [["Enviar para o cliente", "Abre a mensagem pronta. Você confere, ajusta e escolhe o grupo ou a conversa.", S], ["Agendar", "Escolhe o dia e a hora."], ["Não precisa enviar", "Tira da lista o que não interessa ao cliente.", S]] },
+  ] },
+  { id: "selo", rota: r("/selo"), volta: "Abertos", paradas: [
+    { alvo: "main h1", titulo: "Casos S.E.L.O.", texto: "Segurar, encontrar a causa, lacrar e observar. O problema só fecha com prova de que não voltou em 30 dias.", itens: [["Abrir caso", "O mesmo problema no mesmo cliente soma no caso que já existe.", S], ["Abertos", "Casos que ainda não chegaram ao selo."], ["Atrasados", "Passaram do prazo da etapa."], ["Já voltaram", "Voltaram uma vez ou mais."], ["Selados", "Causa, trava e 30 dias comprovados."], ["O método", "Quem faz o quê, as linhas de proteção, quem decide e o guia de causas."]] },
+    { alvo: ["[data-head]", "main ul"], titulo: "Para a liderança", texto: "A gestão vê todos os casos por consultor e confere cinco selos por consultor no mês. A liderança não preenche a ficha: orienta quem conduz.", itens: [["A conferir", "Selados que ainda não tiveram a prova conferida."]] },
   ] },
   { id: "mensagens", rota: r("/mensagens"), paradas: [
     { alvo: "=Nova conversa", titulo: "Nova conversa", texto: "Digite o WhatsApp com DDD para falar com um número que ainda não está na lista." },
@@ -350,7 +386,7 @@ export const GUIA_CLIENTE: Guia[] = [
     { alvo: "#reunioes", titulo: "Suas reuniões", itens: [["Entrar", "Abre a sala de vídeo no navegador. Não precisa instalar nada.", S], ["Confirmar presença", "Avisa o consultor que você vem.", S], ["Remarcar", "Escolha outro horário, até 24 horas antes.", S], ["Cancelar", "Desmarca a reunião.", S], ["Reuniões anteriores", "O resumo, o que ficou combinado e a gravação."]] },
     { alvo: "#marcar", titulo: "Marcar reunião", texto: "Escolha o dia e clique em um horário. Só aparecem os que o consultor tem livres.", itens: [["Anteriores", "Volta para datas mais próximas."], ["Hoje", "Volta para hoje."], ["Próximos", "Mostra mais dias."]] },
     { alvo: "#tarefas", titulo: "Seu plano de ação", texto: "Clique em uma tarefa para ver o passo a passo e marcar como feita.", itens: [["Para você fazer", "Depende de você. Comece pela data mais próxima."], ["Com", "O que o consultor e a equipe estão fazendo."], ["Já feito", "O que foi concluído."], ["Lista", "Uma embaixo da outra."], ["Quadro", "Em colunas, por situação."], ["Relatório", "O resumo do andamento."]] },
-    { alvo: "#aulas", titulo: "Suas aulas", texto: "Aqui você continua de onde parou e abre as aulas-chave. Em “Ver todas as aulas” ficam os cursos, separados por plataforma. A aula conclui com 85% do vídeo." },
+    { alvo: "#aulas", titulo: "Suas aulas", texto: "Aqui você continua de onde parou e abre as aulas que o seu consultor separou. Em “Ver todas as aulas” ficam os cursos, separados por plataforma. A aula conclui com 85% do vídeo." },
     { alvo: "#pagamentos", titulo: "Seus pagamentos", texto: "Quanto já pagou, o que falta e quando vence.", itens: [["Pagar agora", "Pix, boleto ou cartão. Os juros do cartão aparecem antes de você confirmar."], ["Todas as parcelas", "Valor e data de cada uma."]] },
     { alvo: "#Sua jornada", titulo: "Sua jornada", texto: "O caminho do seu contrato, mês a mês. O que está como Essencial é o mínimo para ter resultado." },
     { alvo: "#Evolução da sua conta", titulo: "Evolução da sua conta", texto: "Escolha o marketplace e o número: vendas, reputação, anúncios, ACOS (quanto do que vendeu foi para anúncio) ou nota." },
@@ -366,9 +402,8 @@ export const GUIA_CLIENTE: Guia[] = [
   ] },
   { id: "cliente-aulas", rota: /^\/(c\/[^/]+|meu)\/aulas\/?$/, paradas: [
     { alvo: ["#continuar", "main h1"], titulo: "Suas aulas", texto: "No topo está a aula em que você parou. Um clique e você continua." },
-    { alvo: ["[data-aulas-fixas]"], titulo: "Aulas-chave", texto: "As mais importantes. Sem tempo? Comece por elas." },
+    { alvo: ["[data-aulas-fixas]"], titulo: "Por onde começar", texto: "As aulas que o seu consultor separou para você e as mais importantes." },
     { alvo: "#cursos", titulo: "Cursos", texto: "Separados por plataforma. Use a busca ou o filtro para ver só os que estão em andamento." },
-    { alvo: "#proxima-etapa", titulo: "O que abre depois", texto: "Novos cursos abrem conforme você conclui as tarefas da sua jornada." },
   ] },
   { id: "cliente-curso", rota: /^\/(c\/[^/]+|meu)\/curso\/[^/]+$/, paradas: [
     { alvo: ["video", "iframe", "main h1", "main"], titulo: "Assistir às aulas", texto: "Clique na barra do vídeo para voltar a qualquer parte já vista. O restante libera conforme você assiste. A aula conclui com 85% e, no fim, você dá uma nota." },

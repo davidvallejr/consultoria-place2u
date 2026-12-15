@@ -24,6 +24,7 @@ const ConfiguracoesPage = lazy(() => import("@/pages/ConfiguracoesPage"));
 const PortalCursosPage = lazy(() => import("@/pages/PortalCursosPage"));
 const PortalCursoPage = lazy(() => import("@/pages/PortalCursosPage").then((m) => ({ default: m.PortalCursoPage })));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const CriarSenhaPage = lazy(() => import("@/pages/CriarSenhaPage"));
 const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
 const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
 const ReunioesRealizadasPage = lazy(() => import("@/pages/ReunioesRealizadasPage"));
@@ -33,7 +34,9 @@ const PanelLayout = lazy(() => import("@/layouts/PanelLayout"));
 const HojePage = lazy(() => import("@/pages/HojePage"));
 const DuvidasPage = lazy(() => import("@/pages/DuvidasPage"));
 const CanaisPage = lazy(() => import("@/pages/CanaisPage"));
-const AtendimentoPage = lazy(() => import("@/pages/AtendimentoPage"));
+const SeloPage = lazy(() => import("@/pages/SeloPage"));
+const ComunicarPage = lazy(() => import("@/pages/ComunicarPage"));
+const CentralPage = lazy(() => import("@/pages/CentralPage"));
 const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const AgendaPessoaPage = lazy(() => import("@/pages/AgendaPessoaPage"));
 const TermosPage = lazy(() => import("@/pages/TermosPage"));
@@ -76,6 +79,13 @@ const RituaisPage = lazy(() => import("@/pages/RituaisPage"));
 const AutomacoesPage = lazy(() => import("@/pages/AutomacoesPage"));
 const MensagensPage = lazy(() => import("@/pages/MensagensPage"));
 const GravarPage = lazy(() => import("@/pages/GravarPage"));
+const MktPainelPage = lazy(() => import("@/pages/marketing/MktPainelPage"));
+const MktTarefasPage = lazy(() => import("@/pages/marketing/MktTarefasPage"));
+const MktProjetosPage = lazy(() => import("@/pages/marketing/MktProjetosPage"));
+const MktEventosPage = lazy(() => import("@/pages/marketing/MktEventosPage"));
+const MktPlanoPage = lazy(() => import("@/pages/marketing/MktPlanoPage"));
+const MktProcessosPage = lazy(() => import("@/pages/marketing/MktProcessosPage"));
+const MktProdutividadePage = lazy(() => import("@/pages/marketing/MktProdutividadePage"));
 const EspecialistasPage = lazy(() => import("@/pages/EspecialistasPage"));
 const EspecialistaPage = lazy(() => import("@/pages/EspecialistaPage"));
 const DesenvolvimentoPage = lazy(() => import("@/pages/DesenvolvimentoPage"));
@@ -90,6 +100,8 @@ const FinanceiroPage = lazy(() => import("@/pages/FinanceiroPage"));
 const DecisoesPage = lazy(() => import("@/pages/DecisoesPage"));
 const DnaPage = lazy(() => import("@/pages/DnaPage"));
 const ExperienciaPage = lazy(() => import("@/pages/ExperienciaPage"));
+const TrilhaAulasPage = lazy(() => import("@/pages/TrilhaAulasPage"));
+const CrmReunioesPage = lazy(() => import("@/pages/CrmReunioesPage"));
 const OnboardingPage = lazy(() => import("@/pages/OnboardingPage"));
 const DatasImportantesPage = lazy(() => import("@/pages/DatasImportantesPage"));
 const CadastroEquipePage = lazy(() => import("@/pages/CadastroEquipePage"));
@@ -125,6 +137,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
+            <Route path="criar-senha/:token" element={<CriarSenhaPage />} />
             <Route path="cadastro/:codigo" element={<CadastroEquipePage />} />
             <Route path="c/:token" element={<ClientePublicoPage />} />
             <Route path="meu" element={<ClientePublicoPage />} />
@@ -162,6 +175,15 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="agenda/pessoa/:id" element={<AgendaPessoaPage />} />
               <Route path="agenda/mes" element={<MesPage />} />
               <Route path="gravar" element={<GravarPage />} />
+              <Route path="marketing" element={<MktPainelPage />} />
+              <Route path="marketing/tarefas" element={<MktTarefasPage />} />
+              <Route path="marketing/projetos" element={<MktProjetosPage />} />
+              <Route path="marketing/projetos/:id" element={<MktProjetosPage />} />
+              <Route path="marketing/gravacoes" element={<GravarPage />} />
+              <Route path="marketing/eventos" element={<MktEventosPage />} />
+              <Route path="marketing/plano" element={<MktPlanoPage />} />
+              <Route path="marketing/processos" element={<MktProcessosPage />} />
+              <Route path="marketing/produtividade" element={<MktProdutividadePage />} />
               <Route path="escalar" element={<EscalarPage />} />
               <Route path="rituais" element={<RituaisPage />} />
               <Route path="mensagens" element={<MensagensPage />} />
@@ -181,12 +203,16 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="decisoes" element={<DecisoesPage />} />
               <Route path="dna" element={<DnaPage />} />
               <Route path="experiencia" element={<ExperienciaPage />} />
+              <Route path="trilha-aulas" element={<TrilhaAulasPage />} />
+              <Route path="crm-reunioes" element={<CrmReunioesPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
               <Route path="clientes/:id" element={<ClientePage />} />
               <Route path="treinos" element={<TreinosPage />} />
               <Route path="duvidas" element={<DuvidasPage />} />
               <Route path="canais" element={<CanaisPage />} />
-              <Route path="atendimento" element={<AtendimentoPage />} />
+              <Route path="atendimento" element={<CentralPage />} />
+              <Route path="selo" element={<SeloPage />} />
+              <Route path="comunicar" element={<ComunicarPage />} />
               <Route path="tarefas/:id" element={<TarefaPage />} />
               <Route path="cursos" element={<CursosPage />} />
               <Route path="cursos/:id" element={<CursoPage />} />

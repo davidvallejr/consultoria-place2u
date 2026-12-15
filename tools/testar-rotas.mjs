@@ -2,7 +2,7 @@
 // Google, limite de login e aviso de gravação. Rodar: npm run test:rotas (não toca em banco nem serviço de fora).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -118,8 +118,9 @@ try {
     const chave = (await c(adm, "/api/placepay/config/integracao", "POST", {})).j.chave, v = { nome: "Nina Nova", empresa: "Loja Nina", telefone: "11999990001", email: "nina@exemplo.test", cnpj: "11.222.333/0001-81" };
     const ganhar = (k) => chamar(B, null, "/api/public/integracao/venda-ganha", "POST", v, { "x-api-key": k });
     assert.equal((await ganhar("errada")).s, 401); const g1 = await ganhar(chave), g2 = await ganhar(chave); assert.equal(g1.s, 201, JSON.stringify(g1.j)); assert.equal(g2.s, 200); assert.equal(g1.j.cliente_id, g2.j.cliente_id);
-    { const d = pg.getPgClient("teste"); await d.connect(); assert.equal((await d.query("SELECT destino FROM fila WHERE automacao_id = 'onboarding_boas_vindas_cliente' AND chave LIKE $1", [`%onb:${g1.j.cliente_id}:boas-vindas%`])).rows[0]?.destino, "5511999990001"); await d.end(); }
-    ok("venda ganha cria o cliente uma vez só, mesmo se o CRM repetir, e o link do painel vai sozinho para ele");
+    { const d = pg.getPgClient("teste"); await d.connect(); const fila = (await d.query("SELECT automacao_id, destino FROM fila WHERE chave LIKE $1", [`%onb:${g1.j.cliente_id}:%`])).rows;
+      assert.deepEqual(fila, [{ automacao_id: "onboarding_convite_cliente", destino: "5511999990001" }]); await d.end(); }
+    ok("venda ganha cria o cliente uma vez só, mesmo se o CRM repetir; sai uma apresentação só, e o link espera a resposta dele");
     const cid = g1.j.cliente_id, P = `/api/public/c/${g1.j.link.split("/c/")[1]}`, X = `/api/onboarding/cliente/${cid}`, ini = new Date().toISOString().slice(0, 10), fim = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
     const ct = await c(adm, "/api/contratos", "POST", { cliente_id: cid, especialista_id: k.especialista_id, tipo: "consultoria", inicio: ini, fim, duracao_min: 60 }); assert.equal(ct.s, 201, JSON.stringify(ct.j)); assert.equal(ct.j.espera_onboarding, true); assert.equal(ct.j.pre_agenda, null);
     assert.equal((await c(adm, `${X}/liberar`, "POST")).s, 409); assert.equal((await completar(P)).etapa, "encontro");
@@ -143,7 +144,7 @@ try {
     assert.equal((await linha()).situacao, "marcado"); assert.equal((await c(con, `${X}/agendar-todos`, "POST", {})).s, 409);
     const d = pg.getPgClient("teste"); await d.connect(); await d.query("UPDATE eventos SET status = 'realizado' WHERE cliente_id = $1", [cid]); await d.end();
     assert.equal((await c(null, `${P}/onboarding`)).j.etapa, "livre"); assert.equal((await c(null, `${P}/cursos`)).s, 200); assert.equal((await linha()).situacao, "pronto");
-    const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("DELETE FROM contratos WHERE cliente_id = $1", [cid]).catch(() => d2.query("UPDATE contratos SET status = 'cancelado' WHERE cliente_id = $1", [cid])); await d2.end();
+    const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("SET search_path TO public, extensoes"); await d2.query("DELETE FROM contratos WHERE cliente_id = $1", [cid]).catch(() => d2.query("UPDATE contratos SET status = 'cancelado' WHERE cliente_id = $1", [cid])); await d2.end();
     ok("cliente novo: contrato não marca antes da hora, o CS agenda quando ele conclui, e aulas e plano abrem depois do encontro");
     { // pagou e assinou: contrato e consultor saem sozinhos, uma vez só, e o cliente marca os dois encontros sem ninguém
       const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const q = async (t, v) => (await d.query(t, v)).rows;
@@ -247,7 +248,7 @@ try {
   ok("todo cliente tem link sem senha e usuário");
   const nc = (await c(adm, "/api/clientes", "POST", { nome: "Cliente Novo", email: "novo@exemplo.test", telefone: "11999990001" })).j; assert.equal(nc.aviso, null);
   const temp = (await c(adm, `/api/clientes/${nc.id}/acesso`, "POST", {})).j, login = (email, senha) => c(null, "/api/auth/login", "POST", { email, senha });
-  const cl1 = (await login(temp.email, temp.senha)).cookie; assert.ok(cl1);
+  let cl1 = (await login(temp.email, temp.senha)).cookie; assert.ok(cl1);
   assert.equal((await c(adm, `/api/clientes/${nc.id}/ficha`)).j.codigo_whatsapp, false); // WhatsApp desligado: a ficha manda gerar senha
   ok("cadastro novo já nasce com usuário, e a senha gerada entra");
   for (const rota of ["/api/clientes", "/api/contratos", "/api/permissoes", `/api/clientes/${alvo.id}/ficha`, "/api/especialistas", "/api/placepay/clientes", "/api/canais", "/api/guias", `/api/agenda?de=${hoje}&dias=7`]) assert.equal((await c(cl1, rota)).s, 403, `cliente abriu ${rota}`);
@@ -260,6 +261,21 @@ try {
   assert.equal((await c(null, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 401);
   assert.equal((await c(cl1, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 200); assert.equal((await login("novo@exemplo.test", "senhaNova2026")).s, 200);
   ok("quem entrou pelo código cria a primeira senha; quem já tem precisa da atual");
+  { // link de uso único no WhatsApp para o cliente criar a senha
+    assert.equal((await c(adm, `/api/clientes/${nc.id}/acesso/convite`, "POST", {})).s, 503); // WhatsApp desligado: não finge que mandou
+    assert.equal((await c(cl1, `/api/clientes/${nc.id}/acesso/convite`, "POST", {})).s, 403);
+    const { rows: [u] } = await db2.query("SELECT id FROM usuarios WHERE email = 'novo@exemplo.test'"), tok = "convite-de-teste-123", h = createHash("sha256").update(tok).digest("hex");
+    await db2.query("INSERT INTO convites_senha (token_hash, usuario_id, expira_em) VALUES ($1, $2, now() + interval '1 hour'), ($3, $2, now() - interval '1 minute')", [h, u.id, createHash("sha256").update("vencido").digest("hex")]);
+    assert.equal((await c(null, "/api/auth/convite/vencido")).s, 410); assert.equal((await c(null, "/api/auth/convite/inventado")).s, 410);
+    { const v = (await c(null, `/api/auth/convite/${tok}`)).j; assert.equal(v.email, "novo@exemplo.test"); assert.deepEqual(v.cadastro, { nome: "Cliente Novo", empresa: null, telefone: "11999990001" }); } // o cadastro, para ele conferir antes da senha
+    assert.equal((await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "curta" })).s, 422);
+    const r = await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "senhaDoLink2026" }); assert.equal(r.s, 200); assert.equal(r.j.destino, "/meu");
+    assert.equal((await c(cl1, "/api/auth/me")).s, 401); // sessões antigas caem
+    assert.equal((await login("novo@exemplo.test", "senhaDoLink2026")).s, 200);
+    assert.equal((await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "outraSenha2026" })).s, 410); // uma vez só
+    cl1 = (await login("novo@exemplo.test", "senhaDoLink2026")).cookie; assert.equal((await c(cl1, "/api/auth/password", "POST", { atual: "senhaDoLink2026", nova: "senhaNova2026" })).s, 200);
+    ok("link do WhatsApp: cria a senha uma vez, vence, derruba sessões antigas e não sai com o WhatsApp desligado");
+  }
   const maria = (await c(adm, "/api/permissoes")).j.usuarios.find((u) => u.email === "ricardo@place2u.com.br");
   await db2.query("UPDATE usuarios SET senha_hash = NULL WHERE id = $1", [maria.id]);
   const vc = await c(adm, "/api/ver-como", "POST", { usuarioId: maria.id }); assert.equal(vc.s, 200);
@@ -395,14 +411,52 @@ try {
   const doRic = (await c(con, "/api/aprender/cursos")).j, doAdm = (await c(adm, "/api/aprender/cursos")).j, so = (xs) => xs.map((x) => x.titulo);
   assert.ok(so(doRic.chaves).includes("Aula de fotos")); assert.deepEqual(so(doRic.favoritas), ["Aula de fotos"]); assert.deepEqual(so(doAdm.favoritas), []);
   const { rows: [tk] } = await db3.query("SELECT token_publico FROM clientes WHERE id = $1", [meu.cliente_id]); await db3.end();
-  assert.ok(so((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.chaves).includes("Aula de fotos"));
+  const doCli = async () => (await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j;
+  assert.deepEqual([(await doCli()).items.length, (await doCli()).chaves.length], [0, 0]); // incluso no contrato não basta: o cliente vê só o que o consultor passa
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 404);
+  assert.equal((await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}/ajuste`, "PUT", { treino_id: tr.id, acao: "por" })).s, 200);
+  const cli = await doCli(); assert.ok(so(cli.chaves).includes("Aula de fotos")); assert.deepEqual(so(cli.trilha), ["Aula de fotos"]); assert.deepEqual(so(cli.items), ["Curso de fotos"]);
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 200);
+  assert.deepEqual(so((await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}`)).j.passadas), ["Aula de fotos"]);
+  await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}/ajuste`, "PUT", { treino_id: tr.id, acao: null }); assert.equal((await doCli()).items.length, 0);
   await tipo(null);
-  ok("aula-chave aparece para a equipe e para o cliente; favorita é de cada um");
+  ok("o cliente vê só as aulas que o consultor passa; aula-chave aparece para a equipe e para quem recebeu; favorita é de cada um");
+  { // CRM → reuniões: sem segredo configurado o webhook recusa; a tela é só da gestão
+    const w = await fetch(`${B}/api/public/crm/reunioes`, { method: "POST", headers: { "content-type": "application/json", "x-crm-signature": "x" }, body: JSON.stringify({ event: "reuniao.agendada" }) });
+    assert.equal(w.status, 503); assert.equal((await c(con, "/api/crm-reunioes")).s, 403); const p = (await c(adm, "/api/crm-reunioes")).j; assert.equal(p.ligado.entrada, false); assert.equal(p.chegou[0].status, "recusado");
+    ok("webhook do CRM recusa sem segredo e fica registrado; a tela é da gestão");
+  }
+  { // calculadora de preços: canais do contrato, salvar, planilha e a equipe acompanhando
+    const pb = `/api/public/c/${tk.token_publico}/precos`, d0 = (await c(null, pb)).j; assert.ok(d0.canais.length >= 1, JSON.stringify(d0));
+    const canal = d0.canais[0], fora = ["SHO", "ML", "AMZ"].find((x) => !d0.canais.includes(x));
+    const e = { canal, nome: "Camiseta teste", custo: 30, custo_variavel: 2, nf_pct: 6, despesas_pct: 0, custo_fixo: 0, meta_pct: 15, preco_atual: 70 };
+    const novo = await c(null, pb, "POST", e); assert.equal(novo.s, 201, JSON.stringify(novo.j));
+    assert.equal((await c(null, pb, "POST", { ...e, nome: "" })).s, 422);
+    if (fora) assert.equal((await c(null, pb, "POST", { ...e, canal: fora })).s, 403);
+    assert.equal((await c(null, `${pb}/${novo.j.id}`, "PUT", { ...e, nome: "Camiseta UV" })).s, 200);
+    const pl = await fetch(`${B}${pb}/planilha`); assert.equal(pl.status, 200); assert.match(pl.headers.get("content-type"), /spreadsheetml/);
+    const bin = Buffer.from(await pl.arrayBuffer()); assert.equal(bin.subarray(0, 2).toString(), "PK"); assert.ok(bin.includes(Buffer.from("Camiseta UV")));
+    const f = (await c(con, `/api/clientes/${meu.cliente_id}/precos`)).j; assert.deepEqual(f.itens.map((x) => x.nome), ["Camiseta UV"]);
+    assert.equal((await c(mkt, `/api/clientes/${meu.cliente_id}/precos`)).s, 403);
+    assert.equal((await c(null, `${pb}/${novo.j.id}`, "DELETE")).s, 200); assert.equal((await c(null, pb)).j.itens.length, 0);
+    ok("calculadora de preços: só os canais do contrato, salva, baixa a planilha e a equipe acompanha na ficha");
+  }
+  { // trilha por perfil: marca da equipe, a aula na trilha do cliente, consultor tira e põe
+    const pub = `/api/public/c/${tk.token_publico}/cursos`, T = `/api/trilha-aulas`, F = `${T}/cliente/${meu.cliente_id}`;
+    assert.equal((await c(con, T)).s, 403); const pn = (await c(adm, T)).j; assert.ok(pn.aulas.some((a) => a.treino_id === tr.id)); assert.equal(pn.tem_chave, false);
+    assert.equal((await c(adm, `${T}/aula/${tr.id}`, "PATCH", { canais: ["ML", "ZZ"], bases: [], momentos: [], nivel: "basico" })).s, 200);
+    assert.deepEqual((await c(adm, T)).j.aulas.find((a) => a.treino_id === tr.id).tags, { canais: ["ML"], bases: [], momentos: [], nivel: "basico" });
+    const f0 = (await c(con, F)).j; assert.ok(f0.sugestoes.some((x) => x.treino_id === tr.id)); assert.ok(!so((await c(null, pub)).j.trilha).includes("Aula de fotos")); // sugestão é só para o consultor
+    assert.equal((await c(con, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: "por" })).s, 200);
+    const t = (await c(null, pub)).j.trilha.find((a) => a.titulo === "Aula de fotos"); assert.equal(t.motivo, "Separada pelo seu consultor");
+    const f1 = (await c(con, F)).j; assert.deepEqual([f1.passadas.length, f1.sugestoes.some((x) => x.treino_id === tr.id)], [1, false]);
+    ok("sugestão pelo perfil: só a gestão marca, o consultor vê a sugestão e o cliente só recebe o que ele passa");
+  }
   assert.equal((await c(con, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 403); assert.equal((await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 200);
-  const cl2 = (await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j, aberto = cl2.items.some((x) => x.id === curso);
-  assert.ok(aberto || cl2.proximos?.cursos >= 1, JSON.stringify(cl2.proximos)); assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, aberto ? 200 : 404);
-  await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: null }); assert.ok((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.items.some((x) => x.id === curso));
-  ok("curso espera a etapa da jornada; sem etapa, abre com o painel; só a gestão escolhe a etapa");
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 200); // o consultor passou: a etapa não segura
+  await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: null }); await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}/ajuste`, "PUT", { treino_id: tr.id, acao: null });
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 404);
+  ok("só a gestão escolhe a etapa do curso; aula passada pelo consultor abre em qualquer etapa e some quando ele tira");
   }
 
   // ── experiência do cliente: o painel mede o cliente, nunca a equipe; só a gestão e o CS veem
@@ -420,6 +474,161 @@ try {
   assert.equal((await c(adm, `/api/experiencia/cliente/${k.cliente_id}/tratar`, "POST", { sinal: "dificil", texto: "Liguei e mostrei o botão." })).j.alertas[0].tratado_texto, "Liguei e mostrei o botão.");
   const pl = await c(adm, "/api/experiencia/melhorias", "POST", { area: "marcar", problema: "Clientes não acham o horário", mudanca: "Botão de horário no topo" }); assert.equal(pl.s, 201); assert.equal(pl.j.items[0].antes.cliques, 2);
   ok("\"Foi fácil?\" uma vez por mês, nota baixa vira sinal na ficha, tratado com registro; melhoria guarda o antes");
+  // ── Marketing: menu só do Marketing e da diretoria; tarefa que espera a de outra pessoa; projeto só fecha com tudo feito; gravação é pedido até quem grava aceitar
+  {
+    for (const rota of ["/api/marketing/painel", "/api/marketing/tarefas", "/api/marketing/eventos"]) assert.equal((await c(con, rota)).s, 403);
+    const eqM = (await c(mkt, "/api/marketing/equipe")).j, euM = eqM.eu, dav = eqM.items.find((p) => p.tipo === "diretoria").id;
+    assert.ok(eqM.items.some((p) => p.id === euM) && !eqM.items.some((p) => p.tipo === "consultor") && eqM.gestor === false);
+    assert.ok((await c(mkt, "/api/marketing/eventos?quando=todos")).j.items.some((e) => e.nome === "Confra da Place" && e.inicio === "2026-12-18"));
+    const pj = await c(mkt, "/api/marketing/projetos", "POST", { titulo: "Live de Natal" }); assert.equal(pj.s, 201, JSON.stringify(pj.j));
+    const P = `/api/marketing/projetos/${pj.j.id}`, T = (id) => `/api/marketing/tarefas/${id}`;
+    const a = (await c(mkt, "/api/marketing/tarefas", "POST", { titulo: "Roteiro", projeto_id: pj.j.id, responsavel_id: dav })).j;
+    const b = await c(mkt, "/api/marketing/tarefas", "POST", { titulo: "Arte", projeto_id: pj.j.id, depende: [a.id] }); assert.equal(b.s, 201, JSON.stringify(b.j)); assert.equal(b.j.bloqueada, true);
+    const travada = await c(mkt, T(b.j.id), "PATCH", { status: "fazendo" }); assert.equal(travada.s, 409); assert.match(travada.j.error, /Roteiro/);
+    assert.equal((await c(adm, T(a.id), "PATCH", { depende: [b.j.id] })).s, 409); // círculo
+    assert.equal((await c(mkt, "/api/marketing/tarefas", "POST", { titulo: "x", responsavel_id: "00000000-0000-4000-8000-000000000000" })).s, 422);
+    assert.equal((await c(adm, T(a.id), "PATCH", { status: "feita" })).s, 200);
+    assert.ok((await c(mkt, "/api/marketing/painel")).j.liberadas.some((l) => l.titulo === "Arte"));
+    assert.equal((await c(mkt, P)).j.progresso, 50); assert.equal((await c(mkt, P, "PATCH", { status: "concluido" })).s, 409);
+    assert.equal((await c(mkt, T(b.j.id), "PATCH", { status: "feita" })).s, 200);
+    assert.deepEqual([(await c(mkt, P)).j.progresso, (await c(mkt, P)).j.status], [100, "concluido"]);
+    await c(mkt, T(b.j.id), "PATCH", { status: "revisao" }); assert.equal((await c(mkt, P)).j.status, "andamento");
+    ok("marketing: tarefa só anda quando a de outra pessoa fica pronta, sem círculo; o projeto fecha sozinho em 100% e reabre");
+    const proc = { titulo: "Vídeo do YouTube", passos: [{ titulo: "Pauta", responsavel_id: euM, dias: 0 }, { titulo: "Gravar", dias: 2, depende: [0] }, { titulo: "Editar", dias: 5, depende: [1] }] };
+    assert.equal((await c(mkt, "/api/marketing/processos", "POST", proc)).s, 403);
+    const pr = await c(adm, "/api/marketing/processos", "POST", proc); assert.equal(pr.s, 201, JSON.stringify(pr.j));
+    const rodado = await c(mkt, `/api/marketing/processos/${pr.j.id}/projeto`, "POST", { titulo: "Vídeo: 5 erros", inicio: "2027-01-04" }); assert.equal(rodado.s, 201);
+    const pp = (await c(mkt, `/api/marketing/projetos/${rodado.j.id}`)).j; assert.equal(pp.camadas.length, 3); assert.deepEqual(pp.tarefas.map((t) => t.prazo), ["2027-01-04", "2027-01-06", "2027-01-09"]);
+    const ro = await c(mkt, "/api/marketing/rotinas", "POST", { titulo: "Responder comentários", frequencia: "diaria" }); assert.equal(ro.s, 201);
+    assert.equal((await c(mkt, "/api/marketing/rotinas", "POST", { titulo: "x", frequencia: "diaria", usuario_id: dav })).s, 403);
+    await c(mkt, `/api/marketing/rotinas/${ro.j.id}/feito`, "POST", { feito: true }); assert.equal((await c(mkt, "/api/marketing/rotinas")).j.items[0].feito, true);
+    const prod = (await c(mkt, "/api/marketing/produtividade")).j.items; assert.ok(prod.find((p) => p.id === dav).feitas >= 1 && prod.find((p) => p.id === euM).rotinas_pct > 0);
+    ok("marketing: processo vira projeto com prazos e ordem; rotina do cargo marcada por período; produtividade por pessoa");
+    // gravação: o ritmo da pessoa decide a duração; é pedido até ela aceitar (com termo registrado) ou recusar (com motivo)
+    assert.equal((await c(mkt, `/api/marketing/ritmo/${k.especialista_id}`, "PUT", { grava_curto: true, curto_min: 2, grava_longo: false, longo_min: 45, preparo_min: 5 })).s, 200);
+    const diaG = new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10), ric = (await c(mkt, `/api/slots/gravacao?dia=${diaG}&canal=instagram&qtd=8`)).j.pessoas.find((p) => p.id === k.especialista_id);
+    assert.equal(ric.duracao, 25); assert.equal((await c(mkt, `/api/slots/gravacao?dia=${diaG}&canal=youtube&qtd=1`)).j.pessoas.find((p) => p.id === k.especialista_id).motivo, "nao_faz_formato");
+    const pedir = (h, canal = "instagram") => c(mkt, "/api/eventos", "POST", { tipo: "gravacao", especialista_id: k.especialista_id, titulo: "Gravação · Reels", inicio: `${diaG}T${h}:00-03:00`, duracao_min: 60, gravacao: { canal, quantidade: 8 } });
+    assert.equal((await pedir("09", "youtube")).s, 422);
+    const g1 = await pedir("09"); assert.equal(g1.s, 201, JSON.stringify(g1.j)); assert.equal(g1.j.pendente, true);
+    const d = pg.getPgClient("teste"); await d.connect();
+    const [ev1] = (await d.query("SELECT confirmacao, extract(epoch FROM fim - inicio)::int / 60 AS min FROM eventos WHERE id = $1", [g1.j.id])).rows; assert.deepEqual(ev1, { confirmacao: "pendente", min: 25 });
+    assert.equal((await c(con, "/api/eventos/pedidos/gravacao")).j.items.length, 1);
+    const R = `/api/eventos/${g1.j.id}/gravacao-resposta`;
+    assert.equal((await c(mkt, R, "POST", { aceitar: true })).s, 403);
+    assert.equal((await c(con, `/api/eventos/${g1.j.id}`, "PATCH", { confirmacao: "confirmado" })).s, 422);
+    const ac = await c(con, R, "POST", { aceitar: true }); assert.equal(ac.s, 200, JSON.stringify(ac.j)); assert.match(ac.j.termo, /8 conteúdos para Instagram/);
+    assert.equal((await c(con, R, "POST", { aceitar: true })).s, 409);
+    const [gp] = (await d.query("SELECT decisao, termo IS NOT NULL AS termo, decidido_por IS NOT NULL AS por FROM gravacao_pedidos WHERE evento_id = $1", [g1.j.id])).rows; assert.deepEqual(gp, { decisao: "aceito", termo: true, por: true });
+    const g2 = await pedir("14"); const R2 = `/api/eventos/${g2.j.id}/gravacao-resposta`;
+    assert.equal((await c(con, R2, "POST", { aceitar: false })).s, 422);
+    assert.equal((await c(con, R2, "POST", { aceitar: false, motivo: "Reunião com cliente" })).s, 200);
+    assert.equal((await d.query("SELECT status FROM eventos WHERE id = $1", [g2.j.id])).rows[0].status, "cancelado");
+    assert.equal((await c(mkt, `/api/eventos/${g1.j.id}`, "PATCH", { status: "cancelado" })).s, 200);
+    assert.equal((await d.query("SELECT decisao FROM gravacao_pedidos WHERE evento_id = $1", [g1.j.id])).rows[0].decisao, "cancelado");
+    await d.end();
+    ok("gravação: canal e ritmo decidem a duração; pedido só entra na agenda com o aceite de quem grava (termo registrado); recusa pede motivo; Marketing desmarca");
+
+    // ── equipe do cliente, atendimento, plano e S.E.L.O.
+    const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("SET search_path TO public, extensoes");
+    const novo = async (email, nome, papel, cargo) => {
+      const hash = (await import("bcryptjs")).default.hashSync("place2u2026", 4);
+      const [u] = (await d2.query("INSERT INTO usuarios (email, nome, papel, senha_hash) VALUES ($1, $2, $3, $4) RETURNING id", [email, nome, papel, hash])).rows;
+      const [e] = (await d2.query("INSERT INTO especialistas (nome, cargo, usuario_id) VALUES ($1, $2, $3) RETURNING id", [nome, cargo, u.id])).rows;
+      return { cookie: await entrar(B, email), eid: e.id };
+    };
+    const hd = await novo("head.teste@place2u.com.br", "Helena Head", "head", "Head"), at = await novo("atend.teste@place2u.com.br", "Ana Atendimento", "especialista", "Atendimento"), cs = await novo("cs.teste@place2u.com.br", "Carla CS", "especialista", "Sucesso do cliente");
+    const [{ cliente_id: cli }] = (await d2.query("SELECT cliente_id FROM contratos WHERE id = $1", [k.id])).rows;
+    // liderança não mexe no plano; o consultor põe e escolhe avisar o cliente; o CS também põe (ferramentas, como usar)
+    assert.equal((await c(hd.cookie, `/api/contratos/${k.id}/plano/itens`, "POST", { itens: [{ titulo: "Trocar fotos" }] })).s, 403);
+    const pi = await c(con, `/api/contratos/${k.id}/plano/itens`, "POST", { itens: [{ titulo: "Trocar as fotos dos 5 mais vendidos" }], avisar: true }); assert.equal(pi.s, 201, JSON.stringify(pi.j));
+    assert.equal(typeof pi.j.avisado, "number");
+    if (pi.j.avisado > 0) assert.equal((await d2.query("SELECT count(*)::int AS n FROM fila WHERE automacao_id = 'plano_tarefa_nova_cliente'")).rows[0].n, 1);
+    assert.equal((await c(cs.cookie, `/api/contratos/${k.id}/plano/itens`, "POST", { itens: [{ titulo: "Como usar o painel de estoque" }] })).s, 201);
+    ok("plano: liderança não mexe (orienta); consultor e CS põem tarefa e escolhem avisar o cliente com o link do painel");
+    // atendimento: só a equipe do cliente aparece e só nela marca
+    const ini = new Date(Date.now() + 50 * 864e5); ini.setUTCHours(20, 0, 0, 0); const iniS = ini.toISOString();
+    assert.equal((await c(at.cookie, `/api/distribuicao?inicio=${encodeURIComponent(iniS)}&duracao=60`)).s, 422);
+    let dist = await c(at.cookie, `/api/distribuicao?inicio=${encodeURIComponent(iniS)}&duracao=60&contrato=${k.id}`); assert.equal(dist.s, 200, JSON.stringify(dist.j));
+    assert.deepEqual(dist.j.equipe.map((p) => p.id), [k.especialista_id]);
+    assert.equal((await c(at.cookie, `/api/clientes/${cli}/equipe`, "PUT", { items: [] })).s, 403);
+    assert.equal((await c(adm, `/api/clientes/${cli}/equipe`, "PUT", { items: [{ funcao: "cs", especialista_id: cs.eid }, { funcao: "atendimento", especialista_id: at.eid }] })).s, 200);
+    dist = await c(at.cookie, `/api/distribuicao?inicio=${encodeURIComponent(iniS)}&duracao=60&contrato=${k.id}`);
+    assert.deepEqual(dist.j.equipe.map((p) => p.funcao).sort(), ["consultor", "cs"]);
+    assert.equal((await c(at.cookie, "/api/eventos", "POST", { especialista_id: hd.eid, tipo: "encontro_consultoria", inicio: iniS, duracao_min: 60, contrato_id: k.id })).s, 403);
+    assert.ok((await c(at.cookie, "/api/contratos")).j.items.some((x) => x.id === k.id));
+    ok("atendimento: cliente ligado à equipe (CS, atendimento); ao marcar, só aparecem e só valem o consultor e o CS dele");
+    // reunião marcada errada: quem marcou corrige a data ou exclui; nada some do histórico
+    const mr = await c(at.cookie, "/api/eventos", "POST", { especialista_id: cs.eid, tipo: "encontro_consultoria", inicio: iniS, duracao_min: 60, contrato_id: k.id }); assert.equal(mr.s, 201, JSON.stringify(mr.j));
+    assert.equal((await c(mkt, `/api/eventos/${mr.j.id}?engano=1`, "DELETE")).s, 403);
+    const novoIni = new Date(ini.getTime() + 864e5).toISOString();
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}`, "PATCH", { inicio: novoIni, motivo: "Data marcada errada" })).s, 200);
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}?engano=0`, "DELETE")).s, 422);
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}?engano=1&motivo=${encodeURIComponent("Cliente errado")}`, "DELETE")).s, 200);
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}?engano=1`, "DELETE")).s, 409);
+    const hist = (await c(at.cookie, `/api/eventos/${mr.j.id}/historico`)).j.items;
+    assert.deepEqual(hist.map((h) => h.acao), ["Excluiu (marcada por engano)", "Remarcou", "Marcou"]);
+    assert.ok(hist[1].mudou.some((m) => m.startsWith("De ")) && hist[1].mudou.includes("Motivo: Data marcada errada"));
+    assert.equal((await c(mkt, `/api/eventos/${mr.j.id}/historico`)).s, 403);
+    const canc = (await c(at.cookie, "/api/eventos/cancelados")).j.items.find((x) => x.id === mr.j.id); assert.equal(canc.excluida, true); assert.equal(canc.motivo, "Cliente errado");
+    ok("agenda: quem marcou corrige a data ou exclui (engano) e cancela com motivo; sai da agenda e fica no histórico");
+    // S.E.L.O.: atendimento abre, consultor conduz, head vê tudo, orienta e confere; voltou depois do lacre quebra
+    assert.equal((await c(mkt, "/api/selo")).s, 403);
+    const sc = await c(at.cookie, "/api/selo", "POST", { cliente_id: cli, tipo: 3, titulo: "Venda sem estoque", fato: "4 vendas canceladas" }); assert.equal(sc.s, 201, JSON.stringify(sc.j));
+    assert.equal(sc.j.estado, "Aberto"); assert.equal(sc.j.consultor_id, k.especialista_id);
+    assert.equal((await c(at.cookie, "/api/selo", "POST", { cliente_id: cli, tipo: 3, titulo: "De novo" })).j.somado, true);
+    assert.ok((await c(hd.cookie, "/api/selo")).j.items.some((x) => x.id === sc.j.id)); assert.ok((await c(hd.cookie, "/api/selo")).j.consultores.length >= 1);
+    const SC = `/api/selo/${sc.j.id}`;
+    assert.equal((await c(hd.cookie, SC, "PATCH", { ficha: { causa: "x" } })).s, 403);
+    assert.equal((await c(hd.cookie, `${SC}/orientar`, "POST", { texto: "Olhe o vínculo do SKU no ERP antes de pausar." })).s, 200);
+    const trava = new Date(Date.now() - 31 * 864e5).toISOString().slice(0, 10);
+    const fic = { fato: "4 vendas canceladas", cont: "pausado", avisou: true, volta: "não testamos o vínculo", pqs: "a\nb\nc", causa: "Vínculo do SKU errado no ERP", marca: "Fato", prova: "print", t1: true, t2: true, t3: true, corr: "vínculo refeito", iguais: "2 SKUs", trava: "alerta no ponto de reposição", forca: "Bloqueia", teste: "simulado", data: trava, num: "0 rupturas", d7: true, d15: true, d30: true };
+    const sel = await c(con, SC, "PATCH", { ficha: fic }); assert.equal(sel.s, 200, JSON.stringify(sel.j)); assert.equal(sel.j.estado, "Selado");
+    assert.equal((await c(con, `${SC}/conferir`, "POST", { valido: true })).s, 403);
+    assert.ok((await c(hd.cookie, `${SC}/conferir`, "POST", { valido: true })).j.revisado_em);
+    const vt = await c(con, `${SC}/voltou`, "POST", { dia: new Date().toISOString().slice(0, 10), texto: "ruptura de novo" }); assert.equal(vt.j.quebras, 1); assert.equal(vt.j.estado, "Contido, sem causa provada");
+    assert.equal((await d2.query("SELECT count(*)::int AS n FROM notificacoes WHERE tipo = 'selo_orientacao'")).rows[0].n >= 1, true);
+    // central de atendimento: grupo ligado nas duas telas, conversa inteira com o pedido como cartão, agenda da equipe do cliente
+    await d2.query("INSERT INTO whatsapp_grupos (jid, nome) VALUES ('999@g.us', 'Loja Exemplo | Place Prime')");
+    const fora = await novo("fora.teste@place2u.com.br", "Otto Fora", "especialista", "Analista");
+    assert.equal((await c(at.cookie, "/api/central/grupos/999%40g.us", "PATCH", { cliente_id: cli })).s, 403);
+    assert.equal((await c(adm, "/api/central/grupos/999%40g.us", "PATCH", { cliente_id: cli })).s, 200);
+    assert.deepEqual((await c(at.cookie, `/api/central/grupos?cliente=${cli}`)).j.items.map((g) => g.jid), ["999@g.us"]);
+    await d2.query("INSERT INTO mensagens_grupo (grupo_jid, wa_id, autor_nome, da_equipe, texto) VALUES ('999@g.us', 'w1', 'Cliente', false, 'Bom dia! Já temos os próximos passos?')");
+    await d2.query("INSERT INTO atendimentos (chat, origem, cliente_id, dono_id, tipo, tema, sentimento, sinais, resumo, texto, classificado_por, status, recebida_em, prazo_em) VALUES ('999@g.us', 'grupo', $1, $2, 'duvida', 'plano', 'neutro', '{}', 'Pergunta pelos próximos passos', 'Bom dia!', 'palavras', 'aberto', now(), now() + interval '2 hours')", [cli, k.especialista_id]);
+    const lst = (await c(at.cookie, "/api/central/conversas")).j.items.find((x) => x.id === "g:999@g.us"); assert.equal(lst.pendentes, 1);
+    assert.ok(!(await c(fora.cookie, "/api/central/conversas")).j.items.some((x) => x.id === "g:999@g.us"));
+    assert.equal((await c(fora.cookie, "/api/central/conversas/g%3A999%40g.us")).s, 403);
+    assert.equal((await c(mkt, "/api/central/conversas")).s, 403);
+    const cv = (await c(at.cookie, "/api/central/conversas/g%3A999%40g.us")).j;
+    assert.equal(cv.mensagens.length, 1); assert.equal(cv.pedidos.length, 1); assert.deepEqual(cv.contexto.equipe.map((p) => p.funcao).sort(), ["atendimento", "cs"]);
+    assert.equal((await c(at.cookie, "/api/central/conversas/g%3A999%40g.us/mensagens", "POST", { texto: "Bom dia! Já te mando." })).s, 409); // WhatsApp desligado no teste: não finge que enviou
+    const ag = (await c(at.cookie, `/api/central/agenda?cliente=${cli}&dia=${iniS.slice(0, 10)}`)).j; assert.deepEqual(ag.pessoas.map((p) => p.funcao).sort(), ["consultor", "cs"]);
+    // Enviar para o cliente: prévia com destino do próprio cliente, permissão, e sem WhatsApp o item segue como não comunicado
+    const kc = (await d2.query("SELECT id FROM contratos WHERE cliente_id = $1 ORDER BY status = 'ativo' DESC LIMIT 1", [cli])).rows[0].id;
+    const en = (await d2.query("WITH i AS (INSERT INTO contrato_entregaveis (contrato_id, titulo) VALUES ($1, 'Mapa da conta') RETURNING id) INSERT INTO entregas (entregavel_id, por) SELECT id, 'Teste' FROM i RETURNING id", [kc])).rows[0].id;
+    const CM = "/api/comunicacoes", pv = await c(adm, `${CM}/previa?tipo=entrega&ref=${en}`); assert.equal(pv.s, 200, JSON.stringify(pv.j));
+    assert.ok(pv.j.destinos.some((x) => x.id === "grupo:999@g.us")); assert.match(pv.j.textos.grupo, /Mapa da conta/); assert.ok(!pv.j.textos.grupo.includes("/c/")); assert.equal(pv.j.situacao.status, "nao_comunicado");
+    assert.equal((await c(fora.cookie, `${CM}/previa?tipo=entrega&ref=${en}`)).s, 403); assert.equal((await c(mkt, `${CM}/pendencias`)).s, 403); assert.equal((await c(fora.cookie, `${CM}/cliente/${cli}`)).s, 403);
+    assert.ok((await c(adm, `${CM}/pendencias`)).j.items.some((x) => x.ref === en && x.motivo === "nao_comunicado"));
+    assert.ok(!(await c(fora.cookie, `${CM}/pendencias`)).j.items.some((x) => x.cliente_id === cli));
+    const ped = { tipo: "entrega", ref: en, destino: "grupo:999@g.us", texto: pv.j.textos.grupo };
+    assert.equal((await c(adm, CM, "POST", ped)).j.status, "falhou");
+    assert.ok((await c(adm, `${CM}/pendencias?cliente=${cli}`)).j.items.some((x) => x.ref === en && x.motivo === "falhou"));
+    const agd = await c(adm, CM, "POST", { ...ped, agendado_para: new Date(Date.now() + 2 * 86400e3).toISOString() }); assert.equal(agd.j.status, "na_fila");
+    assert.equal((await c(adm, CM, "POST", ped)).s, 409); assert.equal((await c(fora.cookie, `${CM}/${agd.j.id}/cancelar`, "POST", {})).s, 403); assert.equal((await c(adm, `${CM}/${agd.j.id}/cancelar`, "POST", {})).s, 200);
+    assert.equal((await c(adm, `${CM}/dispensar`, "POST", { tipo: "entrega", ref: en })).s, 200);
+    assert.ok(!(await c(adm, `${CM}/pendencias`)).j.items.some((x) => x.ref === en)); assert.equal((await c(adm, `${CM}/situacoes?tipo=entrega&refs=${en}`)).j[en].status, "dispensado");
+    ok("enviar para o cliente: só grupo do próprio cliente; quem não atende não vê nem cancela; sem WhatsApp fica 'falhou'; agendar, cancelar e dispensar");
+    assert.equal((await c(adm, "/api/central/grupos/999%40g.us", "PATCH", { tipo: "comunidade" })).s, 200);
+    assert.equal((await c(at.cookie, `/api/central/grupos?cliente=${cli}`)).j.items.length, 0);
+    ok("central: grupo ligado vale na ficha e na central; conversa inteira com o pedido aberto e a equipe; agenda só com consultor e CS; quem não é da carteira não vê; sem WhatsApp não finge envio");
+    await d2.end();
+    ok("S.E.L.O.: atendimento abre, mesmo problema soma; head vê tudo, orienta e confere o selo (não preenche); voltou depois do lacre quebra e volta para a causa");
+  }
+  // ── envio de verdade com WhatsApp falso (comunicacao.envio.test.ts): duplicidade, reconexão, destino trocado, recibos
+  { const p = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "apps/api/src/modules/comunicacao.envio.test.ts"], { env: { ...base, TESTE_ENVIO_DB: base.DATABASE_URL }, stdio: ["ignore", "pipe", "pipe"] }); let log = ""; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { log += d; }); filhos.push(p);
+    assert.equal(await new Promise((r) => p.on("close", r)), 0, log); assert.match(log, /8 passed/); ok("envio ao cliente: sem duplicar, sem grupo errado, espera a reconexão e só confirma com o número da mensagem"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

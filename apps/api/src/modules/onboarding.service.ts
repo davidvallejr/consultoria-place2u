@@ -278,11 +278,20 @@ export async function chamarPessoa(a: Alvo, nota: string) {
 export async function rodadaOnboarding(agora = new Date()) {
   const sp = new Date(agora.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
   if (sp.getHours() < 9 || sp.getHours() >= 18 || [0, 6].includes(sp.getDay())) return 0;
-  const cfg = await lerConfig(), ids = await sql<{ id: string; avisado: boolean }[]>`SELECT cl.id, o.cs_avisado_em IS NOT NULL AS avisado FROM clientes cl LEFT JOIN onboarding_clientes o ON o.cliente_id = cl.id WHERE o.veterano IS NOT TRUE
+  const cfg = await lerConfig(), ids = await sql<{ id: string; avisado: boolean; esperando: boolean; convite_em: Date | null; cs_convite: boolean; nome: string }[]>`SELECT cl.id, coalesce(cl.empresa, cl.nome) AS nome, o.cs_avisado_em IS NOT NULL AS avisado,
+    (o.convite_em IS NOT NULL AND o.link_em IS NULL AND NOT EXISTS (SELECT 1 FROM acessos ac WHERE ac.cliente_id = cl.id)) AS esperando, o.convite_em, o.convite_cs_em IS NOT NULL AS cs_convite FROM clientes cl LEFT JOIN onboarding_clientes o ON o.cliente_id = cl.id WHERE o.veterano IS NOT TRUE
     AND (EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.status IN ('ativo','pendente')) OR EXISTS (SELECT 1 FROM pp_pedidos p WHERE p.cliente_id = cl.id AND p.origem IS DISTINCT FROM 'portal' AND p.status IN ('parcial','pago')))
     AND NOT EXISTS (SELECT 1 FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE cl.id IN (ev.cliente_id, k.cliente_id) AND ev.tipo IN ${ENCONTROS} AND ev.status = 'realizado')`;
   let n = 0;
-  for (const { id, avisado } of ids) {
+  for (const { id, avisado, esperando, convite_em, cs_convite, nome } of ids) {
+    // ainda não respondeu à apresentação: nada de lembrete com link; 24 h depois, o CS liga
+    if (esperando) {
+      if (!cs_convite && convite_em && agora.getTime() - new Date(convite_em).getTime() > 24 * HORA) {
+        await sql`UPDATE onboarding_clientes SET convite_cs_em = now() WHERE cliente_id = ${id}`;
+        await avisar(await doCS(), `${nome} não respondeu à apresentação da Place2u`, "Faz 24 h que mandamos a mensagem pedindo para enviar o link do onboarding. Vale uma ligação; se ele preferir, mande o link pela ficha.", "/onboarding");
+      }
+      continue;
+    }
     const a = (await alvoDoCliente(id))!, { l, falta } = await pendencias(a, cfg);
     if (!l || !falta.length) continue;
     const parado = Math.floor((agora.getTime() - Date.parse(l.mexeu_em ?? l.desde)) / (24 * HORA)), marco = O.marcoDe(Math.floor((agora.getTime() - Date.parse(l.desde)) / (24 * HORA)));
@@ -316,10 +325,35 @@ async function avisarVenda(cliente: { id: string } | null, nome: string) {
   if (cliente && (await sql`SELECT 1 FROM contratos WHERE cliente_id = ${cliente.id} AND status = 'ativo' LIMIT 1`).length) return; // renovação: já tem consultor
   await avisar(await doCS(), `Venda ganha: ${nome}`, cliente ? "O onboarding já está aberto para o cliente. Com o contrato assinado e o número de encontros na venda, o consultor é escolhido sozinho. Senão, crie o contrato." : "Há mais de um cadastro com os mesmos dados. Confira qual é o certo e crie o contrato.", cliente ? "/onboarding" : "/clientes");
 }
-/** o link do painel vai sozinho para o cliente novo; quem já é atendido (renovação) não recebe */
+/**
+ * Venda ganha: a Place2u se apresenta pelo WhatsApp e pergunta se pode mandar o link do onboarding. O link só sai quando o
+ * cliente responde (respostaAoConvite). Quem já é atendido (renovação) não recebe. Sem telefone, o CS fica sabendo.
+ */
 async function boasVindas(id: string) {
   const [cl] = await sql<Row[]>`SELECT * FROM clientes cl WHERE id = ${id} AND NOT EXISTS (SELECT 1 FROM eventos ev LEFT JOIN contratos k ON k.id = ev.contrato_id WHERE cl.id IN (ev.cliente_id, k.cliente_id) AND ev.status = 'realizado')`;
-  if (cl) await mandar(cl, "onboarding.boas_vindas", "boas-vindas");
+  if (!cl) return;
+  if (!telefoneWhats(cl.telefone)) { await avisar(await doCS(), `${cl.empresa || cl.nome}: venda ganha sem telefone`, "Sem WhatsApp no cadastro, a apresentação e o link do onboarding não saem sozinhos. Mande o link pela ficha do cliente.", "/onboarding"); return; }
+  const [o] = await sql<Row[]>`INSERT INTO onboarding_clientes (cliente_id, convite_em) VALUES (${cl.id}, now())
+    ON CONFLICT (cliente_id) DO UPDATE SET convite_em = coalesce(onboarding_clientes.convite_em, now()) RETURNING convite_em = now() AS agora`;
+  if (o?.agora) await mandar(cl, "onboarding.convite", "convite");
+}
+/**
+ * Chegou mensagem de um número no WhatsApp da Place2u: se é de um cliente esperando o convite (últimos 30 dias), "sim" (ou
+ * qualquer resposta que não seja "não") manda o link na hora. "Não" avisa o CS. Funciona com o módulo Mensagens desligado.
+ */
+export async function respostaAoConvite(fone: string, texto: string) {
+  const esperando = await sql<Row[]>`SELECT cl.id, cl.nome, cl.empresa, cl.telefone FROM onboarding_clientes o JOIN clientes cl ON cl.id = o.cliente_id
+    WHERE o.convite_em > now() - interval '30 days' AND o.link_em IS NULL AND cl.telefone IS NOT NULL`;
+  const cl = esperando.find((x) => O.mesmoTelefone(x.telefone, fone));
+  if (!cl) return false;
+  if (O.recusou(texto)) {
+    const [r] = await sql`UPDATE onboarding_clientes SET convite_cs_em = now() WHERE cliente_id = ${cl.id} AND convite_cs_em IS NULL RETURNING 1`;
+    if (r) await avisar(await doCS(), `${cl.empresa || cl.nome} respondeu "não" ao convite do onboarding`, `Resposta: "${texto.slice(0, 200)}". Vale uma ligação para explicar.`, "/onboarding");
+    return true;
+  }
+  const [r] = await sql`UPDATE onboarding_clientes SET link_em = now() WHERE cliente_id = ${cl.id} AND link_em IS NULL RETURNING 1`;
+  if (r) await mandar(cl, "onboarding.boas_vindas", "boas-vindas");
+  return true;
 }
 /** primeira parcela paga: liga o pedido ao cadastro (ou cria) e o painel do cliente já abre no onboarding */
 export async function aoGanhar(pedidoId: string) {

@@ -1,5 +1,5 @@
 /** Abre o guia da tela atual: sozinho conforme o acesso (domain/guia.ts) ou pelo botão "?". Equipe guarda no login; cliente, no aparelho. */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,17 +43,37 @@ export function GuiaEquipe({ me }: { me: Me }) {
 const CHAVE = "p2u-guias-cliente";
 let memoria: G.EstadoGuias = G.GUIA_VAZIO; // navegador sem armazenamento: vale até fechar a página
 const ler = () => { try { return G.lerGuias(JSON.parse(localStorage.getItem(CHAVE) ?? "null") ?? memoria); } catch { return memoria; } };
+const guardar = (e: G.EstadoGuias) => { memoria = e; try { localStorage.setItem(CHAVE, JSON.stringify(e)); } catch { /* fica na memória */ } };
 /** `automatico`: só quando o painel está todo aberto; antes disso, quem explica é o onboarding */
 export function GuiaCliente({ automatico = true }: { automatico?: boolean }) {
   const rota = useLocation().pathname, guia = guiaDa(rota);
   const [estado] = useState(ler);
   if (!guia) return null;
-  return <Controle key={rota} guia={guia} estado={estado} automatico={automatico} marcar={(parar) => { memoria = G.marcarGuia(ler(), guia.id, parar); try { localStorage.setItem(CHAVE, JSON.stringify(memoria)); } catch { /* fica na memória */ } }} />;
+  return <Controle key={rota} guia={guia} estado={estado} automatico={automatico} marcar={(parar) => guardar(G.marcarGuia(ler(), guia.id, parar))} />;
+}
+
+const ABERTURA = "video-abertura";
+/**
+ * O vídeo como primeira tela do cliente: abre sozinho antes de ele responder qualquer coisa da entrada e, quando termina (ou ele
+ * toca em Pular), dá lugar ao painel. Só na casa, como o vídeo do "Como usar".
+ */
+export function VideoDeAbertura() {
+  const casa = useConsultoria().data?.casa;
+  // decide depois de montar: a janela do vídeo se pendura na área do cliente, que precisa já estar na página
+  const [aberto, setAberto] = useState(false);
+  // ponytail: visto por aparelho, junto dos outros guias do cliente; vira coluna no cadastro se precisar valer entre aparelhos
+  useLayoutEffect(() => setAberto(!ler().telas[ABERTURA]), []);
+  if (!casa || !aberto) return null;
+  return <Apresentacao abertura onFechar={() => {
+    guardar(G.marcarGuia(ler(), ABERTURA)); setAberto(false);
+    // o foco vai para o título da entrada, que é o que passa a estar na tela
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("main h1[tabindex='-1']")?.focus({ preventScroll: true }));
+  }} />;
 }
 
 export const temGuia = (rota: string) => !!guiaDa(rota);
 
-/** as duas formas de ver o guia do painel: o vídeo do Empresário ou o passo a passo na própria tela */
+/** as duas formas de ver o guia do painel: o vídeo do David do Valle ou o passo a passo na própria tela */
 function EscolhaGuia({ onVideo, onPassos, onFechar }: { onVideo: () => void; onPassos: () => void; onFechar: () => void }) {
   useEffect(() => { const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); }; addEventListener("keydown", tecla); return () => removeEventListener("keydown", tecla); }, [onFechar]);
   const opcao = "flex min-h-11 w-full items-start gap-3 rounded-2xl border border-line p-4 text-left transition hover:border-ink-soft hover:shadow-card";
@@ -63,7 +83,7 @@ function EscolhaGuia({ onVideo, onPassos, onFechar }: { onVideo: () => void; onP
         <h2 id="escolha-guia" className="text-lg font-semibold leading-snug">Como você quer ver?</h2>
         <p className="mt-1 text-[15px] text-ink-muted">As duas formas explicam o mesmo painel.</p>
         <div className="mt-4 grid gap-2">
-          <button type="button" autoFocus onClick={onVideo} className={opcao}><PlayCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--escola,#ff6f21)]" /><span><b className="block font-semibold">Assistir ao vídeo</b><span className="text-[15px] text-ink-muted">O Empresário explica cada parte, em {DURACAO_TEXTO}.</span></span></button>
+          <button type="button" autoFocus onClick={onVideo} className={opcao}><PlayCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--escola,#ff6f21)]" /><span><b className="block font-semibold">Assistir ao vídeo</b><span className="text-[15px] text-ink-muted">David do Valle explica cada parte, em {DURACAO_TEXTO}.</span></span></button>
           <button type="button" onClick={onPassos} className={opcao}><MousePointerClick className="mt-0.5 h-5 w-5 shrink-0 text-[var(--escola,#ff6f21)]" /><span><b className="block font-semibold">Passo a passo na tela</b><span className="text-[15px] text-ink-muted">O painel destaca uma parte por vez e você avança no seu ritmo.</span></span></button>
         </div>
         <button type="button" onClick={onFechar} className="mt-2 min-h-11 px-1 text-sm text-ink-muted hover:text-ink">Agora não</button>

@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import QRCode from "qrcode";
-import { whatsapp as W } from "@place2u/domain";
+import { mascararDados, whatsapp as W } from "@place2u/domain";
 import { env } from "../env.ts";
 import { descartarAtrasados, mensagensLigadas } from "../lib/mensagens.ts";
 import { comTenant, sql, tenantAtual, type Tenant } from "../db.ts";
@@ -65,6 +65,14 @@ async function abrir(t: Tenant): Promise<void> {
   sock.ev.on("creds.update", () => { gravando = gravando.then(() => saveCreds()).catch((e: Error) => console.error("[whatsapp] gravar credenciais:", e.message)); });
   // mensagens recebidas: entram na caixa (conversa pelo número de cadastro) e podem ter resposta automática
   sock.ev.on("messages.upsert", (ev: any) => comTenant(t, async () => { // o que chega do celular volta para o schema desta consultoria
+    // venda ganha: o cliente respondeu à apresentação da Place2u → o link do onboarding sai (mesmo com o módulo desligado)
+    for (const m of ev.type === "notify" ? ev.messages ?? [] : []) {
+      const jid: string = m.key?.remoteJid ?? "";
+      if (m.key?.fromMe || !jid.endsWith("@s.whatsapp.net")) continue;
+      const msg = m.message ?? {}, texto: string = msg.conversation ?? msg.extendedTextMessage?.text ?? "";
+      const fone = (m.key?.senderPn ?? jid).split("@")[0].split(":")[0].replace(/\D/g, "");
+      if (fone) await import("./onboarding.service.ts").then((o) => o.respostaAoConvite(fone, texto || "(áudio ou imagem)")).catch((e: Error) => console.error("[whatsapp] convite:", e.message));
+    }
     if (!(await mensagensLigadas().catch(() => false))) return; // módulo desligado: nada é guardado nem respondido
     for (const m of ev.messages ?? []) {
       try {
@@ -82,7 +90,13 @@ async function abrir(t: Tenant): Promise<void> {
           const { aoReceberNoGrupo, ehDaEquipe } = await import("./duvidas.service.ts");
           if (texto && !doNumero && ev.type === "notify") await aoReceberNoGrupo({ grupo: jid, texto, autor_nome: m.pushName ?? null, autor_fone: fone, wa_id: m.key?.id ?? null });
           const cliente = await clienteDoGrupo(jid);
+          if (cliente && (texto || midia)) { // central de atendimento: o grupo do cliente fica inteiro (cliente, equipe e o número da Place2u)
+            const daEquipe = doNumero || (!!fone && (await ehDaEquipe(fone)));
+            await sql`INSERT INTO mensagens_grupo (grupo_jid, wa_id, autor_nome, da_equipe, texto, recebida_em) VALUES (${jid}, ${m.key?.id ?? null}, ${doNumero ? "Place2u" : (m.pushName ?? null)}, ${daEquipe}, ${mascararDados(texto || midia).slice(0, 2000)}, ${em})
+              ON CONFLICT (wa_id) DO UPDATE SET da_equipe = mensagens_grupo.da_equipe OR EXCLUDED.da_equipe`.catch((e) => console.error("[central] guardar:", (e as Error).message));
+          }
           if (cliente && (texto || midia)) {
+            if (doNumero && ehComunicado(jid, texto)) continue; // relatório ou plano enviado não responde a pergunta que está aberta
             if (doNumero || (fone && (await ehDaEquipe(fone)))) await aoRespostaEquipe(jid, doNumero ? "Número da Place2u" : m.pushName ?? null, em);
             else if (ev.type === "notify") await aoMensagemCliente({ origem: "grupo", chat: jid, cliente_id: cliente, texto: texto || midia });
           }
@@ -93,7 +107,7 @@ async function abrir(t: Tenant): Promise<void> {
         if (!fone) continue;
         if (doNumero) { // resposta digitada direto no celular: conta como 1ª resposta da conversa
           const [cv] = await sql<{ id: string }[]>`SELECT id FROM conversas WHERE telefone = ${fone}`;
-          if (cv) await aoRespostaEquipe(cv.id, "Número da Place2u", em);
+          if (cv && !ehComunicado(fone, msg.conversation ?? msg.extendedTextMessage?.text ?? "")) await aoRespostaEquipe(cv.id, "Número da Place2u", em);
           continue;
         }
         const texto: string = msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? "";
@@ -103,6 +117,10 @@ async function abrir(t: Tenant): Promise<void> {
       } catch (e) { console.error("[whatsapp entrada]", (e as Error).message); }
     }
   }));
+  // recibos: conversa direta vem com o estado da mensagem (3 entregue, 4 lida, 5 ouvida); grupo vem por participante
+  const recibo = (id: string | null | undefined, r: "entregue" | "lido") => import("./comunicacao.service.ts").then((c) => c.reciboDoWhatsApp(id, r)).catch((e: Error) => console.error("[whatsapp] recibo:", e.message));
+  sock.ev.on("messages.update", (us: any[]) => comTenant(t, async () => { for (const u of us ?? []) { const st = Number(u.update?.status ?? 0); if (u.key?.fromMe && st >= 3) await recibo(u.key.id, st >= 4 ? "lido" : "entregue"); } }));
+  sock.ev.on("message-receipt.update", (us: any[]) => comTenant(t, async () => { for (const u of us ?? []) if (u.key?.fromMe) await recibo(u.key.id, "entregue"); }));
   sock.ev.on("connection.update", (u: any) => comTenant(t, async () => {
     if (u.qr) { s.status = "qr"; s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }); }
     if (u.connection === "open") {
@@ -152,6 +170,16 @@ export async function religarWhatsApp() {
     if (existsSync(join(pastaDe(t), "creds.json"))) void comTenant(t, () => conectarWhatsApp()).catch((e) => console.error(`[whatsapp] religar ${t.slug}:`, (e as Error).message));
 }
 
+/** Comunicados do sistema (Enviar para o cliente) voltam como mensagem do próprio número; sem isto fechariam a pergunta aberta do cliente. */
+const comunicados = new Map<string, number>();
+const chaveComunicado = (destino: string, texto: string) => `${tenantAtual().slug}|${destino}|${texto.trim()}`;
+export function semContarComoResposta(destino: string, texto: string) {
+  const agora = Date.now();
+  for (const [k, ate] of comunicados) if (ate < agora) comunicados.delete(k);
+  comunicados.set(chaveComunicado(destino, texto), agora + 2 * 60_000);
+}
+const ehComunicado = (destino: string, texto: string) => (comunicados.get(chaveComunicado(destino, texto)) ?? 0) > Date.now();
+
 /** Envia texto para um número (E.164 sem "+") ou para um grupo (jid "…@g.us"). Lança se desconectado ou se o número não tem WhatsApp. */
 export async function enviarWhatsApp(destino: string, texto: string): Promise<string | null> {
   const sessao = sessaoAtual(), sock = sessao?.status === "conectado" ? sessao.sock : null;
@@ -163,9 +191,10 @@ export async function enviarWhatsApp(destino: string, texto: string): Promise<st
   return msg?.key?.id ?? null;
 }
 
-/** O que sai sozinho (automações, régua de cobrança, avisos): só com o módulo Mensagens ligado. */
-export async function enviarAutomatico(destino: string, texto: string): Promise<string | null> {
-  if (!(await mensagensLigadas())) throw new Error("canal desligado (módulo Mensagens desligado)");
+/** O que sai sozinho (automações, régua de cobrança, avisos): só com o módulo Mensagens ligado, menos a entrada do cliente. */
+export async function enviarAutomatico(destino: string, texto: string, entrada = false): Promise<string | null> {
+  // a entrada do cliente (apresentação, link do onboarding, lembretes e agenda aberta) sai mesmo com o módulo desligado
+  if (!entrada && !(await mensagensLigadas())) throw new Error("canal desligado (módulo Mensagens desligado)");
   return enviarWhatsApp(destino, texto);
 }
 

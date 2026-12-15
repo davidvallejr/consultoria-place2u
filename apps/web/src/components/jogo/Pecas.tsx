@@ -44,7 +44,7 @@ export function Problema({ etapa }: { etapa: J.EtapaJogo }) {
   const p = J.PROBLEMA[etapa.id], resta = etapa.total ? Math.round((100 * (etapa.total - etapa.feitas)) / etapa.total) : 0;
   return !p || !etapa.total ? null : (
     <div className="mb-5 flex items-center gap-4 border-b border-line pb-5" data-problema={etapa.id}>
-      {/* O Empresário sente a dor do problema, pensa enquanto ele diminui e comemora quando acaba */}
+      {/* David do Valle sente a dor do problema, pensa enquanto ele diminui e comemora quando acaba */}
       <Reacao pose={!etapa.faltam ? "vitoria" : etapa.missoes.some((m) => m.atrasada) ? "cabisbaixo" : etapa.feitas ? "pensa" : "desespero"} className="h-[84px] w-20 shrink-0" />
       <div className="min-w-0 flex-1"><div className="flex flex-wrap items-baseline justify-between gap-x-4"><p><span className="text-ink-muted">Problema para resolver: </span><span className="font-semibold">{p.nome}</span></p><p className="text-sm text-ink-muted">{etapa.faltam ? `${etapa.faltam === 1 ? "Falta 1 tarefa" : `Faltam ${etapa.faltam} tarefas`}` : "Resolvido"}</p></div>
       <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-emerald-600/25" role="progressbar" aria-label={`Quanto resta de: ${p.nome}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={resta}><div className="h-full rounded-full bg-coral-600 transition-[width] duration-1000" style={{ width: `${resta}%` }} /></div>

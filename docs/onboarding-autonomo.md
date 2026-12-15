@@ -39,7 +39,8 @@ Fontes: Manual do CSM v2.0, Playbook de Onboarding e Kickoff, Protocolo de Entra
 - Cada um dos 6 pilares põe um equipamento no cenário, em 3 níveis (por exemplo: calculadora de preço, tabela de margem, painel de lucro).
 - Cada etapa tem um problema de dono para resolver. A barra dele diminui a cada tarefa concluída.
 - Quem entrou antes da pergunta recebe o cenário pelo que já respondeu e não volta para a entrada.
-- O Empresário é o guia do cliente: o fundador desenhado no traço dos outros personagens, com nove reações (confiante, pensando, explicando, aprovou, aprovou muito, reprovou, vitória, desespero e cabisbaixo). Ele fala o texto de cada passo da entrada, aprova ou reprova a resposta das perguntas de conferência e reage ao problema da fase no painel. Só aparece na Place2u: nas outras consultorias (white label) o texto sai sem ele.
+- David do Valle é o guia do cliente: o fundador desenhado no traço dos outros personagens, com nove reações (confiante, pensando, explicando, aprovou, aprovou muito, reprovou, vitória, desespero e cabisbaixo). Ele fala o texto de cada passo da entrada, aprova ou reprova a resposta das perguntas de conferência e reage ao problema da fase no painel. Só aparece na Place2u: nas outras consultorias (white label) o texto sai sem ele.
+- No primeiro acesso, antes da primeira pergunta da entrada, o cliente vê só o vídeo em que David do Valle explica o painel. O vídeo tenta começar sozinho (sem um toque antes, o navegador pede o Tocar), dá para pular e, quando termina, o painel abre. Aparece uma vez por aparelho, só na Place2u, e depois fica no "Como usar".
 
 ## 1. A mudança
 

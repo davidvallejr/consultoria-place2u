@@ -91,6 +91,8 @@ export const TELAS: TelaPainel[] = [
   { id: "/reunioes-realizadas", label: "Reuniões realizadas", grupo: "Agenda", soVer: true, api: /^\/api\/reunioes\/realizadas\/?$/ },
   { id: "/escalar", label: "Pedir ajuda", grupo: "Agenda", soVer: true },
   { id: "/gravar", label: "Gravar conteúdo", grupo: "Agenda", soVer: true, so: ["diretoria", "marketing", "head_marketing"], api: /^\/api\/slots\/gravacao\/?$/ },
+  // Marketing: menu próprio, só a equipe de Marketing e a diretoria (nenhuma configuração libera para outro tipo)
+  { id: "/marketing", label: "Marketing (tarefas, projetos, eventos e plano)", grupo: "Marketing", soVer: true, so: ["diretoria", "marketing", "head_marketing"], api: /^\/api\/marketing(\/|$)/ },
   { id: "/carteira", label: "Minha carteira", grupo: "Carteira", soVer: true },
   { id: "/contratos", label: "Contratos", grupo: "Carteira", escrita: /^\/api\/contratos(\/(config|[0-9a-f-]{36}))?\/?$/ },
   { id: "/placepay", label: "Cobranças", grupo: "Carteira", escrita: /^\/api\/placepay(\/|$)/ },
@@ -129,7 +131,7 @@ const HEAD: MapaTelas = { ...BASE, "/portal-cursos": E, "/agenda": E, "/agenda/m
 /** o padrão da casa: cada tipo só com o que usa no dia. O que não está aqui = não vê. */
 export const PADRAO: Record<Exclude<TipoUsuario, "diretoria">, MapaTelas> = {
   head: Object.fromEntries(TELAS.map((t) => [t.id, t.id.startsWith("/prestadores") || t.id === "/contratos" ? V : E])) as MapaTelas,
-  head_marketing: { ...HEAD, "/gravar": E, "/cursos": E, "/treinos": E, "/duvidas": V },
+  head_marketing: { ...HEAD, "/gravar": E, "/marketing": E, "/cursos": E, "/treinos": E, "/duvidas": V },
   head_produto: { ...HEAD, "/onboarding": E, "/desenvolvimento": "nao", "/gestao": E, "/dinamica": E, "/clientes": V, "/treinos": E, "/cursos": E, "/duvidas": E },
   head_canais: { ...HEAD, "/onboarding": E, "/carteira": E, "/clientes": E, "/contratos": V, "/escalar": E, "/atendimento": E, "/mensagens": E, "/gestao": E, "/dinamica": E, "/especialistas": V, "/treinos": E, "/cursos": E, "/duvidas": E },
   head_cs: { ...HEAD, "/onboarding": E, "/carteira": E, "/clientes": E, "/contratos": V, "/escalar": E, "/atendimento": E, "/mensagens": E, "/gestao": E, "/dinamica": E, "/treinos": E, "/cursos": E, "/duvidas": E },
@@ -143,7 +145,7 @@ export const PADRAO: Record<Exclude<TipoUsuario, "diretoria">, MapaTelas> = {
   sdr: { ...BASE, "/reunioes-realizadas": E, "/mensagens": E },
   financeiro: { ...BASE, "/placepay": E, "/contratos": V, "/clientes": V, "/prestadores": E, "/prestadores/notas": E },
   administrativo: { ...BASE, "/contratos": E, "/clientes": E, "/placepay": V, "/especialistas": E, "/prestadores": E, "/prestadores/notas": E },
-  marketing: { ...BASE, "/gravar": E },
+  marketing: { ...BASE, "/gravar": E, "/marketing": E },
   apoio: { ...BASE },
 };
 
@@ -184,5 +186,6 @@ export function telaDaRota(caminho: string): string | null {
   if (c.startsWith("/financeiro/") || c === "/minhas-financas") return "/financeiro";
   if (/^\/cursos\/[^/]+$/.test(c)) return "/cursos";
   if (c.startsWith("/portal-cursos/")) return "/portal-cursos";
+  if (c.startsWith("/marketing/")) return "/marketing";
   return POR_ID.has(c) ? c : null;
 }

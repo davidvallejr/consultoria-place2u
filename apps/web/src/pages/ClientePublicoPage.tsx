@@ -14,8 +14,9 @@ import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
-import { ChevronRight, BookOpen, CalendarDays, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
+import { BookOpen, Calculator, CalendarDays, ChevronRight, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
 import { BarraCliente, TextoResumo, irPara } from "@/components/cliente/BarraCliente";
+import { CalculadoraPrecos } from "@/components/cliente/CalculadoraPrecos";
 import { ProximasReunioes, ReunioesAnteriores, type ReuniaoCliente } from "@/components/cliente/Reunioes";
 import { api } from "@/lib/api";
 import { diaDe, hora } from "@/lib/agenda";
@@ -68,7 +69,7 @@ export default function ClientePublicoPage() {
   const nav = useNavigate();
   const [senha, setSenha] = useState(false);
   const mkt = useMarketplace();
-  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "trilha", label: "Sua trilha" }, { id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
+  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "trilha", label: "Sua trilha" }, { id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "precos", label: "Calculadora de preços" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   // qual dos contratos ativos está na tela (lembra nesta aba, para voltar da tarefa no mesmo)
@@ -102,7 +103,8 @@ export default function ClientePublicoPage() {
       if (i?.estado === "devolvido") toast.error("Precisa de um ajuste. Veja o que falta no item."); else toast.success(r.agenda?.aberta && agenda?.aberta === false ? "Tudo pronto. A agenda abriu: escolha o horário." : i?.estado === "aprovado" ? "Pronto." : "Enviado. A equipe vai conferir.");
     }, (e) => { toast.error((e as Error).message); throw e; });
   };
-  const aulasQ = useQuery({ ...cursosDoCliente(base), enabled: livre }).data, temAulas = !!aulasQ?.items.length || !!aulasQ?.proximos;
+  const temPrecos = !!useQuery({ queryKey: ["cliente-precos", base], queryFn: () => api.get<{ canais: string[] }>(`${base}/precos`), enabled: livre }).data?.canais.length;
+  const aulasQ = useQuery({ ...cursosDoCliente(base), enabled: livre }).data, temAulas = !!aulasQ?.items.length;
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ inicio: string; meet_link: string | null; link_sala?: string | null } | null>(null);
@@ -342,6 +344,8 @@ export default function ClientePublicoPage() {
 
         {ve("aulas") && livre && <SuasAulas base={base} token={token} />}
 
+        {ve("precos") && livre && <CalculadoraPrecos base={base} />}
+
         {ve("evolucao") && mkt && k && d.diagnosticos.length > 0 && (
           <section className="secao">
             <h2 className="titulo">Evolução da sua conta</h2>
@@ -367,7 +371,7 @@ export default function ClientePublicoPage() {
       </div>
       <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(trilha ? [{ id: "trilha", rotulo: "Trilha", Icone: Mapa }] : []), ...(veReunioes ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && livre && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
-        ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
+        ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : []), ...(ve("precos") && livre && temPrecos ? [{ id: "precos", rotulo: "Preços", Icone: Calculator }] : [])]} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>
         {feito && (
           <div className="space-y-3 text-sm">
@@ -386,15 +390,19 @@ export default function ClientePublicoPage() {
 /** No painel, as aulas são um atalho: continuar, as aulas-chave e a porta para a página de aulas (ClienteAulasPage). */
 function SuasAulas({ base, token }: { base: string; token: string }) {
   const q = useQuery(cursosDoCliente(base));
-  if (!q.data?.items.length && !q.data?.proximos) return null;
-  const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar, n = q.data.items.length;
+  if (!q.data?.items.length) return null;
+  const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar;
   return (
     <section className="secao" id="aulas">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="mr-auto"><h2 className="titulo">Suas aulas</h2><p className="mt-1 text-sm text-ink-muted">{n === 0 ? "Os cursos abrem conforme a sua jornada avança." : n === 1 ? "1 curso liberado para você." : `${n} cursos liberados para você.`}</p></div>
+        <div className="mr-auto"><h2 className="titulo">Suas aulas</h2><p className="mt-1 text-sm text-ink-muted">As aulas que o seu consultor separou para você. Assista no seu ritmo.</p></div>
         <Link to={`${raiz}/aulas`} className="btn-leve inline-flex min-h-11 items-center gap-1.5 rounded-full px-5 font-semibold">Ver todas as aulas<ChevronRight aria-hidden className="h-4 w-4" /></Link>
       </div>
       {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
+      {(() => { // a trilha pelo perfil: as próximas que ainda faltam
+        const t = q.data.trilha ?? [], falta = t.filter((a) => !a.concluida);
+        return t.length > 0 && <AulasFixas titulo="Separadas pelo seu consultor" texto={falta.length ? `Você já viu ${t.length - falta.length} de ${t.length}.` : `Você viu as ${t.length}.`} aulas={(falta.length ? falta : t).slice(0, 6)} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />;
+      })()}
       <AulasFixas titulo="Aulas-chave" texto="Comece por estas." aulas={q.data.chaves} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />
     </section>
   );

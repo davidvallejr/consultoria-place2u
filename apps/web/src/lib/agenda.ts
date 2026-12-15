@@ -55,7 +55,7 @@ export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;
   origem: "painel" | "cliente" | "marketing" | "google_sync" | "google_busy"; status: "marcado" | "realizado" | "cancelado" | "faltou";
-  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; contrato_canais?: Canal[] | null; sala: string | null; participantes?: string[];
+  confirmacao: "pendente" | "confirmado" | "recusado"; /** quem marcou: pode corrigir (remarcar ou excluir) */ criado_por?: string | null; contrato_tipo: "consultoria" | "assessoria" | null; contrato_canais?: Canal[] | null; sala: string | null; participantes?: string[];
   /** última leitura do copiloto ao vivo (termômetro) e quando foi */
   leitura_ao_vivo?: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sugestao?: string; riscos?: string[] } | null; leitura_em?: string | null;
   /** fechamento: negócio/lead do CRM e, depois de encerrar, o resultado */
@@ -78,5 +78,5 @@ export const diasNoMes = (m: string) => Math.round((Date.parse(`${somaMes(m, 1)}
 export const mesesEntorno = (d: string) => [-1, 0, 1, 2].map((n) => somaMes(mesDe(d), n));
 
 export interface ContratoBarra { id: string; especialista_id: string; cliente_id: string; tipo: "consultoria" | "assessoria"; inicio: string; fim: string; status: string; reunioes_por_mes: number; cliente_nome: string; cliente_empresa: string | null }
-export interface Agenda { de: string; ate: string; /** nomes de quem o Google não respondeu: o que está vazio pode estar ocupado */ sem_google?: string[]; contratos?: ContratoBarra[]; especialistas: (Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao" | "cargo" | "canais"> & { gestor?: boolean })[]; eventos: Evento[] }
+export interface Agenda { de: string; ate: string; /** nomes de quem o Google não respondeu: o que está vazio pode estar ocupado */ sem_google?: string[]; contratos?: ContratoBarra[]; especialistas: (Pick<Especialista, "id" | "nome" | "email_google" | "cor" | "foto_url" | "ordem" | "funcao" | "cargo" | "canais"> & { gestor?: boolean; pode_gravar?: boolean })[]; eventos: Evento[] }
 export const agendaQuery = (m: string) => ({ queryKey: ["agenda", m], queryFn: () => import("@/lib/api").then(({ api }) => api.get<Agenda>(`/api/agenda?de=${m}&dias=${diasNoMes(m)}`)), refetchInterval: 60_000, staleTime: 30_000 });

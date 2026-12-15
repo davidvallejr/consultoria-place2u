@@ -4,6 +4,5 @@ import type { AulaFixa, CursoEstante } from "@/components/Estante";
 import type { Continuar } from "@/components/FiltroCursos";
 
 export interface CursoDoCliente extends CursoEstante { descricao: string | null; comecou: boolean }
-export interface ProximaEtapa { id: string; label: string; faltam: number; cursos: number }
-interface Resposta { chaves: AulaFixa[]; proximos?: ProximaEtapa | null; items: CursoDoCliente[]; continuar: Continuar | null }
+interface Resposta { /** aulas soltas que o consultor passou */ trilha?: AulaFixa[]; chaves: AulaFixa[]; items: CursoDoCliente[]; continuar: Continuar | null }
 export const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<Resposta>(`${base}/cursos`) });

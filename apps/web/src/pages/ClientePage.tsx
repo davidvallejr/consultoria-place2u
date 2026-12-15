@@ -5,6 +5,7 @@
  */
 import { EntregaveisContrato } from "@/components/EntregaveisContrato";
 import { RelatorioSemanal } from "@/components/RelatorioSemanal";
+import { ComunicacaoCliente } from "@/components/ComunicacaoCliente";
 import { ImplantacaoContrato } from "@/components/ImplantacaoContrato";
 import { MetaCiclo } from "@/components/MetaCiclo";
 import { CofreAcessos } from "@/components/CofreAcessos";
@@ -19,6 +20,8 @@ import { podeTela, useMe } from "@/lib/session";
 import { ConversaEquipe } from "@/components/ConversaEquipe";
 import { ComportamentoCliente } from "@/components/ComportamentoCliente";
 import { UsoDoPainelCliente } from "@/components/UsoDoPainelCliente";
+import { PrecosDaFicha } from "@/components/cliente/CalculadoraPrecos";
+import { TrilhaDoCliente } from "@/components/TrilhaDoCliente";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
@@ -41,6 +44,7 @@ import { OnboardingDoCliente } from "@/components/onboarding/SituacaoCliente";
 import { JogoEquipe } from "@/components/jogo/JogoEquipe";
 import { useMarketplace } from "@/lib/consultoria";
 import { ContratoResumo } from "@/components/ContratoResumo";
+import { EquipeCliente } from "@/components/EquipeCliente";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[]; drive_folder_id?: string | null };
@@ -94,6 +98,9 @@ export default function ClientePage() {
   const feitas = tarefas.filter((t) => t.status === "feita").length, progresso = tarefas.length ? Math.round((100 * feitas) / tarefas.length) : null;
   const ultimo = [...diagnosticos].reverse()[0];
   const naoMkt = me.data?.papel !== "marketing", recarregar = () => void qc.invalidateQueries({ queryKey: ["ficha-cliente", id] });
+  // liderança não mexe no plano dos outros: orienta quem conduz (consultor ou CS) — a API confere o mesmo
+  const soOrienta = !!me.data && !me.data.isAdmin && !!me.data.lider && me.data.especialistaId !== ativo?.especialista_id && me.data.cargo !== "Sucesso do cliente";
+  const conduz = naoMkt && !soOrienta;
   const equipe = [...new Map(contratos.filter((k) => k.status === "ativo").map((k) => [k.especialista_id, { id: k.especialista_id, nome: k.especialista_nome, foto: k.especialista_foto }])).values()];
   const ABAS: { value: Aba; label: string; count?: number }[] = [
     { value: "geral", label: "Visão geral" },
@@ -160,6 +167,7 @@ export default function ClientePage() {
       )}
       {id && ["admin", "head", "especialista"].includes(me.data?.papel ?? "") && <div className="mb-5"><ComportamentoCliente id={id} /></div>}
       {id && ["admin", "head", "especialista"].includes(me.data?.papel ?? "") && <div className="mb-5"><UsoDoPainelCliente id={id} /></div>}
+      {id && ["admin", "head", "especialista"].includes(me.data?.papel ?? "") && <div className="mb-5"><TrilhaDoCliente id={id} /></div>}
       <div className="grid gap-4 lg:grid-cols-2">
           {ve("onde") && <>
           <Card className="border-amber-900 bg-amber-950/50 p-5">
@@ -183,6 +191,8 @@ export default function ClientePage() {
       </>}
 
       {aba === "contratos" && <div className="grid gap-4 lg:grid-cols-2">
+          {naoMkt && <EquipeCliente clienteId={cl.id} />}
+          {!!me.data && ["admin", "head", "especialista"].includes(me.data.papel) && <Card className="p-5"><h2 className="mb-3 font-semibold">Comunicação com o cliente</h2><ComunicacaoCliente clienteId={cl.id} /></Card>}
           {ve("contratos") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><FileSignature className="h-[18px] w-[18px] text-ink-muted" />Contratos</h2>
@@ -247,8 +257,9 @@ export default function ClientePage() {
                 </Menu>
               </>}
             </div>
-            {naoMkt && ativo?.status === "ativo" && <div className="mb-5 rounded-2xl bg-canvas p-4"><MontarDoTexto key={ativo.id} contratoId={ativo.id} onFeito={recarregar} /></div>}
-            {ativo ? <PlanoVisoes lista={<PlanoLista contratoId={ativo.id} tarefas={tarefas.filter((t) => (t as { contrato_id?: string }).contrato_id === ativo.id)} onAbrir={(t) => setTarefaAberta(t.id)} onMudou={recarregar} podeEditar={naoMkt} />} tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
+            {soOrienta && <p className="hint mb-3">A liderança não mexe no plano: oriente o consultor ou o CS a resolver e mostre como.</p>}
+            {conduz && ativo?.status === "ativo" && <div className="mb-5 rounded-2xl bg-canvas p-4"><MontarDoTexto key={ativo.id} contratoId={ativo.id} onFeito={recarregar} /></div>}
+            {ativo ? <PlanoVisoes lista={<PlanoLista contratoId={ativo.id} tarefas={tarefas.filter((t) => (t as { contrato_id?: string }).contrato_id === ativo.id)} onAbrir={(t) => setTarefaAberta(t.id)} onMudou={recarregar} podeEditar={conduz} />} tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
               : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
           </>}
@@ -264,6 +275,7 @@ export default function ClientePage() {
 
       {aba === "canais" && <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          {id && me.data?.papel !== "marketing" && <PrecosDaFicha clienteId={id} />}
           {ve("evolucao") && mkt && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>
@@ -388,6 +400,8 @@ function AcessoCard({ clienteId, email, telefone, linkSemSenha, codigo, acesso, 
   const criar = useMutation({ mutationFn: () => api.post<{ email: string; senha: string; link: string }>(`/api/clientes/${clienteId}/acesso`, novoEmail ? { email: novoEmail } : {}), onSuccess: (r) => { setCriado(r); onMudou(); }, onError: erro });
   const revogar = useMutation({ mutationFn: () => api.del(`/api/clientes/${clienteId}/acesso`), onSuccess: () => { toast.success("Usuário desligado."); onMudou(); }, onError: erro });
   const ligar = useMutation({ mutationFn: () => api.post(`/api/clientes/${clienteId}/acesso/ligar`, {}), onSuccess: () => { toast.success("Usuário religado."); onMudou(); }, onError: erro });
+  const convite = useMutation({ mutationFn: () => api.post<{ telefone: string; email: string; expira_horas: number }>(`/api/clientes/${clienteId}/acesso/convite`, !acesso && novoEmail ? { email: novoEmail } : {}),
+    onSuccess: (r) => { toast.success(`Link enviado no WhatsApp ${r.telefone}. Vale ${r.expira_horas} horas e funciona uma vez.`); onMudou(); }, onError: erro });
   const entrar = `${new URL(linkSemSenha).origin}/entrar`;
   const copiar = (t: string, m: string) => navigator.clipboard.writeText(t).then(() => toast.success(m));
   // só cita o usuário se ele tiver como entrar: código no WhatsApp ou senha já criada
@@ -412,6 +426,9 @@ function AcessoCard({ clienteId, email, telefone, linkSemSenha, codigo, acesso, 
         <div className="mt-2 flex flex-wrap gap-2">
           {acesso && !acesso.ativo ? <Button size="sm" loading={ligar.isPending} onClick={() => ligar.mutate()}>Religar</Button>
             : <Button size="sm" variant={acesso ? "outline" : "primary"} loading={criar.isPending} disabled={!acesso && !novoEmail} onClick={() => (!acesso?.tem_senha || confirm("Gerar uma senha nova? A senha atual do cliente para de funcionar.")) && criar.mutate()}>{acesso ? "Gerar senha" : "Criar usuário"}</Button>}
+          {(!acesso || acesso.ativo) && <Button size="sm" variant={acesso?.tem_senha ? "outline" : "primary"} loading={convite.isPending} disabled={!telefone || !codigo || (!acesso && !email && !novoEmail)}
+            title={!telefone ? "Preencha o telefone do cliente" : !codigo ? "O WhatsApp do sistema está desconectado" : undefined}
+            onClick={() => (!acesso?.tem_senha || confirm("Ele já tem senha. Mandar o link para criar uma nova? A atual continua valendo até ele trocar.")) && convite.mutate()}>Enviar link para criar senha (WhatsApp)</Button>}
           {acesso?.ativo && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desligar o usuário do cliente e dos funcionários dele? O link sem senha continua abrindo.")) revogar.mutate(); }}>Desligar</Button>}
         </div>
       </div>

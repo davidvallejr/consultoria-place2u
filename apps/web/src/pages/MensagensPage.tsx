@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { phoneBR, relative } from "@/lib/format";
 import { Avatar, Button, Dialog, Empty, Field, Input, LoadError, Skeleton, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { HorariosLivres } from "@/components/HorariosLivres";
 
 interface Conversa { id: string; telefone: string; nome: string; cliente_id: string | null; especialista_id: string | null; empresa: string | null; ultima_mensagem: string | null; ultima_em: string | null; nao_lidas: number }
 interface Mensagem { id: string; direcao: "entrada" | "saida" | "nota"; conteudo: string; status: string; autor_nome: string | null; criado_em: string }
@@ -65,10 +66,11 @@ export default function MensagensPage() {
 
 function Conversa({ id, item, voltar }: { id: string; item?: Conversa; voltar: () => void }) {
   const qc = useQueryClient(), [texto, setTexto] = useState(""), [dados, setDados] = useState(false), rolo = useRef<HTMLDivElement>(null);
-  const q = useQuery({ queryKey: ["conversa", id], queryFn: () => api.get<{ conversa: Conversa; items: Mensagem[] }>(`/api/conversas/${id}/mensagens`), refetchInterval: 10_000 });
+  const q = useQuery({ queryKey: ["conversa", id], queryFn: () => api.get<{ conversa: Conversa; items: Mensagem[]; consultor?: { id: string; nome: string; duracao_min: number } | null }>(`/api/conversas/${id}/mensagens`), refetchInterval: 10_000 });
   const ultima = q.data?.items.at(-1)?.id, c = q.data ? { ...q.data.conversa, empresa: item?.empresa ?? null } : item;
   useEffect(() => { const r = rolo.current; if (r) r.scrollTop = r.scrollHeight; if (ultima) void qc.invalidateQueries({ queryKey: ["conversas"] }); }, [ultima, qc]);
   const enviar = useMutation({ mutationFn: () => api.post(`/api/conversas/${id}/mensagens`, { texto: texto.trim() }), onSuccess: () => { setTexto(""); void qc.invalidateQueries({ queryKey: ["conversa", id] }); }, onError: erro });
+  const consultor = q.data?.consultor ?? null, porData = (t: string) => setTexto((x) => (x.trim() ? `${x.trimEnd()} ${t}` : t));
   const mandar = () => { if (texto.trim() && !enviar.isPending) enviar.mutate(); };
   return <>
     <div className="flex min-w-0 flex-1 flex-col">
@@ -103,6 +105,12 @@ function Conversa({ id, item, voltar }: { id: string; item?: Conversa; voltar: (
         <div className="text-center"><Avatar name={c.nome} className="mx-auto h-16 w-16 text-lg" /><p className="mt-3 font-semibold">{c.nome}</p><p className="text-sm text-ink-muted">{phoneBR(c.telefone)}</p></div>
         {c.cliente_id && <><Link to={`/clientes/${c.cliente_id}`} className="block text-center text-sm font-semibold underline">Abrir ficha do cliente</Link><p className="text-sm text-ink-muted">Quando o cliente responde SIM, a reunião é confirmada. REMARCAR manda o link e CANCELAR cancela.</p></>}
         {!c.cliente_id && c.especialista_id && <Link to={`/especialistas/${c.especialista_id}`} className="block text-center text-sm font-semibold underline">Abrir agenda da pessoa</Link>}
+        <div className="xl:hidden"><HorariosLivres key={id} inicial={consultor} duracao={consultor?.duracao_min} onEscolher={porData} /></div>
+      </aside>
+    )}
+    {!dados && c && q.data && ( // tela larga: os horários livres ficam sempre à direita, como no Litoral
+      <aside aria-label="Horários livres do consultor" className="hidden w-72 shrink-0 overflow-y-auto border-l border-line bg-canvas p-5 xl:block">
+        <HorariosLivres key={id} inicial={consultor} duracao={consultor?.duracao_min} onEscolher={porData} />
       </aside>
     )}
   </>;

@@ -113,6 +113,26 @@ fichaClientesRoutes.post("/:id/acesso", async (c) => {
     ON CONFLICT (cliente_id) WHERE vinculo = 'dono' DO UPDATE SET email = EXCLUDED.email, senha_hash = EXCLUDED.senha_hash, ativo = true, tentativas_erradas = 0, bloqueado_ate = NULL`;
   return c.json({ email, senha, link: `${urlBase()}/entrar` }, 201);
 });
+/** Manda pelo WhatsApp do cliente um link de uso único para ele criar a própria senha. */
+fichaClientesRoutes.post("/:id/acesso/convite", async (c) => {
+  const v = c.get("viewer"); const id = c.req.param("id");
+  await podeMexerNoCliente(v, id);
+  if (v.verComo) throw new AppError(403, "Você está vendo como outra pessoa.");
+  const b = await body(c, z.object({ email: z.string().trim().toLowerCase().email().optional() }));
+  const { enviarConviteSenha } = await import("./convite-senha.service.ts");
+  return c.json(await enviarConviteSenha(id, v.userId, b.email));
+});
+/** O que o cliente precificou na calculadora (a equipe acompanha e baixa a mesma planilha). */
+fichaClientesRoutes.get("/:id/precos", async (c) => {
+  const id = c.req.param("id"); await podeMexerNoCliente(c.get("viewer"), id);
+  const P = await import("./precificacao.service.ts");
+  return c.json({ canais: await P.canaisDoCliente(id), itens: await P.listar(id) });
+});
+fichaClientesRoutes.get("/:id/precos/planilha", async (c) => {
+  const id = c.req.param("id"); await podeMexerNoCliente(c.get("viewer"), id);
+  const P = await import("./precificacao.service.ts");
+  return P.planilhaResposta(c, await P.planilhaDoCliente(id));
+});
 /** Religa o usuário que foi desligado, sem mexer na senha. */
 fichaClientesRoutes.post("/:id/acesso/ligar", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");

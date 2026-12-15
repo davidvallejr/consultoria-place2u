@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckCircle2, Plus, Sparkles, Upload } from "lucide-react";
+import { EnviarParaCliente, useSituacoes } from "@/components/EnviarParaCliente";
 import { api } from "@/lib/api";
 import { addDays, dayMonth, todayISO } from "@/lib/format";
 import { Badge, Button, Field, Input, Spinner, Textarea } from "@/components/ui";
@@ -56,6 +57,7 @@ function EscolherCliente({ eventoId, titulo, onLigou }: { eventoId: string; titu
 export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: string; titulo?: string; podeEditar: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["pos", eventoId], queryFn: () => api.get<Pos>(`/api/eventos/${eventoId}/pos`), refetchInterval: (x) => (x.state.data?.gravacao?.status === "transcrevendo" ? 10_000 : montando(x.state.data) ? 4000 : false) });
+  const sitPlano = useSituacoes("plano", q.data?.plano?.aprovado_em ? [q.data.plano.id] : []), sitGravacao = useSituacoes("gravacao", q.data?.gravacao?.drive_link ? [eventoId] : []);
   const inval = () => { qc.invalidateQueries({ queryKey: ["pos", eventoId] }); for (const k of ["cliente-publico", "ficha-cliente", "historico", "hoje"]) qc.invalidateQueries({ queryKey: [k] }); };
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [colada, setColada] = useState("");
@@ -92,6 +94,7 @@ export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: st
           {g?.fonte === "meet" && <Badge>Google Meet</Badge>}
           {g?.arquivo_url && <a className="text-xs underline" href={g.arquivo_url} target="_blank" rel="noreferrer">arquivo</a>}
           {(g?.drive_link || g?.drive_file_id) && <a className="text-xs underline" href={g.drive_link ?? `https://drive.google.com/file/d/${g.drive_file_id}/view`} target="_blank" rel="noreferrer">Abrir no Drive</a>}
+          {podeEditar && g?.drive_link && <EnviarParaCliente pequeno tipo="gravacao" refId={eventoId} situacao={sitGravacao?.[eventoId]} />}
         </div>
         {g?.erro && <p className="mt-1 text-xs text-coral-700">{g.erro}</p>}
         {g?.transcricao && (
@@ -152,6 +155,7 @@ export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: st
             {podeEditar && <div className="flex flex-wrap items-center gap-2">
               {!p.aprovado_em && <Button size="sm" loading={aprovar.isPending} disabled={salvar.isPending || (!n && !daPauta.length)} onClick={() => aprovar.mutate()}><CheckCircle2 className="h-4 w-4" />{!n && daPauta.length ? "Concluir o plano" : n === 1 ? "Pôr 1 tarefa no plano" : `Pôr ${n} tarefas no plano`}</Button>}
               {edit && <Button size="sm" variant={p.aprovado_em ? "primary" : "ghost"} loading={salvar.isPending} disabled={aprovar.isPending} onClick={() => salvar.mutate()}>{p.aprovado_em ? "Salvar" : "Só salvar"}</Button>}
+              {p.aprovado_em && !edit && <EnviarParaCliente tipo="plano" refId={p.id} situacao={sitPlano?.[p.id]} />}
               {!p.aprovado_em && <span className="text-xs text-ink-muted">O cliente vê no painel e recebe a parte dele no WhatsApp.</span>}
             </div>}
           </div>); })()}

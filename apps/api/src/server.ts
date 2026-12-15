@@ -30,6 +30,10 @@ import { googleOAuthPublicRoutes, googleOAuthRoutes } from "./modules/google-oau
 import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reuniao.routes.ts";
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { climaRoutes } from "./modules/clima.routes.ts";
+import { seloRoutes } from "./modules/selo.routes.ts";
+import { centralRoutes } from "./modules/central.routes.ts";
+import { comunicacaoRoutes } from "./modules/comunicacao.routes.ts";
+import { marketingRoutes } from "./modules/marketing.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
 import { merovingioRoutes } from "./modules/merovingio.routes.ts";
 import { desenvolvimentoRoutes } from "./modules/desenvolvimento.routes.ts";
@@ -52,6 +56,8 @@ import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cada
 import { dnaRoutes } from "./modules/dna.routes.ts";
 import { comportamentoRoutes } from "./modules/comportamento.routes.ts";
 import { decisoesRoutes } from "./modules/decisoes.routes.ts";
+import { crmReunioesRoutes, crmWebhookRoutes } from "./modules/crm-reunioes.routes.ts";
+import { trilhaAulasRoutes } from "./modules/trilha-aulas.routes.ts";
 import { experienciaRoutes } from "./modules/experiencia.routes.ts";
 import { onboardingRoutes } from "./modules/onboarding.routes.ts";
 import { primeirosPassosRoutes } from "./modules/primeiros-passos.routes.ts";
@@ -153,6 +159,10 @@ panel.route("/clientes", fichaClientesRoutes);
 panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
 panel.route("/hoje", hojeRoutes);
+panel.route("/marketing", marketingRoutes); // menu Marketing: tarefas com dependência, projetos, eventos, plano, processos (só Marketing e diretoria)
+panel.route("/selo", seloRoutes);
+panel.route("/central", centralRoutes); // central de atendimento: grupos e conversas, agenda pela conversa, contexto do cliente // casos S.E.L.O.: o atendimento abre, o consultor resolve a causa, o head vê todos
+panel.route("/comunicacoes", comunicacaoRoutes); // Enviar para o cliente: prévia, envio, histórico e o que foi feito e não comunicado
 panel.route("/clima", climaRoutes);
 panel.route("/desenvolvimento", desenvolvimentoRoutes); // Gestão › Desenvolvimento: o painel do supervisor (pessoas, competências, 1:1, feedback)
 panel.route("/merovingio", merovingioRoutes); // o assistente: leitura de cada contrato + padrões da carteira (só leitura) // pendências do dia
@@ -178,6 +188,8 @@ panel.route("/ia", iaRoutes);
 panel.route("/comportamento", comportamentoRoutes); // leitura de comportamento do cliente (só cliente, nunca parceiro)
 panel.route("/decisoes", decisoesRoutes); // Central de Decisões: registra e recomenda, nunca executa
 panel.route("/dna", dnaRoutes);
+panel.route("/crm-reunioes", crmReunioesRoutes); // reuniões de venda com o CRM: o que chegou e o que saiu
+panel.route("/trilha-aulas", trilhaAulasRoutes); // aulas pelo perfil do cliente: marcas da IA/equipe e ajustes do consultor
 panel.route("/experiencia", experienciaRoutes); // experiência do cliente: uso do painel, dificuldade, "Foi fácil?" e plano de melhorias // DNA Estratégico: os critérios que todas as IAs consultam
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
@@ -210,6 +222,7 @@ app.route("/api/public", salaPublicRoutes);
 app.route("/api/public/termos", termosPublicoRoutes); // texto completo de uma versão publicada dos termos // PlaceMeet: entrar na sala pelo link
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
+app.route("/api/public/crm", crmWebhookRoutes); // CRM → reuniões comerciais (webhook assinado)
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
 app.route("/api/public", cadastroEquipePublicRoutes); // /cadastro/<código>: a equipe cria o próprio acesso (com aprovação)
 app.route("/api/public", prestadoresPjPublicRoutes); // Prestadores PJ: portal do prestador pelo link e autocadastro

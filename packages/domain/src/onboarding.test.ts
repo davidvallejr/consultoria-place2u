@@ -88,3 +88,15 @@ describe("onboarding do cliente", () => {
     expect(O.lerCobrador("PESSOA: quer cancelar")).toEqual({ pessoa: "quer cancelar" }); expect(O.lerCobrador("  ")).toEqual({ pessoa: "Não soube responder" }); expect(O.lerCobrador("Oi, falta o acesso.")).toEqual({ resposta: "Oi, falta o acesso." });
   });
 });
+
+describe("convite pelo WhatsApp", () => {
+  it("mesmo telefone com e sem 55 e sem o 9", async () => {
+    const { mesmoTelefone } = await import("./onboarding.ts");
+    expect(mesmoTelefone("(11) 98765-4321", "5511987654321")).toBe(true); expect(mesmoTelefone("11987654321", "551187654321")).toBe(true);
+    expect(mesmoTelefone("11987654321", "21987654321")).toBe(false); expect(mesmoTelefone("", "5511987654321")).toBe(false);
+  });
+  it("só recusa quem diz não", async () => {
+    const { recusou } = await import("./onboarding.ts");
+    expect(recusou("Não, obrigado")).toBe(true); expect(recusou("nao")).toBe(true); expect(recusou("Sim!")).toBe(false); expect(recusou("pode mandar")).toBe(false); expect(recusou("Nossa, que rápido")).toBe(false);
+  });
+});

@@ -13,9 +13,10 @@ import { Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
 interface Contrato { id: string; status: string; tipo?: string; cliente_empresa: string | null; cliente_nome: string; duracao_min: number; reunioes_mes?: number; reunioes_por_mes?: number }
-type Resp = { inicio: string; fim: string } & D.Resultado;
+type Resp = { inicio: string; fim: string; equipe?: { id: string; nome: string; funcao: string; livre: boolean }[] } & D.Resultado;
+const FUNCAO_TXT: Record<string, string> = { consultor: "Consultor", cs: "Sucesso do cliente" };
 
-export function MarcarConsultoriaDialog({ aberto, onClose, diaInicial }: { aberto: boolean; onClose: () => void; diaInicial?: string }) {
+export function MarcarConsultoriaDialog({ aberto, onClose, diaInicial, soEquipe = false }: { aberto: boolean; onClose: () => void; diaInicial?: string; /** atendimento: só a equipe ligada ao cliente */ soEquipe?: boolean }) {
   const qc = useQueryClient();
   const [contrato, setContrato] = useState(""), [busca, setBusca] = useState("");
   const [dia, setDia] = useState(diaInicial ?? new Date().toISOString().slice(0, 10)), [horaTxt, setHora] = useState("17:00"), [dur, setDur] = useState(60);
@@ -24,8 +25,9 @@ export function MarcarConsultoriaDialog({ aberto, onClose, diaInicial }: { abert
   const contratos = useQuery({ queryKey: ["contratos"], enabled: aberto, queryFn: () => api.get<{ items: Contrato[] }>("/api/contratos") });
   const lista = useMemo(() => (contratos.data?.items ?? []).filter((k) => k.status === "ativo" && k.tipo !== "assessoria" && `${k.cliente_empresa ?? ""} ${k.cliente_nome}`.toLowerCase().includes(busca.toLowerCase())), [contratos.data, busca]);
   const inicio = /^\d{2}:\d{2}$/.test(horaTxt) && dia ? isoSP(dia, horaTxt) : null;
-  const dist = useQuery({ queryKey: ["distribuicao", inicio, dur], enabled: aberto && !!inicio, queryFn: () => api.get<Resp>(`/api/distribuicao?inicio=${encodeURIComponent(inicio!)}&duracao=${dur}`) });
-  useEffect(() => { setQuem(dist.data?.sugeridos[0]?.id ?? null); setExterno(false); }, [dist.data]);
+  const dist = useQuery({ queryKey: ["distribuicao", inicio, dur, contrato], enabled: aberto && !!inicio && (!!contrato || !soEquipe), queryFn: () => api.get<Resp>(`/api/distribuicao?inicio=${encodeURIComponent(inicio!)}&duracao=${dur}${contrato ? `&contrato=${contrato}` : ""}`) });
+  const equipe = dist.data?.equipe ?? [];
+  useEffect(() => { setQuem(equipe.length ? equipe.find((x) => x.livre)?.id ?? null : dist.data?.sugeridos[0]?.id ?? null); setExterno(false); }, [dist.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const externos = dist.data?.porNivel.find((p) => p.nivel === "externo")?.pessoas ?? [];
   const marcar = useMutation({
     mutationFn: () => api.post<{ aviso: string | null }>("/api/eventos", { especialista_id: quem, tipo: "encontro_consultoria", inicio, duracao_min: dur, contrato_id: contrato || null, objetivo: "consultoria" }),
@@ -35,7 +37,7 @@ export function MarcarConsultoriaDialog({ aberto, onClose, diaInicial }: { abert
   const k = (contratos.data?.items ?? []).find((x) => x.id === contrato);
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && onClose()} size="lg" title="Marcar consultoria" description="O sistema distribui pela cadência da casa. Especialistas e consultores de assessoria só antes das 09:00 ou a partir das 16:00."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={marcar.isPending} disabled={!quem || !inicio || !contrato} onClick={() => marcar.mutate()}>Marcar consultoria</Button></>}>
+      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button loading={marcar.isPending} disabled={!quem || !inicio || !contrato || (soEquipe && !equipe.length)} onClick={() => marcar.mutate()}>Marcar consultoria</Button></>}>
       <div className="space-y-4">
         <Field label="Cliente" hint={k ? `${k.reunioes_mes ?? 0}/${k.reunioes_por_mes ?? "?"} reuniões no mês` : "Contratos ativos de consultoria."}>
           <div className="space-y-1.5">
@@ -51,7 +53,15 @@ export function MarcarConsultoriaDialog({ aberto, onClose, diaInicial }: { abert
           <Field label="Hora"><Input type="time" value={horaTxt} onChange={(e) => setHora(e.target.value)} /></Field>
           <Field label="Duração"><Select value={dur} onChange={(e) => setDur(Number(e.target.value))}>{[30, 45, 60, 90, 120].map((d) => <option key={d} value={d}>{d} min</option>)}</Select></Field>
         </div>
-        {dist.isLoading ? <Spinner /> : dist.error ? <p className="text-sm text-coral-600">{(dist.error as Error).message}</p> : dist.data && (
+        {soEquipe && !contrato ? <p className="hint">Escolha o cliente: aparecem só o consultor e o Sucesso do cliente ligados a ele.</p> : equipe.length > 0 ? (
+          <div className="space-y-2" data-equipe>
+            <p className="text-sm font-semibold">Equipe deste cliente</p>
+            <div className="flex flex-wrap gap-1.5">{equipe.map((x) => (
+              <button key={x.id} type="button" disabled={!x.livre} onClick={() => { setQuem(x.id); setExterno(false); }} className={cn("rounded-full px-3 py-1 text-xs ring-1 disabled:opacity-40", quem === x.id ? "bg-brand-700 text-white ring-brand-700" : "ring-line hover:bg-canvas")}>
+                {x.nome} <span className="opacity-70">· {FUNCAO_TXT[x.funcao] ?? x.funcao}{x.livre ? "" : " · ocupado"}</span></button>))}</div>
+            {!equipe.some((x) => x.livre) && <p className="text-xs text-coral-600">Ninguém da equipe deste cliente está livre neste horário. Tente outro.</p>}
+          </div>
+        ) : soEquipe && dist.data ? <p className="text-sm text-coral-600">Este cliente ainda não tem consultor nem CS ligados. Peça à gestão para ligar a equipe na ficha do cliente.</p> : dist.isLoading ? <Spinner /> : dist.error ? <p className="text-sm text-coral-600">{(dist.error as Error).message}</p> : dist.data && (
           <div className="space-y-2">
             <p className="text-sm font-semibold">Quem atende {dist.data.nivel_da_vez ? <span className="text-brand-700">· {D.NIVEL_TXT[dist.data.nivel_da_vez]}</span> : <span className="text-coral-600">· ninguém da casa livre neste horário</span>}</p>
             <ol className="space-y-1.5" data-fila>

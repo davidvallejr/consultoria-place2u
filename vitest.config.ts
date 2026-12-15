@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     include: ["packages/**/*.test.ts", "apps/api/src/**/*.test.ts"],
     environment: "node",
-    env: { DATABASE_URL: "postgres://x:x@127.0.0.1:1/x", ...env, VITEST: "true", JOBS_ENABLED: "false", GOOGLE_SA_JSON: "" },
+    env: { DATABASE_URL: "postgres://x:x@127.0.0.1:1/x", ...env, ...(process.env.TESTE_ENVIO_DB ? { DATABASE_URL: process.env.TESTE_ENVIO_DB } : {}), VITEST: "true", JOBS_ENABLED: "false", GOOGLE_SA_JSON: "" },
     fileParallelism: false,
   },
 });

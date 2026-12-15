@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Star, Target } from "lucide-react";
+import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Megaphone, Star, Target, Send } from "lucide-react";
 import { plataforma as P, permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { podeTela, visaoEquipe, type Me } from "@/lib/session";
 
@@ -21,7 +21,8 @@ const naoMkt = (me: Me) => ["admin", "head", "especialista", "financeiro", "admi
 /** a tabela de permissões decide (packages/domain/src/permissoes.ts) */
 const area = (a: PM.Area) => (me: Me) => PM.ve(me.papel, a);
 const areaToda = (a: PM.Area) => (me: Me) => PM.veTudo(me.papel, a);
-const adminOuMkt = (me: Me) => me.isAdmin || me.papel === "head" || me.papel === "marketing";
+/** o menu Marketing é só da equipe de Marketing e da diretoria (a trava da tela /marketing confirma na API) */
+const mkt = (me: Me) => me.isAdmin || me.tipo === "marketing" || me.tipo === "head_marketing";
 /** diretor e head: gestão da operação */
 const gestao = (me: Me) => me.isAdmin || me.papel === "head";
 
@@ -68,10 +69,11 @@ export const GRUPOS: Grupo[] = [
     { to: "/agenda/mes", label: "Grade mensal", icon: LayoutGrid, ve: todos, dica: "O mês de uma pessoa", busca: "mês de uma pessoa" },
     { to: "/reunioes-realizadas", label: "Reuniões realizadas", icon: ClipboardCheck, ve: todos, dica: "Calls de venda: ficha do CRM, resultado e plano", busca: "reuniões realizadas closer fechamento comercial growth ficha crm resultado anotações dor objetivos" },
     { to: "/escalar", label: "Pedir ajuda", icon: LifeBuoy, ve: operacao, dica: "Horário com um especialista para um cliente", busca: "escalação especialista problema do cliente" },
-    { to: "/gravar", label: "Gravar conteúdo", icon: Clapperboard, ve: adminOuMkt, dica: "Gravação sem bater em reunião", busca: "gravação marketing reels pauta" },
   ] },
   { id: "whatsapp", label: "Mensagens", icon: MessagesSquare, abas: [
-    { to: "/atendimento", label: "Fila de atendimento", icon: ListChecks, ve: area("whatsapp"), dica: "Cada mensagem de cliente com dono e prazo", busca: "sla prazo atrasado sem resposta urgente pedido escalonamento triagem grupos clientes", modulo: "whatsapp" },
+    { to: "/atendimento", label: "Central de atendimento", icon: ListChecks, ve: area("whatsapp"), dica: "Grupos e conversas dos clientes, com responsável, prazo e agenda", busca: "sla prazo atrasado sem resposta urgente pedido escalonamento triagem grupos clientes", modulo: "whatsapp" },
+    { to: "/comunicar", label: "Falta comunicar", icon: Send, ve: (me) => ["admin", "head", "especialista"].includes(me.papel), dica: "O que foi feito e o cliente ainda não sabe", busca: "comunicar enviar cliente relatório plano entrega grupo whatsapp pendente prevenção sem reunião vencendo renovação" },
+    { to: "/selo", label: "Casos S.E.L.O.", icon: ShieldCheck, ve: (me) => ["admin", "head", "especialista"].includes(me.papel), dica: "Problema só fecha com causa, trava e 30 dias de prova", busca: "selo segurar causa lacrar observar problema reclamação recorrente trava head liderança radar" },
     { to: "/mensagens", label: "Conversas", icon: Inbox, ve: area("whatsapp"), end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
     { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },
     { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, dica: "Lembretes e avisos que saem sozinhos", busca: "lembretes fila fluxos simulação envio real", modulo: "whatsapp" },
@@ -95,9 +97,20 @@ export const GRUPOS: Grupo[] = [
     { secao: "Parceiros", to: "/prestadores/notas", label: "Notas PJ", icon: Receipt, ve: (me) => !!(me.pj?.ver || me.pj?.gerir), dica: "Nota do mês: pedir, conferir, aprovar, pagar", busca: "nota fiscal nfs-e xml sugestão faturar aprovar pagar pix conciliação contador" },
     { secao: "Capacitação", to: "/treinos", label: "Montar plano", icon: Dumbbell, ve: naoMkt, dica: "Buscar aulas e vídeos e montar o plano do cliente", busca: "biblioteca de treinos montar plano buscar aula conteúdo modelos de tarefa passo a passo checklist vídeos mfit" },
     { secao: "Capacitação", to: "/cursos", label: "Aulas e cursos", icon: GraduationCap, ve: naoMkt, dica: "Conteúdo gravado para clientes e parceiros", busca: "curso aula vídeo módulo plataforma vender conteúdo gravado" },
+    { secao: "Capacitação", to: "/trilha-aulas", label: "Trilha por perfil", icon: GraduationCap, ve: (me) => me.isAdmin || me.papel === "head", dica: "Para quem cada aula serve: a trilha de cada cliente sai daí", busca: "trilha perfil aula marca ia canal casa loja distribuidora fábrica" },
     { secao: "Capacitação", to: "/portal-cursos", label: "Portal de cursos", icon: Store, ve: (me) => gestao(me) || !!me.lider, dica: "Página pública, cadastros e vendas de aulas", busca: "portal cursos lead cadastro landing page venda aula aluno hora consultoria divulgação" },
     { secao: "Capacitação", to: "/aprender", label: "Minhas aulas", icon: GraduationCap, ve: todos, dica: "O que você tem para assistir", busca: "novos parceiros integração capacitação treinamento assistir aula onboarding aprender trilhas" },
     { secao: "Capacitação", to: "/duvidas", label: "Dúvidas dos clientes", icon: MessageCircleQuestion, ve: naoMkt, dica: "O que mais perguntam nos grupos", busca: "grupos whatsapp atendimento perguntas frequentes ranking o que criar de aula", modulo: "duvidas" },
+  ] },
+  { id: "marketing", label: "Marketing", icon: Megaphone, abas: [
+    { to: "/marketing", label: "Painel", icon: LayoutGrid, ve: mkt, end: true, dica: "O que é seu agora, projetos, eventos e gravações", busca: "marketing painel resumo semana" },
+    { to: "/marketing/tarefas", label: "Tarefas", icon: ListChecks, ve: mkt, dica: "As suas, as do time e a rotina do cargo", busca: "tarefas atividades rotina cargo semanal diária checklist" },
+    { to: "/marketing/projetos", label: "Projetos", icon: Workflow, ve: mkt, dica: "Tarefas que dependem de outras pessoas, até 100%", busca: "projeto campanha dependência etapas lançamento" },
+    { to: "/gravar", label: "Gravações", icon: Clapperboard, ve: mkt, dica: "Pedir gravação pelo canal e pelo ritmo de cada pessoa", busca: "gravação gravar instagram tiktok shorts youtube reels pauta ritmo consultor" },
+    { to: "/marketing/eventos", label: "Eventos", icon: CalendarDays, ve: mkt, dica: "Feiras, lives, visitas e eventos da casa", busca: "eventos calendário feira live webinar confra visita" },
+    { to: "/marketing/plano", label: "Plano", icon: Target, ve: mkt, dica: "Objetivos do mês e do trimestre", busca: "plano objetivo meta indicador trimestre okr" },
+    { to: "/marketing/processos", label: "Processos", icon: Repeat, ve: mkt, dica: "O passo a passo do que se repete", busca: "processo passo a passo modelo template playbook" },
+    { to: "/marketing/produtividade", label: "Produtividade", icon: Gauge, ve: mkt, dica: "Entregas, prazos e quem está segurando o time", busca: "produtividade desempenho entregas prazo atraso gargalo" },
   ] },
   FINANCAS,
 ];

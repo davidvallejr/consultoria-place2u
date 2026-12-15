@@ -8,7 +8,7 @@ import { historico as H, temas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { podeNoContrato, type Viewer } from "../lib/auth.ts";
+import { podeNoContrato, type Viewer, exigirConduzPlano } from "../lib/auth.ts";
 import { pastaUploads } from "../plataforma/consultorias.service.ts";
 import { autorDe, hashConteudo, registrarSemFalhar, registrosDaTarefa } from "./evidencias.service.ts";
 
@@ -57,6 +57,7 @@ tarefasMfitRoutes.get("/:id", async (c) => {
 /** Checklist, frente, prioridade, descrição (o PATCH geral de status/título/prazo continua em /tarefas/:id do pos-reuniao). */
 tarefasMfitRoutes.patch("/:id/mfit", async (c) => {
   const t = await tarefaDe(c.get("viewer"), c.req.param("id"));
+  exigirConduzPlano(c.get("viewer"), t.especialista_id);
   const b = await body(c, z.object({ passos: z.array(passoSchema).max(20).optional(), frente: z.string().trim().max(40).nullable().optional(), prioridade: z.number().int().min(1).max(3).optional(), descricao: z.string().trim().max(2000).nullable().optional(), tema_id: z.string().max(10).nullable().optional(), blocos: blocosSchema.optional(), andamento: z.enum(["a_fazer", "fazendo", "revisar"]).optional() }));
   const campos: Row = {};
   if (b.passos) campos.passos = sql.json(b.passos);
@@ -82,6 +83,7 @@ tarefasMfitRoutes.patch("/:id/mfit", async (c) => {
 /** Mídia do passo a passo: multipart `arquivo` (imagem ou vídeo, até 300 MB) ou JSON { url, legenda } (YouTube, Drive, Loom…). */
 tarefasMfitRoutes.post("/:id/midias", async (c) => {
   const t = await tarefaDe(c.get("viewer"), c.req.param("id"));
+  exigirConduzPlano(c.get("viewer"), t.especialista_id);
   const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM tarefa_midias WHERE tarefa_id = ${t.id}`;
   if (n >= 20) throw new AppError(422, "Máximo de 20 mídias por tarefa.");
   const ct = c.req.header("content-type") ?? "";
@@ -101,6 +103,7 @@ tarefasMfitRoutes.post("/:id/midias", async (c) => {
 });
 tarefasMfitRoutes.delete("/:id/midias/:mid", async (c) => {
   const t = await tarefaDe(c.get("viewer"), c.req.param("id"));
+  exigirConduzPlano(c.get("viewer"), t.especialista_id);
   const [m] = await sql<Row[]>`DELETE FROM tarefa_midias WHERE id = ${c.req.param("mid")} AND tarefa_id = ${t.id} RETURNING url`;
   if (!m) throw notFound("Mídia não encontrada.");
   if (m.url.startsWith("/files/tarefas/")) await rm(join(pastaUploads(), m.url.replace(/^\/files\//, "")), { force: true }).catch(() => undefined);

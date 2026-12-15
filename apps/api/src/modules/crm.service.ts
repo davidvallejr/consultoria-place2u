@@ -47,6 +47,7 @@ export async function fecharReuniao(eventoId: string, f: CRM.Fechamento, por: st
     for (const x of envios) await tx`INSERT INTO crm_envios ${tx({ evento_id: ev.id, acao: x.acao, endpoint: x.endpoint, corpo: tx.json(x.corpo as never), chave: x.chave })}`;
     const fechamento = { ...f, versao, em: new Date().toISOString(), por };
     await tx`UPDATE eventos SET crm = ${tx.json({ ...ev.crm, fechamento } as never)}, status = CASE WHEN status = 'marcado' THEN 'realizado' ELSE status END, atualizado_em = now() WHERE id = ${ev.id}`;
+    void import("./crm-reunioes.service.ts").then((m) => m.mandarAoCRM(eventoId, "copiloto", `fechamento-${fechamento.versao ?? Date.now()}`)).catch((e) => console.error("[crm-reunioes]", (e as Error).message));
     return { fechamento, envios: envios.length };
   });
 }

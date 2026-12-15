@@ -8,7 +8,8 @@ export type Papel = permissoes.Perfil;
 /** + Sucesso do Cliente, diretor e gerente (a API decide e manda em me.agendaDeTodos) */
 export const agendaDeTodos = (me?: { papel: Papel; agendaDeTodos?: boolean } | null) => !!me?.agendaDeTodos || me?.papel === "admin" || me?.papel === "head";
 /** quem vê o multicalendário (a equipe toda): diretoria, heads e líderes. Consultor, vendedor e CS veem a agenda simples (a própria). */
-export const visaoEquipe = (me?: { papel: Papel; agendaDeTodos?: boolean; lider?: boolean; telas?: TU.MapaTelas } | null) => (agendaDeTodos(me) || !!me?.lider) && podeTela(me, "/agenda");
+/** + Marketing: vê o multicalendário para achar quem pode gravar (reuniões com cliente aparecem só como "Ocupado") */
+export const visaoEquipe = (me?: { papel: Papel; agendaDeTodos?: boolean; lider?: boolean; telas?: TU.MapaTelas } | null) => (agendaDeTodos(me) || !!me?.lider || me?.papel === "marketing") && podeTela(me, "/agenda");
 /** a tela está liberada para o tipo de usuário? (Configurações › Permissões; tela fora da lista = liberada) */
 export const podeTela = (me: { telas?: TU.MapaTelas } | null | undefined, rota: string) => me?.telas?.[rota] !== "nao";
 /** consultor, vendedor, SDR, analista…: menu lateral com poucas entradas. Liderança e diretoria: menu completo no topo */

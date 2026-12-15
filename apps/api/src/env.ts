@@ -49,6 +49,10 @@ const schema = z.object({
   CRM_URL: z.string().url().default("https://crm.place2u.com.br"),
   CRM_API_KEY: z.string().optional().or(z.literal("")),
   /** usuário do CRM só para o sistema (ficha do negócio → campos do negócio). Vazio = a ficha fica só aqui. */
+  /** CRM › Administração › Integrações › "Reuniões comerciais": chave da rota reunioes-api (gravação, copiloto e proposta de venda). */
+  CRM_REUNIOES_API_KEY: z.string().optional().or(z.literal("")),
+  /** segredo com que o CRM assina o webhook de reuniões (header x-crm-signature) */
+  CRM_REUNIOES_SEGREDO: z.string().optional().or(z.literal("")),
   CRM_EMAIL: z.string().optional().or(z.literal("")),
   CRM_SENHA: z.string().optional().or(z.literal("")),
   /** e-mail das automações (ex.: smtps://usuario:senha@smtp.gmail.com:465) e o remetente */

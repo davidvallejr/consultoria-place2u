@@ -6,7 +6,7 @@
  *  - Cada envio ao WhatsApp entra na conversa do contato (caixa de Mensagens).
  */
 import { ehHistorico } from "./historico.service.ts";
-import { AUTOMACOES_PADRAO, EVENTOS, canalDe, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
+import { AUTOMACOES_PADRAO, EVENTOS, EVENTOS_DA_ENTRADA, canalDe, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
 import { sql, tenantAtual } from "../db.ts";
 import { env } from "../env.ts";
 import { enviarAutomatico } from "./whatsapp.service.ts";
@@ -74,6 +74,10 @@ async function enfileirar(a: Automacao, eventoId: string | null, quando: Date, f
 
 /** Evento imediato (marcada/remarcada/cancelada/escalação/…): entra na fila agora. */
 export async function emitir(evento: Evento, eventoId: string) {
+  // chamada sem await em vários lugares: erro aqui (ex.: o evento foi apagado no meio) é registrado, nunca derruba o servidor
+  try { await emitirJa(evento, eventoId); } catch (e) { console.error(`[automacao] ${evento} ${eventoId}:`, (e as Error).message); }
+}
+async function emitirJa(evento: Evento, eventoId: string) {
   const ctx = await contexto(eventoId); if (!ctx || ehHistorico(ctx.ev)) return;
   for (const a of await automacoes(evento)) { if (!a.ativo) continue; await enfileirar(a, eventoId, new Date(), ctx.fones[a.para]); }
   if (evento === "reuniao.remarcada" || evento === "reuniao.marcada") await agendarRelativos(eventoId);
@@ -156,7 +160,7 @@ export async function processarFila(limite = 30) {
       if (f.canal === "discord") await discord(texto);
       else if (f.canal === "email") await enviarEmail(f.destino, `${tenantAtual().nome} · ${f.automacao_nome}`, texto);
       else {
-        const waId = await enviarAutomatico(f.destino, texto);
+        const waId = await enviarAutomatico(f.destino, texto, EVENTOS_DA_ENTRADA.includes(f.evento));
         const cv = await conversaDoContato(f.destino, f.destino_nome);
         await registrarMensagem(cv.id, { direcao: "saida", conteudo: texto, status: "enviada", autor_nome: `Automação · ${f.automacao_id}`, wa_id: waId });
       }

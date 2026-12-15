@@ -10,6 +10,7 @@ import { Check, Link2, Plus, Trash2, Undo2 } from "lucide-react";
 import { entregaveis as Ed } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
+import { EnviarParaCliente, useSituacoes } from "@/components/EnviarParaCliente";
 import { Button, Input, Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui";
 
 interface Entrega { id: string; feito_em: string; quantidade: number; por: string | null; por_id: string | null; nota: string | null; link: string | null; publicacao: boolean; validado_por: string | null }
@@ -32,6 +33,8 @@ export function EntregaveisContrato({ contratoId, podeEditar }: { contratoId: st
   const entregar = useMutation({ mutationFn: (id: string) => api.post(`/api/contratos/${contratoId}/entregaveis/${id}/entregas`, { quantidade: qtd, nota, link, checklist: marcados }), onSuccess: () => { setNota(""); setLink(""); setQtd(1); setMarcados([]); toast.success("Entrega registrada. O cliente já vê no portal."); inval(); }, onError: erro });
   const validar = useMutation({ mutationFn: (id: string) => api.post(`/api/contratos/${contratoId}/entregas/${id}/validar`, {}), onSuccess: () => { toast.success("Conferido."); inval(); }, onError: erro });
   const desfazer = useMutation({ mutationFn: (id: string) => api.del(`/api/contratos/${contratoId}/entregas/${id}`), onSuccess: inval, onError: erro });
+
+  const envios = useSituacoes("entrega", (q.data?.itens ?? []).flatMap((i) => i.ultimas.slice(0, 3).map((e) => e.id)));
 
   if (!q.data) return null;
   const { itens, pendencias, contrato } = q.data;
@@ -76,12 +79,13 @@ export function EntregaveisContrato({ contratoId, podeEditar }: { contratoId: st
               {i.ultimas.length > 0 && (
                 <ul className="ml-7 mt-1 space-y-0.5 text-xs text-ink-muted">
                   {i.ultimas.slice(0, 3).map((e) => (
-                    <li key={e.id} className="flex items-center gap-1.5">
+                    <li key={e.id} className="flex flex-wrap items-center gap-1.5">
                       <span>{data(e.feito_em)}{e.quantidade > 1 ? ` · ${e.quantidade}` : ""}{e.por ? ` · ${e.por.split(" ")[0]}` : ""}{e.nota ? ` · ${e.nota}` : ""}</span>
                       {e.link && <a href={e.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline"><Link2 className="h-3 w-3" />abrir</a>}
                       {e.publicacao && (e.validado_por ? <span className="text-emerald-300">✓ conferido por {e.validado_por.split(" ")[0]}</span>
                         : me.data?.id !== e.por_id ? <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" loading={validar.isPending} onClick={() => validar.mutate(e.id)}>Conferir</Button>
                         : <span className="text-amber-300">aguardando 2ª checagem</span>)}
+                      {envios?.[e.id] && <EnviarParaCliente pequeno tipo="entrega" refId={e.id} situacao={envios[e.id]} />}
                       <button type="button" aria-label="Desfazer entrega" className="hover:text-ink" onClick={() => desfazer.mutate(e.id)}><Undo2 className="h-3 w-3" /></button>
                     </li>
                   ))}

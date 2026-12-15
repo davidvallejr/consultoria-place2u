@@ -298,3 +298,12 @@ export function cenario(momento: string | undefined): { nome: string; acao: stri
   if (momento === "comecando") return { nome: "Conta com poucas vendas", acao: "Conferir CNPJ, parte fiscal e produtos ativos. Sem produto ativo, combine o prazo do cadastro antes do consultor." };
   return momento === "vende" ? { nome: "Conta que já vende", acao: "Pegar o acesso pela conta de colaborador, alinhar as metas e liberar para o consultor." } : null;
 }
+
+/** O mesmo telefone? O WhatsApp às vezes tira o 9 do celular e põe o 55: compara o DDD e os 8 últimos números. */
+export function mesmoTelefone(a: string | null | undefined, b: string | null | undefined): boolean {
+  const n = (x: string | null | undefined) => { let d = String(x ?? "").replace(/\D/g, ""); if (d.length >= 12 && d.startsWith("55")) d = d.slice(2); return d.length >= 10 ? { ddd: d.slice(0, 2), fim: d.slice(-8) } : null; };
+  const x = n(a), y = n(b);
+  return !!x && !!y && x.ddd === y.ddd && x.fim === y.fim;
+}
+/** "não", "pare", "sair": o cliente não quer o link por aqui */
+export const recusou = (texto: string) => /^\s*(n[aã]o|nao quero|pare|parar|sair|cancelar|n)\b/i.test(texto.normalize("NFC"));

@@ -12,7 +12,7 @@ describe("explicação do painel em vídeo", () => {
       expect(c.video.cortes.at(-1)!, c.id).toBeLessThanOrEqual(1);
       expect(c.video.capa, c.id).toBeLessThan(c.video.dur);
     }
-    expect(Math.round(DURACAO_GUIA)).toBe(145); // 2 min 25 s: mudou a duração, confira os cortes das falas
+    expect(Math.round(DURACAO_GUIA)).toBe(151); // 2 min 31 s: mudou a duração, confira os cortes das falas
   });
   it("cada fala aponta para uma tela e um destaque que existem", () => {
     for (const c of CENAS_GUIA) for (const f of c.falas) {
