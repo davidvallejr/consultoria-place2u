@@ -386,7 +386,7 @@ export const GUIA_CLIENTE: Guia[] = [
     { alvo: "#reunioes", titulo: "Suas reuniões", itens: [["Entrar", "Abre a sala de vídeo no navegador. Não precisa instalar nada.", S], ["Confirmar presença", "Avisa o consultor que você vem.", S], ["Remarcar", "Escolha outro horário, até 24 horas antes.", S], ["Cancelar", "Desmarca a reunião.", S], ["Reuniões anteriores", "O resumo, o que ficou combinado e a gravação."]] },
     { alvo: "#marcar", titulo: "Marcar reunião", texto: "Escolha o dia e clique em um horário. Só aparecem os que o consultor tem livres.", itens: [["Anteriores", "Volta para datas mais próximas."], ["Hoje", "Volta para hoje."], ["Próximos", "Mostra mais dias."]] },
     { alvo: "#tarefas", titulo: "Seu plano de ação", texto: "Clique em uma tarefa para ver o passo a passo e marcar como feita.", itens: [["Para você fazer", "Depende de você. Comece pela data mais próxima."], ["Com", "O que o consultor e a equipe estão fazendo."], ["Já feito", "O que foi concluído."], ["Lista", "Uma embaixo da outra."], ["Quadro", "Em colunas, por situação."], ["Relatório", "O resumo do andamento."]] },
-    { alvo: "#aulas", titulo: "Suas aulas", texto: "As aulas-chave vêm primeiro. Depois, a biblioteca separada por plataforma. Você continua de onde parou e pode rever o que já assistiu. A aula conclui com 85% do vídeo." },
+    { alvo: "#aulas", titulo: "Suas aulas", texto: "Aqui você continua de onde parou e abre as aulas que o seu consultor separou. Em “Ver todas as aulas” ficam os cursos, separados por plataforma. A aula conclui com 85% do vídeo." },
     { alvo: "#pagamentos", titulo: "Seus pagamentos", texto: "Quanto já pagou, o que falta e quando vence.", itens: [["Pagar agora", "Pix, boleto ou cartão. Os juros do cartão aparecem antes de você confirmar."], ["Todas as parcelas", "Valor e data de cada uma."]] },
     { alvo: "#Sua jornada", titulo: "Sua jornada", texto: "O caminho do seu contrato, mês a mês. O que está como Essencial é o mínimo para ter resultado." },
     { alvo: "#Evolução da sua conta", titulo: "Evolução da sua conta", texto: "Escolha o marketplace e o número: vendas, reputação, anúncios, ACOS (quanto do que vendeu foi para anúncio) ou nota." },
@@ -399,6 +399,11 @@ export const GUIA_CLIENTE: Guia[] = [
   ] },
   { id: "cliente-reuniao", rota: /^\/(c\/[^/]+|meu)\/r\/[^/]+$/, paradas: [
     { alvo: "main h1", titulo: "Uma reunião", itens: [["Assistir", "O vídeo da reunião."], ["Plano", "As tarefas que saíram dela."], ["Resumo", "O que foi conversado e decidido."], ["5", "Dê uma nota de 1 a 5. Ajuda a melhorar a próxima."]] },
+  ] },
+  { id: "cliente-aulas", rota: /^\/(c\/[^/]+|meu)\/aulas\/?$/, paradas: [
+    { alvo: ["#continuar", "main h1"], titulo: "Suas aulas", texto: "No topo está a aula em que você parou. Um clique e você continua." },
+    { alvo: ["[data-aulas-fixas]"], titulo: "Por onde começar", texto: "As aulas que o seu consultor separou para você e as mais importantes." },
+    { alvo: "#cursos", titulo: "Cursos", texto: "Separados por plataforma. Use a busca ou o filtro para ver só os que estão em andamento." },
   ] },
   { id: "cliente-curso", rota: /^\/(c\/[^/]+|meu)\/curso\/[^/]+$/, paradas: [
     { alvo: ["video", "iframe", "main h1", "main"], titulo: "Assistir às aulas", texto: "Clique na barra do vídeo para voltar a qualquer parte já vista. O restante libera conforme você assiste. A aula conclui com 85% e, no fim, você dá uma nota." },
