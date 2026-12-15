@@ -65,6 +65,14 @@ async function abrir(t: Tenant): Promise<void> {
   sock.ev.on("creds.update", () => { gravando = gravando.then(() => saveCreds()).catch((e: Error) => console.error("[whatsapp] gravar credenciais:", e.message)); });
   // mensagens recebidas: entram na caixa (conversa pelo número de cadastro) e podem ter resposta automática
   sock.ev.on("messages.upsert", (ev: any) => comTenant(t, async () => { // o que chega do celular volta para o schema desta consultoria
+    // venda ganha: o cliente respondeu à apresentação da Place2u → o link do onboarding sai (mesmo com o módulo desligado)
+    for (const m of ev.type === "notify" ? ev.messages ?? [] : []) {
+      const jid: string = m.key?.remoteJid ?? "";
+      if (m.key?.fromMe || !jid.endsWith("@s.whatsapp.net")) continue;
+      const msg = m.message ?? {}, texto: string = msg.conversation ?? msg.extendedTextMessage?.text ?? "";
+      const fone = (m.key?.senderPn ?? jid).split("@")[0].split(":")[0].replace(/\D/g, "");
+      if (fone) await import("./onboarding.service.ts").then((o) => o.respostaAoConvite(fone, texto || "(áudio ou imagem)")).catch((e: Error) => console.error("[whatsapp] convite:", e.message));
+    }
     if (!(await mensagensLigadas().catch(() => false))) return; // módulo desligado: nada é guardado nem respondido
     for (const m of ev.messages ?? []) {
       try {
@@ -163,9 +171,10 @@ export async function enviarWhatsApp(destino: string, texto: string): Promise<st
   return msg?.key?.id ?? null;
 }
 
-/** O que sai sozinho (automações, régua de cobrança, avisos): só com o módulo Mensagens ligado. */
-export async function enviarAutomatico(destino: string, texto: string): Promise<string | null> {
-  if (!(await mensagensLigadas())) throw new Error("canal desligado (módulo Mensagens desligado)");
+/** O que sai sozinho (automações, régua de cobrança, avisos): só com o módulo Mensagens ligado, menos a entrada do cliente. */
+export async function enviarAutomatico(destino: string, texto: string, entrada = false): Promise<string | null> {
+  // a entrada do cliente (apresentação, link do onboarding, lembretes e agenda aberta) sai mesmo com o módulo desligado
+  if (!entrada && !(await mensagensLigadas())) throw new Error("canal desligado (módulo Mensagens desligado)");
   return enviarWhatsApp(destino, texto);
 }
 

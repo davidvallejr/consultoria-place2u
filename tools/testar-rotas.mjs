@@ -118,8 +118,9 @@ try {
     const chave = (await c(adm, "/api/placepay/config/integracao", "POST", {})).j.chave, v = { nome: "Nina Nova", empresa: "Loja Nina", telefone: "11999990001", email: "nina@exemplo.test", cnpj: "11.222.333/0001-81" };
     const ganhar = (k) => chamar(B, null, "/api/public/integracao/venda-ganha", "POST", v, { "x-api-key": k });
     assert.equal((await ganhar("errada")).s, 401); const g1 = await ganhar(chave), g2 = await ganhar(chave); assert.equal(g1.s, 201, JSON.stringify(g1.j)); assert.equal(g2.s, 200); assert.equal(g1.j.cliente_id, g2.j.cliente_id);
-    { const d = pg.getPgClient("teste"); await d.connect(); assert.equal((await d.query("SELECT destino FROM fila WHERE automacao_id = 'onboarding_boas_vindas_cliente' AND chave LIKE $1", [`%onb:${g1.j.cliente_id}:boas-vindas%`])).rows[0]?.destino, "5511999990001"); await d.end(); }
-    ok("venda ganha cria o cliente uma vez só, mesmo se o CRM repetir, e o link do painel vai sozinho para ele");
+    { const d = pg.getPgClient("teste"); await d.connect(); const fila = (await d.query("SELECT automacao_id, destino FROM fila WHERE chave LIKE $1", [`%onb:${g1.j.cliente_id}:%`])).rows;
+      assert.deepEqual(fila, [{ automacao_id: "onboarding_convite_cliente", destino: "5511999990001" }]); await d.end(); }
+    ok("venda ganha cria o cliente uma vez só, mesmo se o CRM repetir; sai uma apresentação só, e o link espera a resposta dele");
     const cid = g1.j.cliente_id, P = `/api/public/c/${g1.j.link.split("/c/")[1]}`, X = `/api/onboarding/cliente/${cid}`, ini = new Date().toISOString().slice(0, 10), fim = new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10);
     const ct = await c(adm, "/api/contratos", "POST", { cliente_id: cid, especialista_id: k.especialista_id, tipo: "consultoria", inicio: ini, fim, duracao_min: 60 }); assert.equal(ct.s, 201, JSON.stringify(ct.j)); assert.equal(ct.j.espera_onboarding, true); assert.equal(ct.j.pre_agenda, null);
     assert.equal((await c(adm, `${X}/liberar`, "POST")).s, 409); assert.equal((await completar(P)).etapa, "encontro");

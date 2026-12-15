@@ -20,11 +20,14 @@ export type Evento =
   | "contrato.renovacao" // PR-11: D-30 do fim do contrato
   | "contrato.retomado" // PR-08: pausa programada chegou na data de retorno
   | "acesso.senha_no_grupo" // PR-10: cliente mandou senha na conversa (aviso só para quem conduz, sem repetir a senha) // PR-01: pré-requisitos em D2/D4 e D7 sem a primeira entrega
-  | "onboarding.boas_vindas" | "onboarding.lembrete" | "onboarding.liberado" // a entrada do cliente sem ninguém no caminho: link, lembrete do que falta e agenda aberta
+  | "onboarding.convite" | "onboarding.boas_vindas" | "onboarding.lembrete" | "onboarding.liberado" // a entrada do cliente sem ninguém no caminho: link, lembrete do que falta e agenda aberta
   | "video.incompleto"; // vídeo aberto e não assistido até o fim (ou "concluí" sem ter visto 85%)
 
+/** a entrada do cliente: sai pelo WhatsApp mesmo com o módulo Mensagens desligado (pedido do David, 15/12/2026) */
+export const EVENTOS_DA_ENTRADA: Evento[] = ["onboarding.convite", "onboarding.boas_vindas", "onboarding.lembrete", "onboarding.liberado"];
 export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "inicio" | "fim"; variaveis: string[] }> = {
-  "onboarding.boas_vindas": { nome: "Venda ganha: boas-vindas com o link do painel", grupo: "Onboarding", variaveis: ["cliente", "empresa", "link_cliente"] },
+  "onboarding.convite": { nome: "Venda ganha: apresentação da Place2u, pedindo para mandar o link", grupo: "Onboarding", variaveis: ["cliente", "empresa"] },
+  "onboarding.boas_vindas": { nome: "Cliente respondeu: o link do onboarding", grupo: "Onboarding", variaveis: ["cliente", "empresa", "link_cliente"] },
   "onboarding.lembrete": { nome: "Onboarding parado: lembrete do que falta (1, 2 e 4 dias)", grupo: "Onboarding", variaveis: ["cliente", "empresa", "lista", "link_cliente"] },
   "onboarding.liberado": { nome: "Conta pronta: a agenda abriu", grupo: "Onboarding", variaveis: ["cliente", "empresa", "consultor", "resumo", "link_cliente"] },
   "reuniao.marcada": { nome: "Reunião marcada", grupo: "Reunião com cliente", variaveis: ["cliente", "empresa", "consultor", "data", "hora", "link_sala", "link_cliente", "titulo"] },
@@ -95,8 +98,10 @@ export function interpretarResposta(texto: string): "confirmar" | "remarcar" | "
 export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "cota_parada_cliente", nome: "Contrato sem reunião no mês (cliente)", ativo: true, evento: "cota.parada", para: "cliente", respeita_janela: true,
     mensagem: "{{cliente}}, você ainda não marcou encontro em {{mes}} e tem {{cota}} no seu plano. Escolha o horário com {{consultor}}: {{link_cliente}}" },
-  { id: "onboarding_boas_vindas_cliente", nome: "Boas-vindas com o link do painel (cliente)", ativo: true, evento: "onboarding.boas_vindas", para: "cliente", respeita_janela: true,
-    mensagem: "{{cliente}}, seja bem-vindo(a) à Place2u! 🎉\n\nO seu painel já está aberto. Em poucos minutos você conhece a equipe, conta como é o seu negócio e deixa tudo pronto para o primeiro encontro com o seu consultor.\n\nComece por aqui: {{link_cliente}}" },
+  { id: "onboarding_convite_cliente", nome: "Apresentação da Place2u pedindo para mandar o link (cliente)", ativo: true, evento: "onboarding.convite", para: "cliente", respeita_janela: true,
+    mensagem: "Oi, {{cliente}}! Aqui é da Place2u 👋\n\nParabéns por começar a consultoria com a gente. Este é o nosso número oficial: é por aqui que vamos te acompanhar.\n\nPosso te mandar o link do seu onboarding? Nele você assiste a um vídeo curto de como a consultoria funciona e deixa tudo pronto para o primeiro encontro. É só responder SIM." },
+  { id: "onboarding_boas_vindas_cliente", nome: "O link do onboarding, depois que o cliente respondeu (cliente)", ativo: true, evento: "onboarding.boas_vindas", para: "cliente",
+    mensagem: "Combinado, {{cliente}}! 🎉 Aqui está o seu onboarding: {{link_cliente}}\n\nComece pelo vídeo de 2 minutos que explica como a consultoria funciona. Depois são poucos passos, e cada um fica salvo." },
   { id: "onboarding_lembrete_cliente", nome: "Lembrete do que falta no onboarding (cliente)", ativo: true, evento: "onboarding.lembrete", para: "cliente", respeita_janela: true,
     mensagem: "{{cliente}}, falta pouco para o seu primeiro encontro. Ainda está pendente:\n{{lista}}\n\nLeva poucos minutos: {{link_cliente}}" },
   { id: "onboarding_liberado_cliente", nome: "A agenda abriu (cliente)", ativo: true, evento: "onboarding.liberado", para: "cliente", respeita_janela: true,
