@@ -39,7 +39,7 @@ async function rodarOpenAI(arquivo: string): Promise<string | null> {
   if (g.usd >= g.teto) { console.error("[transcricao] teto diário de IA atingido: fica para amanhã ou cole a transcrição"); return null; }
   const dir = await mkdtemp(join(tmpdir(), "transc-"));
   try {
-    await exec("ffmpeg", ["-y", "-loglevel", "error", "-i", arquivo, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "segment", "-segment_time", String(PEDACO_S), join(dir, "p%03d.ogg")]);
+    await exec("ffmpeg", ["-y", "-loglevel", "error", "-i", arquivo, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "segment", "-segment_time", String(PEDACO_S), "-reset_timestamps", "1", join(dir, "p%03d.ogg")]);
     const pedacos = (await readdir(dir)).filter((f) => f.endsWith(".ogg")).sort();
     const textos: string[] = [];
     // Gravação do navegador não traz duração no cabeçalho: mede cada pedaço já convertido.
