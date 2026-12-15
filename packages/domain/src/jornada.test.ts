@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aptoCertificado, estadoEtapa, etapaDoItem, horasTxt, resumoJornada, textoCertificado } from "./jornada.ts";
+import { aptoCertificado, estadoEtapa, etapaDoItem, etapasLiberadas, horasTxt, resumoJornada, textoCertificado } from "./jornada.ts";
 
 describe("jornada do cliente", () => {
   it("mínimo necessário conta só os obrigatórios", () => {
@@ -33,4 +33,17 @@ describe("relatório de consumo", () => {
     expect(statusConsumo({ aberto: true, pct: 13, n_videos: 1, concluido: false })).toBe("assistindo");
     expect(statusConsumo({ aberto: true, pct: 90, n_videos: 1, concluido: true })).toBe("concluido");
   });
+});
+
+describe("cursos por etapa", () => {
+  const ob = (cumprido: boolean) => ({ obrigatorio: true, cumprido });
+  it("começo: só a primeira etapa, a próxima abre pela data", () => expect(etapasLiberadas([], "kickoff")).toEqual({ liberadas: ["kickoff"], proxima: { id: "implantacao", label: "Implantação", faltam: 0 } }));
+  it("tarefa obrigatória pendente segura a etapa seguinte, mesmo com a data passada", () =>
+    expect(etapasLiberadas([{ id: "kickoff", itens: [ob(true)] }, { id: "implantacao", itens: [ob(false), ob(false), { obrigatorio: false, cumprido: false }] }], "continuo"))
+      .toEqual({ liberadas: ["kickoff", "implantacao"], proxima: { id: "mes1", label: "Mês 1", faltam: 2 } }));
+  it("entregou tudo: abre antes da data", () => expect(etapasLiberadas([{ id: "kickoff", itens: [ob(true)] }], "kickoff").liberadas).toEqual(["kickoff", "implantacao"]));
+  it("tudo entregue e tempo passado: todas abertas", () => expect(etapasLiberadas([{ id: "mes1", itens: [ob(true)] }], "continuo")).toEqual({ liberadas: ["kickoff", "implantacao", "mes1", "mes2", "continuo"], proxima: null }));
+});
+describe("cursos por etapa: etapa vazia", () => {
+  it("etapa anterior sem obrigatório não adianta a seguinte", () => expect(etapasLiberadas([{ id: "kickoff", itens: [{ obrigatorio: true, cumprido: true }] }], "implantacao").liberadas).toEqual(["kickoff", "implantacao"]));
 });

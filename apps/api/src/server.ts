@@ -52,6 +52,7 @@ import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cada
 import { dnaRoutes } from "./modules/dna.routes.ts";
 import { comportamentoRoutes } from "./modules/comportamento.routes.ts";
 import { decisoesRoutes } from "./modules/decisoes.routes.ts";
+import { experienciaRoutes } from "./modules/experiencia.routes.ts";
 import { onboardingRoutes } from "./modules/onboarding.routes.ts";
 import { primeirosPassosRoutes } from "./modules/primeiros-passos.routes.ts";
 import { guiasRoutes } from "./modules/guias.routes.ts";
@@ -176,7 +177,8 @@ panel.route("/contratos", processoRoutes); // processo de treinamento por fase e
 panel.route("/ia", iaRoutes);
 panel.route("/comportamento", comportamentoRoutes); // leitura de comportamento do cliente (só cliente, nunca parceiro)
 panel.route("/decisoes", decisoesRoutes); // Central de Decisões: registra e recomenda, nunca executa
-panel.route("/dna", dnaRoutes); // DNA Estratégico: os critérios que todas as IAs consultam
+panel.route("/dna", dnaRoutes);
+panel.route("/experiencia", experienciaRoutes); // experiência do cliente: uso do painel, dificuldade, "Foi fácil?" e plano de melhorias // DNA Estratégico: os critérios que todas as IAs consultam
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
 panel.route("/prestadores-pj", prestadoresPjRoutes); // Prestadores PJ: cadastro, sugestão de nota, NFS-e (XML ou gateway), aprovação e pagamento

@@ -54,7 +54,7 @@ interface Integracao {
   campos?: Campo[]; pagina?: { rotulo: string; to: string }; webhook?: (base: string, cfg: Salvo) => { rotulo: string; url: string; ajuda?: string }[];
   emBreve?: string; status: (cfg: Salvo) => Promise<Estado> | Estado; testar?: (cfg: Salvo) => Promise<string>;
 }
-type Categoria = "agenda" | "mensagens" | "crm" | "pagamentos" | "ia" | "avisos";
+type Categoria = "agenda" | "mensagens" | "crm" | "pagamentos" | "ia" | "avisos" | "medicao";
 type Estado = { status: "conectado" | "configurado" | "parcial" | "desligado" | "em_breve"; detalhe: string };
 type Salvo = { campos: Record<string, string>; teste?: { ok: boolean; msg: string; em: string } | null; atualizado_em?: string; por?: string };
 export const CATEGORIAS: { id: Categoria; nome: string; descricao: string }[] = [
@@ -64,6 +64,7 @@ export const CATEGORIAS: { id: Categoria; nome: string; descricao: string }[] = 
   { id: "pagamentos", nome: "Pagamentos, contratos, nota fiscal e financeiro", descricao: "PlacePay, assinatura de contrato, emissão de NFS-e e lançamento financeiro." },
   { id: "ia", nome: "Inteligência artificial", descricao: "Copiloto, leitura ao vivo, plano de ação e transcrição." },
   { id: "avisos", nome: "Avisos e webhooks de saída", descricao: "Para onde o sistema avisa quando algo acontece." },
+  { id: "medicao", nome: "Medir o uso do painel", descricao: "Mapa de calor e gravações do painel do cliente." },
 ];
 
 const tem = (...v: unknown[]) => v.every((x) => typeof x === "string" ? x.trim() !== "" : !!x);
@@ -219,6 +220,10 @@ export const CATALOGO: Integracao[] = [
     campos: [{ chave: "url", rotulo: "Webhook do canal", env: "DISCORD_WEBHOOK_CS", segredo: true, tipo: "url", ajuda: "No Discord: engrenagem do canal › Integrações › Webhooks › Novo webhook › Copiar URL." }],
     status: (cfg) => testeOk(cfg, val("DISCORD_WEBHOOK_CS") ? { status: "conectado", detalhe: "Canal configurado" } : { status: "desligado", detalhe: "Sem canal" }),
     testar: async () => { if (!val("DISCORD_WEBHOOK_CS")) throw new Error("Preencha o webhook do canal primeiro."); const r = await fetch(val("DISCORD_WEBHOOK_CS"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "✅ Teste: os avisos do onboarding vão chegar aqui." }) }); if (!r.ok) throw new Error(`Discord respondeu ${r.status}`); return "Mensagem de teste enviada ao canal ✓"; } },
+  { id: "clarity", nome: "Microsoft Clarity (mapa de calor e gravações)", categoria: "medicao",
+    descricao: "Grava como os clientes usam o painel deles, com mapa de calor, sem o que eles digitam. Só no painel do cliente, nunca nas telas da equipe.", pagina: { rotulo: "Experiência do cliente", to: "/experiencia" },
+    campos: [{ chave: "projeto", rotulo: "Código do projeto", env: "CLARITY_PROJETO", tipo: "texto", ajuda: "Em clarity.microsoft.com: novo projeto com o endereço do painel › Configurações › Visão geral › ID do projeto (10 letras e números). Em Configurações › Mascaramento, escolha \"Estrito\"." }],
+    status: () => val("CLARITY_PROJETO") ? { status: "conectado", detalhe: "Gravando o painel do cliente" } : { status: "desligado", detalhe: "Sem código do projeto" } },
   { id: "rad", nome: "RAD / Health Score (plano aprovado)", categoria: "avisos", descricao: "Quando um plano de ação é aprovado, o sistema manda para o RAD (Health Score).", envia: ["Plano aprovado"],
     campos: [{ chave: "url", rotulo: "Webhook do RAD", env: "RAD_WEBHOOK_URL", segredo: true, tipo: "url" }],
     status: () => val("RAD_WEBHOOK_URL") ? { status: "configurado", detalhe: "Envia a cada plano aprovado" } : { status: "desligado", detalhe: "Sem endereço" } },

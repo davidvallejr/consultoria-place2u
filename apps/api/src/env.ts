@@ -26,6 +26,8 @@ const schema = z.object({
   DISCORD_WEBHOOK_URL: z.string().url().optional().or(z.literal("")),
   /** canal do Sucesso do cliente: onboarding concluído e pedido de ajuda */
   DISCORD_WEBHOOK_CS: z.string().url().optional().or(z.literal("")),
+  /** Microsoft Clarity no painel do cliente (mapa de calor e gravações): o código do projeto */
+  CLARITY_PROJETO: z.string().regex(/^[a-z0-9]{4,20}$/i, "Código do projeto do Clarity inválido.").optional().or(z.literal("")),
   /** PlaceMeet: servidor LiveKit (Cloud ou próprio). Sem as três variáveis a sala mostra "não configurada" (o link continua existindo). */
   LIVEKIT_URL: z.string().optional().or(z.literal("")),
   LIVEKIT_API_KEY: z.string().optional().or(z.literal("")),

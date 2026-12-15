@@ -8,6 +8,7 @@ import { ArrowLeft, Check } from "lucide-react";
 import { jogo as J, type liberacao as L, NICHOS, onboarding as O, UFS } from "@place2u/domain";
 import { Avatar, Button, Field, Select, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { marcarUso } from "@/lib/uso";
 import { CANAIS } from "@/lib/agenda";
 import { embedDe } from "@/components/PlanoAcao";
 import { EscolherHeroi } from "@/components/jogo/EscolherHeroi";
@@ -158,6 +159,8 @@ export function Entrada({ d, salvando, onSalvar, ajuda, rodape }: { d: DadosEntr
   const topo = useRef<HTMLHeadingElement>(null), primeira = useRef(true);
   const [v, setV] = useState<O.Respostas>({ ...d.sugestao, ...d.respostas }), [resposta, setResposta] = useState<number | null>(null);
   useEffect(() => { setResposta(p?.feito && p.conferir ? p.conferir.certa : null); if (primeira.current) { primeira.current = false; return; } topo.current?.focus({ preventScroll: true }); scrollTo({ top: 0 }); }, [p?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // experiência: em que passo o cliente está (o nome do passo, nunca a resposta)
+  useEffect(() => { if (p) marcarUso({ t: "passo", area: "onboarding", alvo: `${i + 1}. ${p.titulo}` }); }, [p?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!p) return null;
   const falta = pronto(p, v, resposta);
   const continuar = async () => {
@@ -165,7 +168,7 @@ export function Entrada({ d, salvando, onSalvar, ajuda, rodape }: { d: DadosEntr
     if (await onSalvar(p, valor).then(() => true, () => false)) setVendo(i < daVez ? i + 1 : null);
   };
   return (
-    <section className="folha overflow-hidden" data-entrada={p.id}>
+    <section className="folha overflow-hidden" data-entrada={p.id} data-uso-area="onboarding">
       <Caminho total={d.passos.length} feitos={feitos} onde={i} avatar={v.avatar ?? null} />
       <form className="passo-entra p-5 sm:p-10" key={p.id} onSubmit={(e) => { e.preventDefault(); if (!falta && !salvando) void continuar(); }}>
         <p className="text-sm text-ink-muted">{i === 0 && !feitos ? `Olá, ${d.nome}. São ${d.passos.length} passos rápidos e cada um fica salvo.` : `Passo ${i + 1} de ${d.passos.length}`}</p>

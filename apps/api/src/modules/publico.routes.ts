@@ -5,7 +5,7 @@
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { addDaysIso, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
+import { addDaysIso, jornada as J, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { cumprirPasso, enviarItem, exigirAgenda, exigirEtapa, painelDeEntrada, pedirAjuda, situacao } from "./onboarding.service.ts";
 import { estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
@@ -21,7 +21,7 @@ import { linkSala } from "./sala.service.ts";
 import { clientIp } from "../lib/auth.ts";
 import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.ts";
 import { midiasDe } from "./tarefas-mfit.routes.ts";
-import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente } from "./cursos.service.ts";
+import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente, type Etapas } from "./cursos.service.ts";
 import { avaliar, minhaAvaliacao, reuniaoParaAvaliar } from "./avaliacao.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
 import { comecarMissao, jogoDoCliente, responderSemana, salvarPersonagem, treinar, trocarAvatar } from "./jogo.service.ts";
@@ -37,6 +37,7 @@ import { aceitar as aceitarTermo, pendente as pendenteTermo } from "./termos.ser
 import { linkAssinatura, versaoAtual } from "./contrato.service.ts";
 import { registrarAcesso } from "../lib/geo.ts";
 import { avisarCSAgendaCliente } from "./avisos-internos.service.ts";
+import { registrarUso } from "./experiencia.routes.ts";
 
 export const publicoRoutes = new Hono();
 type Row = Record<string, any>;
@@ -133,9 +134,17 @@ const quemDe = (c: Context, r: { cliente: Row }): Quem => {
 };
 /** cursos, aulas e biblioteca abrem depois do primeiro encontro; quem só comprou curso, sem contrato, não espera nada */
 const aulasAbertas = async (r: Resolvido) => { if (r.contrato) await exigirEtapa(r, "livre"); };
+/** cursos por etapa: o que cada contrato ativo já abriu (a próxima etapa é a do contrato na tela) */
+async function etapasDe(r: Resolvido): Promise<Etapas> {
+  if (!r.ativos.length) return null;
+  const ls = await Promise.all(r.ativos.map(async (k) => { const j = await jornadaDoContrato(k.id); return { id: k.id as string, ...J.etapasLiberadas(j.etapas, j.fase_atual) }; }));
+  const tela = ls.find((l) => l.id === r.contrato?.id) ?? ls[0]!;
+  return { liberadas: [...new Set(ls.flatMap((l) => l.liberadas))], proxima: tela.proxima };
+}
 const blocosDaTarefa = async (id: string, cliente: Row) => { const [t] = await sql<Row[]>`SELECT blocos FROM tarefas WHERE id = ${id} AND contrato_id IN ${contratosDe(cliente)}`; if (!t) throw notFound("Tarefa não encontrada."); return t.blocos ?? []; };
 /** registra as rotas do cliente num app com um prefixo: "/c/:token" (público) ou "" (área logada) */
 function registrar(app: Hono, p: string, resolver: Resolver) {
+registrarUso(app, p, resolver); // experiência: o que o painel mede
 
 app.get(p || "/", async (c) => {
   const { cliente, contrato, ativos, historico: k } = await resolver(c);
@@ -289,19 +298,19 @@ app.post(`${p}/tarefa/:id/vista`, async (c) => {
   return c.json({ ok: true });
 });
 /** Aulas e cursos liberados para o cliente (incluso no contrato ativo ou liberado avulso). */
-app.get(`${p}/cursos`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await cursosDoCliente(r.cliente.id, !!r.contrato, quemDe(c, r).quem)); });
-app.get(`${p}/cursos/:id`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await cursoDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))); });
-app.get(`${p}/aulas/:id`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))); });
+app.get(`${p}/cursos`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await cursosDoCliente(r.cliente.id, !!r.contrato, quemDe(c, r).quem, await etapasDe(r))); });
+app.get(`${p}/cursos/:id`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await cursoDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"), await etapasDe(r))); });
+app.get(`${p}/aulas/:id`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"), await etapasDe(r))); });
 app.post(`${p}/aulas/:id/concluir`, async (c) => {
   const r = await resolver(c); await aulasAbertas(r);
   const b = await body(c, z.object({ feita: z.boolean() }));
-  if (b.feita) await exigirAssistidos(r.cliente, quemDe(c, r), "aula", c.req.param("id"), (await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"))).blocos as never);
-  return c.json({ ok: true, certificado: await concluirAula(r.cliente.id, !!r.contrato, c.req.param("id"), b.feita) });
+  if (b.feita) await exigirAssistidos(r.cliente, quemDe(c, r), "aula", c.req.param("id"), (await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"), await etapasDe(r))).blocos as never);
+  return c.json({ ok: true, certificado: await concluirAula(r.cliente.id, !!r.contrato, c.req.param("id"), b.feita, await etapasDe(r)) });
 });
 /** Player medido: estado ao abrir (de onde continuar, até onde pode voltar) e batimentos com os trechos assistidos. */
 const blocosDe = async (c: Context, r: Resolvido, fonte: "tarefa" | "aula", id: string) => {
   await (fonte === "aula" ? aulasAbertas(r) : exigirEtapa(r, "encontro"));
-  if (fonte === "aula") return (await aulaDoCliente(r.cliente.id, !!r.contrato, id)).blocos as never;
+  if (fonte === "aula") return (await aulaDoCliente(r.cliente.id, !!r.contrato, id, await etapasDe(r))).blocos as never;
   return blocosDaTarefa(id, r.cliente);
 };
 const fonteRef = z.object({ fonte: z.enum(["tarefa", "aula"]), ref_id: z.string().uuid() });
@@ -334,7 +343,7 @@ app.get(`${p}/avaliacao/pendente`, async (c) => { const r = await resolver(c); r
 app.post(`${p}/avaliacao`, rateLimit("avaliacao", 20, 10 * 60_000), async (c) => {
   const r = await resolver(c);
   const b = await body(c, fonteAvaliacao.extend({ nota: z.number().int().min(1).max(5), comentario: z.string().trim().max(1000).nullish() }));
-  if (b.fonte === "aula") await aulaDoCliente(r.cliente.id, !!r.contrato, b.ref_id); // confere o acesso
+  if (b.fonte === "aula") await aulaDoCliente(r.cliente.id, !!r.contrato, b.ref_id, await etapasDe(r)); // confere o acesso
   return c.json(await avaliar(r.cliente.id, quemDe(c, r), b));
 });
 /** Jornada do cliente (o caminho que o consultor montou) e a escola (capa, logo, cor) — a área de membros dele. */

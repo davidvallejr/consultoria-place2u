@@ -398,8 +398,28 @@ try {
   assert.ok(so((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.chaves).includes("Aula de fotos"));
   await tipo(null);
   ok("aula-chave aparece para a equipe e para o cliente; favorita é de cada um");
+  assert.equal((await c(con, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 403); assert.equal((await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 200);
+  const cl2 = (await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j, aberto = cl2.items.some((x) => x.id === curso);
+  assert.ok(aberto || cl2.proximos?.cursos >= 1, JSON.stringify(cl2.proximos)); assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, aberto ? 200 : 404);
+  await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: null }); assert.ok((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.items.some((x) => x.id === curso));
+  ok("curso espera a etapa da jornada; sem etapa, abre com o painel; só a gestão escolhe a etapa");
   }
 
+  // ── experiência do cliente: o painel mede o cliente, nunca a equipe; só a gestão e o CS veem
+  const usoP = `${pub}/uso?contrato=${k.id}`, raivas = async () => (await c(adm, "/api/experiencia?dias=7")).j.areas.find((a) => a.area === "marcar")?.raiva ?? 0;
+  assert.equal((await c(null, usoP, "POST", { tela: "/c/:token", eventos: [{ t: "raiva", area: "marcar", alvo: "Marcar" }, { t: "clique", area: "marcar", alvo: "Marcar" }] })).s, 200);
+  assert.equal(await raivas(), 1);
+  assert.equal((await c(adm, usoP, "POST", { tela: "/c/:token", eventos: [{ t: "raiva", area: "marcar", alvo: "Marcar" }] })).s, 200); assert.equal(await raivas(), 1);
+  assert.equal((await c(null, usoP)).j.medir, true); assert.equal((await c(adm, usoP)).j.medir, false);
+  for (const quem of [con, mkt]) assert.equal((await c(quem, "/api/experiencia")).s, 403);
+  ok("painel do cliente mede o cliente, nunca a equipe; o painel da experiência é da gestão e do CS");
+  assert.ok((await c(null, usoP)).j.perguntar.includes("marcar"));
+  assert.equal((await c(null, `${pub}/uso/esforco?contrato=${k.id}`, "POST", { momento: "marcar", nota: 2, texto: "Não achei o horário" })).j.ok, true);
+  assert.equal((await c(null, `${pub}/uso/esforco?contrato=${k.id}`, "POST", { momento: "marcar", nota: 5 })).j.ok, false);
+  const fx = (await c(adm, `/api/experiencia/cliente/${k.cliente_id}`)).j; assert.ok(fx.sinais.some((x) => x.k === "dificil" && x.texto.includes("Não achei o horário")), JSON.stringify(fx.sinais));
+  assert.equal((await c(adm, `/api/experiencia/cliente/${k.cliente_id}/tratar`, "POST", { sinal: "dificil", texto: "Liguei e mostrei o botão." })).j.alertas[0].tratado_texto, "Liguei e mostrei o botão.");
+  const pl = await c(adm, "/api/experiencia/melhorias", "POST", { area: "marcar", problema: "Clientes não acham o horário", mudanca: "Botão de horário no topo" }); assert.equal(pl.s, 201); assert.equal(pl.j.items[0].antes.cliques, 2);
+  ok("\"Foi fácil?\" uma vez por mês, nota baixa vira sinal na ficha, tratado com registro; melhoria guarda o antes");
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

@@ -52,3 +52,4 @@ export * as onboarding from "./onboarding.ts";
 export * as dna from "./dna.ts";
 export * as decisoes from "./decisoes.ts";
 export * as comportamento from "./comportamento.ts";
+export * as experiencia from "./experiencia.ts";

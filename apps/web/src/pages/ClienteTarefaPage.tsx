@@ -1,5 +1,5 @@
 /** Página da tarefa para o cliente (link do WhatsApp: /c/:token/t/:id ou, logado, /meu/t/:id): passo a passo + checklist. */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -10,17 +10,19 @@ import { Badge, Button, LoadError, Spinner } from "@/components/ui";
 import { Checklist, MidiaView, RESP_TXT, type Tarefa } from "@/components/PlanoAcao";
 import { ANDAMENTO_TXT, BlocosView, type Bloco } from "@/components/TarefaPagina";
 import { ClienteShell } from "@/components/ClienteShell";
+import { PerguntaEsforco } from "@/components/cliente/Medicao";
 
 export default function ClienteTarefaPage() {
   const { token = "", id = "" } = useParams();
   const qc = useQueryClient();
+  const [acabou, setAcabou] = useState(false); // concluiu agora: pergunta se foi fácil
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   const voltar = token ? `/c/${token}` : "/meu";
   const q = useQuery({ queryKey: ["cliente-tarefa", token, id], queryFn: () => api.get<Tarefa & { blocos: Bloco[]; so_leitura?: boolean }>(`${base}/tarefa/${id}`) });
   useEffect(() => { void api.post(`${base}/tarefa/${id}/vista`, {}).catch(() => undefined); }, [base, id]); // prova de que o cliente abriu a orientação
   const inval = () => { qc.invalidateQueries({ queryKey: ["cliente-tarefa", token, id] }); qc.invalidateQueries({ queryKey: ["cliente-publico", token] }); };
-  const passo = useMutation({ mutationFn: (x: { i: number; feito: boolean }) => api.post<{ feita: boolean }>(`${base}/tarefa/${id}/passo`, x), onSuccess: (r) => { if (r.feita) toast.success("Concluído! 🎉"); inval(); }, onError: (e) => toast.error((e as Error).message) });
-  const concluir = useMutation({ mutationFn: (feita: boolean) => api.post(`${base}/tarefa/${id}/concluir`, { feita }), onSuccess: inval, onError: (e) => toast.error((e as Error).message) });
+  const passo = useMutation({ mutationFn: (x: { i: number; feito: boolean }) => api.post<{ feita: boolean }>(`${base}/tarefa/${id}/passo`, x), onSuccess: (r) => { if (r.feita) setAcabou(true); if (r.feita) toast.success("Concluído! 🎉"); inval(); }, onError: (e) => toast.error((e as Error).message) });
+  const concluir = useMutation({ mutationFn: (feita: boolean) => api.post(`${base}/tarefa/${id}/concluir`, { feita }), onSuccess: (_r, feita) => { if (feita) setAcabou(true); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const t = q.data;
   const minha = t?.responsavel === "cliente", marca = minha && !t?.so_leitura; // contrato pausado/encerrado: só consulta
   return (
@@ -46,6 +48,7 @@ export default function ClienteTarefaPage() {
               </section>
             )}
             {marca && <Button variant={t.status === "feita" ? "outline" : "primary"} loading={concluir.isPending} onClick={() => concluir.mutate(t.status !== "feita")}><CheckCircle2 className="h-4 w-4" />{t.status === "feita" ? "Reabrir" : "Concluí esta tarefa"}</Button>}
+            {acabou && t.status === "feita" && <PerguntaEsforco base={base} momento="tarefa" />}
             <p className="text-xs text-ink-soft">{t.so_leitura ? "Esta tarefa é de um contrato que não está ativo. Ela fica aqui para você consultar." : "Seu consultor acompanha o que você marca aqui e revisa com você na próxima reunião."}</p>
           </article>
         )}

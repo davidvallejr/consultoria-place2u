@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { entradaQuery, raizDoCliente } from "@/lib/entrada";
 import { TermosGate } from "@/components/TermosGate";
 import { BotaoGuiaCliente, GuiaCliente } from "@/components/GuiaTela";
+import { MedicaoCliente } from "@/components/cliente/Medicao";
 
 export function ClienteShell({ children, acoes, base, estreito }: { children: React.ReactNode; acoes?: React.ReactNode; base?: string; estreito?: boolean }) {
   const c = useConsultoria().data;
@@ -27,9 +28,10 @@ export function ClienteShell({ children, acoes, base, estreito }: { children: Re
         <div className={cn("mx-auto flex h-16 items-center gap-3 px-5 sm:px-8", estreito ? "max-w-3xl" : "max-w-[1200px]")}><Logo /><div className="ml-auto flex items-center gap-3">{guia && <BotaoGuiaCliente />}{acoes}<TemaBotao /></div></div>
       </header>
       {base && <TermosGate base={base} />}
+      {base && <MedicaoCliente base={base} />}
       {guia && <GuiaCliente automatico={etapa !== "encontro"} />}
       <main className={cn("mx-auto px-4 pb-20 pt-4 sm:px-8 sm:pt-6", estreito ? "max-w-3xl" : "max-w-[1200px]")}>{children}</main>
-      <footer className="pb-10 text-center text-xs text-ink-soft">{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</footer>
+      <footer className="pb-10 text-center text-xs text-ink-soft"><p>{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</p>{base && <p className="mx-auto mt-1 max-w-md px-4">Para deixar este painel mais fácil, registramos onde ele é clicado. O que você digita não é guardado.</p>}</footer>
     </div>
   );
 }

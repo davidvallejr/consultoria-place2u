@@ -8,7 +8,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowDown, ArrowLeft, ArrowUp, Film, GraduationCap, ImagePlus, Plus, Trash2, X } from "lucide-react";
-import { PUBLICOS, SETORES, conteudoServe, type FiltroConteudo } from "@place2u/domain";
+import { PUBLICOS, SETORES, conteudoServe, jornada as J, type FiltroConteudo } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { podeTela, useMe } from "@/lib/session";
 import { Dinheiro } from "@/components/proposta/Dinheiro";
@@ -21,7 +21,7 @@ import { FiltrosConteudo } from "@/components/FiltrosConteudo";
 import type { Treino } from "@/pages/TreinosPage";
 
 interface Aula { id: string; treino_id: string; titulo: string; tipo: string | null; n_blocos: number; tem_video: boolean; chave?: boolean }
-interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicos?: string[]; produtos?: string[]; pode_editar?: boolean; pode_gerir?: boolean; publicado: boolean; incluso_no_contrato: boolean; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
+interface Curso { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url?: string | null; secao?: string | null; publicos?: string[]; produtos?: string[]; pode_editar?: boolean; pode_gerir?: boolean; publicado: boolean; incluso_no_contrato: boolean; etapa?: string | null; modulos: { id: string; titulo: string; aulas: Aula[] }[]; acessos: { cliente_id: string; nome: string; empresa: string | null; liberado_em: string }[] }
 
 interface AulaVenda { id: string; liberacao: "livre" | "paga" | null; preco_centavos: number | null }
 interface Portal { portal: boolean; preco_aula_centavos: number | null; preco_padrao_centavos: number; link: string | null; aulas: AulaVenda[] }
@@ -138,6 +138,9 @@ export default function CursoPage() {
             <div className="flex items-center"><h2 className="mr-auto font-semibold">Publicação</h2>{edita && <BotaoHistorico url={`/api/cursos/${id}/historico`} onMudou={inval} />}</div>
             <Switch checked={k.publicado} disabled={!gestao} onChange={(v) => patch.mutate({ publicado: v })} label="Publicado" description="Rascunho não aparece para nenhum cliente." />
             <Switch checked={k.incluso_no_contrato} disabled={!gestao} onChange={(v) => patch.mutate({ incluso_no_contrato: v })} label="Incluso no contrato" description="Todo cliente com contrato ativo vê. Desligado, só quem for liberado avulso." />
+            {k.incluso_no_contrato && <Field label="Abre para o cliente na etapa" hint="O curso aparece quando a etapa abre: o cliente entrega as tarefas obrigatórias da etapa anterior ou chega a data dela no contrato.">
+              <Select value={k.etapa ?? "kickoff"} disabled={!gestao} onChange={(e) => patch.mutate({ etapa: e.target.value })}>{J.ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.curto}{e.id === "kickoff" ? " (abre junto com o painel)" : ""}</option>)}</Select>
+            </Field>}
             {gestao && <button type="button" onClick={() => { if (confirm(`Apagar o curso "${k.titulo}"? As aulas continuam na biblioteca.`)) apagar.mutate(); }} className="text-xs text-coral-600 underline">apagar curso</button>}
           </Card>
           {portal.data && <Card className="space-y-2 p-5"><h2 className="font-semibold">Portal de cursos</h2><p className="text-sm text-ink-muted">{noPortal ? "Na lista, escolha quais aulas são abertas e quais são pagas." : "Este curso está fora do portal."}</p><Link to={`/portal-cursos/${id}`} className="inline-block text-sm font-semibold underline">{noPortal ? "Preço e página de divulgação" : "Colocar no portal"}</Link></Card>}

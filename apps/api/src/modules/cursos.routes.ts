@@ -39,7 +39,7 @@ async function editar(v: Viewer, c: Context): Promise<Row> {
   return k;
 }
 const registra = (v: Viewer, cursoId: string, acao: string, titulo: string) => audit(sql, { userId: v.userId, entidade: "curso", entidadeId: cursoId, acao, depois: { _titulo: titulo } });
-const DE_QUEM_GERE = ["publicado", "incluso_no_contrato", "publicos", "produtos"] as const;
+const DE_QUEM_GERE = ["publicado", "incluso_no_contrato", "publicos", "produtos", "etapa"] as const;
 /** preço e página do portal são assunto da diretoria e dos heads */
 const semPortal = ({ portal, slug, preco_aula_centavos, preco_curso_centavos, pagina, ...k }: Row): Row => k;
 const toque = (id: string) => sql`UPDATE cursos SET atualizado_em = now() WHERE id = ${id}`;
@@ -78,7 +78,7 @@ cursosRoutes.get("/:id", async (c) => {
 });
 cursosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer"), antes = await editar(v, c);
-  const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160).optional(), descricao: z.string().trim().max(2000).nullable().optional(), publicado: z.boolean().optional(), incluso_no_contrato: z.boolean().optional(), capa_url: z.string().max(500).nullable().optional(), capa_vertical_url: z.string().max(500).nullable().optional(), secao: z.string().trim().max(80).nullable().optional(),
+  const b = await body(c, z.object({ titulo: z.string().trim().min(2).max(160).optional(), descricao: z.string().trim().max(2000).nullable().optional(), publicado: z.boolean().optional(), incluso_no_contrato: z.boolean().optional(), etapa: z.enum(["kickoff", "implantacao", "mes1", "mes2", "continuo"]).nullable().optional(), capa_url: z.string().max(500).nullable().optional(), capa_vertical_url: z.string().max(500).nullable().optional(), secao: z.string().trim().max(80).nullable().optional(),
     publicos: z.array(z.enum(PUBLICOS.map((x) => x.id) as [string, ...string[]])).max(10).optional(), produtos: z.array(z.string().trim().min(1).max(120)).max(30).optional() }));
   if (DE_QUEM_GERE.some((x) => b[x] !== undefined)) await gerir(v, c);
   // quem coordena só põe o curso em setor que coordena (e não pode deixá-lo "de todo o time", que é da gestão)

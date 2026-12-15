@@ -21,6 +21,7 @@ import { finalizarAbandonadas } from "../modules/gravacao-partes.service.ts";
 import { rodadaPrestadoresPJ } from "../modules/prestadores-pj.service.ts";
 import { rodadaPedidosVencidos } from "../modules/canais.service.ts";
 import { rodadaOnboarding } from "../modules/onboarding.service.ts";
+import { rodadaExperiencia } from "../modules/experiencia.service.ts";
 import { rodadaImplantacao } from "../modules/implantacao.service.ts";
 import { retomarPausados } from "../modules/contrato.service.ts";
 import { rodadaAguardando, rodadaRelatorios, rodadaRenovacao } from "../modules/relatorio.service.ts";
@@ -41,7 +42,8 @@ const JOBS: Job[] = [
   { name: "gravacoes-sala", everyMs: 5 * 60_000, run: () => finalizarAbandonadas() }, // gravação da sala que ficou sem "Parar e salvar" (navegador caiu) → finaliza sozinha
   { name: "prestadores-pj", everyMs: 5 * 60_000, run: () => rodadaPrestadoresPJ() }, // NFS-e em processamento no gateway → autorizada/rejeitada; certificado A1 vencido desliga a emissão automática
   { name: "relatorio-semanal", everyMs: 30 * 60_000, run: () => rodadaRelatorios() }, // sexta 9h+: rascunho do relatório semanal por contrato ativo (o consultor revisa e envia)
-  { name: "onboarding", everyMs: 60 * 60_000, run: () => rodadaOnboarding() }, // cliente novo parado há 24 h na entrada: avisa o CS no sino
+  { name: "onboarding", everyMs: 60 * 60_000, run: () => rodadaOnboarding() },
+  { name: "experiencia", everyMs: 60 * 60_000, run: () => rodadaExperiencia() }, // cliente sumido, travado numa tela, com erros ou que achou difícil: avisa o CS e o consultor // cliente novo parado há 24 h na entrada: avisa o CS no sino
   { name: "implantacao", everyMs: 30 * 60_000, run: () => rodadaImplantacao() }, // D0–D7: fecha as concluídas, cobra pré-requisitos em D2/D4 (9h+), avisa D7 vencido
   { name: "aguardando-cliente", everyMs: 60 * 60_000, run: () => rodadaAguardando() }, // PR-09: pendência do cliente parada 3/5 (cliente) e 7 dias úteis (decisor)
   { name: "renovacao", everyMs: 6 * 60 * 60_000, run: () => rodadaRenovacao() }, // PR-11: D-30 do fim do contrato

@@ -48,3 +48,24 @@ export function statusConsumo(o: { aberto: boolean; pct: number | null; n_videos
   if (o.pct && o.pct > 0) return "assistindo";
   return o.aberto ? "abriu" : "nao_abriu";
 }
+
+/**
+ * Cursos por etapa: a primeira etapa abre com o painel. As seguintes abrem quando o cliente entrega as tarefas e aulas
+ * obrigatórias das etapas anteriores (entregou tudo da etapa anterior: abre antes da data). Etapa anterior sem nada obrigatório
+ * não segura nem adianta: a etapa abre pela data do contrato.
+ */
+export interface EtapaParaLiberar { id: string; itens: { obrigatorio: boolean; cumprido: boolean }[] }
+export function etapasLiberadas(etapas: EtapaParaLiberar[], faseAtual: string): { liberadas: string[]; proxima: { id: string; label: string; faltam: number } | null } {
+  const ordem = ETAPAS.map((e) => e.id as string), de = new Map(etapas.map((e) => [e.id, e.itens]));
+  const liberadas: string[] = [ordem[0]!];
+  let pendentes = 0;
+  for (let i = 1; i < ordem.length; i++) {
+    let obrigatorios = 0;
+    for (const it of de.get(ordem[i - 1]!) ?? []) if (it.obrigatorio) { obrigatorios++; if (!it.cumprido) pendentes++; }
+    const label = ETAPAS[i]!.curto;
+    if (pendentes) return { liberadas, proxima: { id: ordem[i]!, label, faltam: pendentes } };
+    if (!obrigatorios && ordemEtapa(ordem[i]!) > ordemEtapa(faseAtual)) return { liberadas, proxima: { id: ordem[i]!, label, faltam: 0 } };
+    liberadas.push(ordem[i]!);
+  }
+  return { liberadas, proxima: null };
+}

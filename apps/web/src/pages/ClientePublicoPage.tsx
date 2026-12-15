@@ -25,6 +25,7 @@ import { Evolucao, type Diag } from "@/components/Diagnostico";
 import { type Tarefa } from "@/components/PlanoAcao";
 import { PlanoVisoes } from "@/components/PlanoVisoes";
 import { usePersonalizar } from "@/components/PersonalizarTela";
+import { PerguntaEsforco } from "@/components/cliente/Medicao";
 import { ClienteShell, Selo } from "@/components/ClienteShell";
 import { JornadaCliente, type JornadaJ } from "@/components/Jornada";
 import { cn } from "@/lib/cn";
@@ -100,7 +101,7 @@ export default function ClientePublicoPage() {
       if (i?.estado === "devolvido") toast.error("Precisa de um ajuste. Veja o que falta no item."); else toast.success(r.agenda?.aberta && agenda?.aberta === false ? "Tudo pronto. A agenda abriu: escolha o horário." : i?.estado === "aprovado" ? "Pronto." : "Enviado. A equipe vai conferir.");
     }, (e) => { toast.error((e as Error).message); throw e; });
   };
-  const temAulas = !!useQuery({ ...cursosDoCliente(base), enabled: livre }).data?.items.length;
+  const aulasQ = useQuery({ ...cursosDoCliente(base), enabled: livre }).data, temAulas = !!aulasQ?.items.length || !!aulasQ?.proximos;
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
   const [feito, setFeito] = useState<{ inicio: string; meet_link: string | null; link_sala?: string | null } | null>(null);
@@ -151,7 +152,7 @@ export default function ClientePublicoPage() {
     const urgente = [...(assinar ? [["Assinar o contrato", assinar]] : []), ...(hoje ? [[`Entrar na reunião das ${hora(hoje.inicio)}`, hoje.link_sala!]] : []), ...(pagar ? [["Pagar a parcela", pagar.link]] : [])] as [string, string][];
     return (
       <ClienteShell base={base} acoes={conta}>
-        {portao ? <PortaoAberto d={portao} onIr={(para) => { setPortao(null); setTimeout(() => (para === "marcar" ? irPara("marcar") : scrollTo({ top: 0 })), 60); }} />
+        {portao ? <><PortaoAberto d={portao} onIr={(para) => { setPortao(null); setTimeout(() => (para === "marcar" ? irPara("marcar") : scrollTo({ top: 0 })), 60); }} /><PerguntaEsforco base={base} momento="onboarding" className="mx-auto mt-4 max-w-xl" /></>
           : <Entrada d={entrada.data} salvando={cumprir.isPending} onSalvar={salvarPasso} ajuda={(texto) => api.post(no(`${base}/onboarding/ajuda`), { texto }).catch((e) => { toast.error((e as Error).message); throw e; })}
               rodape={urgente.length > 0 && <p className="flex flex-wrap gap-x-5 gap-y-1">{urgente.map(([t, l]) => <a key={t} href={l} className="inline-flex min-h-11 items-center font-semibold text-ink underline underline-offset-4">{t}</a>)}</p>} />}
       </ClienteShell>
@@ -373,6 +374,7 @@ export default function ClientePublicoPage() {
             {feito.link_sala && <p>Link da reunião: <a href={feito.link_sala} className="font-semibold text-brand-700 underline">{feito.link_sala}</a></p>}
             {feito.meet_link ? <a href={feito.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Link do Meet</a>
               : <p className="text-ink-muted">O convite com o link do Google Meet chega no seu e-mail{d.cliente.email ? ` (${d.cliente.email})` : ""}.</p>}
+            <PerguntaEsforco base={base} momento="marcar" />
           </div>
         )}
       </Dialog>
@@ -380,19 +382,20 @@ export default function ClientePublicoPage() {
   );
 }
 
-const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ chaves: AulaFixa[]; items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
+const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ chaves: AulaFixa[]; proximos?: { id: string; label: string; faltam: number; cursos: number } | null; items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
 
 /** Biblioteca (o cliente pode assistir tudo): cursos por seção, em pôster vertical como na escola da Kiwify. */
 function SuasAulas({ base, token }: { base: string; token: string }) {
   const q = useQuery(cursosDoCliente(base));
   const [filtro, setFiltro] = useState<SituacaoCurso | null>(null);
-  if (!q.data?.items.length) return null;
+  if (!q.data?.items.length && !q.data?.proximos) return null;
   const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar;
   const cursos = q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro);
   return (
     <section className="secao" id="aulas">
       <h2 className="titulo">Biblioteca de aulas</h2>
       <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você, por plataforma. Assista no seu ritmo.</p>
+      {q.data.proximos && <p className="mb-4 rounded-2xl bg-canvas p-4 text-sm" data-uso-area="aulas">{q.data.proximos.cursos === 1 ? "Mais 1 curso abre" : `Mais ${q.data.proximos.cursos} cursos abrem`} na etapa {q.data.proximos.label}. {q.data.proximos.faltam ? <>Para abrir, conclua {q.data.proximos.faltam === 1 ? "a tarefa que falta" : `as ${q.data.proximos.faltam} tarefas que faltam`} na sua jornada.</> : "Eles abrem quando o seu contrato chegar nessa etapa."}</p>}
       {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
       <AulasFixas titulo="Aulas-chave" texto="Comece por estas." aulas={q.data.chaves} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />
       <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} className="mb-6" />
