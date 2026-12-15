@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { agendaDeTodos, useMe, podeTela } from "@/lib/session";
 import { TIPO, TIPOS, corDe, diaDe, hora, isoSP, type Especialista, type Evento, type TipoEvento } from "@/lib/agenda";
 import { fullDate } from "@/lib/format";
+import { EnviarParaCliente } from "@/components/EnviarParaCliente";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner } from "@/components/ui";
 import { BuscarPessoas } from "@/components/BuscarPessoas";
 import { cn } from "@/lib/cn";
@@ -113,6 +114,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           {!ehOcupado(e) && (e.tipo === "reuniao_cliente" || (e.tipo === "fechamento" && !e.crm?.fechamento)) && e.status !== "cancelado" && (e.status === "marcado" || e.tipo === "fechamento") && me.data?.papel !== "marketing" && <Link to={`/copiloto/${e.id}`} className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 font-semibold text-brand-800"><Sparkles className="h-4 w-4" />{e.tipo === "fechamento" ? "Coach de fechamento" : "Copiloto ao vivo"}</Link>}
           {e.meet_link ? <a href={e.meet_link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-brand-700 px-4 py-2 font-semibold text-white"><Video className="h-4 w-4" />Abrir Google Meet</a>
             : !ehOcupado(e) && e.origem !== "google_busy" && !e.sala && <p className="rounded-xl bg-amber-950/50 px-3 py-2 text-xs text-amber-300">Sem link do Meet: o Google Calendar ainda não está configurado (GOOGLE_SA_JSON).</p>}
+          {podeEditar && e.cliente_id && COM_CLIENTE.includes(e.tipo) && e.status === "marcado" && e.inicio > new Date().toISOString() && me.data?.papel !== "marketing" && <EnviarParaCliente pequeno tipo="reuniao" refId={e.id} />}
           {podeEditar && e.cliente_id && e.confirmacao !== "confirmado" && <Button size="sm" variant="outline" loading={patch.isPending} onClick={() => patch.mutate({ confirmacao: "confirmado" })}>Marcar como confirmada pelo cliente</Button>}
           {podeEditar && (
             <div className="rounded-2xl border border-line p-3">

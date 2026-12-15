@@ -8,6 +8,7 @@ import { consultoriasEmUso } from "../plataforma/consultorias.service.ts";
 import { env } from "../env.ts";
 import { syncGoogle } from "../modules/sync.service.ts";
 import { buscarGravacoes } from "../modules/gravacoes.service.ts";
+import { rodadaComunicacoes } from "../modules/comunicacao.service.ts";
 import { rodadaAvisos } from "../modules/avisos.service.ts";
 import { gerarRituais } from "../modules/rituais.service.ts";
 import { processarFila } from "../modules/automacao.service.ts";
@@ -43,6 +44,7 @@ const JOBS: Job[] = [
   { name: "gravacoes-sala", everyMs: 5 * 60_000, run: () => finalizarAbandonadas() }, // gravação da sala que ficou sem "Parar e salvar" (navegador caiu) → finaliza sozinha
   { name: "prestadores-pj", everyMs: 5 * 60_000, run: () => rodadaPrestadoresPJ() }, // NFS-e em processamento no gateway → autorizada/rejeitada; certificado A1 vencido desliga a emissão automática
   { name: "relatorio-semanal", everyMs: 30 * 60_000, run: () => rodadaRelatorios() }, // sexta 9h+: rascunho do relatório semanal por contrato ativo (o consultor revisa e envia)
+  { name: "comunicacoes", everyMs: 60_000, run: () => rodadaComunicacoes() }, // Enviar para o cliente: os agendados que chegaram na hora
   { name: "onboarding", everyMs: 60 * 60_000, run: () => rodadaOnboarding() },
   { name: "trilha-aulas", everyMs: 60 * 60_000, run: () => rodadaMarcas() }, // aula nova ganha as marcas de para quem serve (IA barata, até 45 por hora)
   { name: "experiencia", everyMs: 60 * 60_000, run: () => rodadaExperiencia() }, // cliente sumido, travado numa tela, com erros ou que achou difícil: avisa o CS e o consultor // cliente novo parado há 24 h na entrada: avisa o CS no sino

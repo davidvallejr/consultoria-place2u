@@ -364,20 +364,14 @@ contratosRoutes.patch("/:id/relatorios/:rid", async (c) => {
 });
 contratosRoutes.post("/:id/relatorios/:rid/enviar", async (c) => {
   const k = await contratoVisivel(c, c.req.param("id"), true);
-  const b = await body(c, z.object({ canal: z.enum(["grupo", "portal"]) }));
+  await body(c, z.object({ canal: z.literal("portal") })); // no WhatsApp: /api/comunicacoes
   const [r] = await sql<Row[]>`SELECT * FROM relatorios_semanais WHERE id = ${c.req.param("rid")} AND contrato_id = ${k.id}`;
   if (!r) throw notFound("Relatório não encontrado.");
   if (r.status !== "rascunho") throw new AppError(409, "Este relatório já foi enviado.");
   if (RS.pendenteDeRevisao(r.texto)) throw new AppError(422, "Complete os trechos marcados \"antes de enviar\" no texto.");
-  if (b.canal === "grupo") {
-    const jid = await grupoDoCliente(k.cliente_id);
-    if (!jid) throw new AppError(422, "O cliente não tem grupo de WhatsApp ligado. Ligue o grupo na Fila de atendimento ou publique só no portal.");
-    const { enviarWhatsApp } = await import("./whatsapp.service.ts");
-    await enviarWhatsApp(jid, r.texto);
-  }
-  const [x] = await sql<Row[]>`UPDATE relatorios_semanais SET status = ${b.canal === "grupo" ? "enviado" : "publicado"}, enviado_em = now(), enviado_por = ${c.get("viewer").nome}, canal = ${b.canal}
+  const [x] = await sql<Row[]>`UPDATE relatorios_semanais SET status = 'publicado', enviado_em = now(), enviado_por = ${c.get("viewer").nome}, canal = 'portal'
     WHERE id = ${r.id} RETURNING *`;
-  await audit(sql, { userId: c.get("viewer").userId, entidade: "contrato", entidadeId: k.id, acao: "relatorio_enviado", depois: { semana: r.semana, canal: b.canal } });
+  await audit(sql, { userId: c.get("viewer").userId, entidade: "contrato", entidadeId: k.id, acao: "relatorio_enviado", depois: { semana: r.semana, canal: "portal" } });
   return c.json(x);
 });
 

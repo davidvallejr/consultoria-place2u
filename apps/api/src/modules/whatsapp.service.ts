@@ -96,6 +96,7 @@ async function abrir(t: Tenant): Promise<void> {
               ON CONFLICT (wa_id) DO UPDATE SET da_equipe = mensagens_grupo.da_equipe OR EXCLUDED.da_equipe`.catch((e) => console.error("[central] guardar:", (e as Error).message));
           }
           if (cliente && (texto || midia)) {
+            if (doNumero && ehComunicado(jid, texto)) continue; // relatório ou plano enviado não responde a pergunta que está aberta
             if (doNumero || (fone && (await ehDaEquipe(fone)))) await aoRespostaEquipe(jid, doNumero ? "Número da Place2u" : m.pushName ?? null, em);
             else if (ev.type === "notify") await aoMensagemCliente({ origem: "grupo", chat: jid, cliente_id: cliente, texto: texto || midia });
           }
@@ -106,7 +107,7 @@ async function abrir(t: Tenant): Promise<void> {
         if (!fone) continue;
         if (doNumero) { // resposta digitada direto no celular: conta como 1ª resposta da conversa
           const [cv] = await sql<{ id: string }[]>`SELECT id FROM conversas WHERE telefone = ${fone}`;
-          if (cv) await aoRespostaEquipe(cv.id, "Número da Place2u", em);
+          if (cv && !ehComunicado(fone, msg.conversation ?? msg.extendedTextMessage?.text ?? "")) await aoRespostaEquipe(cv.id, "Número da Place2u", em);
           continue;
         }
         const texto: string = msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? "";
@@ -116,6 +117,10 @@ async function abrir(t: Tenant): Promise<void> {
       } catch (e) { console.error("[whatsapp entrada]", (e as Error).message); }
     }
   }));
+  // recibos: conversa direta vem com o estado da mensagem (3 entregue, 4 lida, 5 ouvida); grupo vem por participante
+  const recibo = (id: string | null | undefined, r: "entregue" | "lido") => import("./comunicacao.service.ts").then((c) => c.reciboDoWhatsApp(id, r)).catch((e: Error) => console.error("[whatsapp] recibo:", e.message));
+  sock.ev.on("messages.update", (us: any[]) => comTenant(t, async () => { for (const u of us ?? []) { const st = Number(u.update?.status ?? 0); if (u.key?.fromMe && st >= 3) await recibo(u.key.id, st >= 4 ? "lido" : "entregue"); } }));
+  sock.ev.on("message-receipt.update", (us: any[]) => comTenant(t, async () => { for (const u of us ?? []) if (u.key?.fromMe) await recibo(u.key.id, "entregue"); }));
   sock.ev.on("connection.update", (u: any) => comTenant(t, async () => {
     if (u.qr) { s.status = "qr"; s.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 }); }
     if (u.connection === "open") {
@@ -164,6 +169,16 @@ export async function religarWhatsApp() {
   for (const t of await consultoriasEmUso().catch(() => [] as Tenant[]))
     if (existsSync(join(pastaDe(t), "creds.json"))) void comTenant(t, () => conectarWhatsApp()).catch((e) => console.error(`[whatsapp] religar ${t.slug}:`, (e as Error).message));
 }
+
+/** Comunicados do sistema (Enviar para o cliente) voltam como mensagem do próprio número; sem isto fechariam a pergunta aberta do cliente. */
+const comunicados = new Map<string, number>();
+const chaveComunicado = (destino: string, texto: string) => `${tenantAtual().slug}|${destino}|${texto.trim()}`;
+export function semContarComoResposta(destino: string, texto: string) {
+  const agora = Date.now();
+  for (const [k, ate] of comunicados) if (ate < agora) comunicados.delete(k);
+  comunicados.set(chaveComunicado(destino, texto), agora + 2 * 60_000);
+}
+const ehComunicado = (destino: string, texto: string) => (comunicados.get(chaveComunicado(destino, texto)) ?? 0) > Date.now();
 
 /** Envia texto para um número (E.164 sem "+") ou para um grupo (jid "…@g.us"). Lança se desconectado ou se o número não tem WhatsApp. */
 export async function enviarWhatsApp(destino: string, texto: string): Promise<string | null> {

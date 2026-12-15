@@ -16,6 +16,7 @@ import { useMe } from "@/lib/session";
 import { relative } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Avatar, Badge, Button, Dialog, Field, Input, LoadError, Select, Skeleton, Spinner } from "@/components/ui";
+import { ComunicacaoCliente } from "@/components/ComunicacaoCliente";
 import AtendimentoPage from "@/pages/AtendimentoPage";
 
 interface Item { id: string; origem: "grupo" | "conversa"; nome: string; tipo: string; cliente_id: string | null; cliente: string | null; ultima: string | null; ultima_em: string | null; pendentes: number; prazo: string | null; urgente: boolean; dono: string | null; contrato_tipo: string | null; falta_resolver: boolean }
@@ -255,6 +256,7 @@ function Lateral({ ctx, fechar }: { ctx: Contexto; fechar: () => void }) {
     <div><p className="label mb-1">Próxima reunião</p><p>{ctx.proxima ? `${diaHora(ctx.proxima.inicio)} com ${ctx.proxima.com.split(" ")[0]}` : <span className="text-ink-muted">Nenhuma marcada</span>}</p></div>
     {ctx.plano && <div><p className="label mb-1">Plano</p><p>{ctx.plano.abertas} abertas{ctx.plano.atrasadas ? <>, <b className="text-coral-500">{ctx.plano.atrasadas} atrasadas</b></> : ""} · {ctx.plano.do_cliente} com o cliente · {ctx.plano.feitas} feitas</p></div>}
     {ctx.cliente.onde_paramos && <div><p className="label mb-1">Onde paramos</p><p className="text-ink-muted">{ctx.cliente.onde_paramos}</p></div>}
+    <ComunicacaoCliente clienteId={ctx.cliente.id} max={3} />
     <div><p className="label mb-1">Casos S.E.L.O. abertos</p>{!ctx.casos.length ? <p className="text-ink-muted">Nenhum.</p> : <ul className="space-y-1">{ctx.casos.map((x) => <li key={x.id}><Link className="underline" to={`/selo?caso=${x.id}`}>{x.titulo ?? "Caso"}</Link> <span className={cn("text-xs", x.atrasado ? "text-coral-500" : "text-ink-muted")}>· {x.estado}</span></li>)}</ul>}</div>
     <Link to={`/clientes/${ctx.cliente.id}`} className="block text-center font-semibold underline">Abrir ficha completa</Link>
   </aside>;

@@ -5,7 +5,7 @@
  * Daqui saem o topo, a barra do celular e o menu lateral (busca). "Configurações" mora no menu da conta.
  * Cada tela respeita o papel (`ve`) e o plano da consultoria (`modulo`).
  */
-import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Megaphone, Star, Target } from "lucide-react";
+import { PiggyBank, ClipboardCheck, Gauge, ShieldCheck, Briefcase, FileText, Plug, Receipt, Store, Bot, Wallet, BrainCircuit, CalendarDays, Clapperboard, Dumbbell, FileSignature, GraduationCap, Home, Inbox, LayoutGrid, LifeBuoy, MessageCircle, MessageCircleQuestion, MessagesSquare, Repeat, Settings2, TrendingUp, UserRound, Users, Workflow, type LucideIcon, ListChecks, Megaphone, Star, Target, Send } from "lucide-react";
 import { plataforma as P, permissoes as PM, tiposUsuario as TU } from "@place2u/domain";
 import { podeTela, visaoEquipe, type Me } from "@/lib/session";
 
@@ -72,6 +72,7 @@ export const GRUPOS: Grupo[] = [
   ] },
   { id: "whatsapp", label: "Mensagens", icon: MessagesSquare, abas: [
     { to: "/atendimento", label: "Central de atendimento", icon: ListChecks, ve: area("whatsapp"), dica: "Grupos e conversas dos clientes, com responsável, prazo e agenda", busca: "sla prazo atrasado sem resposta urgente pedido escalonamento triagem grupos clientes", modulo: "whatsapp" },
+    { to: "/comunicar", label: "Falta comunicar", icon: Send, ve: (me) => ["admin", "head", "especialista"].includes(me.papel), dica: "O que foi feito e o cliente ainda não sabe", busca: "comunicar enviar cliente relatório plano entrega grupo whatsapp pendente prevenção sem reunião vencendo renovação" },
     { to: "/selo", label: "Casos S.E.L.O.", icon: ShieldCheck, ve: (me) => ["admin", "head", "especialista"].includes(me.papel), dica: "Problema só fecha com causa, trava e 30 dias de prova", busca: "selo segurar causa lacrar observar problema reclamação recorrente trava head liderança radar" },
     { to: "/mensagens", label: "Conversas", icon: Inbox, ve: area("whatsapp"), end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
     { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },

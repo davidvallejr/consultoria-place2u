@@ -590,12 +590,31 @@ try {
     assert.equal(cv.mensagens.length, 1); assert.equal(cv.pedidos.length, 1); assert.deepEqual(cv.contexto.equipe.map((p) => p.funcao).sort(), ["atendimento", "cs"]);
     assert.equal((await c(at.cookie, "/api/central/conversas/g%3A999%40g.us/mensagens", "POST", { texto: "Bom dia! Já te mando." })).s, 409); // WhatsApp desligado no teste: não finge que enviou
     const ag = (await c(at.cookie, `/api/central/agenda?cliente=${cli}&dia=${iniS.slice(0, 10)}`)).j; assert.deepEqual(ag.pessoas.map((p) => p.funcao).sort(), ["consultor", "cs"]);
+    // Enviar para o cliente: prévia com destino do próprio cliente, permissão, e sem WhatsApp o item segue como não comunicado
+    const kc = (await d2.query("SELECT id FROM contratos WHERE cliente_id = $1 ORDER BY status = 'ativo' DESC LIMIT 1", [cli])).rows[0].id;
+    const en = (await d2.query("WITH i AS (INSERT INTO contrato_entregaveis (contrato_id, titulo) VALUES ($1, 'Mapa da conta') RETURNING id) INSERT INTO entregas (entregavel_id, por) SELECT id, 'Teste' FROM i RETURNING id", [kc])).rows[0].id;
+    const CM = "/api/comunicacoes", pv = await c(adm, `${CM}/previa?tipo=entrega&ref=${en}`); assert.equal(pv.s, 200, JSON.stringify(pv.j));
+    assert.ok(pv.j.destinos.some((x) => x.id === "grupo:999@g.us")); assert.match(pv.j.textos.grupo, /Mapa da conta/); assert.ok(!pv.j.textos.grupo.includes("/c/")); assert.equal(pv.j.situacao.status, "nao_comunicado");
+    assert.equal((await c(fora.cookie, `${CM}/previa?tipo=entrega&ref=${en}`)).s, 403); assert.equal((await c(mkt, `${CM}/pendencias`)).s, 403); assert.equal((await c(fora.cookie, `${CM}/cliente/${cli}`)).s, 403);
+    assert.ok((await c(adm, `${CM}/pendencias`)).j.items.some((x) => x.ref === en && x.motivo === "nao_comunicado"));
+    assert.ok(!(await c(fora.cookie, `${CM}/pendencias`)).j.items.some((x) => x.cliente_id === cli));
+    const ped = { tipo: "entrega", ref: en, destino: "grupo:999@g.us", texto: pv.j.textos.grupo };
+    assert.equal((await c(adm, CM, "POST", ped)).j.status, "falhou");
+    assert.ok((await c(adm, `${CM}/pendencias?cliente=${cli}`)).j.items.some((x) => x.ref === en && x.motivo === "falhou"));
+    const agd = await c(adm, CM, "POST", { ...ped, agendado_para: new Date(Date.now() + 2 * 86400e3).toISOString() }); assert.equal(agd.j.status, "na_fila");
+    assert.equal((await c(adm, CM, "POST", ped)).s, 409); assert.equal((await c(fora.cookie, `${CM}/${agd.j.id}/cancelar`, "POST", {})).s, 403); assert.equal((await c(adm, `${CM}/${agd.j.id}/cancelar`, "POST", {})).s, 200);
+    assert.equal((await c(adm, `${CM}/dispensar`, "POST", { tipo: "entrega", ref: en })).s, 200);
+    assert.ok(!(await c(adm, `${CM}/pendencias`)).j.items.some((x) => x.ref === en)); assert.equal((await c(adm, `${CM}/situacoes?tipo=entrega&refs=${en}`)).j[en].status, "dispensado");
+    ok("enviar para o cliente: só grupo do próprio cliente; quem não atende não vê nem cancela; sem WhatsApp fica 'falhou'; agendar, cancelar e dispensar");
     assert.equal((await c(adm, "/api/central/grupos/999%40g.us", "PATCH", { tipo: "comunidade" })).s, 200);
     assert.equal((await c(at.cookie, `/api/central/grupos?cliente=${cli}`)).j.items.length, 0);
     ok("central: grupo ligado vale na ficha e na central; conversa inteira com o pedido aberto e a equipe; agenda só com consultor e CS; quem não é da carteira não vê; sem WhatsApp não finge envio");
     await d2.end();
     ok("S.E.L.O.: atendimento abre, mesmo problema soma; head vê tudo, orienta e confere o selo (não preenche); voltou depois do lacre quebra e volta para a causa");
   }
+  // ── envio de verdade com WhatsApp falso (comunicacao.envio.test.ts): duplicidade, reconexão, destino trocado, recibos
+  { const p = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "apps/api/src/modules/comunicacao.envio.test.ts"], { env: { ...base, TESTE_ENVIO_DB: base.DATABASE_URL }, stdio: ["ignore", "pipe", "pipe"] }); let log = ""; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { log += d; }); filhos.push(p);
+    assert.equal(await new Promise((r) => p.on("close", r)), 0, log); assert.match(log, /8 passed/); ok("envio ao cliente: sem duplicar, sem grupo errado, espera a reconexão e só confirma com o número da mensagem"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

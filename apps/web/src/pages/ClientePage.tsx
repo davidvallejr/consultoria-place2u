@@ -5,6 +5,7 @@
  */
 import { EntregaveisContrato } from "@/components/EntregaveisContrato";
 import { RelatorioSemanal } from "@/components/RelatorioSemanal";
+import { ComunicacaoCliente } from "@/components/ComunicacaoCliente";
 import { ImplantacaoContrato } from "@/components/ImplantacaoContrato";
 import { MetaCiclo } from "@/components/MetaCiclo";
 import { CofreAcessos } from "@/components/CofreAcessos";
@@ -191,6 +192,7 @@ export default function ClientePage() {
 
       {aba === "contratos" && <div className="grid gap-4 lg:grid-cols-2">
           {naoMkt && <EquipeCliente clienteId={cl.id} />}
+          {!!me.data && ["admin", "head", "especialista"].includes(me.data.papel) && <Card className="p-5"><h2 className="mb-3 font-semibold">Comunicação com o cliente</h2><ComunicacaoCliente clienteId={cl.id} /></Card>}
           {ve("contratos") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><FileSignature className="h-[18px] w-[18px] text-ink-muted" />Contratos</h2>
