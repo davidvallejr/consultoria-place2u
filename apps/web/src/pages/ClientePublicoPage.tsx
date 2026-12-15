@@ -13,8 +13,9 @@ import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
-import { BookOpen, CalendarDays, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
+import { BookOpen, Calculator, CalendarDays, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
 import { BarraCliente, TextoResumo, irPara } from "@/components/cliente/BarraCliente";
+import { CalculadoraPrecos } from "@/components/cliente/CalculadoraPrecos";
 import { ProximasReunioes, ReunioesAnteriores, type ReuniaoCliente } from "@/components/cliente/Reunioes";
 import { api } from "@/lib/api";
 import { diaDe, hora } from "@/lib/agenda";
@@ -67,7 +68,7 @@ export default function ClientePublicoPage() {
   const nav = useNavigate();
   const [senha, setSenha] = useState(false);
   const mkt = useMarketplace();
-  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "trilha", label: "Sua trilha" }, { id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
+  const { ve, botao } = usePersonalizar("painel-cliente", [{ id: "trilha", label: "Sua trilha" }, { id: "jornada", label: "Sua jornada" }, { id: "proximo", label: "Seu próximo passo" }, { id: "marcar", label: "Marcar reunião" }, { id: "reunioes", label: "Próximas reuniões" }, { id: "evolucao", label: "Evolução da conta" }, { id: "planos", label: "Resumos das reuniões" }, { id: "aulas", label: "Biblioteca de aulas" }, { id: "precos", label: "Calculadora de preços" }, { id: "plano", label: "Seu plano de ação" }, { id: "pagamentos", label: "Seus pagamentos" }]);
   // com token = link público; sem token (/meu) = cliente logado, preso ao próprio contrato
   const base = token ? `/api/public/c/${token}` : "/api/cliente";
   // qual dos contratos ativos está na tela (lembra nesta aba, para voltar da tarefa no mesmo)
@@ -101,6 +102,7 @@ export default function ClientePublicoPage() {
       if (i?.estado === "devolvido") toast.error("Precisa de um ajuste. Veja o que falta no item."); else toast.success(r.agenda?.aberta && agenda?.aberta === false ? "Tudo pronto. A agenda abriu: escolha o horário." : i?.estado === "aprovado" ? "Pronto." : "Enviado. A equipe vai conferir.");
     }, (e) => { toast.error((e as Error).message); throw e; });
   };
+  const temPrecos = !!useQuery({ queryKey: ["cliente-precos", base], queryFn: () => api.get<{ canais: string[] }>(`${base}/precos`), enabled: livre }).data?.canais.length;
   const aulasQ = useQuery({ ...cursosDoCliente(base), enabled: livre }).data, temAulas = !!aulasQ?.items.length || !!aulasQ?.proximos;
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [remarcando, setRemarcando] = useState<string | null>(null);
@@ -341,6 +343,8 @@ export default function ClientePublicoPage() {
 
         {ve("aulas") && livre && <SuasAulas base={base} token={token} />}
 
+        {ve("precos") && livre && <CalculadoraPrecos base={base} />}
+
         {ve("evolucao") && mkt && k && d.diagnosticos.length > 0 && (
           <section className="secao">
             <h2 className="titulo">Evolução da sua conta</h2>
@@ -366,7 +370,7 @@ export default function ClientePublicoPage() {
       </div>
       <BarraCliente itens={[{ id: "inicio", rotulo: "Início", Icone: Home }, ...(trilha ? [{ id: "trilha", rotulo: "Trilha", Icone: Mapa }] : []), ...(veReunioes ? [{ id: "reunioes", rotulo: "Reuniões", Icone: CalendarDays }] : []),
         ...(ve("plano") && livre && k && d.tarefas.length ? [{ id: "tarefas", rotulo: "Tarefas", Icone: ListChecks, aviso: d.tarefas.filter((t) => t.status !== "feita" && t.responsavel === "cliente").length }] : []),
-        ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : [])]} />
+        ...(ve("pagamentos") && d.pagamentos?.length ? [{ id: "pagamentos", rotulo: "Pagar", Icone: CreditCard }] : []), ...(ve("aulas") && temAulas ? [{ id: "aulas", rotulo: "Aulas", Icone: BookOpen }] : []), ...(ve("precos") && livre && temPrecos ? [{ id: "precos", rotulo: "Preços", Icone: Calculator }] : [])]} />
       <Dialog open={!!feito} onOpenChange={(v) => !v && setFeito(null)} size="sm" title="Reunião confirmada" footer={<Button onClick={() => setFeito(null)}>Fechar</Button>}>
         {feito && (
           <div className="space-y-3 text-sm">

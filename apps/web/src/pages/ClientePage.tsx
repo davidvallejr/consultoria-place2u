@@ -19,6 +19,7 @@ import { podeTela, useMe } from "@/lib/session";
 import { ConversaEquipe } from "@/components/ConversaEquipe";
 import { ComportamentoCliente } from "@/components/ComportamentoCliente";
 import { UsoDoPainelCliente } from "@/components/UsoDoPainelCliente";
+import { PrecosDaFicha } from "@/components/cliente/CalculadoraPrecos";
 import { TrilhaDoCliente } from "@/components/TrilhaDoCliente";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
@@ -266,6 +267,7 @@ export default function ClientePage() {
 
       {aba === "canais" && <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          {id && me.data?.papel !== "marketing" && <PrecosDaFicha clienteId={id} />}
           {ve("evolucao") && mkt && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><LineChart className="h-[18px] w-[18px] text-ink-muted" />Evolução da conta</h2>

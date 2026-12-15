@@ -5,7 +5,7 @@
  */
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { addDaysIso, jornada as J, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
+import { addDaysIso, jornada as J, precificacao as Pr, diaSP, faseDoContrato, reunioesDoContrato, horaSP, isIsoDate, slotsLivres, todaySP, type Intervalo, type Janelas } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { cumprirPasso, enviarItem, exigirAgenda, exigirEtapa, painelDeEntrada, pedirAjuda, situacao } from "./onboarding.service.ts";
 import { estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
@@ -21,6 +21,7 @@ import { linkSala } from "./sala.service.ts";
 import { clientIp } from "../lib/auth.ts";
 import { registrarSemFalhar, relatorio, type Autor } from "./evidencias.service.ts";
 import { midiasDe } from "./tarefas-mfit.routes.ts";
+import { apagar as apagarPreco, canaisDoCliente, listar as listarPrecos, planilhaDoCliente, planilhaResposta, salvar as salvarPreco } from "./precificacao.service.ts";
 import { aulaDoCliente, concluirAula, cursoDoCliente, cursosDoCliente, type Etapas } from "./cursos.service.ts";
 import { avaliar, minhaAvaliacao, reuniaoParaAvaliar } from "./avaliacao.service.ts";
 import { batimento, estadosDe, exigirAssistidos, type Quem } from "./video.service.ts";
@@ -298,6 +299,18 @@ app.post(`${p}/tarefa/:id/vista`, async (c) => {
   return c.json({ ok: true });
 });
 /** Aulas e cursos liberados para o cliente (incluso no contrato ativo ou liberado avulso). */
+// ── calculadora de preços: canais do contrato ativo, produtos salvos e a planilha
+app.get(`${p}/precos`, async (c) => {
+  const r = await resolver(c), canais = r.contrato ? await canaisDoCliente(r.cliente.id) : [];
+  return c.json({ canais, vigencia: Pr.VIGENCIA, itens: canais.length ? await listarPrecos(r.cliente.id) : [] });
+});
+app.post(`${p}/precos`, async (c) => { const r = await resolver(c); if (!r.contrato) throw new AppError(403, "A calculadora abre com o contrato ativo."); return c.json(await salvarPreco(r.cliente.id, await c.req.json().catch(() => ({})), quemDe(c, r).nome), 201); });
+app.put(`${p}/precos/:id`, async (c) => { const r = await resolver(c); if (!r.contrato) throw new AppError(403, "A calculadora abre com o contrato ativo."); return c.json(await salvarPreco(r.cliente.id, await c.req.json().catch(() => ({})), quemDe(c, r).nome, c.req.param("id"))); });
+app.delete(`${p}/precos/:id`, async (c) => { const r = await resolver(c); await apagarPreco(r.cliente.id, c.req.param("id")); return c.json({ ok: true }); });
+app.get(`${p}/precos/planilha`, async (c) => {
+  const r = await resolver(c); if (!r.contrato) throw new AppError(403, "A calculadora abre com o contrato ativo.");
+  return planilhaResposta(c, await planilhaDoCliente(r.cliente.id));
+});
 app.get(`${p}/cursos`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await cursosDoCliente(r.cliente.id, !!r.contrato, quemDe(c, r).quem, await etapasDe(r))); });
 app.get(`${p}/cursos/:id`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await cursoDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"), await etapasDe(r))); });
 app.get(`${p}/aulas/:id`, async (c) => { const r = await resolver(c); await aulasAbertas(r); return c.json(await aulaDoCliente(r.cliente.id, !!r.contrato, c.req.param("id"), await etapasDe(r))); });

@@ -122,6 +122,17 @@ fichaClientesRoutes.post("/:id/acesso/convite", async (c) => {
   const { enviarConviteSenha } = await import("./convite-senha.service.ts");
   return c.json(await enviarConviteSenha(id, v.userId, b.email));
 });
+/** O que o cliente precificou na calculadora (a equipe acompanha e baixa a mesma planilha). */
+fichaClientesRoutes.get("/:id/precos", async (c) => {
+  const id = c.req.param("id"); await podeMexerNoCliente(c.get("viewer"), id);
+  const P = await import("./precificacao.service.ts");
+  return c.json({ canais: await P.canaisDoCliente(id), itens: await P.listar(id) });
+});
+fichaClientesRoutes.get("/:id/precos/planilha", async (c) => {
+  const id = c.req.param("id"); await podeMexerNoCliente(c.get("viewer"), id);
+  const P = await import("./precificacao.service.ts");
+  return P.planilhaResposta(c, await P.planilhaDoCliente(id));
+});
 /** Religa o usuário que foi desligado, sem mexer na senha. */
 fichaClientesRoutes.post("/:id/acesso/ligar", async (c) => {
   const v = c.get("viewer"); const id = c.req.param("id");

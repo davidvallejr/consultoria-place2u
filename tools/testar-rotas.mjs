@@ -426,6 +426,21 @@ try {
     assert.equal(w.status, 503); assert.equal((await c(con, "/api/crm-reunioes")).s, 403); const p = (await c(adm, "/api/crm-reunioes")).j; assert.equal(p.ligado.entrada, false); assert.equal(p.chegou[0].status, "recusado");
     ok("webhook do CRM recusa sem segredo e fica registrado; a tela é da gestão");
   }
+  { // calculadora de preços: canais do contrato, salvar, planilha e a equipe acompanhando
+    const pb = `/api/public/c/${tk.token_publico}/precos`, d0 = (await c(null, pb)).j; assert.ok(d0.canais.length >= 1, JSON.stringify(d0));
+    const canal = d0.canais[0], fora = ["SHO", "ML", "AMZ"].find((x) => !d0.canais.includes(x));
+    const e = { canal, nome: "Camiseta teste", custo: 30, custo_variavel: 2, nf_pct: 6, despesas_pct: 0, custo_fixo: 0, meta_pct: 15, preco_atual: 70 };
+    const novo = await c(null, pb, "POST", e); assert.equal(novo.s, 201, JSON.stringify(novo.j));
+    assert.equal((await c(null, pb, "POST", { ...e, nome: "" })).s, 422);
+    if (fora) assert.equal((await c(null, pb, "POST", { ...e, canal: fora })).s, 403);
+    assert.equal((await c(null, `${pb}/${novo.j.id}`, "PUT", { ...e, nome: "Camiseta UV" })).s, 200);
+    const pl = await fetch(`${B}${pb}/planilha`); assert.equal(pl.status, 200); assert.match(pl.headers.get("content-type"), /spreadsheetml/);
+    const bin = Buffer.from(await pl.arrayBuffer()); assert.equal(bin.subarray(0, 2).toString(), "PK"); assert.ok(bin.includes(Buffer.from("Camiseta UV")));
+    const f = (await c(con, `/api/clientes/${meu.cliente_id}/precos`)).j; assert.deepEqual(f.itens.map((x) => x.nome), ["Camiseta UV"]);
+    assert.equal((await c(mkt, `/api/clientes/${meu.cliente_id}/precos`)).s, 403);
+    assert.equal((await c(null, `${pb}/${novo.j.id}`, "DELETE")).s, 200); assert.equal((await c(null, pb)).j.itens.length, 0);
+    ok("calculadora de preços: só os canais do contrato, salva, baixa a planilha e a equipe acompanha na ficha");
+  }
   { // trilha por perfil: marca da equipe, a aula na trilha do cliente, consultor tira e põe
     const pub = `/api/public/c/${tk.token_publico}/cursos`, T = `/api/trilha-aulas`, F = `${T}/cliente/${meu.cliente_id}`;
     assert.equal((await c(con, T)).s, 403); const pn = (await c(adm, T)).j; assert.ok(pn.aulas.some((a) => a.treino_id === tr.id)); assert.equal(pn.tem_chave, false);
