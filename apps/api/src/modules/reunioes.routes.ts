@@ -107,6 +107,7 @@ reunioesRoutes.patch("/:id", async (c) => {
   }
   if (b.anotacoes !== undefined) await sql`UPDATE eventos SET anotacoes = ${b.anotacoes || null} WHERE id = ${ev.id}`;
   if (b.resultado !== undefined) await sql`UPDATE eventos SET resultado = ${b.resultado}, resultado_em = ${b.resultado ? sql`now()` : null}, status = CASE WHEN ${b.resultado}::text = 'no_show' THEN 'faltou' WHEN ${b.resultado}::text IS NOT NULL AND status = 'marcado' THEN 'realizado' ELSE status END WHERE id = ${ev.id}`;
+  if (b.resultado) void import("./crm-reunioes.service.ts").then((m) => m.mandarAoCRM(ev.id, "copiloto", `resultado-${b.resultado}-${Date.now()}`)).catch((e) => console.error("[crm-reunioes]", (e as Error).message));
   if (b.resultado_obs !== undefined) await sql`UPDATE eventos SET resultado_obs = ${b.resultado_obs || null} WHERE id = ${ev.id}`;
   if (b.crm_link !== undefined) {
     const alvo = b.crm_link ? CRM.alvoDoLinkCRM(b.crm_link) : null;

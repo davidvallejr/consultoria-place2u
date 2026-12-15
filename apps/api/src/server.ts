@@ -52,6 +52,7 @@ import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cada
 import { dnaRoutes } from "./modules/dna.routes.ts";
 import { comportamentoRoutes } from "./modules/comportamento.routes.ts";
 import { decisoesRoutes } from "./modules/decisoes.routes.ts";
+import { crmReunioesRoutes, crmWebhookRoutes } from "./modules/crm-reunioes.routes.ts";
 import { trilhaAulasRoutes } from "./modules/trilha-aulas.routes.ts";
 import { experienciaRoutes } from "./modules/experiencia.routes.ts";
 import { onboardingRoutes } from "./modules/onboarding.routes.ts";
@@ -179,6 +180,7 @@ panel.route("/ia", iaRoutes);
 panel.route("/comportamento", comportamentoRoutes); // leitura de comportamento do cliente (só cliente, nunca parceiro)
 panel.route("/decisoes", decisoesRoutes); // Central de Decisões: registra e recomenda, nunca executa
 panel.route("/dna", dnaRoutes);
+panel.route("/crm-reunioes", crmReunioesRoutes); // reuniões de venda com o CRM: o que chegou e o que saiu
 panel.route("/trilha-aulas", trilhaAulasRoutes); // aulas pelo perfil do cliente: marcas da IA/equipe e ajustes do consultor
 panel.route("/experiencia", experienciaRoutes); // experiência do cliente: uso do painel, dificuldade, "Foi fácil?" e plano de melhorias // DNA Estratégico: os critérios que todas as IAs consultam
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
@@ -212,6 +214,7 @@ app.route("/api/public", salaPublicRoutes);
 app.route("/api/public/termos", termosPublicoRoutes); // texto completo de uma versão publicada dos termos // PlaceMeet: entrar na sala pelo link
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
+app.route("/api/public/crm", crmWebhookRoutes); // CRM → reuniões comerciais (webhook assinado)
 app.route("/api/public", placepayPublicRoutes); // PlacePay: checkout pelo token, cartão e webhook do Mercado Pago
 app.route("/api/public", cadastroEquipePublicRoutes); // /cadastro/<código>: a equipe cria o próprio acesso (com aprovação)
 app.route("/api/public", prestadoresPjPublicRoutes); // Prestadores PJ: portal do prestador pelo link e autocadastro

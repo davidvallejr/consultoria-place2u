@@ -399,6 +399,11 @@ try {
   assert.ok(so((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.chaves).includes("Aula de fotos"));
   await tipo(null);
   ok("aula-chave aparece para a equipe e para o cliente; favorita é de cada um");
+  { // CRM → reuniões: sem segredo configurado o webhook recusa; a tela é só da gestão
+    const w = await fetch(`${B}/api/public/crm/reunioes`, { method: "POST", headers: { "content-type": "application/json", "x-crm-signature": "x" }, body: JSON.stringify({ event: "reuniao.agendada" }) });
+    assert.equal(w.status, 503); assert.equal((await c(con, "/api/crm-reunioes")).s, 403); const p = (await c(adm, "/api/crm-reunioes")).j; assert.equal(p.ligado.entrada, false); assert.equal(p.chegou[0].status, "recusado");
+    ok("webhook do CRM recusa sem segredo e fica registrado; a tela é da gestão");
+  }
   { // trilha por perfil: marca da equipe, a aula na trilha do cliente, consultor tira e põe
     const pub = `/api/public/c/${tk.token_publico}/cursos`, T = `/api/trilha-aulas`, F = `${T}/cliente/${meu.cliente_id}`;
     assert.equal((await c(con, T)).s, 403); const pn = (await c(adm, T)).j; assert.ok(pn.aulas.some((a) => a.treino_id === tr.id)); assert.equal(pn.tem_chave, false);

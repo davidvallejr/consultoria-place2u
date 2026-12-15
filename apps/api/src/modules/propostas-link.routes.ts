@@ -43,6 +43,8 @@ propostasRoutes.post("/link", async (c) => {
     if (!meu) throw forbidden("Só quem conduz a reunião, o closer ou a gestão.");
     const d = conferir(b.dados ?? ev.proposta);
     await sql`UPDATE eventos SET proposta = ${sql.json(d as never)}, proposta_em = now() WHERE id = ${ev.id}`;
+    // proposta gerada: o PDF vai ao negócio no CRM (mesmo conteúdo não duplica)
+    void import("./crm-reunioes.service.ts").then(async (m) => m.mandarAoCRM(ev.id, "proposta", (await import("@place2u/domain")).crmReunioes.hashCurto(d))).catch((e) => console.error("[crm-reunioes]", (e as Error).message));
     const token = randomBytes(12).toString("base64url");
     const [l] = await sql<Row[]>`INSERT INTO propostas_links (token, evento_id, cliente, criado_por) VALUES (${token}, ${ev.id}, ${d.cliente.nome}, ${v.userId})
       ON CONFLICT (evento_id) DO UPDATE SET cliente = EXCLUDED.cliente, atualizado_em = now(), desativado = false RETURNING token`;

@@ -103,6 +103,8 @@ export async function registrarGravacao(ev: Row, caminho: string | null, arquivo
     ON CONFLICT (evento_id) DO UPDATE SET fonte = 'upload', arquivo_url = coalesce(EXCLUDED.arquivo_url, gravacoes.arquivo_url), transcricao = coalesce(EXCLUDED.transcricao, gravacoes.transcricao),
       transcricao_em = coalesce(EXCLUDED.transcricao_em, gravacoes.transcricao_em), status = EXCLUDED.status, erro = EXCLUDED.erro`;
   if (caminho) void enviarParaDrive(eventoId, { caminho, mime }); // em segundo plano; a linha já existe
+  // reunião de venda de vendedor: a gravação e o copiloto vão ao negócio no CRM (fila; só sai com a chave configurada)
+  if (arquivo_url) void import("./crm-reunioes.service.ts").then(async (m) => { await m.mandarAoCRM(eventoId, "gravacao", arquivo_url); await m.mandarAoCRM(eventoId, "copiloto", `gravacao-${arquivo_url}`); }).catch((e) => console.error("[crm-reunioes]", (e as Error).message));
   if (pronta && ev.tipo === "fechamento") return { status }; // venda: sem plano de ação; a transcrição fica como prova
   if (pronta) { void gerarPlano(eventoId).catch((e) => console.error("[plano]", eventoId, (e as Error).message)); return { status }; }
   if (whisper && caminho) {

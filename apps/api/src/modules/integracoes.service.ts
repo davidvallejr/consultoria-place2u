@@ -164,6 +164,18 @@ export const CATALOGO: Integracao[] = [
     status: async (cfg) => { const { configPP } = await import("./placepay.service.ts"); const entrada = !!(await configPP()).integracao?.final; const saida = tem(val("CRM_URL"), val("CRM_API_KEY")); return testeOk(cfg, saida && entrada ? { status: "conectado", detalhe: "Ida e volta configuradas" } : saida || entrada ? { status: "parcial", detalhe: saida ? "Só a ida (sistema → CRM). Gere a chave da volta no PlacePay." : "Só a volta (CRM → sistema). Falta a chave do CRM para a ida." } : { status: "desligado", detalhe: "Nada configurado" }); },
     testar: async () => { const { etapasCRM } = await import("./crm.service.ts"); await etapasCRM(); return "O CRM respondeu e listou os funis ✓"; } },
 
+  { id: "crm_reunioes", nome: "CRM: reuniões comerciais", categoria: "crm",
+    descricao: "Só reuniões de venda (closer e SDR). O CRM avisa reunião agendada, alterada, concluída e cancelada; o sistema devolve a gravação, o copiloto (ficha, resumo, plano e transcrição) e a proposta em PDF. O CRM só preenche campos vazios.",
+    recebe: ["Reunião agendada, alterada, concluída e cancelada"], envia: ["Gravação da reunião de venda", "Copiloto: ficha, resumo, plano e transcrição", "Proposta comercial em PDF"],
+    campos: [
+      { chave: "api_key", rotulo: "Chave \"Reuniões comerciais\" do CRM", env: "CRM_REUNIOES_API_KEY", segredo: true, ajuda: "CRM › Administração › Integrações" },
+      { chave: "segredo", rotulo: "Segredo do webhook (x-crm-signature)", env: "CRM_REUNIOES_SEGREDO", segredo: true, ajuda: "O mesmo cadastrado no webhook do CRM" },
+    ],
+    pagina: { rotulo: "Ver o que chegou e o que saiu", to: "/crm-reunioes" },
+    webhook: (b) => [{ rotulo: "Webhook de reuniões (cadastre no CRM)", url: `${b}/api/public/crm/reunioes`, ajuda: "Eventos reuniao.agendada, reuniao.alterada, reuniao.concluida e reuniao.cancelada" }],
+    status: async (cfg) => testeOk(cfg, tem(val("CRM_REUNIOES_API_KEY"), val("CRM_REUNIOES_SEGREDO")) ? { status: "conectado", detalhe: "Ida e volta ligadas" } : val("CRM_REUNIOES_API_KEY") ? { status: "configurado", detalhe: "Falta o segredo do webhook: o que o CRM agenda não entra" } : { status: "desligado", detalhe: "Sem a chave: gravação, copiloto e proposta esperam na fila" }),
+    testar: async () => { const { chamarReunioes } = await import("./crm-reunioes.service.ts"); const r = await chamarReunioes("campos", {}); return `O CRM respondeu ✓ (${Object.keys(r ?? {}).length} blocos de campos)`; } },
+
   // ── Pagamentos, contratos e financeiro
   { id: "placepay", nome: "PlacePay (Pix e cartão via Mercado Pago)", categoria: "pagamentos",
     descricao: "Checkout, cobranças, régua automática e baixa do Pix/cartão.", recebe: ["Confirmação de pagamento do Mercado Pago"], envia: ["Links de pagamento", "Lembretes da régua"],
