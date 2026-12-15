@@ -39,10 +39,11 @@ async function rodarOpenAI(arquivo: string): Promise<string | null> {
   if (g.usd >= g.teto) { console.error("[transcricao] teto diário de IA atingido: fica para amanhã ou cole a transcrição"); return null; }
   const dir = await mkdtemp(join(tmpdir(), "transc-"));
   try {
-    const dur = Number((await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", arquivo], 60_000)).trim()) || 0;
     await exec("ffmpeg", ["-y", "-loglevel", "error", "-i", arquivo, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-f", "segment", "-segment_time", String(PEDACO_S), join(dir, "p%03d.ogg")]);
     const pedacos = (await readdir(dir)).filter((f) => f.endsWith(".ogg")).sort();
     const textos: string[] = [];
+    // Gravação do navegador não traz duração no cabeçalho: mede cada pedaço já convertido.
+    const duracao = async (f: string) => Number((await exec("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f], 60_000).catch(() => "")).trim()) || PEDACO_S;
     for (const p of pedacos) {
       const form = new FormData();
       form.append("file", new Blob([await readFile(join(dir, p))], { type: "audio/ogg" }), p);
@@ -59,8 +60,9 @@ async function rodarOpenAI(arquivo: string): Promise<string | null> {
       }
       if (!r?.ok) { console.error("[transcricao] OpenAI", r?.status, (await r?.text().catch(() => ""))?.slice(0, 200)); return null; }
       textos.push((await r.text()).replace(/\s+/g, " ").trim());
+      // Conta o gasto de cada pedaço enviado, mesmo se um pedaço depois falhar.
+      await ia.somarGasto(((await duracao(join(dir, p))) / 60) * env.OPENAI_PRECO_TRANSCRICAO_MIN);
     }
-    if (dur) await ia.somarGasto((dur / 60) * env.OPENAI_PRECO_TRANSCRICAO_MIN);
     return textos.filter(Boolean).join("\n\n") || null;
   } catch (e) { console.error("[transcricao]", String((e as Error).message).slice(0, 200)); return null; }
   finally { await rm(dir, { recursive: true, force: true }); }
