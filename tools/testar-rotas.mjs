@@ -267,7 +267,7 @@ try {
     const { rows: [u] } = await db2.query("SELECT id FROM usuarios WHERE email = 'novo@exemplo.test'"), tok = "convite-de-teste-123", h = createHash("sha256").update(tok).digest("hex");
     await db2.query("INSERT INTO convites_senha (token_hash, usuario_id, expira_em) VALUES ($1, $2, now() + interval '1 hour'), ($3, $2, now() - interval '1 minute')", [h, u.id, createHash("sha256").update("vencido").digest("hex")]);
     assert.equal((await c(null, "/api/auth/convite/vencido")).s, 410); assert.equal((await c(null, "/api/auth/convite/inventado")).s, 410);
-    assert.equal((await c(null, `/api/auth/convite/${tok}`)).j.email, "novo@exemplo.test");
+    { const v = (await c(null, `/api/auth/convite/${tok}`)).j; assert.equal(v.email, "novo@exemplo.test"); assert.deepEqual(v.cadastro, { nome: "Cliente Novo", empresa: null, telefone: "11999990001" }); } // o cadastro, para ele conferir antes da senha
     assert.equal((await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "curta" })).s, 422);
     const r = await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "senhaDoLink2026" }); assert.equal(r.s, 200); assert.equal(r.j.destino, "/meu");
     assert.equal((await c(cl1, "/api/auth/me")).s, 401); // sessões antigas caem
