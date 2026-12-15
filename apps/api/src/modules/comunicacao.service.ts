@@ -39,7 +39,7 @@ export async function lerItem(tipo: C.Tipo, ref: string): Promise<Item> {
     if (!r) throw notFound("Relatório não encontrado.");
     const semana = iso(r.semana).slice(0, 10);
     return { tipo, ref, cliente_id: r.cliente_id, contrato_id: r.contrato_id, titulo: `Relatório da semana de ${semana.slice(8, 10)}/${semana.slice(5, 7)}`, versao: new Date(iso(r.editado_em ?? r.gerado_em)).toISOString(), dados: { tipo, texto: r.texto }, automatico: null,
-      falta: RS.pendenteDeRevisao(r.texto) ? "Complete os trechos marcados “antes de enviar” no relatório." : null };
+      falta: null /* trecho a completar: quem manda é o texto do envio (pedirEnvio) */ };
   }
   if (tipo === "plano") {
     const [p] = await sql<Row[]>`SELECT p.*, ev.inicio, k.cliente_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id JOIN contratos k ON k.id = p.contrato_id WHERE p.id = ${ref}`;

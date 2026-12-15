@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Send } from "lucide-react";
-import { comunicacao as C } from "@place2u/domain";
+import { comunicacao as C, relatorio as RS } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -46,7 +46,7 @@ export function EnviarParaCliente({ tipo, refId, situacao, antes, pequeno, desli
   const abrir = async () => { setAbrindo(true); try { await antes?.(); setAberto(true); } catch (e) { toast.error((e as Error).message); } finally { setAbrindo(false); } };
   return <>
     <span className="inline-flex flex-wrap items-center gap-2">
-      <Button size="sm" variant={situacao?.status === "enviado" || pequeno ? "outline" : "primary"} className={cn(pequeno && "h-8 px-3 text-xs")} loading={abrindo} disabled={desligado} onClick={() => void abrir()}><Send className="h-3.5 w-3.5" />Enviar para o cliente</Button>
+      <Button size="sm" variant={situacao?.status === "enviado" || pequeno ? "outline" : "primary"} className={cn(pequeno && "h-8 px-3 text-xs")} loading={abrindo} disabled={desligado} aria-label="Enviar para o cliente" onClick={() => void abrir()}><Send className="h-3.5 w-3.5" />{pequeno ? <span>Enviar<span className="hidden sm:inline"> para o cliente</span></span> : "Enviar para o cliente"}</Button>
       {situacao && <SituacaoEnvio s={situacao} />}
     </span>
     {aberto && <Janela tipo={tipo} refId={refId} fechar={() => setAberto(false)} />}
@@ -74,7 +74,8 @@ function Janela({ tipo, refId, fechar }: { tipo: C.Tipo; refId: string; fechar: 
   const cancelar = useMutation({ mutationFn: (id: string) => api.post(`/api/comunicacoes/${id}/cancelar`), onSuccess: () => { toast.success("Envio cancelado."); atualizar(qc); }, onError: erro });
   const dispensar = useMutation({ mutationFn: () => api.post("/api/comunicacoes/dispensar", { tipo, ref: refId }), onSuccess: () => { toast.success("Saiu da lista do que falta comunicar."); atualizar(qc); fechar(); }, onError: erro });
   const naFila = d?.envios.find((e) => e.status === "na_fila"), st = d?.situacao.status, jaFoi = st === "enviado";
-  const pode = !!d && !d.falta && !!destino && msg.trim().length >= 5 && !naFila && st !== "enviando" && (!agendar || !!em) && (!jaFoi || deNovo);
+  const completar = tipo === "relatorio" && RS.pendenteDeRevisao(msg);
+  const pode = !!d && !d.falta && !completar && !!destino && msg.trim().length >= 5 && !naFila && st !== "enviando" && (!agendar || !!em) && (!jaFoi || deNovo);
   return (
     <Dialog open onOpenChange={(v) => !v && fechar()} size="lg" title="Enviar para o cliente" description={d ? `${d.titulo}, ${d.cliente.nome}` : undefined}
       footer={d && <>
@@ -85,6 +86,7 @@ function Janela({ tipo, refId, fechar }: { tipo: C.Tipo; refId: string; fechar: 
       {q.error ? <LoadError error={q.error} retry={() => q.refetch()} /> : !d ? <Spinner /> : (
         <div className="space-y-4" data-enviar-cliente>
           {d.falta && <p role="alert" className="rounded-2xl bg-amber-950/50 p-3 text-sm text-amber-300">{d.falta}</p>}
+          {completar && <p role="alert" className="rounded-2xl bg-amber-950/50 p-3 text-sm text-amber-300">Complete na mensagem os trechos marcados “antes de enviar”.</p>}
           {d.automatico && <p className="rounded-2xl bg-canvas p-3 text-sm">{d.automatico}</p>}
           {d.situacao.mudou && <p className="rounded-2xl bg-amber-950/50 p-3 text-sm text-amber-300">O conteúdo mudou depois do último envio.</p>}
           {!d.destinos.length ? <p className="text-sm">Este cliente não tem grupo ligado nem WhatsApp no cadastro.</p>
