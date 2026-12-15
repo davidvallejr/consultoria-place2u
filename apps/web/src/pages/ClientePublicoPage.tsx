@@ -3,17 +3,18 @@
  * livre do seu especialista → confirma → recebe o convite do Google com Meet. Abaixo: próximas reuniões (remarcar até 24 h
  * antes), planos de ação aprovados e as tarefas dele.
  */
-import { AulasFixas, Estante, type AulaFixa } from "@/components/Estante";
+import { AulasFixas } from "@/components/Estante";
+import { cursosDoCliente } from "@/components/cliente/cursos";
 import { PagamentosCliente, SituacaoCliente, type PagamentoCliente } from "@/components/placepay/PagamentosCliente";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { cobranca as C, FASE_TXT, jogo as J, type Fase, type SituacaoCurso } from "@place2u/domain";
+import { cobranca as C, FASE_TXT, jogo as J, type Fase } from "@place2u/domain";
 import { logout } from "@/lib/session";
 import { TrocarSenhaDialog } from "@/components/TrocarSenhaDialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PreRequisitosForm, type Pre } from "@/components/PreRequisitosForm";
 import { toast } from "sonner";
-import { BookOpen, CalendarDays, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
+import { ChevronRight, BookOpen, CalendarDays, CreditCard, Home, ListChecks, Map as Mapa, Video } from "lucide-react";
 import { BarraCliente, TextoResumo, irPara } from "@/components/cliente/BarraCliente";
 import { ProximasReunioes, ReunioesAnteriores, type ReuniaoCliente } from "@/components/cliente/Reunioes";
 import { api } from "@/lib/api";
@@ -37,7 +38,7 @@ import { Avaliar } from "@/components/Avaliar";
 import { Entrada, PortaoAberto, type DadosEntrada, type PassoDaEntrada } from "@/components/onboarding/Entrada";
 import { Dicas, ContaPronta, EsperaEncontro, type Envio } from "@/components/onboarding/NoPainel";
 import { entradaQuery } from "@/lib/entrada";
-import { ContinuarAula, FiltroCursos, situacaoDe, type Continuar } from "@/components/FiltroCursos";
+import { ContinuarAula } from "@/components/FiltroCursos";
 
 
 interface Dados {
@@ -382,24 +383,19 @@ export default function ClientePublicoPage() {
   );
 }
 
-const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ chaves: AulaFixa[]; proximos?: { id: string; label: string; faltam: number; cursos: number } | null; items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
-
-/** Biblioteca (o cliente pode assistir tudo): cursos por seção, em pôster vertical como na escola da Kiwify. */
+/** No painel, as aulas são um atalho: continuar, as aulas-chave e a porta para a página de aulas (ClienteAulasPage). */
 function SuasAulas({ base, token }: { base: string; token: string }) {
   const q = useQuery(cursosDoCliente(base));
-  const [filtro, setFiltro] = useState<SituacaoCurso | null>(null);
   if (!q.data?.items.length && !q.data?.proximos) return null;
-  const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar;
-  const cursos = q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro);
+  const raiz = token ? `/c/${token}` : "/meu", c = q.data.continuar, n = q.data.items.length;
   return (
     <section className="secao" id="aulas">
-      <h2 className="titulo">Biblioteca de aulas</h2>
-      <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você, por plataforma. Assista no seu ritmo.</p>
-      {q.data.proximos && <p className="mb-4 rounded-2xl bg-canvas p-4 text-sm" data-uso-area="aulas">{q.data.proximos.cursos === 1 ? "Mais 1 curso abre" : `Mais ${q.data.proximos.cursos} cursos abrem`} na etapa {q.data.proximos.label}. {q.data.proximos.faltam ? <>Para abrir, conclua {q.data.proximos.faltam === 1 ? "a tarefa que falta" : `as ${q.data.proximos.faltam} tarefas que faltam`} na sua jornada.</> : "Eles abrem quando o seu contrato chegar nessa etapa."}</p>}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="mr-auto"><h2 className="titulo">Suas aulas</h2><p className="mt-1 text-sm text-ink-muted">{n === 0 ? "Os cursos abrem conforme a sua jornada avança." : n === 1 ? "1 curso liberado para você." : `${n} cursos liberados para você.`}</p></div>
+        <Link to={`${raiz}/aulas`} className="btn-leve inline-flex min-h-11 items-center gap-1.5 rounded-full px-5 font-semibold">Ver todas as aulas<ChevronRight aria-hidden className="h-4 w-4" /></Link>
+      </div>
       {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
       <AulasFixas titulo="Aulas-chave" texto="Comece por estas." aulas={q.data.chaves} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />
-      <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} className="mb-6" />
-      <Estante cursos={cursos} para={(k) => `${raiz}/curso/${k.id}`} />
     </section>
   );
 }
