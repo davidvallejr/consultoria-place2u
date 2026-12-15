@@ -393,13 +393,13 @@ function SuasAulas({ base, token }: { base: string; token: string }) {
   const cursos = q.data.items.filter((k) => !filtro || situacaoDe(k) === filtro);
   return (
     <section className="secao" id="aulas">
-      <h2 className="titulo">Biblioteca de aulas</h2>
-      <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você, por plataforma. Assista no seu ritmo.</p>
+      <h2 className="titulo">Suas aulas</h2>
+      <p className="mb-4 mt-1 text-sm text-ink-muted">As aulas que o seu consultor separou para você. Assista no seu ritmo.</p>
       {q.data.proximos && <p className="mb-4 rounded-2xl bg-canvas p-4 text-sm" data-uso-area="aulas">{q.data.proximos.cursos === 1 ? "Mais 1 curso abre" : `Mais ${q.data.proximos.cursos} cursos abrem`} na etapa {q.data.proximos.label}. {q.data.proximos.faltam ? <>Para abrir, conclua {q.data.proximos.faltam === 1 ? "a tarefa que falta" : `as ${q.data.proximos.faltam} tarefas que faltam`} na sua jornada.</> : "Eles abrem quando o seu contrato chegar nessa etapa."}</p>}
       {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
       {(() => { // a trilha pelo perfil: as próximas que ainda faltam
         const t = q.data.trilha ?? [], falta = t.filter((a) => !a.concluida);
-        return t.length > 0 && <AulasFixas titulo="Sua trilha" texto={falta.length ? `Escolhidas para o seu negócio. Você já viu ${t.length - falta.length} de ${t.length}.` : `Você viu as ${t.length} aulas da sua trilha nesta etapa.`} aulas={(falta.length ? falta : t).slice(0, 6)} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />;
+        return t.length > 0 && <AulasFixas titulo="Separadas pelo seu consultor" texto={falta.length ? `Você já viu ${t.length - falta.length} de ${t.length}.` : `Você viu as ${t.length}.`} aulas={(falta.length ? falta : t).slice(0, 6)} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />;
       })()}
       <AulasFixas titulo="Aulas-chave" texto="Comece por estas." aulas={q.data.chaves} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />
       <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} className="mb-6" />

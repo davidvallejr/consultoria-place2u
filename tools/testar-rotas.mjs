@@ -396,9 +396,16 @@ try {
   const doRic = (await c(con, "/api/aprender/cursos")).j, doAdm = (await c(adm, "/api/aprender/cursos")).j, so = (xs) => xs.map((x) => x.titulo);
   assert.ok(so(doRic.chaves).includes("Aula de fotos")); assert.deepEqual(so(doRic.favoritas), ["Aula de fotos"]); assert.deepEqual(so(doAdm.favoritas), []);
   const { rows: [tk] } = await db3.query("SELECT token_publico FROM clientes WHERE id = $1", [meu.cliente_id]); await db3.end();
-  assert.ok(so((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.chaves).includes("Aula de fotos"));
+  const doCli = async () => (await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j;
+  assert.deepEqual([(await doCli()).items.length, (await doCli()).chaves.length], [0, 0]); // incluso no contrato não basta: o cliente vê só o que o consultor passa
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 404);
+  assert.equal((await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}/ajuste`, "PUT", { treino_id: tr.id, acao: "por" })).s, 200);
+  const cli = await doCli(); assert.ok(so(cli.chaves).includes("Aula de fotos")); assert.deepEqual(so(cli.trilha), ["Aula de fotos"]); assert.deepEqual(so(cli.items), ["Curso de fotos"]);
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 200);
+  assert.deepEqual(so((await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}`)).j.passadas), ["Aula de fotos"]);
+  await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}/ajuste`, "PUT", { treino_id: tr.id, acao: null }); assert.equal((await doCli()).items.length, 0);
   await tipo(null);
-  ok("aula-chave aparece para a equipe e para o cliente; favorita é de cada um");
+  ok("o cliente vê só as aulas que o consultor passa; aula-chave aparece para a equipe e para quem recebeu; favorita é de cada um");
   { // CRM → reuniões: sem segredo configurado o webhook recusa; a tela é só da gestão
     const w = await fetch(`${B}/api/public/crm/reunioes`, { method: "POST", headers: { "content-type": "application/json", "x-crm-signature": "x" }, body: JSON.stringify({ event: "reuniao.agendada" }) });
     assert.equal(w.status, 503); assert.equal((await c(con, "/api/crm-reunioes")).s, 403); const p = (await c(adm, "/api/crm-reunioes")).j; assert.equal(p.ligado.entrada, false); assert.equal(p.chegou[0].status, "recusado");
@@ -409,19 +416,17 @@ try {
     assert.equal((await c(con, T)).s, 403); const pn = (await c(adm, T)).j; assert.ok(pn.aulas.some((a) => a.treino_id === tr.id)); assert.equal(pn.tem_chave, false);
     assert.equal((await c(adm, `${T}/aula/${tr.id}`, "PATCH", { canais: ["ML", "ZZ"], bases: [], momentos: [], nivel: "basico" })).s, 200);
     assert.deepEqual((await c(adm, T)).j.aulas.find((a) => a.treino_id === tr.id).tags, { canais: ["ML"], bases: [], momentos: [], nivel: "basico" });
-    assert.ok(so((await c(null, pub)).j.trilha).includes("Aula de fotos"));
-    assert.equal((await c(adm, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: "tirar" })).s, 200);
-    assert.ok(!so((await c(null, pub)).j.trilha).includes("Aula de fotos")); assert.ok((await c(adm, F)).j.outras.find((o) => o.treino_id === tr.id).tirada);
-    assert.equal((await c(adm, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: "por" })).s, 200);
-    const t = (await c(null, pub)).j.trilha.find((a) => a.titulo === "Aula de fotos"); assert.equal(t.motivo, "Escolhida pelo seu consultor");
-    assert.equal((await c(adm, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: null })).s, 200);
-    ok("trilha por perfil: só a gestão marca, a aula entra na trilha do cliente e o consultor tira e põe");
+    const f0 = (await c(con, F)).j; assert.ok(f0.sugestoes.some((x) => x.treino_id === tr.id)); assert.ok(!so((await c(null, pub)).j.trilha).includes("Aula de fotos")); // sugestão é só para o consultor
+    assert.equal((await c(con, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: "por" })).s, 200);
+    const t = (await c(null, pub)).j.trilha.find((a) => a.titulo === "Aula de fotos"); assert.equal(t.motivo, "Separada pelo seu consultor");
+    const f1 = (await c(con, F)).j; assert.deepEqual([f1.passadas.length, f1.sugestoes.some((x) => x.treino_id === tr.id)], [1, false]);
+    ok("sugestão pelo perfil: só a gestão marca, o consultor vê a sugestão e o cliente só recebe o que ele passa");
   }
   assert.equal((await c(con, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 403); assert.equal((await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 200);
-  const cl2 = (await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j, aberto = cl2.items.some((x) => x.id === curso);
-  assert.ok(aberto || cl2.proximos?.cursos >= 1, JSON.stringify(cl2.proximos)); assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, aberto ? 200 : 404);
-  await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: null }); assert.ok((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.items.some((x) => x.id === curso));
-  ok("curso espera a etapa da jornada; sem etapa, abre com o painel; só a gestão escolhe a etapa");
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 200); // o consultor passou: a etapa não segura
+  await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: null }); await c(con, `/api/trilha-aulas/cliente/${meu.cliente_id}/ajuste`, "PUT", { treino_id: tr.id, acao: null });
+  assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, 404);
+  ok("só a gestão escolhe a etapa do curso; aula passada pelo consultor abre em qualquer etapa e some quando ele tira");
   }
 
   // ── experiência do cliente: o painel mede o cliente, nunca a equipe; só a gestão e o CS veem

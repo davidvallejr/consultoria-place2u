@@ -74,6 +74,10 @@ async function enfileirar(a: Automacao, eventoId: string | null, quando: Date, f
 
 /** Evento imediato (marcada/remarcada/cancelada/escalação/…): entra na fila agora. */
 export async function emitir(evento: Evento, eventoId: string) {
+  // chamada sem await em vários lugares: erro aqui (ex.: o evento foi apagado no meio) é registrado, nunca derruba o servidor
+  try { await emitirJa(evento, eventoId); } catch (e) { console.error(`[automacao] ${evento} ${eventoId}:`, (e as Error).message); }
+}
+async function emitirJa(evento: Evento, eventoId: string) {
   const ctx = await contexto(eventoId); if (!ctx || ehHistorico(ctx.ev)) return;
   for (const a of await automacoes(evento)) { if (!a.ativo) continue; await enfileirar(a, eventoId, new Date(), ctx.fones[a.para]); }
   if (evento === "reuniao.remarcada" || evento === "reuniao.marcada") await agendarRelativos(eventoId);
