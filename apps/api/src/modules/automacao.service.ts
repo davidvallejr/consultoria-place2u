@@ -60,7 +60,11 @@ export async function contexto(eventoId: string) {
   return { ev, vars, fones };
 }
 
+/** Decisão do David (16/12/2026): nada de WhatsApp automático no celular de quem conduz/participa. O aviso fica no painel. */
+const semWhatsEquipe = (para: string) => para === "consultor" || para === "participantes";
+
 async function enfileirar(a: Automacao, eventoId: string | null, quando: Date, fones: { fone: string | null; nome: string }[], sufixo = "") {
+  if (semWhatsEquipe(a.para)) return 0;
   const q = a.respeita_janela ? dentroDaJanela(quando) : quando;
   let n = 0;
   for (const d of fones) {
@@ -104,7 +108,7 @@ export async function agendarRelativos(eventoId: string) {
 /** Rotina (gravação pendente, tarefas atrasadas, cota parada): texto do fluxo + variáveis prontas, chave própria. */
 export async function emitirRotina(evento: Evento, chave: string, vars: Record<string, unknown>, fones: Partial<Record<Destino, { fone: string | null; nome: string }[]>>, ref: { contrato_id: string; tarefas: string[] } | null = null) {
   for (const a of await automacoes(evento)) {
-    if (!a.ativo) continue;
+    if (!a.ativo || semWhatsEquipe(a.para)) continue;
     const destinos = a.para === "discord" ? [{ fone: "discord", nome: "Discord" }] : fones[a.para] ?? [];
     for (const d of destinos) {
       if (!d.fone) continue;
@@ -136,11 +140,12 @@ async function provaDoEnvio(f: Row, texto: string, simulado: boolean) {
 /** Envia o que está devido. Revalida o compromisso na hora (cancelado → cancela; cliente confirmou → "sem confirmação" cai). */
 export async function processarFila(limite = 30) {
   const modo = await modoAutomacoes();
-  const devidos = await sql<Row[]>`SELECT f.*, a.mensagem, a.evento, a.ativo, a.nome AS automacao_nome FROM fila f JOIN automacoes a ON a.id = f.automacao_id WHERE f.status = 'agendado' AND f.agendado_para <= now() ORDER BY f.agendado_para LIMIT ${limite}`;
+  const devidos = await sql<Row[]>`SELECT f.*, a.mensagem, a.evento, a.ativo, a.para, a.nome AS automacao_nome FROM fila f JOIN automacoes a ON a.id = f.automacao_id WHERE f.status = 'agendado' AND f.agendado_para <= now() ORDER BY f.agendado_para LIMIT ${limite}`;
   const resumo = { enviados: 0, simulados: 0, cancelados: 0, erros: 0, modo };
   for (const f of devidos) {
     const cancelar = async (motivo: string) => { await sql`UPDATE fila SET status = 'cancelado', erro = ${motivo} WHERE id = ${f.id}`; resumo.cancelados++; };
     if (!f.ativo) { await cancelar("automação desligada"); continue; }
+    if (f.canal === "whatsapp" && semWhatsEquipe(f.para)) { await cancelar("sem WhatsApp para a equipe"); continue; }
     let texto = f.texto as string | null;
     if (f.evento_id) {
       const ctx = await contexto(f.evento_id);
