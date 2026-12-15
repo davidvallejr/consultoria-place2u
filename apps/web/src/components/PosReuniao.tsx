@@ -68,6 +68,7 @@ export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: st
     onSuccess: (r) => { toast[r.erro ? "warning" : "success"](r.erro ?? (r.status === "pronta" ? "Guardado. Montando o plano…" : "Gravação enviada. Transcrevendo…")); setArquivo(null); setColada(""); inval(); },
     onError: (e) => toast.error((e as Error).message),
   });
+  const retranscrever = useMutation({ mutationFn: () => api.post(`/api/eventos/${eventoId}/gravacao/retranscrever`), onSuccess: () => { toast.success("Transcrevendo o áudio. Leva alguns minutos."); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const gerar = useMutation({ mutationFn: () => api.post(`/api/eventos/${eventoId}/plano`), onSuccess: () => { toast.success("Plano montado."); setEdit(null); inval(); }, onError: (e) => toast.error((e as Error).message) });
   const gravar = (e: Rascunho) => {
     const linhas = e.linhas.filter((l) => l.titulo.trim()).map(({ k, ...l }) => ({ ...l, titulo: l.titulo.trim().slice(0, 120) })), p = q.data!.plano!;
@@ -97,6 +98,7 @@ export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: st
           {podeEditar && g?.drive_link && <EnviarParaCliente pequeno tipo="gravacao" refId={eventoId} situacao={sitGravacao?.[eventoId]} />}
         </div>
         {g?.erro && <p className="mt-1 text-xs text-coral-700">{g.erro}</p>}
+        {podeEditar && g?.arquivo_url?.startsWith("/files/") && g.status !== "transcrevendo" && <Button size="sm" variant="outline" className="mt-2" loading={retranscrever.isPending} onClick={() => retranscrever.mutate()}>Transcrever o áudio de novo</Button>}
         {g?.transcricao && (
           <div className="mt-2">
             <button type="button" className="text-xs underline" onClick={() => setVerTrans(!verTrans)}>{verTrans ? "esconder" : "ver"} transcrição ({g.transcricao_len} caracteres)</button>

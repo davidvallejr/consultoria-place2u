@@ -40,6 +40,10 @@ const schema = z.object({
   /** entra sozinho se a OpenAI aposentar o modelo acima */
   OPENAI_MODEL_RESERVA: z.string().default("gpt-5.4-mini"),
   OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+  /** transcrição do áudio gravado das reuniões (as duas pontas, depois da reunião) */
+  OPENAI_TRANSCRICAO_MODELO: z.string().default("gpt-4o-mini-transcribe"),
+  /** US$ por minuto de áudio transcrito (conta no gasto diário de IA) */
+  OPENAI_PRECO_TRANSCRICAO_MIN: z.coerce.number().default(0.003),
   /** preço por 1 milhão de tokens (US$) — só para o teto diário; ajuste se a tabela mudar */
   OPENAI_PRECO_ENTRADA: z.coerce.number().default(0.1),
   OPENAI_PRECO_CACHE: z.coerce.number().default(0.01),

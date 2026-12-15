@@ -91,28 +91,39 @@ export async function subirGravacao(eventoId: string, arquivo: File | null, tran
 /** Arquivo já salvo em uploads/gravacoes (upload inteiro ou montado das partes da sala) → linha, Drive, transcrição e plano. */
 export async function registrarGravacao(ev: Row, caminho: string | null, arquivo_url: string | null, mime: string, transcricaoNova: string | null) {
   const eventoId = ev.id as string;
-  // a sala já pode ter guardado a transcrição ao vivo: o arquivo que chega depois não a apaga nem marca "falhou"
+  // o que já existe (legenda ao vivo do navegador ou colada antes) vira reserva: o áudio gravado pega as duas pontas e é melhor
   const [jaTem] = transcricaoNova ? [] : await sql<Row[]>`SELECT transcricao FROM gravacoes WHERE evento_id = ${eventoId} AND length(coalesce(transcricao, '')) > 40`;
-  const transcricaoColada = transcricaoNova ?? (jaTem?.transcricao as string | undefined) ?? null;
-  const pronta = !!transcricaoColada;
-  const whisper = !pronta && (await transcricaoDisponivel());
-  const status = pronta ? "pronta" : whisper ? "transcrevendo" : "falhou";
-  const erro = !pronta && !whisper ? "Whisper não instalado neste servidor: cole a transcrição manualmente." : null;
+  const reserva = (jaTem?.transcricao as string | undefined) ?? null;
+  const audio = !transcricaoNova && !!caminho && (await transcricaoDisponivel());
+  const texto = transcricaoNova ?? reserva;
+  const status = audio ? "transcrevendo" : texto ? "pronta" : "falhou";
+  const erro = status === "falhou" ? "Transcrição automática indisponível agora: cole a transcrição manualmente." : null;
   await sql`INSERT INTO gravacoes (evento_id, fonte, arquivo_url, transcricao, transcricao_em, status, erro)
-    VALUES (${eventoId}, 'upload', ${arquivo_url}, ${transcricaoColada}, ${pronta ? sql`now()` : null}, ${status}, ${erro})
+    VALUES (${eventoId}, 'upload', ${arquivo_url}, ${texto}, ${texto ? sql`now()` : null}, ${status}, ${erro})
     ON CONFLICT (evento_id) DO UPDATE SET fonte = 'upload', arquivo_url = coalesce(EXCLUDED.arquivo_url, gravacoes.arquivo_url), transcricao = coalesce(EXCLUDED.transcricao, gravacoes.transcricao),
       transcricao_em = coalesce(EXCLUDED.transcricao_em, gravacoes.transcricao_em), status = EXCLUDED.status, erro = EXCLUDED.erro`;
   if (caminho) void enviarParaDrive(eventoId, { caminho, mime }); // em segundo plano; a linha já existe
   // reunião de venda de vendedor: a gravação e o copiloto vão ao negócio no CRM (fila; só sai com a chave configurada)
   if (arquivo_url) void import("./crm-reunioes.service.ts").then(async (m) => { await m.mandarAoCRM(eventoId, "gravacao", arquivo_url); await m.mandarAoCRM(eventoId, "copiloto", `gravacao-${arquivo_url}`); }).catch((e) => console.error("[crm-reunioes]", (e as Error).message));
-  if (pronta && ev.tipo === "fechamento") return { status }; // venda: sem plano de ação; a transcrição fica como prova
-  if (pronta) { void gerarPlano(eventoId).catch((e) => console.error("[plano]", eventoId, (e as Error).message)); return { status }; }
-  if (whisper && caminho) {
-    void transcrever(caminho).then(async (texto) => {
-      if (!texto) { await sql`UPDATE gravacoes SET status = 'falhou', erro = 'Whisper não devolveu texto. Cole a transcrição manualmente.' WHERE evento_id = ${eventoId}`; return; }
-      await sql`UPDATE gravacoes SET transcricao = ${texto}, transcricao_em = now(), status = 'pronta', erro = NULL WHERE evento_id = ${eventoId}`;
-      await gerarPlano(eventoId).catch((e) => console.error("[plano]", eventoId, (e as Error).message));
-    });
-  }
+  if (audio && caminho) { void transcreverAudio(ev, caminho, reserva, true); return { status }; }
+  if (status === "pronta") planoDepois(ev);
   return { status, erro };
+}
+
+function planoDepois(ev: Row) {
+  if (ev.tipo === "fechamento") return; // venda: sem plano de ação; a transcrição fica como prova
+  void gerarPlano(ev.id).catch((e) => console.error("[plano]", ev.id, (e as Error).message));
+}
+
+/** transcreve o áudio gravado; deu certo → substitui a legenda ao vivo; falhou → fica a legenda (se houver) ou "falhou".
+ *  gerar = gera o plano depois (no reprocessamento de gravações antigas só gera se a reunião ainda não tem plano). */
+export async function transcreverAudio(ev: Row, caminho: string, reserva: string | null, gerar: boolean) {
+  const eventoId = ev.id as string;
+  try {
+    const texto = await transcrever(caminho);
+    if (texto && texto.length > 40) await sql`UPDATE gravacoes SET transcricao = ${texto}, transcricao_em = now(), status = 'pronta', erro = NULL WHERE evento_id = ${eventoId}`;
+    else if (reserva) await sql`UPDATE gravacoes SET status = 'pronta', erro = 'Áudio não transcrito: ficou a legenda ao vivo da sala.' WHERE evento_id = ${eventoId}`;
+    else { await sql`UPDATE gravacoes SET status = 'falhou', erro = 'Não deu para transcrever o áudio. Tente de novo ou cole a transcrição.' WHERE evento_id = ${eventoId}`; return; }
+    if (gerar) planoDepois(ev);
+  } catch (e) { console.error("[transcricao]", eventoId, (e as Error).message); }
 }

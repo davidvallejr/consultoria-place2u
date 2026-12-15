@@ -7,7 +7,11 @@ import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
 import { podeNoContrato, type Viewer, exigirConduzPlano } from "../lib/auth.ts";
 import { audit, auditMudanca } from "../lib/audit.ts";
-import { subirGravacao } from "./gravacoes.service.ts";
+import { subirGravacao, transcreverAudio } from "./gravacoes.service.ts";
+import { join } from "node:path";
+import { stat } from "node:fs/promises";
+import { pastaUploads } from "../plataforma/consultorias.service.ts";
+import { transcricaoDisponivel } from "../lib/transcricao.ts";
 import { aprovarPlano, gerarPlano } from "./plano.service.ts";
 import { gastoIAHoje, lerAoVivoPorObjetivo, MAX_IA_POR_REUNIAO, provedorVivo } from "./ao-vivo.service.ts";
 import { guiaDaReuniao } from "./guia.service.ts";
@@ -98,6 +102,23 @@ posReuniaoRoutes.post("/:id/gravacao", async (c) => {
   const r = await subirGravacao(ev.id, f, texto || null);
   await audit(sql, { userId: v.userId, entidade: "gravacao", entidadeId: ev.id, acao: "subir", depois: { arquivo: f?.name ?? null, colada: !!texto } });
   return c.json(r, 201);
+});
+
+/** transcrever de novo o áudio já gravado (falhou, ou só ficou a legenda ao vivo): substitui o texto; o plano só é gerado se ainda não existe */
+posReuniaoRoutes.post("/:id/gravacao/retranscrever", async (c) => {
+  const v = c.get("viewer");
+  const ev = await eventoDe(v, c.req.param("id"));
+  const [g] = await sql<Row[]>`SELECT arquivo_url, transcricao, status FROM gravacoes WHERE evento_id = ${ev.id}`;
+  if (!g?.arquivo_url?.startsWith("/files/")) throw new AppError(422, "Esta reunião não tem áudio gravado no sistema.");
+  if (g.status === "transcrevendo") throw new AppError(409, "Já está transcrevendo: aguarde alguns minutos.");
+  if (!(await transcricaoDisponivel())) throw new AppError(422, "A transcrição automática não está configurada (chave da OpenAI em Integrações › IA).");
+  const caminho = join(pastaUploads(), g.arquivo_url.replace(/^\/files\//, ""));
+  if (!(await stat(caminho).then(() => true, () => false))) throw new AppError(422, "O arquivo de áudio não está mais no servidor.");
+  const [plano] = await sql<Row[]>`SELECT 1 FROM planos WHERE evento_id = ${ev.id}`;
+  await sql`UPDATE gravacoes SET status = 'transcrevendo', erro = NULL WHERE evento_id = ${ev.id}`;
+  void transcreverAudio(ev, caminho, (g.transcricao as string | null) || null, !plano);
+  await audit(sql, { userId: v.userId, entidade: "gravacao", entidadeId: ev.id, acao: "retranscrever" });
+  return c.json({ status: "transcrevendo" }, 202);
 });
 
 /** Gravação da sala em pedaços de 5 s (à prova de queda): ?sessao=&n= no form. Ver gravacao-partes.service.ts. */
