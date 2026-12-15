@@ -19,6 +19,7 @@ import { rodadaAgendasExternas } from "../modules/agenda-ical.service.ts";
 import { rodadaCalendariosImportados, rodadaLembretesDatas } from "../modules/datas-importantes.service.ts";
 import { rodadaAprovacoes } from "../modules/cobrancas.service.ts";
 import { finalizarAbandonadas } from "../modules/gravacao-partes.service.ts";
+import { rodarArquivamento } from "../modules/app-place2u.service.ts";
 import { rodadaPrestadoresPJ } from "../modules/prestadores-pj.service.ts";
 import { rodadaPedidosVencidos } from "../modules/canais.service.ts";
 import { rodadaOnboarding } from "../modules/onboarding.service.ts";
@@ -41,6 +42,7 @@ const JOBS: Job[] = [
   { name: "placepay", everyMs: 10 * 60_000, run: () => rodadaPlacePay() }, // PlacePay: régua de cobrança (lembrete, no dia, atraso) pelo WhatsApp, 9h–20h
   { name: "aprovacoes", everyMs: 30_000, run: () => rodadaAprovacoes() }, // PlacePay: entrada abaixo do mínimo → 1º aprovador; sem resposta em N min, o próximo
   { name: "integracoes", everyMs: 60_000, run: () => rodadaIntegracoes() }, // fechamento: fila do CRM (contrato → Autentique) e do Conta Azul, com novas tentativas
+  { name: "gravacoes-app", everyMs: 15 * 60_000, run: () => rodarArquivamento() }, // APP Place2u: leva as gravações para o Drive (reenvia falhas, limpa o disco se configurado)
   { name: "gravacoes-sala", everyMs: 5 * 60_000, run: () => finalizarAbandonadas() }, // gravação da sala que ficou sem "Parar e salvar" (navegador caiu) → finaliza sozinha
   { name: "prestadores-pj", everyMs: 5 * 60_000, run: () => rodadaPrestadoresPJ() }, // NFS-e em processamento no gateway → autorizada/rejeitada; certificado A1 vencido desliga a emissão automática
   { name: "relatorio-semanal", everyMs: 30 * 60_000, run: () => rodadaRelatorios() }, // sexta 9h+: rascunho do relatório semanal por contrato ativo (o consultor revisa e envia)

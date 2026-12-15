@@ -2,7 +2,7 @@
 // Google, limite de login e aviso de gravação. Rodar: npm run test:rotas (não toca em banco nem serviço de fora).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -572,6 +572,19 @@ try {
     assert.equal((await c(mkt, `/api/eventos/${mr.j.id}/historico`)).s, 403);
     const canc = (await c(at.cookie, "/api/eventos/cancelados")).j.items.find((x) => x.id === mr.j.id); assert.equal(canc.excluida, true); assert.equal(canc.motivo, "Cliente errado");
     ok("agenda: quem marcou corrige a data ou exclui (engano) e cancela com motivo; sai da agenda e fica no histórico");
+    // APP Place2u: baixa o áudio só com link assinado e confirma o arquivo no Drive com o token
+    const TK = "tok-app-place2u-teste-123";
+    assert.equal((await c(adm, "/api/integracoes/app_place2u", "PUT", { campos: { url: "http://127.0.0.1:9/gravacoes", token: TK } })).s, 200);
+    await d2.query("INSERT INTO gravacoes (evento_id, fonte, arquivo_url, status) VALUES ($1, 'upload', $2, 'pronta') ON CONFLICT (evento_id) DO UPDATE SET arquivo_url = EXCLUDED.arquivo_url", [mr.j.id, `/files/gravacoes/${mr.j.id}.webm`]);
+    const exp = Math.floor(Date.now() / 1000) + 600, sig = createHmac("sha256", TK).update(`${mr.j.id}.${exp}`).digest("hex");
+    assert.equal((await c(null, `/api/public/gravacoes/${mr.j.id}/arquivo?exp=${exp}&sig=${"0".repeat(64)}`)).s, 403);
+    assert.equal((await c(null, `/api/public/gravacoes/${mr.j.id}/arquivo?exp=${exp - 1200}&sig=${createHmac("sha256", TK).update(`${mr.j.id}.${exp - 1200}`).digest("hex")}`)).s, 403);
+    assert.equal((await c(null, `/api/public/gravacoes/${mr.j.id}/arquivo?exp=${exp}&sig=${sig}`)).s, 404); // assinado certo, mas o arquivo de teste não existe no disco
+    assert.equal((await c(null, `/api/public/gravacoes/${mr.j.id}/drive`, "POST", { drive_file_id: "1AbCdEfGhIjKlMnOp" })).s, 401);
+    assert.equal((await chamar(B, null, `/api/public/gravacoes/${mr.j.id}/drive`, "POST", { drive_file_id: "1AbCdEfGhIjKlMnOp" }, { authorization: `Bearer ${TK}` })).s, 200);
+    const gd = (await d2.query("SELECT drive_status, drive_link FROM gravacoes WHERE evento_id = $1", [mr.j.id])).rows[0];
+    assert.equal(gd.drive_status, "confirmado"); assert.equal(gd.drive_link, "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view");
+    ok("APP Place2u: áudio só pelo link assinado (vale 7 dias); confirmação do Drive só com o token");
     // S.E.L.O.: atendimento abre, consultor conduz, head vê tudo, orienta e confere; voltou depois do lacre quebra
     assert.equal((await c(mkt, "/api/selo")).s, 403);
     const sc = await c(at.cookie, "/api/selo", "POST", { cliente_id: cli, tipo: 3, titulo: "Venda sem estoque", fato: "4 vendas canceladas" }); assert.equal(sc.s, 201, JSON.stringify(sc.j));

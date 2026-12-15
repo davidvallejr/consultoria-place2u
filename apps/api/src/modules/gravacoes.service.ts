@@ -25,6 +25,8 @@ type Row = Record<string, any>;
  *  Guarda drive_file_id + drive_link (o painel do cliente embute por aqui). Reunião sem cliente (interna, capacitação) vai para "Equipe".
  *  Falha no Drive = log + segue: nunca derruba transcrição nem plano. Sem GOOGLE_SA_JSON/GOOGLE_DRIVE_RAIZ não faz nada. */
 export async function enviarParaDrive(eventoId: string, origem: { caminho: string; mime: string } | { copiarDe: string }) {
+  // o APP Place2u configurado cuida do Drive (já tem as pastas): só avisa; o job reenvia se não chegar
+  if ("caminho" in origem) { const app = await import("./app-place2u.service.ts"); if (await app.appAtivo()) { await app.pedirArquivamento(eventoId).catch((e) => console.error("[app-place2u]", (e as Error).message)); return; } }
   if (!driveAtivo()) return;
   try {
     const [ev] = await sql<Row[]>`SELECT ev.id, ev.tipo, ev.inicio, ev.titulo, ev.participantes, e.nome AS pessoa, cl.id AS cliente_id, cl.nome AS cliente_nome, cl.empresa

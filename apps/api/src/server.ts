@@ -19,6 +19,7 @@ import { startScheduler } from "./jobs/scheduler.ts";
 import { authRoutes } from "./modules/auth.routes.ts";
 import { especialistasRoutes } from "./modules/especialistas.routes.ts";
 import { agendaIcalPublicRoutes } from "./modules/agenda-ical.routes.ts";
+import { gravacoesPublicRoutes } from "./modules/app-place2u.routes.ts";
 import { agendaRoutes, eventosRoutes, slotsRoutes } from "./modules/agenda.routes.ts";
 import { clientesRoutes, contratosRoutes } from "./modules/clientes.routes.ts";
 import { clienteRoutes, publicoRoutes } from "./modules/publico.routes.ts";
@@ -220,6 +221,7 @@ app.route("/api/public", errosFrontRoutes); // o navegador avisa quando uma tela
 app.route("/api/public", publicoRoutes); // link do cliente: sem login, sem CSRF (JSON simples por token)
 app.route("/api/public", salaPublicRoutes);
 app.route("/api/public/termos", termosPublicoRoutes); // texto completo de uma versão publicada dos termos // PlaceMeet: entrar na sala pelo link
+app.route("/api/public/gravacoes", gravacoesPublicRoutes); // APP Place2u: baixa o áudio (link assinado) e confirma o arquivo no Drive
 app.route("/api/public/webhooks", webhooksPublicRoutes); // Meta (Facebook/Instagram/WhatsApp Cloud), Calendly, Cal.com
 app.route("/api/public/integracao", integracaoRoutes); // API do CRM/n8n (x-api-key): gerar link de cobrança e devolver o contrato
 app.route("/api/public/crm", crmWebhookRoutes); // CRM → reuniões comerciais (webhook assinado)

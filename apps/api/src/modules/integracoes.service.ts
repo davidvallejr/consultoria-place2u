@@ -219,9 +219,22 @@ export const CATALOGO: Integracao[] = [
     descricao: "OpenAI (barata) para o copiloto e respostas do dia a dia; Anthropic para o plano de ação.",
     pagina: { rotulo: "Chaves e teto de gasto", to: "/ia" },
     status: async () => { const { provedorVivo } = await import("./ao-vivo.service.ts"); const p = await provedorVivo().catch(() => null); return p ? { status: "conectado", detalhe: `Ao vivo: ${p.tipo === "openai" ? "OpenAI" : "Anthropic"}` } : { status: "desligado", detalhe: "Sem chave de IA" }; } },
-  { id: "transcricao", nome: "Transcrição das gravações (Whisper)", categoria: "ia",
-    descricao: "Transforma a gravação da reunião em texto para gerar o plano de ação.",
-    status: async () => { const { transcricaoDisponivel } = await import("../lib/transcricao.ts"); return (await transcricaoDisponivel()) ? { status: "conectado", detalhe: "Whisper instalado" } : { status: "desligado", detalhe: "Whisper não instalado: a gravação fica salva e a transcrição é colada à mão" }; } },
+  { id: "transcricao", nome: "Transcrição das gravações", categoria: "ia",
+    descricao: "Transforma o áudio gravado da reunião (todas as pessoas) em texto para gerar o plano de ação. Usa o Whisper do servidor, se instalado, ou a OpenAI (modelo barato de transcrição, com a chave da IA).",
+    status: async () => { const { transcricaoDisponivel, SCRIPT_TRANSCRICAO } = await import("../lib/transcricao.ts"); const { access } = await import("node:fs/promises"); const local = await access(SCRIPT_TRANSCRICAO).then(() => true, () => false);
+      return local ? { status: "conectado", detalhe: "Whisper instalado no servidor" } : (await transcricaoDisponivel()) ? { status: "conectado", detalhe: "Pela OpenAI (conta no gasto diário de IA)" } : { status: "desligado", detalhe: "Sem Whisper e sem chave da OpenAI: fica a legenda ao vivo da sala ou a transcrição colada à mão" }; } },
+  { id: "app_place2u", nome: "APP Place2u (gravações no Drive)", categoria: "agenda",
+    descricao: "Cada gravação de reunião é avisada ao APP Place2u, que baixa o áudio por um link assinado, guarda na pasta certa do Drive e devolve o arquivo. O player do sistema passa a tocar pelo Drive.",
+    envia: ["Gravação pronta (dados da reunião, cliente, pasta sugerida e link para baixar)"], recebe: ["Confirmação do arquivo no Drive"],
+    campos: [
+      { chave: "url", rotulo: "Endereço do APP que recebe as gravações", tipo: "url", ajuda: "POST com JSON assinado (X-Place-Assinatura: sha256=HMAC do corpo com o token)." },
+      { chave: "token", rotulo: "Token compartilhado", segredo: true, gerado: true, ajuda: "Gerado aqui: o APP usa para conferir a assinatura e para confirmar (Authorization: Bearer)." },
+      { chave: "apagar_local_dias", rotulo: "Apagar a cópia do servidor depois de quantos dias no Drive (opcional)", ajuda: "Vazio = mantém no servidor também. Ex.: 7." },
+    ],
+    webhook: (b, cfg) => cfg.campos.token ? [{ rotulo: "APP Place2u confirma o arquivo no Drive", url: `${b}/api/public/gravacoes/:evento_id/drive`, ajuda: "POST com Authorization: Bearer <token> e { drive_file_id, drive_link }" }] : [],
+    status: async (cfg) => { if (!tem(cfg.campos.url, cfg.campos.token)) return { status: "desligado", detalhe: "Sem endereço e token: as gravações ficam no servidor" };
+      const { resumoArquivamento } = await import("./app-place2u.service.ts"); const r = await resumoArquivamento();
+      return testeOk(cfg, { status: r.confirmadas ? "conectado" : "configurado", detalhe: `${r.confirmadas} no Drive · ${r.andando} a caminho · ${r.falhas} com falha` }); } },
 
   // ── Avisos
   { id: "discord", nome: "Discord (avisos do time)", categoria: "avisos", descricao: "Avisos internos num canal do Discord.", envia: ["Avisos e escalações"],

@@ -97,6 +97,8 @@ export function PosReuniao({ eventoId, titulo = "", podeEditar }: { eventoId: st
           {(g?.drive_link || g?.drive_file_id) && <a className="text-xs underline" href={g.drive_link ?? `https://drive.google.com/file/d/${g.drive_file_id}/view`} target="_blank" rel="noreferrer">Abrir no Drive</a>}
           {podeEditar && g?.drive_link && <EnviarParaCliente pequeno tipo="gravacao" refId={eventoId} situacao={sitGravacao?.[eventoId]} />}
         </div>
+        {g?.drive_file_id ? <iframe title="Gravação no Drive" src={`https://drive.google.com/file/d/${g.drive_file_id}/preview`} className="mt-2 h-28 w-full rounded-xl border border-line" allow="autoplay" />
+          : g?.arquivo_url?.startsWith("/files/") ? <audio controls preload="none" src={g.arquivo_url} className="mt-2 w-full" /> : null}
         {g?.erro && <p className="mt-1 text-xs text-coral-700">{g.erro}</p>}
         {podeEditar && g?.arquivo_url?.startsWith("/files/") && g.status !== "transcrevendo" && <Button size="sm" variant="outline" className="mt-2" loading={retranscrever.isPending} onClick={() => retranscrever.mutate()}>Transcrever o áudio de novo</Button>}
         {g?.transcricao && (
