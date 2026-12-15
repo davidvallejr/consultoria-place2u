@@ -56,3 +56,4 @@ export * as experiencia from "./experiencia.ts";
 export * as trilhaAulas from "./trilha-aulas.ts";
 export * as crmReunioes from "./crm-reunioes.ts";
 export * as precificacao from "./precificacao.ts";
+export * as marketing from "./marketing.ts";

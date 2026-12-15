@@ -17,7 +17,8 @@ import { emitir } from "./automacao.service.ts";
 import { linkSala } from "./sala.service.ts";
 import { env } from "../env.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
-import { distribuicao as Distrib } from "@place2u/domain";
+import { distribuicao as Distrib, marketing as Mkt } from "@place2u/domain";
+import { clientIp } from "../lib/auth.ts";
 
 export const agendaRoutes = new Hono();
 export const eventosRoutes = new Hono();
@@ -108,19 +109,27 @@ slotsRoutes.get("/", async (c) => {
   return c.json({ de: q.de, ate, slots: slotsLivres({ janelas: esp.janelas ?? {}, tipo: q.tipo, duracaoMin: q.duracao, de: q.de, ate, ocupados, feriados: (await feriados(q.de, ate)).keys(), agora: new Date().toISOString(), antecedenciaMinH: 0 }) });
 });
 
-// ── GET /api/slots/gravacao?dia=&duracao= → quem pode gravar naquele dia (diretoria e Marketing; a trava de tela já barra os demais)
+// ── GET /api/slots/gravacao?dia=&canal=&qtd= → quem pode gravar naquele dia (diretoria e Marketing; a trava de tela já barra os demais).
+// O canal decide o formato (curto: Instagram/TikTok/Shorts · longo: YouTube) e o ritmo de cada pessoa decide quanto tempo ela fica
+// ocupada (preparo + qtd × minutos por vídeo). Sem canal, vale a duração fixa (?duracao=), como antes.
 slotsRoutes.get("/gravacao", async (c) => {
-  const q = query(c, z.object({ dia: date, duracao: z.coerce.number().int().min(15).max(480).default(60) }));
+  const q = query(c, z.object({ dia: date, duracao: z.coerce.number().int().min(15).max(480).default(60), canal: z.enum(["instagram", "tiktok", "shorts", "youtube"]).optional(), qtd: z.coerce.number().int().min(1).max(60).default(1) }));
   const de = horaSP(q.dia, "00:00"), ate = horaSP(addDaysIso(q.dia, 1), "00:00"), agora = new Date().toISOString();
-  const pessoas = await sql<{ id: string; nome: string; cargo: string | null; foto_url: string | null; email_google: string | null; janelas: Janelas | null }[]>`SELECT id, nome, cargo, foto_url, email_google, janelas FROM especialistas WHERE ativo ORDER BY nome`;
+  const pessoas = await sql<{ id: string; nome: string; cargo: string | null; foto_url: string | null; email_google: string | null; janelas: Janelas | null; ritmo: Mkt.Ritmo | null }[]>`SELECT e.id, e.nome, e.cargo, e.foto_url, e.email_google, e.janelas,
+    CASE WHEN r.especialista_id IS NULL THEN NULL ELSE json_build_object('grava_curto', r.grava_curto, 'curto_min', r.curto_min, 'grava_longo', r.grava_longo, 'longo_min', r.longo_min, 'preparo_min', r.preparo_min) END AS ritmo
+    FROM especialistas e LEFT JOIN mkt_ritmo r ON r.especialista_id = e.id WHERE e.ativo ORDER BY e.nome`;
   const eventos = await sql<{ especialista_id: string; participantes: string[] | null; inicio: Date; fim: Date }[]>`SELECT especialista_id, participantes, inicio, fim FROM eventos WHERE status = 'marcado' AND inicio < ${ate} AND fim > ${de}`;
   const fechado = await feriados(q.dia, q.dia);
   const fb = await freeBusy(pessoas.map((p) => p.email_google).filter((e): e is string => !!e), de, ate);
-  return c.json({ dia: q.dia, pessoas: pessoas.map(({ email_google, janelas, ...p }) => {
+  return c.json({ dia: q.dia, canal: q.canal ?? null, qtd: q.qtd, pessoas: pessoas.map(({ email_google, janelas, ritmo, ...p }) => {
+    const conta = q.canal ? Mkt.duracaoGravacao(ritmo ?? Mkt.RITMO_PADRAO, q.canal, q.qtd) : { minutos: q.duracao, ritmo: 0 };
+    const base = { ...p, duracao: conta?.minutos ?? null, ritmo_min: conta?.ritmo ?? null, ritmo_definido: !!ritmo };
+    if (!conta) return { ...base, livres: [], motivo: "nao_faz_formato" as const };
     const ocupados: Intervalo[] = [...eventos.filter((e) => e.especialista_id === p.id || (e.participantes ?? []).includes(p.id)).map((e) => ({ inicio: new Date(e.inicio).toISOString(), fim: new Date(e.fim).toISOString() })), ...(email_google ? fb[email_google] ?? [] : [])];
-    const com = (oc: Intervalo[]) => slotsLivres({ janelas: janelas ?? {}, tipo: "gravacao", duracaoMin: q.duracao, de: q.dia, ate: q.dia, ocupados: oc, feriados: fechado.keys(), agora, antecedenciaMinH: 0 });
+    // vídeo curto anda de 15 em 15 min (o Marketing encaixa gravações rápidas); o resto de 30 em 30
+    const com = (oc: Intervalo[]) => slotsLivres({ janelas: janelas ?? {}, tipo: "gravacao", duracaoMin: conta.minutos, de: q.dia, ate: q.dia, ocupados: oc, feriados: fechado.keys(), agora, antecedenciaMinH: 0, passoMin: conta.minutos < 60 ? 15 : 30 });
     const livres = com(ocupados), semJanela = !Object.values(janelas ?? {}).some((f) => f?.length);
-    return { ...p, livres, motivo: livres.length ? null : fechado.size ? "feriado" : semJanela ? "sem_horarios" : com([]).length ? "ocupado" : "nao_grava" };
+    return { ...base, livres, motivo: livres.length ? null : fechado.size ? "feriado" : semJanela ? "sem_horarios" : com([]).length ? "ocupado" : "nao_grava" };
   }) });
 });
 
@@ -154,6 +163,8 @@ const criar = z.object({
   /** agendamento manual: o gestor pode passar por cima do "ocupado" do Google; compromisso do sistema no mesmo horário
    *  continua bloqueado (trava eventos_sem_cruzar no banco) */
   forcar: z.boolean().optional(),
+  /** gravação pedida pelo Marketing: canal e quantos conteúdos (a duração sai do ritmo da pessoa) */
+  gravacao: z.object({ canal: z.enum(["instagram", "tiktok", "shorts", "youtube"]), quantidade: z.number().int().min(1).max(60), pauta: z.string().trim().max(2000).optional() }).optional(),
 });
 /** link do CRM → { deal_id | lead_id, link }; vazio = null; texto sem id = erro (o closer colou a página errada) */
 function crmDoLink(link: string | undefined, email?: string) {
@@ -200,6 +211,47 @@ const avisoGoogle = (f: Falhas) => (semResposta(f).length ? `O Google não respo
 /** gestão (e a liderança na reunião que convoca) passa por cima de conflito */
 const podeForcar = (v: Viewer, t: string) => v.agendaDeTodos || (v.lider && t === "interno");
 
+// ── pedidos de gravação de quem grava: o que espera a resposta dela
+eventosRoutes.get("/pedidos/gravacao", async (c) => {
+  const v = c.get("viewer");
+  if (!v.especialistaId) return c.json({ items: [] });
+  const items = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, gp.canal, gp.quantidade, gp.pauta, gp.ritmo_min, gp.preparo_min, u.nome AS pedido_por
+    FROM eventos ev JOIN gravacao_pedidos gp ON gp.evento_id = ev.id LEFT JOIN usuarios u ON u.id = gp.criado_por
+    WHERE ev.especialista_id = ${v.especialistaId} AND ev.status = 'marcado' AND gp.decisao = 'pendente' AND ev.fim > now() ORDER BY ev.inicio`;
+  return c.json({ items });
+});
+
+// ── quem grava aceita (vai para a agenda e para o Google, com o termo registrado) ou recusa (o horário volta a ficar livre)
+eventosRoutes.post("/:id/gravacao-resposta", async (c) => {
+  const v = c.get("viewer");
+  const b = await body(c, z.object({ aceitar: z.boolean(), motivo: z.string().trim().max(500).optional() }));
+  const [ev] = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.status, ev.sala, ev.especialista_id, e.nome, e.email_google, gp.decisao, gp.canal, gp.quantidade, gp.pauta, gp.criado_por, uc.email AS criador_email
+    FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id JOIN gravacao_pedidos gp ON gp.evento_id = ev.id LEFT JOIN usuarios uc ON uc.id = gp.criado_por WHERE ev.id = ${c.req.param("id")}`;
+  if (!ev) throw notFound("Pedido de gravação não encontrado.");
+  if (v.especialistaId !== ev.especialista_id || v.verComo) throw new AppError(403, "Só quem vai gravar responde a este pedido.");
+  if (ev.decisao !== "pendente" || ev.status !== "marcado") throw conflict("Este pedido já foi respondido ou cancelado.");
+  if (new Date(ev.fim).getTime() < Date.now()) throw conflict("O horário deste pedido já passou.");
+  if (!b.aceitar && !b.motivo) throw new AppError(422, "Conte o motivo para o Marketing remarcar.");
+  const quando = new Date(ev.inicio).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const duracao = Math.round((new Date(ev.fim).getTime() - new Date(ev.inicio).getTime()) / 60_000);
+  const termo = b.aceitar ? (ev.canal ? Mkt.termoGravacao({ nome: ev.nome, quando, canal: ev.canal, quantidade: ev.quantidade, duracao }) : `Eu, ${ev.nome}, aceito por livre escolha participar da gravação "${ev.titulo}" da Place2u em ${quando} (${Mkt.minutosTxt(duracao)}), e autorizo o uso da minha imagem e da minha voz nesses conteúdos nos canais da Place2u.`) : null;
+  const ip = clientIp(c), ua = (c.req.header("user-agent") ?? "").slice(0, 300);
+  const [mudou] = await sql`UPDATE gravacao_pedidos SET decisao = ${b.aceitar ? "aceito" : "recusado"}, motivo = ${b.motivo ?? null}, termo = ${termo}, decidido_por = ${v.userId}, decidido_em = now(), ip = ${ip}, user_agent = ${ua}
+    WHERE evento_id = ${ev.id} AND decisao = 'pendente' RETURNING evento_id`;
+  if (!mudou) throw conflict("Este pedido já foi respondido.");
+  let aviso: string | null = null;
+  if (b.aceitar) {
+    await sql`UPDATE eventos SET confirmacao = 'confirmado', atualizado_em = now() WHERE id = ${ev.id}`;
+    try {
+      const g = await criarEventoHub({ titulo: ev.titulo, descricao: `Sala PlaceMeet: ${linkSala(ev.sala)}${ev.pauta ? `\n\nPauta:\n${ev.pauta}` : ""}`, inicio: new Date(ev.inicio).toISOString(), fim: new Date(ev.fim).toISOString(), convidados: [ev.email_google, ev.criador_email].filter(Boolean) as string[] });
+      if (g) await sql`UPDATE eventos SET google_event_id = ${g.google_event_id}, google_calendar = ${process.env.GOOGLE_AGENDA_HUB ?? null}, meet_link = ${g.meet_link} WHERE id = ${ev.id}`;
+    } catch (e) { console.error("[google] gravação aceita:", (e as Error).message); aviso = "Aceito e na sua agenda aqui, mas o Google Calendar não respondeu: o convite não saiu."; }
+  } else await sql`UPDATE eventos SET status = 'cancelado', confirmacao = 'recusado', atualizado_em = now() WHERE id = ${ev.id}`;
+  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: b.aceitar ? "aceitar_gravacao" : "recusar_gravacao", depois: { motivo: b.motivo ?? null, termo, ip } });
+  await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT e.id, 'gravacao_resposta', ${`${ev.nome.split(" ")[0]} ${b.aceitar ? "aceitou" : "recusou"} a gravação`}, ${`${ev.titulo}${b.motivo ? ` · ${b.motivo}` : ""}`.slice(0, 1000)}, '/marketing/gravacoes' FROM especialistas e WHERE e.ativo AND e.usuario_id = ${ev.criado_por}`;
+  return c.json({ ok: true, aceito: b.aceitar, termo, aviso });
+});
+
 eventosRoutes.get("/:id", async (c) => {
   const v = c.get("viewer");
   const [ev] = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE ev.id = ${c.req.param("id")}`;
@@ -220,6 +272,15 @@ eventosRoutes.post("/", async (c) => {
   if (convoca && !["escalacao", "treinamento"].includes(b.tipo) && !v.lider) throw new AppError(403, "Só a liderança (diretor, gerente, head ou supervisor) convoca reunião com outras pessoas.");
   podeMexer(v, b.especialista_id, b.tipo, b.participantes);
   if (b.tipo === "gravacao" && !v.isAdmin && v.telas?.["/gravar"] !== "editar") throw new AppError(403, "Gravação de conteúdo é marcada pelo Marketing.");
+  // gravação marcada por outra pessoa (Marketing, diretoria) é um PEDIDO: só entra de vez na agenda quando quem grava aceita
+  const pedido = b.tipo === "gravacao" && v.especialistaId !== b.especialista_id;
+  let ritmoUsado: { ritmo: number; preparo: number } | null = null;
+  if (b.tipo === "gravacao" && b.gravacao) {
+    const [rr] = await sql<Mkt.Ritmo[]>`SELECT grava_curto, curto_min, grava_longo, longo_min, preparo_min FROM mkt_ritmo WHERE especialista_id = ${b.especialista_id}`;
+    const ritmo = rr ?? Mkt.RITMO_PADRAO, conta = Mkt.duracaoGravacao(ritmo, b.gravacao.canal, b.gravacao.quantidade);
+    if (!conta) throw new AppError(422, `Esta pessoa não grava ${Mkt.formatoDo(b.gravacao.canal) === "longo" ? "vídeo longo (YouTube)" : "vídeo curto"}. Ajuste o ritmo dela em Marketing › Ritmo de gravação.`);
+    b.duracao_min = conta.minutos; ritmoUsado = { ritmo: conta.ritmo, preparo: ritmo.preparo_min };
+  }
   if (b.tipo === "pessoal" && !b.titulo?.trim()) throw new AppError(422, "Descreva o bloqueio (ex.: médico, aula, viagem) — fica no seu calendário.");
   if (b.tipo === "encontro_consultoria") { const ini = new Date(b.inicio).toISOString(); await regraConsultoria(v, b.especialista_id, ini, new Date(new Date(ini).getTime() + b.duracao_min * 60_000).toISOString(), b.forcar); }
   const [esp] = await sql<{ id: string; nome: string; email_google: string | null; funcao: string }[]>`SELECT id, nome, email_google, funcao FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
@@ -257,8 +318,15 @@ eventosRoutes.post("/", async (c) => {
     : `${prefixoTitulo()}${TIPO_TXT[b.tipo]} — ${cli ? `${cli.empresa || cli.nome} × ` : ""}${esp.nome}`);
   const origem = v.papel === "marketing" ? "marketing" : "painel";
   const crm = b.tipo === "fechamento" ? crmDoLink(b.crm_link, b.crm_email || undefined) : null;
-  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: cli && COM_CLIENTE.has(b.tipo) ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null, anotacoes: b.pauta ? `Pauta:\n${b.pauta}` : null, descricao: b.descricao || null, contato: contato ? sql.json(contato) : null })} RETURNING id, sala`;
+  const [ev] = await sql<Row[]>`INSERT INTO eventos ${sql({ especialista_id: esp.id, tipo: b.tipo, titulo, inicio, fim, cliente_id: cli?.id ?? null, contrato_id: b.contrato_id ?? null, origem, criado_por: v.userId, confirmacao: (cli && COM_CLIENTE.has(b.tipo)) || pedido ? "pendente" : "confirmado", participantes: parts, crm: crm ? sql.json(crm) : null, objetivo: b.objetivo ?? null, anotacoes: b.pauta ? `Pauta:\n${b.pauta}` : null, descricao: b.descricao || null, contato: contato ? sql.json(contato) : null })} RETURNING id, sala`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "criar", depois: { ...b, titulo } });
+  if (pedido) {
+    await sql`INSERT INTO gravacao_pedidos ${sql({ evento_id: ev.id, canal: b.gravacao?.canal ?? null, quantidade: b.gravacao?.quantidade ?? null, ritmo_min: ritmoUsado?.ritmo ?? null, preparo_min: ritmoUsado?.preparo ?? 0, pauta: b.gravacao?.pauta || b.pauta || null, criado_por: v.userId })}`;
+    await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) VALUES (${esp.id}, 'gravacao_pedido', ${`Pedido de gravação: ${titulo}`.slice(0, 200)}, ${`${v.nome.split(" ")[0]} pediu. Só entra na sua agenda quando você aceitar.`}, '/hoje')`;
+    void emitir("gravacao.marcada", ev.id);
+    // o convite do Google só sai quando a pessoa aceita (POST /eventos/:id/gravacao-resposta)
+    return c.json({ id: ev.id, sala: ev.sala, link: linkSala(ev.sala), aviso: avisoGoogle(falhas) ?? `Pedido enviado a ${esp.nome.split(" ")[0]}. Entra na agenda dela quando ela aceitar.`, google: false, pendente: true }, 201);
+  }
   // Google: evento no hub com Meet, convidando especialista e cliente. Falhou → o evento fica só no banco e avisamos.
   let aviso = avisoGoogle(falhas), google = false;
   try {
@@ -287,6 +355,8 @@ eventosRoutes.patch("/:id", async (c) => {
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: altere lá.");
   podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? []);
+  const [ped] = ev.tipo === "gravacao" ? await sql<Row[]>`SELECT decisao FROM gravacao_pedidos WHERE evento_id = ${ev.id}` : [];
+  if (ped && b.confirmacao) throw new AppError(422, "Pedido de gravação se responde pelo botão Aceitar ou Recusar de quem grava.");
   const campos: Record<string, unknown> = { atualizado_em: sql`now()` }, falhas: Falhas = new Map();
   if (b.status) campos.status = b.status;
   if (b.titulo) campos.titulo = b.titulo;
@@ -305,11 +375,19 @@ eventosRoutes.patch("/:id", async (c) => {
     }
     campos.inicio = inicio; campos.fim = fim;
   }
+  // gravação aceita que outra pessoa remarca volta a ser pedido: o aceite valia para aquele horário
+  const reabrir = !!ped && !!campos.inicio && ped.decisao === "aceito" && v.especialistaId !== ev.especialista_id && b.status !== "cancelado";
+  if (reabrir) { campos.confirmacao = "pendente"; campos.google_event_id = null; if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id); }
   if (b.status === "cancelado" && ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET ${sql(campos)} WHERE id = ${ev.id}`;
+  if (ped && b.status === "cancelado") await sql`UPDATE gravacao_pedidos SET decisao = 'cancelado', decidido_em = now(), decidido_por = ${v.userId} WHERE evento_id = ${ev.id} AND decisao IN ('pendente', 'aceito')`;
+  if (reabrir) {
+    await sql`UPDATE gravacao_pedidos SET decisao = 'pendente', termo = NULL, decidido_em = NULL, decidido_por = NULL WHERE evento_id = ${ev.id}`;
+    await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) VALUES (${ev.especialista_id}, 'gravacao_pedido', ${`Gravação remarcada: ${ev.titulo}`.slice(0, 200)}, 'O horário mudou: confirme de novo.', '/hoje')`;
+  }
   // o Google só muda depois que o banco aceitou (a trava de horário pode recusar)
   let aviso = avisoGoogle(falhas);
-  if (campos.inicio && ev.google_event_id && b.status !== "cancelado") try { await moverEventoHub(ev.google_event_id, campos.inicio as string, campos.fim as string); }
+  if (campos.inicio && ev.google_event_id && !reabrir && b.status !== "cancelado") try { await moverEventoHub(ev.google_event_id, campos.inicio as string, campos.fim as string); }
     catch (e) { console.error("[google] mover evento:", (e as Error).message); aviso = "Remarcado aqui, mas o Google Calendar não respondeu: o convite ficou no horário antigo. Ajuste por lá."; }
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "editar", antes: { inicio: ev.inicio, fim: ev.fim, status: ev.status }, depois: b });
   if (b.status === "cancelado") void emitir("reuniao.cancelada", ev.id);
@@ -325,6 +403,7 @@ eventosRoutes.delete("/:id", async (c) => {
   podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? []);
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
+  await sql`UPDATE gravacao_pedidos SET decisao = 'cancelado', decidido_em = now(), decidido_por = ${v.userId} WHERE evento_id = ${ev.id} AND decisao IN ('pendente', 'aceito')`;
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
   void emitir("reuniao.cancelada", ev.id);
   return c.json({ ok: true });

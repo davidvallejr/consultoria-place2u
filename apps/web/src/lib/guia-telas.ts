@@ -96,8 +96,32 @@ export const GUIAS: Guia[] = [
     { alvo: "main h1", titulo: "Pedir ajuda", texto: "Quando o problema de um cliente trava, reserve um horário com quem resolve. A reunião entra nas duas agendas.", itens: [["Especialista", "Quem vai ajudar.", S], ["Contrato", "O cliente com o problema.", S], ["Marcar escalação", "Confirma o horário escolhido.", S]] },
   ] },
   { id: "gravar", rota: r("/gravar"), paradas: [
-    { alvo: "=Data da gravação", titulo: "Escolha o dia", texto: "A lista abaixo mostra quem está livre, sem bater com reunião.", itens: [["Dia anterior", "Volta um dia."], ["Próximo dia", "Avança um dia."], ["Duração", "Quanto tempo precisa."], ["Buscar pessoa", "Procura alguém da equipe."]] },
-    { alvo: ["#Livres neste dia", "#Ninguém livre", "main h2"], titulo: "Escolha a pessoa e a hora", texto: "Clique na pessoa, escolha o horário e escreva o título.", itens: [["Marcar gravação", "Confirma. Aparece na agenda da pessoa.", S], ["Não atendem gravação neste dia", "Quem não liberou horário para gravar."]] },
+    { alvo: "=Para onde é o conteúdo", titulo: "Comece pelo canal", texto: "O canal decide o formato: Instagram, TikTok e Shorts contam em minutos por vídeo; YouTube leva mais tempo. Depois diga quantos conteúdos e o dia.", itens: [["Quantos conteúdos", "Com o ritmo de cada pessoa, vira o tempo que ela precisa."], ["Dia anterior", "Volta um dia."], ["Próximo dia", "Avança um dia."], ["Buscar pessoa", "Procura alguém da equipe."]] },
+    { alvo: "main h1", titulo: "Pedido, não ordem", texto: "A gravação fica reservada e só entra na agenda da pessoa quando ela aceitar. O aceite fica registrado.", itens: [["Pedidos", "Quem aceitou, quem recusou e por quê. Desmarque por aqui."], ["Ritmo de cada pessoa", "Quantos minutos cada um leva por vídeo curto e longo."]] },
+  ] },
+  { id: "mkt-painel", rota: r("/marketing"), paradas: [
+    { alvo: "main h1", titulo: "O Marketing num lugar só", texto: "O que é seu agora, o que acabou de ser liberado para você, a rotina do cargo, os projetos, as gravações e os próximos eventos.", itens: [["É com você", "Tarefas que já podem andar. Toque na bolinha para avançar."], ["Esperando outras pessoas", "Tarefas que dependem de outra terminar."], ["Liberou para você", "Alguém terminou a parte dele: a sua pode começar."]] },
+  ] },
+  { id: "mkt-tarefas", rota: r("/marketing/tarefas"), paradas: [
+    { alvo: "main h1", titulo: "Tarefas", texto: "As suas, as do time por pessoa e a rotina de cada cargo.", itens: [["Minhas", "Atrasadas, andando, as que podem começar e as que esperam."], ["Do time", "Escolha a pessoa para ver as dela."], ["Rotinas do cargo", "O que se faz todo dia, toda semana ou todo mês."], ["Nova tarefa", "Tarefa solta, fora de projeto."]] },
+  ] },
+  { id: "mkt-projetos", rota: r("/marketing/projetos"), paradas: [
+    { alvo: "main h1", titulo: "Projetos", texto: "Trabalho que passa por várias pessoas. Cada uma faz a sua parte e o projeto só fecha em 100% com todas as tarefas feitas.", itens: [["Novo projeto", "Nome, dono, entrega e o evento ou objetivo ligado."], ["Rodar um processo", "Cria o projeto pronto a partir de um passo a passo."]] },
+  ] },
+  { id: "mkt-projeto", rota: r("/marketing/projetos/:id"), paradas: [
+    { alvo: "=Etapas", titulo: "As etapas", texto: "Cada coluna só anda quando a anterior está feita. O cadeado mostra quem a tarefa está esperando.", itens: [["Tarefa", "Crie e diga de quais tarefas ela depende."], ["Pausar", "Segura o projeto sem perder nada."]] },
+  ] },
+  { id: "mkt-eventos", rota: r("/marketing/eventos"), paradas: [
+    { alvo: "main h1", titulo: "Eventos", texto: "Feiras, lives, visitas e eventos da casa, por mês.", itens: [["Cadastrar evento", "Dia, local, link e quem cuida."], ["Montar o projeto do evento", "Abre um projeto ligado ao evento para dividir o preparo."]] },
+  ] },
+  { id: "mkt-plano", rota: r("/marketing/plano"), paradas: [
+    { alvo: "main h1", titulo: "Plano", texto: "Objetivos do mês ou do trimestre, com meta e onde está agora. Os projetos ligados aparecem embaixo de cada um.", itens: [["Onde está agora", "O dono do objetivo atualiza o número."], ["Situação", "No rumo, atenção ou fora do rumo."]] },
+  ] },
+  { id: "mkt-processos", rota: r("/marketing/processos"), paradas: [
+    { alvo: "main h1", titulo: "Processos", texto: "O passo a passo do que se repete, com quem faz, em quantos dias e de quais passos depende.", itens: [["Rodar", "Vira um projeto com tarefas, prazos e a ordem certa."], ["Novo processo", "Só o head de Marketing e a diretoria escrevem."]] },
+  ] },
+  { id: "mkt-produtividade", rota: r("/marketing/produtividade"), paradas: [
+    { alvo: "main h1", titulo: "Produtividade", texto: "Entregas de cada pessoa no período.", itens: [["No prazo", "Das feitas, quantas saíram até o prazo."], ["Segurando", "Tarefas abertas que outra pessoa está esperando."], ["Rotina", "Quanto da rotina do cargo foi cumprido."]] },
   ] },
 
   // ───────── Carteira

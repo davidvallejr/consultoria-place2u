@@ -474,6 +474,61 @@ try {
   assert.equal((await c(adm, `/api/experiencia/cliente/${k.cliente_id}/tratar`, "POST", { sinal: "dificil", texto: "Liguei e mostrei o botão." })).j.alertas[0].tratado_texto, "Liguei e mostrei o botão.");
   const pl = await c(adm, "/api/experiencia/melhorias", "POST", { area: "marcar", problema: "Clientes não acham o horário", mudanca: "Botão de horário no topo" }); assert.equal(pl.s, 201); assert.equal(pl.j.items[0].antes.cliques, 2);
   ok("\"Foi fácil?\" uma vez por mês, nota baixa vira sinal na ficha, tratado com registro; melhoria guarda o antes");
+  // ── Marketing: menu só do Marketing e da diretoria; tarefa que espera a de outra pessoa; projeto só fecha com tudo feito; gravação é pedido até quem grava aceitar
+  {
+    for (const rota of ["/api/marketing/painel", "/api/marketing/tarefas", "/api/marketing/eventos"]) assert.equal((await c(con, rota)).s, 403);
+    const eqM = (await c(mkt, "/api/marketing/equipe")).j, euM = eqM.eu, dav = eqM.items.find((p) => p.tipo === "diretoria").id;
+    assert.ok(eqM.items.some((p) => p.id === euM) && !eqM.items.some((p) => p.tipo === "consultor") && eqM.gestor === false);
+    assert.ok((await c(mkt, "/api/marketing/eventos?quando=todos")).j.items.some((e) => e.nome === "Confra da Place" && e.inicio === "2026-12-18"));
+    const pj = await c(mkt, "/api/marketing/projetos", "POST", { titulo: "Live de Natal" }); assert.equal(pj.s, 201, JSON.stringify(pj.j));
+    const P = `/api/marketing/projetos/${pj.j.id}`, T = (id) => `/api/marketing/tarefas/${id}`;
+    const a = (await c(mkt, "/api/marketing/tarefas", "POST", { titulo: "Roteiro", projeto_id: pj.j.id, responsavel_id: dav })).j;
+    const b = await c(mkt, "/api/marketing/tarefas", "POST", { titulo: "Arte", projeto_id: pj.j.id, depende: [a.id] }); assert.equal(b.s, 201, JSON.stringify(b.j)); assert.equal(b.j.bloqueada, true);
+    const travada = await c(mkt, T(b.j.id), "PATCH", { status: "fazendo" }); assert.equal(travada.s, 409); assert.match(travada.j.error, /Roteiro/);
+    assert.equal((await c(adm, T(a.id), "PATCH", { depende: [b.j.id] })).s, 409); // círculo
+    assert.equal((await c(mkt, "/api/marketing/tarefas", "POST", { titulo: "x", responsavel_id: "00000000-0000-4000-8000-000000000000" })).s, 422);
+    assert.equal((await c(adm, T(a.id), "PATCH", { status: "feita" })).s, 200);
+    assert.ok((await c(mkt, "/api/marketing/painel")).j.liberadas.some((l) => l.titulo === "Arte"));
+    assert.equal((await c(mkt, P)).j.progresso, 50); assert.equal((await c(mkt, P, "PATCH", { status: "concluido" })).s, 409);
+    assert.equal((await c(mkt, T(b.j.id), "PATCH", { status: "feita" })).s, 200);
+    assert.deepEqual([(await c(mkt, P)).j.progresso, (await c(mkt, P)).j.status], [100, "concluido"]);
+    await c(mkt, T(b.j.id), "PATCH", { status: "revisao" }); assert.equal((await c(mkt, P)).j.status, "andamento");
+    ok("marketing: tarefa só anda quando a de outra pessoa fica pronta, sem círculo; o projeto fecha sozinho em 100% e reabre");
+    const proc = { titulo: "Vídeo do YouTube", passos: [{ titulo: "Pauta", responsavel_id: euM, dias: 0 }, { titulo: "Gravar", dias: 2, depende: [0] }, { titulo: "Editar", dias: 5, depende: [1] }] };
+    assert.equal((await c(mkt, "/api/marketing/processos", "POST", proc)).s, 403);
+    const pr = await c(adm, "/api/marketing/processos", "POST", proc); assert.equal(pr.s, 201, JSON.stringify(pr.j));
+    const rodado = await c(mkt, `/api/marketing/processos/${pr.j.id}/projeto`, "POST", { titulo: "Vídeo: 5 erros", inicio: "2027-01-04" }); assert.equal(rodado.s, 201);
+    const pp = (await c(mkt, `/api/marketing/projetos/${rodado.j.id}`)).j; assert.equal(pp.camadas.length, 3); assert.deepEqual(pp.tarefas.map((t) => t.prazo), ["2027-01-04", "2027-01-06", "2027-01-09"]);
+    const ro = await c(mkt, "/api/marketing/rotinas", "POST", { titulo: "Responder comentários", frequencia: "diaria" }); assert.equal(ro.s, 201);
+    assert.equal((await c(mkt, "/api/marketing/rotinas", "POST", { titulo: "x", frequencia: "diaria", usuario_id: dav })).s, 403);
+    await c(mkt, `/api/marketing/rotinas/${ro.j.id}/feito`, "POST", { feito: true }); assert.equal((await c(mkt, "/api/marketing/rotinas")).j.items[0].feito, true);
+    const prod = (await c(mkt, "/api/marketing/produtividade")).j.items; assert.ok(prod.find((p) => p.id === dav).feitas >= 1 && prod.find((p) => p.id === euM).rotinas_pct > 0);
+    ok("marketing: processo vira projeto com prazos e ordem; rotina do cargo marcada por período; produtividade por pessoa");
+    // gravação: o ritmo da pessoa decide a duração; é pedido até ela aceitar (com termo registrado) ou recusar (com motivo)
+    assert.equal((await c(mkt, `/api/marketing/ritmo/${k.especialista_id}`, "PUT", { grava_curto: true, curto_min: 2, grava_longo: false, longo_min: 45, preparo_min: 5 })).s, 200);
+    const diaG = new Date(Date.now() + 45 * 864e5).toISOString().slice(0, 10), ric = (await c(mkt, `/api/slots/gravacao?dia=${diaG}&canal=instagram&qtd=8`)).j.pessoas.find((p) => p.id === k.especialista_id);
+    assert.equal(ric.duracao, 25); assert.equal((await c(mkt, `/api/slots/gravacao?dia=${diaG}&canal=youtube&qtd=1`)).j.pessoas.find((p) => p.id === k.especialista_id).motivo, "nao_faz_formato");
+    const pedir = (h, canal = "instagram") => c(mkt, "/api/eventos", "POST", { tipo: "gravacao", especialista_id: k.especialista_id, titulo: "Gravação · Reels", inicio: `${diaG}T${h}:00-03:00`, duracao_min: 60, gravacao: { canal, quantidade: 8 } });
+    assert.equal((await pedir("09", "youtube")).s, 422);
+    const g1 = await pedir("09"); assert.equal(g1.s, 201, JSON.stringify(g1.j)); assert.equal(g1.j.pendente, true);
+    const d = pg.getPgClient("teste"); await d.connect();
+    const [ev1] = (await d.query("SELECT confirmacao, extract(epoch FROM fim - inicio)::int / 60 AS min FROM eventos WHERE id = $1", [g1.j.id])).rows; assert.deepEqual(ev1, { confirmacao: "pendente", min: 25 });
+    assert.equal((await c(con, "/api/eventos/pedidos/gravacao")).j.items.length, 1);
+    const R = `/api/eventos/${g1.j.id}/gravacao-resposta`;
+    assert.equal((await c(mkt, R, "POST", { aceitar: true })).s, 403);
+    assert.equal((await c(con, `/api/eventos/${g1.j.id}`, "PATCH", { confirmacao: "confirmado" })).s, 422);
+    const ac = await c(con, R, "POST", { aceitar: true }); assert.equal(ac.s, 200, JSON.stringify(ac.j)); assert.match(ac.j.termo, /8 conteúdos para Instagram/);
+    assert.equal((await c(con, R, "POST", { aceitar: true })).s, 409);
+    const [gp] = (await d.query("SELECT decisao, termo IS NOT NULL AS termo, decidido_por IS NOT NULL AS por FROM gravacao_pedidos WHERE evento_id = $1", [g1.j.id])).rows; assert.deepEqual(gp, { decisao: "aceito", termo: true, por: true });
+    const g2 = await pedir("14"); const R2 = `/api/eventos/${g2.j.id}/gravacao-resposta`;
+    assert.equal((await c(con, R2, "POST", { aceitar: false })).s, 422);
+    assert.equal((await c(con, R2, "POST", { aceitar: false, motivo: "Reunião com cliente" })).s, 200);
+    assert.equal((await d.query("SELECT status FROM eventos WHERE id = $1", [g2.j.id])).rows[0].status, "cancelado");
+    assert.equal((await c(mkt, `/api/eventos/${g1.j.id}`, "PATCH", { status: "cancelado" })).s, 200);
+    assert.equal((await d.query("SELECT decisao FROM gravacao_pedidos WHERE evento_id = $1", [g1.j.id])).rows[0].decisao, "cancelado");
+    await d.end();
+    ok("gravação: canal e ritmo decidem a duração; pedido só entra na agenda com o aceite de quem grava (termo registrado); recusa pede motivo; Marketing desmarca");
+  }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));
