@@ -2,12 +2,13 @@
  * A entrada do cliente: em que etapa ele está, o passo da vez e o que já pode abrir. As regras e os textos padrão estão em
  * domain/onboarding.ts; o que a equipe editou fica em config.onboarding. Aqui também nasce o cadastro quando a venda é ganha.
  */
-import { addDaysIso, distribuicao as D, fechamento as F, jogo as J, liberacao as L, normalizarNicho, onboarding as O, todaySP } from "@place2u/domain";
+import { addDaysIso, distribuicao as D, dna as DNA, fechamento as F, jogo as J, liberacao as L, normalizarNicho, onboarding as O, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import { avisar as avisarCanais } from "./avisos.service.ts";
 import { conferirLimite } from "../plataforma/consultorias.service.ts";
 import { acertarUsuario } from "./acesso-cliente.service.ts";
+import { regrasPorCausa } from "./dna.service.ts";
 import { salvarPersonagem } from "./jogo.service.ts";
 import { lerLiberacao } from "./implantacao.service.ts";
 import { emitirRotina } from "./automacao.service.ts";
@@ -87,7 +88,9 @@ async function mandar({ id }: Row, evento: Evento, marco: string, vars: Record<s
   await emitirRotina(evento, `onb:${cliente.id}:${marco}`, { cliente: String(cliente.nome).split(" ")[0], empresa: cliente.empresa || cliente.nome, consultor: e ? String(e.nome).split(" ")[0] : "seu consultor", link_cliente: `${urlBase()}/c/${cliente.token_publico}`, ...vars },
     { cliente: [{ fone: telefoneWhats(cliente.telefone), nome: cliente.nome }], consultor: e ? [{ fone: telefoneWhats(e.telefone), nome: e.nome }] : [] }).catch((x) => console.error("[onboarding] mensagem:", (x as Error).message));
 }
-const emTexto = (r: O.Respostas) => O.resumo(r).map(([t, x]) => `${t}: ${x}`).join("\n");
+/** o que a equipe lê antes do encontro: o que ele contou mais a leitura do sistema */
+const paraEquipe = (r: O.Respostas) => [...O.resumo(r), ...DNA.leitura(r)];
+const emTexto = (r: O.Respostas) => paraEquipe(r).map(([t, x]) => `${t}: ${x}`).join("\n");
 /** grava e, se foi isto que abriu a agenda, avisa o cliente e entrega o resumo a quem conduz */
 export async function mudarLiberacao(a: Alvo, contratoId: string, patch: L.Marcas) {
   const antes = await lerLiberacao(contratoId);
@@ -207,7 +210,7 @@ export async function alvoDoCliente(clienteId: string): Promise<Alvo | null> {
 }
 export async function resumoParaEquipe(a: Alvo) {
   const s = await situacao(a);
-  return { resumo: O.resumo(s.respostas), etapa: s.etapa, aplica: s.aplica, feitos: s.entrada.length - s.faltam.length, total: s.entrada.length, passo: s.etapa === "perfil" ? s.faltam[0]?.titulo ?? null : null, encontros: s.encontros, concluido_em: s.concluido_em, liberado_em: s.liberado_em };
+  return { resumo: paraEquipe(s.respostas), etapa: s.etapa, aplica: s.aplica, feitos: s.entrada.length - s.faltam.length, total: s.entrada.length, passo: s.etapa === "perfil" ? s.faltam[0]?.titulo ?? null : null, encontros: s.encontros, concluido_em: s.concluido_em, liberado_em: s.liberado_em };
 }
 export async function liberar(a: Alvo, por: string) {
   const s = await situacao(a);
@@ -242,11 +245,11 @@ async function linhaDoCS(a: Alvo, cfg: Awaited<ReturnType<typeof lerConfig>>) {
 }
 export type LinhaCS = NonNullable<Awaited<ReturnType<typeof linhaDoCS>>>;
 /** quem passa pela entrada: contrato ativo ou pendente, ou venda paga ainda sem contrato. `so` = carteira de um consultor. */
-export async function painelDoCS(so: string | null): Promise<LinhaCS[]> {
+export async function painelDoCS(so: string | null): Promise<(LinhaCS & { decisao: DNA.Decisao | null })[]> {
   const ids = await sql<{ id: string }[]>`SELECT cl.id FROM clientes cl WHERE ${so ? sql`EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo' AND k.especialista_id = ${so})` : sql`
     EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.status IN ('ativo','pendente')) OR EXISTS (SELECT 1 FROM pp_pedidos p WHERE p.cliente_id = cl.id AND p.origem IS DISTINCT FROM 'portal' AND p.status IN ('parcial','pago'))`}`;
-  const cfg = await lerConfig(), out: LinhaCS[] = [];
-  for (let i = 0; i < ids.length; i += 8) for (const l of await Promise.all(ids.slice(i, i + 8).map(async ({ id }) => linhaDoCS((await alvoDoCliente(id))!, cfg)))) if (l) out.push(l);
+  const cfg = await lerConfig(), regras = await regrasPorCausa(), out: (LinhaCS & { decisao: DNA.Decisao | null })[] = [];
+  for (let i = 0; i < ids.length; i += 8) for (const l of await Promise.all(ids.slice(i, i + 8).map(async ({ id }) => linhaDoCS((await alvoDoCliente(id))!, cfg)))) if (l) out.push({ ...l, decisao: l.novo ? DNA.decidir(l, regras) : null });
   return out.sort((a, b) => Date.parse(b.desde) - Date.parse(a.desde));
 }
 export async function registrarContato(clienteId: string, b: { motivo: O.Dificuldade; nota: string | null }, por: { id: string; nome: string }) {
@@ -257,6 +260,11 @@ export async function pendencias(a: Alvo, cfg?: Awaited<ReturnType<typeof lerCon
   const l = await linhaDoCS(a, cfg ?? (await lerConfig()));
   const falta = !l || !l.novo ? [] : ["nao_comecou", "parado", "andando"].includes(l.situacao) ? [l.feitos ? `Terminar a sua entrada: você parou em "${l.passo}"` : "Começar a sua entrada: são poucos minutos"] : l.situacao === "liberar" ? l.falta : l.situacao === "agendar" ? ["Escolher o horário do primeiro encontro"] : [];
   return { l, falta };
+}
+/** a decisão que a tela mostrou, refeita no servidor: a avaliação nunca confia no que o navegador manda */
+export async function decisaoDe(a: Alvo) {
+  const { l } = await pendencias(a);
+  return l?.novo ? DNA.decidir(l, await regrasPorCausa()) : null;
 }
 /** último caso: o sistema não resolveu e uma pessoa precisa falar com o cliente */
 export async function chamarPessoa(a: Alvo, nota: string) {
@@ -278,7 +286,8 @@ export async function rodadaOnboarding(agora = new Date()) {
     const a = (await alvoDoCliente(id))!, { l, falta } = await pendencias(a, cfg);
     if (!l || !falta.length) continue;
     const parado = Math.floor((agora.getTime() - Date.parse(l.mexeu_em ?? l.desde)) / (24 * HORA)), marco = O.marcoDe(Math.floor((agora.getTime() - Date.parse(l.desde)) / (24 * HORA)));
-    if (marco && parado >= 1) { await mandar(a.cliente, "onboarding.lembrete", `d${marco}`, { lista: falta.map((f) => `• ${f}`).join("\n") }); n++; }
+    // educar antes de cobrar: se a pendência é nossa, ou ele pediu ajuda ou reclamou, o lembrete espera a pessoa agir
+    if (marco && parado >= 1 && !DNA.decidir(l, [], agora)?.segura_lembrete) { await mandar(a.cliente, "onboarding.lembrete", `d${marco}`, { lista: falta.map((f) => `• ${f}`).join("\n") }); n++; }
     if (avisado || parado < O.DIAS_PARA_PESSOA) continue;
     await sql`INSERT INTO onboarding_clientes (cliente_id, cs_avisado_em, atualizado_em) VALUES (${id}, now(), ${l.mexeu_em ?? l.desde}) ON CONFLICT (cliente_id) DO UPDATE SET cs_avisado_em = now()`;
     await avisar(await doCS(), `${l.nome} parou no onboarding mesmo com os lembretes`, `Falta: ${falta.join(", ")}. Vale uma ligação.`, "/onboarding");

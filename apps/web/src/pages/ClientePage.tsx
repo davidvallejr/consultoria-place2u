@@ -17,6 +17,7 @@ import { AlertTriangle, ArrowUpRight, ChevronLeft, Copy, FileSignature, MoreHori
 import { api } from "@/lib/api";
 import { podeTela, useMe } from "@/lib/session";
 import { ConversaEquipe } from "@/components/ConversaEquipe";
+import { ComportamentoCliente } from "@/components/ComportamentoCliente";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
@@ -156,6 +157,7 @@ export default function ClientePage() {
           <div className="grid gap-3 lg:grid-cols-2">{leiturasMv.map((l) => <CartaoLeitura key={l.contrato_id} l={l} />)}</div>
         </section>
       )}
+      {id && ["admin", "head", "especialista"].includes(me.data?.papel ?? "") && <div className="mb-5"><ComportamentoCliente id={id} /></div>}
       <div className="grid gap-4 lg:grid-cols-2">
           {ve("onde") && <>
           <Card className="border-amber-900 bg-amber-950/50 p-5">

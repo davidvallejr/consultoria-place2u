@@ -7,7 +7,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Copy, MessageCircle } from "lucide-react";
-import { onboarding as O } from "@place2u/domain";
+import { dna as DNA, onboarding as O } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { useConsultoria } from "@/lib/consultoria";
@@ -25,6 +25,8 @@ export interface LinhaCS {
   contatos: { motivo: O.Dificuldade; nota: string | null; por: string; em: string }[];
   /** o que ainda segura a agenda, e quantos itens o cliente enviou e esperam a equipe */
   falta: string[]; conferir: number;
+  /** o que fazer agora, conforme a causa; null = está andando */
+  decisao: DNA.Decisao | null;
 }
 const CHAVE = ["onboarding-clientes"];
 /** quem precisa de alguém primeiro */
@@ -71,6 +73,7 @@ function Ficha({ l, onClose, ir }: { l: LinhaCS; onClose: () => void; ir: (t: "c
     <Dialog open onOpenChange={(v) => !v && onClose()} side size="lg" title={l.nome} description={`${O.SITUACAO_CS[l.situacao]}. Entrou ${haQuanto(l.desde)}.`}
       footer={<><Link to={`/clientes/${l.cliente_id}`} className="mr-auto inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4">Abrir a ficha</Link>{naEntrada && <Button onClick={() => ir("chamar")}>Chamar o cliente</Button>}{l.situacao === "agendar" && <Button onClick={() => ir("agendar")}>Agendar com {l.consultor?.split(" ")[0]}</Button>}</>}>
       <div className="space-y-7" data-ficha-cs>
+        {l.decisao && <OQueFazer key={l.decisao.causa} l={l} d={l.decisao} />}
         <Bloco t="Onboarding">
           <div className="h-2 overflow-hidden rounded-full bg-ink/10" role="progressbar" aria-label="Passos concluídos" aria-valuemin={0} aria-valuemax={l.total} aria-valuenow={l.concluido_em ? l.total : l.feitos}><div className="h-full rounded-full bg-emerald-600" style={{ width: `${l.concluido_em ? 100 : (100 * l.feitos) / Math.max(1, l.total)}%` }} /></div>
           <p className="mt-2">{l.concluido_em ? `Concluiu em ${dateTime(l.concluido_em)}.` : l.passo ? <>Está em <b>{l.passo}</b>, {l.feitos} de {l.total} passos.</> : "Completo."}</p>
@@ -85,6 +88,24 @@ function Ficha({ l, onClose, ir }: { l: LinhaCS; onClose: () => void; ir: (t: "c
         <Bloco t="Contatos">{l.contatos.length ? <ul className="space-y-3">{l.contatos.map((c, i) => <li key={i}><b>{O.DIFICULDADES[c.motivo] ?? c.motivo}</b>{c.nota && <span className="block whitespace-pre-line">{c.nota}</span>}<span className="block text-xs text-ink-muted">{c.por}, {dateTime(c.em)}</span></li>)}</ul> : <p className="text-ink-muted">Ninguém falou com ele sobre o onboarding ainda.</p>}</Bloco>
       </div>
     </Dialog>
+  );
+}
+
+/** a sugestão para esta parada, com o que a sustenta. Discordar manda a correção para a diretoria: não muda a regra na hora. */
+function OQueFazer({ l, d }: { l: LinhaCS; d: DNA.Decisao }) {
+  const [outra, setOutra] = useState(false), [faria, setFaria] = useState(""), [motivo, setMotivo] = useState("");
+  const m = useMutation({ mutationFn: (certa: boolean) => api.post(`/api/onboarding/cliente/${l.cliente_id}/decisao`, { causa: d.causa, certa, faria, motivo }), onSuccess: (_, certa) => { setOutra(false); toast.success(certa ? "Anotado." : "Enviado para a diretoria aprovar."); }, onError: (e) => toast.error((e as Error).message) });
+  return (
+    <Bloco t="O que fazer agora">
+      <p className="text-base font-semibold">{d.acao}</p>
+      <p className="mt-1">{d.diagnostico}. {d.evidencias.join(" ")}</p>
+      {d.falta_saber.length > 0 && <p className="mt-1"><b>Falta saber:</b> {d.falta_saber.join(" ")}</p>}
+      <p className="mt-2 text-ink-muted">{d.responsavel}, em {plural(d.prazo_dias, "dia", "dias")}. Termina quando: {d.concluido_quando} {DNA.AUTONOMIA[d.nivel]}.{d.segura_lembrete && " O lembrete automático está parado até isso se resolver."}{d.criterio && ` Critério da diretoria: ${d.criterio}.`}</p>
+      {m.isSuccess ? null : outra ? <form className="mt-3 space-y-3 rounded-2xl bg-canvas p-4" onSubmit={(e) => { e.preventDefault(); m.mutate(false); }}>
+        <Field label="O que você faria"><Textarea rows={2} maxLength={600} value={faria} onChange={(e) => setFaria(e.target.value)} /></Field><Field label="Por quê"><Textarea rows={2} maxLength={600} value={motivo} onChange={(e) => setMotivo(e.target.value)} /></Field>
+        <div className="flex justify-end gap-2"><Button size="sm" variant="ghost" onClick={() => setOutra(false)}>Voltar</Button><Button size="sm" type="submit" loading={m.isPending} disabled={faria.trim().length < 10 || motivo.trim().length < 5}>Enviar para aprovação</Button></div></form>
+        : <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" loading={m.isPending} onClick={() => m.mutate(true)}>Serviu</Button><Button size="sm" variant="ghost" onClick={() => setOutra(true)}>Eu faria diferente</Button></div>}
+    </Bloco>
   );
 }
 

@@ -49,3 +49,6 @@ export * as jogo from "./jogo.ts";
 export * as evolucao from "./evolucao.ts";
 export * as ferramentas from "./ferramentas.ts";
 export * as onboarding from "./onboarding.ts";
+export * as dna from "./dna.ts";
+export * as decisoes from "./decisoes.ts";
+export * as comportamento from "./comportamento.ts";

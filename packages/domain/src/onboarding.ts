@@ -281,7 +281,7 @@ export function resolverPessoas(contatos: Contato[], equipe: PessoaBase[], consu
 }
 
 // ── o painel do CS
-export const DIFICULDADES = { tempo: "Ainda não teve tempo", passo: "Não entendeu um passo", acesso: "Não conseguiu abrir o link", pessoa: "Quer falar com alguém antes", sem_resposta: "Não respondeu", outro: "Outro motivo", pediu_ajuda: "Pediu ajuda pelo painel" } as const;
+export const DIFICULDADES = { tempo: "Ainda não teve tempo", passo: "Não entendeu um passo", acesso: "Não conseguiu abrir o link", pessoa: "Quer falar com alguém antes", consultor: "Está esperando o consultor", insatisfeito: "Está insatisfeito", sem_resposta: "Não respondeu", outro: "Outro motivo", pediu_ajuda: "Pediu ajuda pelo painel" } as const;
 export type Dificuldade = keyof typeof DIFICULDADES;
 /** horas sem terminar a entrada até o CS ser avisado (o manual pede o cliente recebido nas primeiras 24 horas) */
 export const HORAS_PARA_CHAMAR = 24;
