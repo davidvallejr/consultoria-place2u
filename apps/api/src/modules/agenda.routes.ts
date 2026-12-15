@@ -58,7 +58,10 @@ agendaRoutes.get("/", async (c) => {
   const q = query(c, z.object({ de: date, dias: z.coerce.number().int().min(1).max(62).default(31) }));
   const ate = addDaysIso(q.de, q.dias);
   const deIso = horaSP(q.de, "00:00"), ateIso = horaSP(ate, "00:00");
-  const especialistas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao, e.cargo, e.canais, (u.papel IN ('admin','head')) AS gestor, u.papel FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
+  const todas = await sql<Row[]>`SELECT e.id, e.nome, e.email_google, e.cor, e.foto_url, e.ordem, e.funcao, e.cargo, e.canais, (u.papel IN ('admin','head')) AS gestor, u.papel,
+    EXISTS (SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(e.janelas) = 'object' THEN e.janelas ELSE '{}'::jsonb END) d, jsonb_array_elements(CASE WHEN jsonb_typeof(d.value) = 'array' THEN d.value ELSE '[]'::jsonb END) f WHERE f->'tipos' ? 'gravacao') AS pode_gravar FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.ativo ${escopo(v)} ORDER BY e.funcao = 'especialista' DESC, e.ordem, e.nome`;
+  // Marketing vê consultores, especialistas e heads, e quem tem horário de gravação (é quem pode gravar conteúdo)
+  const especialistas = v.papel === "marketing" ? todas.filter((e) => e.pode_gravar || e.papel === "head" || /consult|especialista|head|supervisor t[eé]cnico/i.test(e.cargo ?? "")) : todas;
   const ids = especialistas.map((e) => e.id);
   const eventos = await sql<Row[]>`SELECT ${COLS} FROM ${FROM} WHERE (ev.especialista_id = ANY(${ids}) OR ev.participantes && ${ids}::uuid[]) AND ev.status <> 'cancelado' AND ev.inicio < ${ateIso} AND ev.fim > ${deIso} ORDER BY ev.inicio`;
   // agenda pessoal do Google: só livre/ocupado, como chip cinza "Ocupado" (sem id no banco → id sintético)

@@ -83,6 +83,7 @@ export default function AgendaPage() {
   const [busca, setBusca] = useState("");
   const [livreAs, setLivreAs] = useState("");       // "14:00" → marca quem está livre/ocupado nesse horário do dia escolhido
   const [soLivres, setSoLivres] = useState(false);
+  const [soGravam, setSoGravam] = useState(false); // só quem tem horário de gravação (o marketing usa para marcar gravação)
   const [mostrarContratos, setMostrarContratosRaw] = useState(() => localStorage.getItem("agenda-contratos") !== "0");
   const setMostrarContratos = (v: boolean) => { localStorage.setItem("agenda-contratos", v ? "1" : "0"); setMostrarContratosRaw(v); };
   const [contrato, setContrato] = useState<ContratoBarra | null>(null);
@@ -128,9 +129,9 @@ export default function AgendaPage() {
     const [h, m] = livreAs.split(":").map(Number); const t = h * 60 + m;
     return (porCelula.get(`${pid}|${dia}`) ?? []).some((e) => e.status === "marcado" && minSP(e.inicio) <= t && minSP(e.fim) > t);
   }, [porCelula, dia, livreAs]);
-  const pessoas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || p.funcao === funcao) && (!canais.size || (p.canais ?? []).some((c) => canais.has(c))) && (!soLivres || !livreAs || !ocupadoAs(p.id))
+  const pessoas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || p.funcao === funcao) && (!soGravam || p.pode_gravar) && (!canais.size || (p.canais ?? []).some((c) => canais.has(c))) && (!soLivres || !livreAs || !ocupadoAs(p.id))
     && (!busca || p.nome.toLowerCase().includes(busca.toLowerCase()))),
-    [dados.especialistas, ocultos, funcao, canais, soLivres, livreAs, ocupadoAs, busca]);
+    [dados.especialistas, ocultos, funcao, soGravam, canais, soLivres, livreAs, ocupadoAs, busca]);
   const M = medidas(pessoas.length, celular);
   const colW = M.col;
   const cellW = visao === "semana" ? Math.max(celular ? 44 : 96, Math.floor((largura - colW - 8) / 7)) : celular ? 104 : 128;
@@ -266,6 +267,10 @@ export default function AgendaPage() {
         <Secao titulo="Função">
           <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Outros cargos"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-canvas" : "text-ink-muted")}>{t}</button>)}</div>
         </Secao>
+        <Secao titulo="Gravação de conteúdo">
+          <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={soGravam} onChange={(e) => setSoGravam(e.target.checked)} />Só quem pode gravar ({dados.especialistas.filter((p) => p.pode_gravar).length})</label>
+          <p className="mt-1 text-xs text-ink-muted">Pode gravar quem tem horário de gravação nos horários de trabalho. Para marcar, use Gravar conteúdo.</p>
+        </Secao>
         <Secao titulo="Pessoas" dica={`${pessoas.length} de ${dados.especialistas.length}`}>
           <div className="mb-1 flex gap-2 text-xs"><button type="button" className="underline" onClick={() => setOcultos(new Set())}>todas</button><button type="button" className="underline" onClick={() => setOcultos(new Set(dados.especialistas.map((p) => p.id)))}>nenhuma</button></div>
           <div className="max-h-40 space-y-0.5 overflow-y-auto">{dados.especialistas.map((p) => (
@@ -307,7 +312,7 @@ export default function AgendaPage() {
         {!celular && <Avatar name={p.nome} src={p.foto_url} className={cn("shrink-0", M.foto)} />}
         <div className="min-w-0">
           <div className={cn("truncate font-semibold", M.nome)}>{celular ? p.nome.split(" ")[0] : p.nome}</div>
-          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.cargo ?? (p.funcao === "especialista" ? "Especialista" : "Consultor")}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
+          {!celular && <div className={cn("truncate text-ink-muted", M.sub)}>{p.cargo ?? (p.funcao === "especialista" ? "Especialista" : "Consultor")}{(p.canais ?? []).length ? ` · ${(p.canais ?? []).join(" ")}` : ""}{p.pode_gravar && <span className="ml-1 rounded-full bg-sky-500/15 px-1.5 text-[10px] font-semibold text-sky-700" title="Tem horário de gravação">grava</span>}{!celular && (contratosDe.get(p.id)?.length ?? 0) > 0 && <span className="ml-1 text-ink-soft">· {contratosDe.get(p.id)!.length} contrato(s)</span>}</div>}
           {oc != null && <span className={cn("mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[10px] font-semibold", oc ? "bg-coral-950 text-coral-700" : "bg-emerald-950/50 text-emerald-300")}>{oc ? `ocupado às ${livreAs}` : `livre às ${livreAs}`}</span>}
         </div>
       </Link>

@@ -66,7 +66,9 @@ conversasRoutes.get("/:id/mensagens", async (c) => {
   if (!cv) throw notFound("Conversa não encontrada.");
   await sql`UPDATE conversas SET nao_lidas = 0 WHERE id = ${cv.id}`;
   const rows = await sql<Row[]>`SELECT * FROM mensagens WHERE conversa_id = ${cv.id} ORDER BY criado_em DESC LIMIT 200`;
-  return c.json({ conversa: cv, items: rows.reverse() });
+  // consultor do cliente (contrato ativo): a lateral mostra os horários livres dele enquanto a conversa acontece
+  const [k] = cv.cliente_id ? await sql<Row[]>`SELECT k.especialista_id, k.duracao_min, e.nome FROM contratos k JOIN especialistas e ON e.id = k.especialista_id WHERE k.cliente_id = ${cv.cliente_id} AND k.status = 'ativo' ORDER BY k.inicio DESC LIMIT 1` : [];
+  return c.json({ conversa: cv, items: rows.reverse(), consultor: k ? { id: k.especialista_id as string, nome: k.nome as string, duracao_min: Number(k.duracao_min) || 60 } : null });
 });
 conversasRoutes.post("/:id/mensagens", async (c) => {
   const v = c.get("viewer");
