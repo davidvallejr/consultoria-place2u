@@ -5,6 +5,7 @@
  *  - subirGravacao: arquivo de áudio/vídeo (ou transcrição colada) → fila Whisper (lib/transcricao.ts) → 'pronta' → gera o plano.
  *  - enviarParaDrive: toda gravação (arquivo da sala/upload ou a do Meet) vai para a pasta do cliente no Google Drive, em segundo plano.
  */
+import { SEM_HISTORICO } from "./historico.service.ts";
 import { createReadStream } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -48,7 +49,7 @@ export async function enviarParaDrive(eventoId: string, origem: { caminho: strin
 export async function buscarGravacoes() {
   const pend = await sql<Row[]>`SELECT ev.id, ev.meet_link, e.email_google FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id
     LEFT JOIN gravacoes g ON g.evento_id = ev.id
-    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '30 days' AND g.id IS NULL LIMIT 20`;
+    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '30 days' AND g.id IS NULL AND ${SEM_HISTORICO} LIMIT 20`;
   for (const ev of pend) {
     // reunião passada sem status: vira realizada (o especialista marca "faltou" se for o caso)
     await sql`UPDATE eventos SET status = 'realizado', atualizado_em = now() WHERE id = ${ev.id} AND status = 'marcado'`;

@@ -7,6 +7,7 @@
  * Segurança: a URL de fora é segredo (cifrada, a tela mostra só a máscara); só https; recusa endereço interno (SSRF);
  * no máximo 5 MB e 20 s; redirecionamento conferido de novo.
  */
+import { SEM_HISTORICO } from "./historico.service.ts";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { ical as ICS } from "@place2u/domain";
@@ -31,7 +32,7 @@ export async function feedDaPessoa(token: string): Promise<string | null> {
   // os do próprio Google (origem google_sync) ficam de fora: já estão na agenda Google dele e duplicariam
   const evs = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, ev.fim, ev.status, ev.sala, ev.meet_link, ev.atualizado_em, cl.nome AS cliente, cl.empresa
     FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id
-    WHERE (ev.especialista_id = ${p.id} OR ${p.id} = ANY(ev.participantes)) AND ev.origem <> 'google_sync'
+    WHERE (ev.especialista_id = ${p.id} OR ${p.id} = ANY(ev.participantes)) AND ev.origem <> 'google_sync' AND ${SEM_HISTORICO}
       AND ev.inicio > now() - interval '60 days' AND ev.inicio < now() + interval '365 days'
       AND (ev.status <> 'cancelado' OR ev.atualizado_em > now() - interval '30 days')
     ORDER BY ev.inicio LIMIT 3000`;

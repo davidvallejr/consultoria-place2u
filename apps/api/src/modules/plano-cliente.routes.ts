@@ -2,6 +2,7 @@
  * Plano do cliente numa tela só (/api/contratos/:id/plano…): o consultor cola o que foi combinado (ou usa a transcrição
  * da reunião), recebe as linhas prontas, ajusta e salva. Nada é gravado na leitura. Toda alteração vai para o histórico.
  */
+import { SEM_HISTORICO } from "./historico.service.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addDaysIso, historico as H, isIsoDate, temas as T, todaySP } from "@place2u/domain";
@@ -111,6 +112,6 @@ planoClienteRoutes.get("/:id/plano/historico", async (c) => {
 planoClienteRoutes.get("/:id/plano/reunioes", async (c) => {
   const k = await contratoDe(c.get("viewer"), c.req.param("id"));
   return c.json({ items: await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio, length(coalesce(g.transcricao, '')) > 40 AS tem_transcricao FROM eventos ev LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id
-    WHERE ev.cliente_id = ${k.cliente_id} AND ev.tipo IN ('reuniao_cliente', 'encontro_consultoria', 'assessoria') AND ev.status IN ('marcado', 'realizado') AND p.aprovado_em IS NULL AND ev.inicio < now() AND ev.inicio > now() - interval '30 days'
+    WHERE ev.cliente_id = ${k.cliente_id} AND ev.tipo IN ('reuniao_cliente', 'encontro_consultoria', 'assessoria') AND ev.status IN ('marcado', 'realizado') AND p.aprovado_em IS NULL AND ${SEM_HISTORICO} AND ev.inicio < now() AND ev.inicio > now() - interval '30 days'
       AND NOT EXISTS (SELECT 1 FROM tarefas t WHERE t.evento_id = ev.id AND t.contrato_id = ${k.id}) ORDER BY ev.inicio DESC LIMIT 3` });
 });

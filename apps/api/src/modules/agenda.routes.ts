@@ -2,6 +2,7 @@
  * Multicalendário e eventos: GET /agenda (um mês por chamada), GET /slots (motor de horários livres),
  * POST/PATCH/DELETE /eventos (cria/move/cancela também no Google quando configurado).
  */
+import { importarHistorico } from "./historico.service.ts";
 import { titulosDosOcupados } from "./agenda-ical.service.ts";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -264,6 +265,16 @@ eventosRoutes.post("/", async (c) => {
   } catch (e) { console.error("[google] criar evento:", (e as Error).message); aviso = "Marcado aqui, mas o Google Calendar não respondeu: sem convite/Meet por enquanto."; }
   void emitir(b.tipo === "escalacao" ? "escalacao.marcada" : b.tipo === "treinamento" ? "treinamento.marcado" : b.tipo === "gravacao" ? "gravacao.marcada" : "reuniao.marcada", ev.id);
   return c.json({ id: ev.id, sala: ev.sala, link: linkSala(ev.sala), aviso, google }, 201);
+});
+
+// reuniões que aconteceram antes do painel (vindas do Notion): só registra; não passa pelo Google nem avisa
+eventosRoutes.post("/historico", async (c) => {
+  const v = c.get("viewer");
+  if (!v.isAdmin) throw new AppError(403, "Só o administrador importa o histórico de reuniões.");
+  const b = await body(c, z.object({ itens: z.array(z.object({ contrato_id: z.string().uuid(), data: date, titulo: z.string().trim().min(1).max(200), ref: z.string().regex(/^[\w-]{6,80}$/), link: z.string().url().startsWith("https://").max(300).nullable().optional() })).min(1).max(200) }));
+  const r = await importarHistorico(b.itens, v.userId);
+  await audit(sql, { userId: v.userId, entidade: "evento", acao: "importar", depois: r });
+  return c.json(r);
 });
 
 eventosRoutes.patch("/:id", async (c) => {

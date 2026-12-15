@@ -5,6 +5,7 @@
  *  - A fila tem chave única (fluxo + compromisso + destino): nunca repete. Falhou → tenta de novo em 2, 10 e 30 min.
  *  - Cada envio ao WhatsApp entra na conversa do contato (caixa de Mensagens).
  */
+import { ehHistorico } from "./historico.service.ts";
 import { AUTOMACOES_PADRAO, EVENTOS, canalDe, dentroDaJanela, preencher, proximaTentativa, type Automacao, type Destino, type Evento } from "@place2u/domain";
 import { sql, tenantAtual } from "../db.ts";
 import { env } from "../env.ts";
@@ -73,7 +74,7 @@ async function enfileirar(a: Automacao, eventoId: string | null, quando: Date, f
 
 /** Evento imediato (marcada/remarcada/cancelada/escalação/…): entra na fila agora. */
 export async function emitir(evento: Evento, eventoId: string) {
-  const ctx = await contexto(eventoId); if (!ctx) return;
+  const ctx = await contexto(eventoId); if (!ctx || ehHistorico(ctx.ev)) return;
   for (const a of await automacoes(evento)) { if (!a.ativo) continue; await enfileirar(a, eventoId, new Date(), ctx.fones[a.para]); }
   if (evento === "reuniao.remarcada" || evento === "reuniao.marcada") await agendarRelativos(eventoId);
   if (evento === "reuniao.cancelada") await sql`UPDATE fila SET status = 'cancelado', erro = 'compromisso cancelado' WHERE evento_id = ${eventoId} AND status = 'agendado'`;

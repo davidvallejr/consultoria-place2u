@@ -1,4 +1,5 @@
 /** Pendências do dia (o que o assistente — hoje o Merovíngio — aponta): reunião hoje → preparar, reunião sem transcrição, cliente sem contato, lição de casa atrasada, diagnóstico velho. */
+import { SEM_HISTORICO } from "./historico.service.ts";
 import { Hono } from "hono";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
@@ -12,7 +13,7 @@ hojeRoutes.get("/pendencias", async (c) => {
   const so = v.papel === "especialista" ? sql`AND k.especialista_id = ${v.especialistaId}` : sql``;
   const soEv = v.papel === "especialista" ? sql`AND ev.especialista_id = ${v.especialistaId}` : sql``;
   const sem_transcricao = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.titulo, ev.inicio, ev.especialista_id, cl.empresa, cl.nome AS cliente_nome FROM eventos ev JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN gravacoes g ON g.evento_id = ev.id LEFT JOIN planos p ON p.evento_id = ev.id
-    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.aprovado_em IS NULL AND NOT EXISTS (SELECT 1 FROM tarefas t WHERE t.evento_id = ev.id) ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
+    WHERE ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '14 days' AND p.aprovado_em IS NULL AND ${SEM_HISTORICO} AND NOT EXISTS (SELECT 1 FROM tarefas t WHERE t.evento_id = ev.id) ${soEv} ORDER BY ev.inicio DESC LIMIT 20`;
   // reunião que veio do Google sem dizer de quem é: sem isso não dá para montar o plano (só as da própria pessoa)
   const sem_cliente = v.especialistaId ? await sql<Row[]>`SELECT ev.id, ev.titulo, ev.inicio FROM eventos ev WHERE ev.especialista_id = ${v.especialistaId} AND ev.contrato_id IS NULL AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria')
     AND ev.status IN ('marcado','realizado') AND ev.fim < now() AND ev.fim > now() - interval '7 days' AND EXISTS (SELECT 1 FROM contratos k WHERE k.especialista_id = ev.especialista_id AND k.status = 'ativo') ORDER BY ev.inicio DESC LIMIT 10` : [];

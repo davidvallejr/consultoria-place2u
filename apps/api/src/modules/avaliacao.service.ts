@@ -2,6 +2,7 @@
  * Avaliações de 1 a 5: o cliente avalia a reunião e a aula; a equipe avalia as aulas. Até 4 estrelas pede comentário.
  * Só a gestão lê (Central de entrega › Avaliações). Nota até 3 avisa a gestão no sininho na hora.
  */
+import { SEM_HISTORICO } from "./historico.service.ts";
 import { avaliacao as A, tiposUsuario as TU } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError, notFound } from "../lib/http.ts";
@@ -53,7 +54,7 @@ export async function avaliar(clienteId: string | null, q: Quem, b: { fonte: Fon
 /** a reunião mais recente que ainda não tem nota desta pessoa: toda reunião pede a sua, por alguns dias */
 export async function reuniaoParaAvaliar(clienteId: string, q: Quem) {
   const [ev] = await sql<Row[]>`SELECT ev.id, ev.inicio, e.nome AS consultor FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id JOIN especialistas e ON e.id = ev.especialista_id
-    WHERE k.cliente_id = ${clienteId} AND ${ACONTECEU} AND ev.inicio > now() - make_interval(days => ${A.DIAS_PARA_PEDIR})
+    WHERE k.cliente_id = ${clienteId} AND ${ACONTECEU} AND ${SEM_HISTORICO} AND ev.inicio > now() - make_interval(days => ${A.DIAS_PARA_PEDIR})
       AND NOT EXISTS (SELECT 1 FROM avaliacoes a WHERE a.fonte = 'reuniao' AND a.ref_id = ev.id AND a.quem = ${q.quem} AND a.cliente_id = ${clienteId}) ORDER BY ev.inicio DESC LIMIT 1`;
   return ev ? { id: ev.id as string, inicio: ev.inicio, consultor: ev.consultor as string } : null;
 }
