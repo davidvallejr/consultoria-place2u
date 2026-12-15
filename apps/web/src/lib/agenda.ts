@@ -55,7 +55,7 @@ export interface Evento {
   id: string; especialista_id: string; tipo: TipoEvento; titulo: string; inicio: string; fim: string;
   contrato_id: string | null; cliente_id: string | null; cliente_nome: string | null; cliente_empresa: string | null; meet_link: string | null;
   origem: "painel" | "cliente" | "marketing" | "google_sync" | "google_busy"; status: "marcado" | "realizado" | "cancelado" | "faltou";
-  confirmacao: "pendente" | "confirmado" | "recusado"; contrato_tipo: "consultoria" | "assessoria" | null; contrato_canais?: Canal[] | null; sala: string | null; participantes?: string[];
+  confirmacao: "pendente" | "confirmado" | "recusado"; /** quem marcou: pode corrigir (remarcar ou excluir) */ criado_por?: string | null; contrato_tipo: "consultoria" | "assessoria" | null; contrato_canais?: Canal[] | null; sala: string | null; participantes?: string[];
   /** última leitura do copiloto ao vivo (termômetro) e quando foi */
   leitura_ao_vivo?: { nota: number; leitura: "vendendo" | "neutro" | "perdendo"; sugestao?: string; riscos?: string[] } | null; leitura_em?: string | null;
   /** fechamento: negócio/lead do CRM e, depois de encerrar, o resultado */

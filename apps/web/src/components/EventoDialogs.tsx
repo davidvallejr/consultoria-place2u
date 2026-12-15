@@ -21,7 +21,9 @@ import { GuiaReuniao } from "@/components/GuiaReuniao";
 import { liberado } from "@/components/panel/menu";
 import { PainelVendaEvento } from "@/components/reunioes/PainelVenda";
 import { COM_FICHA } from "@/components/reunioes/FichaReuniao";
+import { BotaoHistorico } from "@/components/Historico";
 
+const MOTIVOS_MOVER = ["Data marcada errada", "Hora marcada errada", "Cliente pediu para mudar", "Equipe pediu para mudar"];
 const STATUS_TXT = { marcado: "Marcado", realizado: "Realizado", cancelado: "Cancelado", faltou: "Cliente faltou" } as const;
 export const ehOcupado = (e: Evento) => e.tipo === "pessoal" || (e.origem === "google_busy" && e.titulo === "Ocupado");
 const relogio = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
@@ -53,8 +55,9 @@ export function Chip({ e, onClick, compacto }: { e: Evento; onClick?: () => void
 export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () => void }) {
   const qc = useQueryClient();
   const me = useMe();
-  const [mover, setMover] = useState<{ dia: string; hora: string } | null>(null);
-  useEffect(() => { setMover(null); }, [e?.id]);
+  const [mover, setMover] = useState<{ dia: string; hora: string; motivo: string } | null>(null);
+  const [sair, setSair] = useState<{ engano: boolean; motivo: string } | null>(null);
+  useEffect(() => { setMover(null); setSair(null); }, [e?.id]);
   const invalidar = () => { qc.invalidateQueries({ queryKey: ["agenda"] }); };
   const patch = useMutation({
     mutationFn: (b: Record<string, unknown>) => api.patch<{ aviso?: string | null }>(`/api/eventos/${e!.id}`, b),
@@ -63,11 +66,12 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
     onError: (x, b) => { const m = (x as Error).message; if (x instanceof ApiError && x.status === 409 && b.inicio && !b.forcar && agendaDeTodos(me.data) && confirm(`${m}\n\nMover mesmo assim?`)) patch.mutate({ ...b, forcar: true }); else toast.error(m); },
   });
   const cancelar = useMutation({
-    mutationFn: () => api.del(`/api/eventos/${e!.id}`),
-    onSuccess: () => { toast.success("Compromisso cancelado."); invalidar(); onClose(); }, onError: (x) => toast.error((x as Error).message),
+    mutationFn: (s: { engano: boolean; motivo: string }) => api.del(`/api/eventos/${e!.id}?${new URLSearchParams({ engano: s.engano ? "1" : "0", ...(s.motivo.trim() ? { motivo: s.motivo.trim() } : {}) })}`),
+    onSuccess: (_r, s) => { toast.success(s.engano ? "Excluído da agenda. Continua no histórico." : "Compromisso cancelado. Continua no histórico."); invalidar(); onClose(); }, onError: (x) => toast.error((x as Error).message),
   });
   const podeEditar = !!e && !ehOcupado(e) && e.origem !== "google_sync" && e.origem !== "google_busy" && e.status === "marcado" &&
-    (agendaDeTodos(me.data) || me.data?.especialistaId === e.especialista_id || (me.data?.papel === "marketing" && (e.tipo === "gravacao" || e.tipo === "interno")));
+    (agendaDeTodos(me.data) || me.data?.especialistaId === e.especialista_id || (!!e.criado_por && e.criado_por === me.data?.id) || (me.data?.cargo === "Atendimento" && e.tipo === "encontro_consultoria")
+      || (!!me.data?.especialistaId && (e.participantes ?? []).includes(me.data.especialistaId)) || (me.data?.papel === "marketing" && (e.tipo === "gravacao" || e.tipo === "interno")));
   const t = e ? TIPO[e.tipo] ?? TIPO.interno : null;
   const venda = !!e && !ehOcupado(e) && e.origem !== "google_busy" && COM_FICHA.has(e.tipo) && e.status !== "cancelado" && me.data?.papel !== "marketing";
   return (
@@ -75,7 +79,7 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
       description={e ? `${fullDate(diaDe(e.inicio))} · ${hora(e.inicio)}–${hora(e.fim)}` : undefined}
       footer={podeEditar ? (
         <>
-          <Button variant="ghost" className="text-coral-600" loading={cancelar.isPending} onClick={() => { if (confirm("Cancelar este compromisso? O convite do Google também é cancelado.")) cancelar.mutate(); }}>Cancelar compromisso</Button>
+          <Button variant="ghost" className="text-coral-600" onClick={() => setSair(sair ? null : { engano: true, motivo: "" })}>Excluir ou cancelar</Button>
           <Button variant="outline" onClick={() => patch.mutate({ status: "faltou" })}>Faltou</Button>
           <Button onClick={() => patch.mutate({ status: "realizado" })} loading={patch.isPending}>Realizado</Button>
         </>
@@ -118,15 +122,40 @@ export function DetalheEvento({ e, onClose }: { e: Evento | null; onClose: () =>
           {podeEditar && e.cliente_id && e.confirmacao !== "confirmado" && <Button size="sm" variant="outline" loading={patch.isPending} onClick={() => patch.mutate({ confirmacao: "confirmado" })}>Marcar como confirmada pelo cliente</Button>}
           {podeEditar && (
             <div className="rounded-2xl border border-line p-3">
-              {!mover ? <button type="button" className="text-sm font-semibold text-brand-700 hover:underline" onClick={() => setMover({ dia: diaDe(e.inicio), hora: hora(e.inicio) })}>Remarcar (mudar dia/hora)</button> : (
-                <div className="flex flex-wrap items-end gap-2">
-                  <Field label="Dia"><Input type="date" value={mover.dia} onChange={(x) => setMover({ ...mover, dia: x.target.value })} className="h-10" /></Field>
-                  <Field label="Hora"><Input type="time" step={1800} value={mover.hora} onChange={(x) => setMover({ ...mover, hora: x.target.value })} className="h-10" /></Field>
-                  <Button size="sm" loading={patch.isPending} onClick={() => patch.mutate({ inicio: isoSP(mover.dia, mover.hora) })}>Mover</Button>
+              {!mover ? <button type="button" className="text-sm font-semibold text-brand-700 hover:underline" onClick={() => setMover({ dia: diaDe(e.inicio), hora: hora(e.inicio), motivo: "Data marcada errada" })}>Corrigir data ou remarcar</button> : (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <Field label="Dia"><Input type="date" value={mover.dia} onChange={(x) => setMover({ ...mover, dia: x.target.value })} className="h-10" /></Field>
+                    <Field label="Hora"><Input type="time" step={1800} value={mover.hora} onChange={(x) => setMover({ ...mover, hora: x.target.value })} className="h-10" /></Field>
+                  </div>
+                  <Field label="Por que mudou (fica no histórico)">
+                    <Select value={MOTIVOS_MOVER.includes(mover.motivo) ? mover.motivo : "outro"} onChange={(x) => setMover({ ...mover, motivo: x.target.value === "outro" ? "" : x.target.value })}>
+                      {MOTIVOS_MOVER.map((m) => <option key={m} value={m}>{m}</option>)}<option value="outro">Outro motivo…</option>
+                    </Select>
+                  </Field>
+                  {!MOTIVOS_MOVER.includes(mover.motivo) && <Input placeholder="Escreva o motivo" value={mover.motivo} maxLength={300} onChange={(x) => setMover({ ...mover, motivo: x.target.value })} />}
+                  <div className="flex gap-2">
+                    <Button size="sm" loading={patch.isPending} onClick={() => patch.mutate({ inicio: isoSP(mover.dia, mover.hora), ...(mover.motivo.trim() ? { motivo: mover.motivo.trim() } : {}) })}>Salvar nova data</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setMover(null)}>Voltar</Button>
+                  </div>
                 </div>
               )}
             </div>
           )}
+          {podeEditar && sair && (
+            <div className="space-y-2 rounded-2xl border border-coral-900 p-3" data-sair>
+              <p className="font-semibold">Tirar da agenda</p>
+              <label className="flex items-start gap-2"><input type="radio" checked={sair.engano} onChange={() => setSair({ ...sair, engano: true })} className="mt-1" /><span><b>Excluir: foi marcada por engano</b><br /><span className="text-ink-muted">Data, pessoa ou cliente errado. Para só trocar a data, use "Corrigir data" acima.</span></span></label>
+              <label className="flex items-start gap-2"><input type="radio" checked={!sair.engano} onChange={() => setSair({ ...sair, engano: false })} className="mt-1" /><span><b>Cancelar: a reunião não vai acontecer</b><br /><span className="text-ink-muted">O cliente ou a equipe desmarcou.</span></span></label>
+              <Input placeholder={sair.engano ? "O que estava errado (opcional)" : "Motivo do cancelamento"} value={sair.motivo} maxLength={300} onChange={(x) => setSair({ ...sair, motivo: x.target.value })} />
+              <p className="text-xs text-ink-muted">Some da agenda e o convite do Google é cancelado. Nada é apagado: quem fez, quando e por quê ficam no histórico.</p>
+              <div className="flex gap-2">
+                <Button size="sm" className="bg-coral-600 text-white" loading={cancelar.isPending} disabled={!sair.engano && !sair.motivo.trim()} onClick={() => cancelar.mutate(sair)}>{sair.engano ? "Excluir da agenda" : "Cancelar reunião"}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setSair(null)}>Voltar</Button>
+              </div>
+            </div>
+          )}
+          {!ehOcupado(e) && e.origem !== "google_busy" && <BotaoHistorico url={`/api/eventos/${e.id}/historico`} className="-ml-2" />}
           {!ehOcupado(e) && ["reuniao_cliente", "encontro_consultoria", "assessoria"].includes(e.tipo) && e.status !== "cancelado" && me.data?.papel !== "marketing" && (e.status !== "marcado" || e.fim < new Date().toISOString()) &&
             <PosReuniao key={e.id} eventoId={e.id} titulo={e.titulo} podeEditar={!!(agendaDeTodos(me.data) || me.data?.especialistaId === e.especialista_id)} />}
         </div>

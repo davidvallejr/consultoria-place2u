@@ -558,6 +558,20 @@ try {
     assert.equal((await c(at.cookie, "/api/eventos", "POST", { especialista_id: hd.eid, tipo: "encontro_consultoria", inicio: iniS, duracao_min: 60, contrato_id: k.id })).s, 403);
     assert.ok((await c(at.cookie, "/api/contratos")).j.items.some((x) => x.id === k.id));
     ok("atendimento: cliente ligado à equipe (CS, atendimento); ao marcar, só aparecem e só valem o consultor e o CS dele");
+    // reunião marcada errada: quem marcou corrige a data ou exclui; nada some do histórico
+    const mr = await c(at.cookie, "/api/eventos", "POST", { especialista_id: cs.eid, tipo: "encontro_consultoria", inicio: iniS, duracao_min: 60, contrato_id: k.id }); assert.equal(mr.s, 201, JSON.stringify(mr.j));
+    assert.equal((await c(mkt, `/api/eventos/${mr.j.id}?engano=1`, "DELETE")).s, 403);
+    const novoIni = new Date(ini.getTime() + 864e5).toISOString();
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}`, "PATCH", { inicio: novoIni, motivo: "Data marcada errada" })).s, 200);
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}?engano=0`, "DELETE")).s, 422);
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}?engano=1&motivo=${encodeURIComponent("Cliente errado")}`, "DELETE")).s, 200);
+    assert.equal((await c(at.cookie, `/api/eventos/${mr.j.id}?engano=1`, "DELETE")).s, 409);
+    const hist = (await c(at.cookie, `/api/eventos/${mr.j.id}/historico`)).j.items;
+    assert.deepEqual(hist.map((h) => h.acao), ["Excluiu (marcada por engano)", "Remarcou", "Marcou"]);
+    assert.ok(hist[1].mudou.some((m) => m.startsWith("De ")) && hist[1].mudou.includes("Motivo: Data marcada errada"));
+    assert.equal((await c(mkt, `/api/eventos/${mr.j.id}/historico`)).s, 403);
+    const canc = (await c(at.cookie, "/api/eventos/cancelados")).j.items.find((x) => x.id === mr.j.id); assert.equal(canc.excluida, true); assert.equal(canc.motivo, "Cliente errado");
+    ok("agenda: quem marcou corrige a data ou exclui (engano) e cancela com motivo; sai da agenda e fica no histórico");
     // S.E.L.O.: atendimento abre, consultor conduz, head vê tudo, orienta e confere; voltou depois do lacre quebra
     assert.equal((await c(mkt, "/api/selo")).s, 403);
     const sc = await c(at.cookie, "/api/selo", "POST", { cliente_id: cli, tipo: 3, titulo: "Venda sem estoque", fato: "4 vendas canceladas" }); assert.equal(sc.s, 201, JSON.stringify(sc.j));

@@ -29,7 +29,7 @@ type Row = Record<string, any>;
 const date = z.string().refine(isIsoDate, "data inválida (AAAA-MM-DD)");
 const tipo = z.enum(TIPOS_EVENTO as [TipoEvento, ...TipoEvento[]]);
 const COLS = sql`ev.id, ev.especialista_id, ev.tipo, ev.titulo, ev.inicio, ev.fim, ev.contrato_id, ev.cliente_id, cl.nome AS cliente_nome, cl.empresa AS cliente_empresa,
-  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.objetivo, ev.leitura_ao_vivo, ev.leitura_em, ev.crm, ev.descricao, ev.contato`;
+  ev.meet_link, ev.sala, ev.origem, ev.status, ev.confirmacao, ev.google_event_id, ev.participantes, k.tipo AS contrato_tipo, k.canais AS contrato_canais, ev.objetivo, ev.leitura_ao_vivo, ev.leitura_em, ev.crm, ev.descricao, ev.contato, ev.criado_por`;
 const FROM = sql`eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id LEFT JOIN contratos k ON k.id = ev.contrato_id`;
 
 /** todo mundo enxerga todas as linhas (o painel é único); o que muda é o que cada um edita e quanto detalhe vê */
@@ -180,8 +180,9 @@ const COM_CLIENTE = new Set<string>(["reuniao_cliente", "encontro_consultoria", 
 /** reuniões que podem ser com lead (quem ainda não é cliente): dados do contato + descrição */
 const COM_LEAD = new Set<string>(["comercial", "growth"]);
 
-function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
+function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = [], criadoPor?: string | null) {
   if (v.agendaDeTodos) return;
+  if (criadoPor && criadoPor === v.userId) return; // quem marcou corrige o próprio engano (data errada, pessoa errada)
   if (t === "encontro_consultoria" && v.cargo === "Atendimento") return; // o atendimento marca consultoria só com a equipe do cliente (regraConsultoria confere)
   if (v.papel === "especialista" && (v.especialistaId === especialistaId || (v.especialistaId && participantes.includes(v.especialistaId)))) return; // dono da linha ou participante (escalação que eu pedi)
   if (v.papel === "marketing" && (t === "gravacao" || (t === "interno" && v.lider))) return; // gravações de conteúdo na agenda de qualquer um (reunião interna só se for liderança)
@@ -257,6 +258,50 @@ eventosRoutes.post("/:id/gravacao-resposta", async (c) => {
   await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: b.aceitar ? "aceitar_gravacao" : "recusar_gravacao", depois: { motivo: b.motivo ?? null, termo, ip } });
   await sql`INSERT INTO notificacoes (especialista_id, tipo, titulo, texto, link) SELECT e.id, 'gravacao_resposta', ${`${ev.nome.split(" ")[0]} ${b.aceitar ? "aceitou" : "recusou"} a gravação`}, ${`${ev.titulo}${b.motivo ? ` · ${b.motivo}` : ""}`.slice(0, 1000)}, '/marketing/gravacoes' FROM especialistas e WHERE e.ativo AND e.usuario_id = ${ev.criado_por}`;
   return c.json({ ok: true, aceito: b.aceitar, termo, aviso });
+});
+
+/** o que aconteceu com o compromisso: quem marcou, quem mudou a data (de quando para quando), quem cancelou ou excluiu e por quê */
+const quandoSP = (iso: unknown) => { const d = new Date(iso as string); if (isNaN(+d)) return "?"; const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", ...o }); return `${f({ day: "2-digit", month: "2-digit" })} às ${f({ hour: "2-digit", minute: "2-digit" })}`; };
+const STATUS_HIST: Record<string, string> = { realizado: "Marcou como realizada", faltou: "Marcou que o cliente faltou", cancelado: "Cancelou", marcado: "Voltou para marcada" };
+export function linhaHistoricoEvento(h: { acao: string; antes: Row | null; depois: Row | null }) {
+  const a = h.antes ?? {}, d = h.depois ?? {}, motivo = d.motivo ? `Motivo: ${d.motivo}` : null;
+  if (h.acao === "criar") return { acao: "Marcou", mudou: [`Para ${quandoSP(d.inicio)}`].concat(d.titulo ? [`${d.titulo}`] : []) };
+  if (h.acao === "excluir") return { acao: "Excluiu (marcada por engano)", mudou: [`Era ${quandoSP(a.inicio)}`, motivo].filter(Boolean) as string[] };
+  if (h.acao === "cancelar") return { acao: "Cancelou", mudou: [`Era ${quandoSP(a.inicio)}`, motivo].filter(Boolean) as string[] };
+  const mudou: string[] = [];
+  let acao = "Alterou";
+  if (d.inicio && a.inicio && new Date(d.inicio).getTime() !== new Date(a.inicio).getTime()) { acao = "Remarcou"; mudou.push(`De ${quandoSP(a.inicio)} para ${quandoSP(d.inicio)}`); }
+  if (d.status && d.status !== a.status) { if (acao === "Alterou") acao = STATUS_HIST[d.status] ?? "Mudou a situação"; else mudou.push(STATUS_HIST[d.status] ?? d.status); }
+  if (d.titulo && d.titulo !== a.titulo) mudou.push(`Título: ${d.titulo}`);
+  if (d.confirmacao) mudou.push(d.confirmacao === "confirmado" ? "Cliente confirmou" : d.confirmacao === "recusado" ? "Cliente recusou" : "Confirmação pendente");
+  if (motivo) mudou.push(motivo);
+  return { acao, mudou };
+}
+const podeVerHistorico = (v: Viewer, ev: Row) => v.agendaDeTodos || v.isAdmin || ev.criado_por === v.userId || (v.especialistaId && (ev.especialista_id === v.especialistaId || (ev.participantes ?? []).includes(v.especialistaId)))
+  || (ev.tipo === "encontro_consultoria" && v.cargo === "Atendimento");
+
+eventosRoutes.get("/:id/historico", async (c) => {
+  const v = c.get("viewer");
+  const [ev] = await sql<Row[]>`SELECT id, especialista_id, participantes, criado_por, tipo FROM eventos WHERE id = ${c.req.param("id")}`;
+  if (!ev) throw notFound("Evento não encontrado.");
+  if (!podeVerHistorico(v, ev)) throw new AppError(403, "Só quem participa deste compromisso vê o histórico dele.");
+  const linhas = await sql<Row[]>`SELECT h.id, h.acao, h.antes, h.depois, h.criado_em, u.nome AS quem FROM historico h LEFT JOIN usuarios u ON u.id = h.usuario_id
+    WHERE h.entidade = 'evento' AND h.entidade_id = ${ev.id} ORDER BY h.id DESC LIMIT 100`;
+  return c.json({ items: linhas.map((h) => ({ id: String(h.id), em: h.criado_em, quem: h.quem ?? null, ...linhaHistoricoEvento(h as never) })) });
+});
+
+/** canceladas e excluídas: saem da agenda, mas continuam consultáveis (quem, quando, por quê) */
+eventosRoutes.get("/cancelados", async (c) => {
+  const v = c.get("viewer");
+  const { dias } = await query(c, z.object({ dias: z.coerce.number().int().min(1).max(365).default(60) }));
+  const meu = v.agendaDeTodos || v.isAdmin ? sql`` : sql`AND (ev.criado_por = ${v.userId} ${v.especialistaId ? sql`OR ev.especialista_id = ${v.especialistaId} OR ${v.especialistaId} = ANY(ev.participantes)` : sql``} ${v.cargo === "Atendimento" ? sql`OR ev.tipo = 'encontro_consultoria'` : sql``})`;
+  const items = await sql<Row[]>`SELECT ev.id, ev.titulo, ev.tipo, ev.inicio, ev.fim, e.nome AS especialista_nome, cl.empresa AS cliente_empresa, cl.nome AS cliente_nome, h.acao, h.depois->>'motivo' AS motivo, h.criado_em AS em, u.nome AS quem
+    FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id LEFT JOIN clientes cl ON cl.id = ev.cliente_id
+    LEFT JOIN LATERAL (SELECT acao, depois, criado_em, usuario_id FROM historico WHERE entidade = 'evento' AND entidade_id = ev.id::text AND (acao IN ('cancelar','excluir') OR depois->>'status' = 'cancelado') ORDER BY id DESC LIMIT 1) h ON true
+    LEFT JOIN usuarios u ON u.id = h.usuario_id
+    WHERE ev.status = 'cancelado' AND ev.origem IS DISTINCT FROM 'google_sync' AND ev.atualizado_em > now() - make_interval(days => ${dias}) ${meu}
+    ORDER BY ev.atualizado_em DESC LIMIT 300`;
+  return c.json({ items: items.map((x) => ({ ...x, excluida: x.acao === "excluir" })) });
 });
 
 eventosRoutes.get("/:id", async (c) => {
@@ -357,11 +402,11 @@ eventosRoutes.post("/historico", async (c) => {
 
 eventosRoutes.patch("/:id", async (c) => {
   const v = c.get("viewer");
-  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }).optional(), duracao_min: z.number().int().min(15).max(480).optional(), status: z.enum(["marcado", "realizado", "cancelado", "faltou"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), confirmacao: z.enum(["pendente", "confirmado", "recusado"]).optional(), crm_link: z.string().trim().max(300).optional(), forcar: z.boolean().optional() }));
+  const b = await body(c, z.object({ inicio: z.string().datetime({ offset: true }).optional(), duracao_min: z.number().int().min(15).max(480).optional(), status: z.enum(["marcado", "realizado", "cancelado", "faltou"]).optional(), titulo: z.string().trim().min(1).max(200).optional(), confirmacao: z.enum(["pendente", "confirmado", "recusado"]).optional(), crm_link: z.string().trim().max(300).optional(), forcar: z.boolean().optional(), motivo: z.string().trim().max(300).optional() }));
   const [ev] = await sql<Row[]>`SELECT ev.*, e.email_google FROM eventos ev JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: altere lá.");
-  podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? []);
+  podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? [], ev.criado_por);
   const [ped] = ev.tipo === "gravacao" ? await sql<Row[]>`SELECT decisao FROM gravacao_pedidos WHERE evento_id = ${ev.id}` : [];
   if (ped && b.confirmacao) throw new AppError(422, "Pedido de gravação se responde pelo botão Aceitar ou Recusar de quem grava.");
   const campos: Record<string, unknown> = { atualizado_em: sql`now()` }, falhas: Falhas = new Map();
@@ -396,22 +441,27 @@ eventosRoutes.patch("/:id", async (c) => {
   let aviso = avisoGoogle(falhas);
   if (campos.inicio && ev.google_event_id && !reabrir && b.status !== "cancelado") try { await moverEventoHub(ev.google_event_id, campos.inicio as string, campos.fim as string); }
     catch (e) { console.error("[google] mover evento:", (e as Error).message); aviso = "Remarcado aqui, mas o Google Calendar não respondeu: o convite ficou no horário antigo. Ajuste por lá."; }
-  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "editar", antes: { inicio: ev.inicio, fim: ev.fim, status: ev.status }, depois: b });
+  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "editar", antes: { inicio: ev.inicio, fim: ev.fim, status: ev.status, titulo: ev.titulo }, depois: { ...b, ...(campos.inicio ? { inicio: campos.inicio, fim: campos.fim } : {}) } });
   if (b.status === "cancelado") void emitir("reuniao.cancelada", ev.id);
   else if (campos.inicio) void emitir("reuniao.remarcada", ev.id);
   return c.json({ ok: true, aviso });
 });
 
+// "excluir" não apaga: o compromisso sai da agenda (status cancelado) e fica no histórico com quem, quando e por quê
 eventosRoutes.delete("/:id", async (c) => {
   const v = c.get("viewer");
+  const q = await query(c, z.object({ motivo: z.string().trim().max(300).optional(), engano: z.enum(["1", "0"]).optional() }));
+  const engano = q.engano === "1";
   const [ev] = await sql<Row[]>`SELECT * FROM eventos WHERE id = ${c.req.param("id")}`;
   if (!ev) throw notFound("Evento não encontrado.");
   if (ev.origem === "google_sync") throw new AppError(403, "Este compromisso veio do Google: cancele lá.");
-  podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? []);
+  if (ev.status === "cancelado") throw conflict("Este compromisso já foi cancelado.");
+  podeMexer(v, ev.especialista_id, ev.tipo, ev.participantes ?? [], ev.criado_por);
+  if (!engano && !q.motivo) throw new AppError(422, "Conte o motivo do cancelamento: fica no histórico.");
   if (ev.google_event_id) await cancelarEventoHub(ev.google_event_id);
   await sql`UPDATE eventos SET status = 'cancelado', atualizado_em = now() WHERE id = ${ev.id}`;
   await sql`UPDATE gravacao_pedidos SET decisao = 'cancelado', decidido_em = now(), decidido_por = ${v.userId} WHERE evento_id = ${ev.id} AND decisao IN ('pendente', 'aceito')`;
-  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: "cancelar" });
+  await audit(sql, { userId: v.userId, entidade: "evento", entidadeId: ev.id, acao: engano ? "excluir" : "cancelar", antes: { inicio: ev.inicio, fim: ev.fim, status: ev.status, titulo: ev.titulo }, depois: { motivo: q.motivo ?? null, engano } });
   void emitir("reuniao.cancelada", ev.id);
   return c.json({ ok: true });
 });
