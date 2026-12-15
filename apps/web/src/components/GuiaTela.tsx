@@ -53,7 +53,7 @@ export function GuiaCliente({ automatico = true }: { automatico?: boolean }) {
 
 export const temGuia = (rota: string) => !!guiaDa(rota);
 
-/** as duas formas de ver o guia do painel: o vídeo do Empresário ou o passo a passo na própria tela */
+/** as duas formas de ver o guia do painel: o vídeo do David do Valle ou o passo a passo na própria tela */
 function EscolhaGuia({ onVideo, onPassos, onFechar }: { onVideo: () => void; onPassos: () => void; onFechar: () => void }) {
   useEffect(() => { const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); }; addEventListener("keydown", tecla); return () => removeEventListener("keydown", tecla); }, [onFechar]);
   const opcao = "flex min-h-11 w-full items-start gap-3 rounded-2xl border border-line p-4 text-left transition hover:border-ink-soft hover:shadow-card";
@@ -63,7 +63,7 @@ function EscolhaGuia({ onVideo, onPassos, onFechar }: { onVideo: () => void; onP
         <h2 id="escolha-guia" className="text-lg font-semibold leading-snug">Como você quer ver?</h2>
         <p className="mt-1 text-[15px] text-ink-muted">As duas formas explicam o mesmo painel.</p>
         <div className="mt-4 grid gap-2">
-          <button type="button" autoFocus onClick={onVideo} className={opcao}><PlayCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--escola,#ff6f21)]" /><span><b className="block font-semibold">Assistir ao vídeo</b><span className="text-[15px] text-ink-muted">O Empresário explica cada parte, em {DURACAO_TEXTO}.</span></span></button>
+          <button type="button" autoFocus onClick={onVideo} className={opcao}><PlayCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--escola,#ff6f21)]" /><span><b className="block font-semibold">Assistir ao vídeo</b><span className="text-[15px] text-ink-muted">David do Valle explica cada parte, em {DURACAO_TEXTO}.</span></span></button>
           <button type="button" onClick={onPassos} className={opcao}><MousePointerClick className="mt-0.5 h-5 w-5 shrink-0 text-[var(--escola,#ff6f21)]" /><span><b className="block font-semibold">Passo a passo na tela</b><span className="text-[15px] text-ink-muted">O painel destaca uma parte por vez e você avança no seu ritmo.</span></span></button>
         </div>
         <button type="button" onClick={onFechar} className="mt-2 min-h-11 px-1 text-sm text-ink-muted hover:text-ink">Agora não</button>

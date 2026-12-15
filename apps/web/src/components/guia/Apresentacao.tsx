@@ -1,5 +1,5 @@
 /**
- * A explicação do painel em vídeo: o Empresário, sem fundo, ao lado da tela que ele explica, com a fala escrita embaixo.
+ * A explicação do painel em vídeo: David do Valle, sem fundo, ao lado da tela que ele explica, com a fala escrita embaixo.
  * É uma das duas formas de ver o guia do cliente; a outra é o passo a passo na própria tela (Passeio.tsx). Só existe na casa,
  * porque quem aparece é o fundador da Place2u (a mesma regra de jogo/Guia.tsx).
  *
@@ -129,7 +129,7 @@ export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /**
     <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm sm:p-6 print:hidden" role="dialog" aria-modal="true" aria-labelledby="apresentacao-titulo" data-apresentacao onClick={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div ref={caixa} className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-surface text-ink shadow-2xl">
         <div className="flex items-center gap-3 pl-5 pr-3 pt-3 sm:pl-6">
-          <h2 id="apresentacao-titulo" className="min-w-0 text-lg font-semibold leading-tight">O Empresário explica o painel</h2>
+          <h2 id="apresentacao-titulo" className="min-w-0 text-lg font-semibold leading-tight">David do Valle explica o painel</h2>
           <span className="hidden whitespace-nowrap text-sm text-ink-muted sm:inline">{DURACAO_TEXTO}</span>
           <button type="button" aria-label="Fechar" onClick={onFechar} className={cn(redondo, "ml-auto text-ink-muted hover:bg-canvas hover:text-ink")}><X className="h-5 w-5" /></button>
         </div>
@@ -145,7 +145,7 @@ export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /**
                 </div>
               </div>
             </div>
-            <canvas ref={quadro} width={672} height={752} role="img" aria-label="O Empresário explicando esta parte do painel" hidden={semRecorte} className="pointer-events-none absolute left-0 top-0 z-[3] max-w-none drop-shadow-[0_10px_18px_rgb(0_0_0/.18)]" style={{ width: largV, height: altV, transform: `translate(${xV}px, ${Math.round(dim.h - altV)}px)` }} />
+            <canvas ref={quadro} width={672} height={752} role="img" aria-label="David do Valle explicando esta parte do painel" hidden={semRecorte} className="pointer-events-none absolute left-0 top-0 z-[3] max-w-none drop-shadow-[0_10px_18px_rgb(0_0_0/.18)]" style={{ width: largV, height: altV, transform: `translate(${xV}px, ${Math.round(dim.h - altV)}px)` }} />
             <video ref={video} src={v.src} playsInline preload="auto" aria-hidden={!semRecorte} tabIndex={-1}
               className={semRecorte ? "absolute bottom-0 z-[3] max-w-none rounded-xl object-cover object-top" : "pointer-events-none absolute left-0 top-0 h-0.5 w-0.5 opacity-0"} style={semRecorte ? { height: altV, width: largV, left: xV } : undefined}
               onTimeUpdate={(e) => setT(naCapa.current ? 0 : e.currentTarget.currentTime)}
