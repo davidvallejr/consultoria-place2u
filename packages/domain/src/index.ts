@@ -58,3 +58,4 @@ export * as crmReunioes from "./crm-reunioes.ts";
 export * as precificacao from "./precificacao.ts";
 export * as marketing from "./marketing.ts";
 export * as selo from "./selo.ts";
+export * as comunicacao from "./comunicacao.ts";
