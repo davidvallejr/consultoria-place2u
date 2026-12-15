@@ -24,6 +24,7 @@ const ConfiguracoesPage = lazy(() => import("@/pages/ConfiguracoesPage"));
 const PortalCursosPage = lazy(() => import("@/pages/PortalCursosPage"));
 const PortalCursoPage = lazy(() => import("@/pages/PortalCursosPage").then((m) => ({ default: m.PortalCursoPage })));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
+const CriarSenhaPage = lazy(() => import("@/pages/CriarSenhaPage"));
 const PlacePayCheckoutPage = lazy(() => import("@/pages/PlacePayCheckoutPage"));
 const PlacePayPage = lazy(() => import("@/pages/PlacePayPage"));
 const ReunioesRealizadasPage = lazy(() => import("@/pages/ReunioesRealizadasPage"));
@@ -126,6 +127,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="entrar" element={<LoginPage />} />
+            <Route path="criar-senha/:token" element={<CriarSenhaPage />} />
             <Route path="cadastro/:codigo" element={<CadastroEquipePage />} />
             <Route path="c/:token" element={<ClientePublicoPage />} />
             <Route path="meu" element={<ClientePublicoPage />} />

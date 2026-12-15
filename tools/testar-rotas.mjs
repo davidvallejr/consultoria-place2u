@@ -2,7 +2,7 @@
 // Google, limite de login e aviso de gravação. Rodar: npm run test:rotas (não toca em banco nem serviço de fora).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -248,7 +248,7 @@ try {
   ok("todo cliente tem link sem senha e usuário");
   const nc = (await c(adm, "/api/clientes", "POST", { nome: "Cliente Novo", email: "novo@exemplo.test", telefone: "11999990001" })).j; assert.equal(nc.aviso, null);
   const temp = (await c(adm, `/api/clientes/${nc.id}/acesso`, "POST", {})).j, login = (email, senha) => c(null, "/api/auth/login", "POST", { email, senha });
-  const cl1 = (await login(temp.email, temp.senha)).cookie; assert.ok(cl1);
+  let cl1 = (await login(temp.email, temp.senha)).cookie; assert.ok(cl1);
   assert.equal((await c(adm, `/api/clientes/${nc.id}/ficha`)).j.codigo_whatsapp, false); // WhatsApp desligado: a ficha manda gerar senha
   ok("cadastro novo já nasce com usuário, e a senha gerada entra");
   for (const rota of ["/api/clientes", "/api/contratos", "/api/permissoes", `/api/clientes/${alvo.id}/ficha`, "/api/especialistas", "/api/placepay/clientes", "/api/canais", "/api/guias", `/api/agenda?de=${hoje}&dias=7`]) assert.equal((await c(cl1, rota)).s, 403, `cliente abriu ${rota}`);
@@ -261,6 +261,21 @@ try {
   assert.equal((await c(null, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 401);
   assert.equal((await c(cl1, "/api/auth/password", "POST", { nova: "senhaNova2026" })).s, 200); assert.equal((await login("novo@exemplo.test", "senhaNova2026")).s, 200);
   ok("quem entrou pelo código cria a primeira senha; quem já tem precisa da atual");
+  { // link de uso único no WhatsApp para o cliente criar a senha
+    assert.equal((await c(adm, `/api/clientes/${nc.id}/acesso/convite`, "POST", {})).s, 503); // WhatsApp desligado: não finge que mandou
+    assert.equal((await c(cl1, `/api/clientes/${nc.id}/acesso/convite`, "POST", {})).s, 403);
+    const { rows: [u] } = await db2.query("SELECT id FROM usuarios WHERE email = 'novo@exemplo.test'"), tok = "convite-de-teste-123", h = createHash("sha256").update(tok).digest("hex");
+    await db2.query("INSERT INTO convites_senha (token_hash, usuario_id, expira_em) VALUES ($1, $2, now() + interval '1 hour'), ($3, $2, now() - interval '1 minute')", [h, u.id, createHash("sha256").update("vencido").digest("hex")]);
+    assert.equal((await c(null, "/api/auth/convite/vencido")).s, 410); assert.equal((await c(null, "/api/auth/convite/inventado")).s, 410);
+    assert.equal((await c(null, `/api/auth/convite/${tok}`)).j.email, "novo@exemplo.test");
+    assert.equal((await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "curta" })).s, 422);
+    const r = await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "senhaDoLink2026" }); assert.equal(r.s, 200); assert.equal(r.j.destino, "/meu");
+    assert.equal((await c(cl1, "/api/auth/me")).s, 401); // sessões antigas caem
+    assert.equal((await login("novo@exemplo.test", "senhaDoLink2026")).s, 200);
+    assert.equal((await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "outraSenha2026" })).s, 410); // uma vez só
+    cl1 = (await login("novo@exemplo.test", "senhaDoLink2026")).cookie; assert.equal((await c(cl1, "/api/auth/password", "POST", { atual: "senhaDoLink2026", nova: "senhaNova2026" })).s, 200);
+    ok("link do WhatsApp: cria a senha uma vez, vence, derruba sessões antigas e não sai com o WhatsApp desligado");
+  }
   const maria = (await c(adm, "/api/permissoes")).j.usuarios.find((u) => u.email === "ricardo@place2u.com.br");
   await db2.query("UPDATE usuarios SET senha_hash = NULL WHERE id = $1", [maria.id]);
   const vc = await c(adm, "/api/ver-como", "POST", { usuarioId: maria.id }); assert.equal(vc.s, 200);

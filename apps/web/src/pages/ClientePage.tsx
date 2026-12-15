@@ -390,6 +390,8 @@ function AcessoCard({ clienteId, email, telefone, linkSemSenha, codigo, acesso, 
   const criar = useMutation({ mutationFn: () => api.post<{ email: string; senha: string; link: string }>(`/api/clientes/${clienteId}/acesso`, novoEmail ? { email: novoEmail } : {}), onSuccess: (r) => { setCriado(r); onMudou(); }, onError: erro });
   const revogar = useMutation({ mutationFn: () => api.del(`/api/clientes/${clienteId}/acesso`), onSuccess: () => { toast.success("Usuário desligado."); onMudou(); }, onError: erro });
   const ligar = useMutation({ mutationFn: () => api.post(`/api/clientes/${clienteId}/acesso/ligar`, {}), onSuccess: () => { toast.success("Usuário religado."); onMudou(); }, onError: erro });
+  const convite = useMutation({ mutationFn: () => api.post<{ telefone: string; email: string; expira_horas: number }>(`/api/clientes/${clienteId}/acesso/convite`, !acesso && novoEmail ? { email: novoEmail } : {}),
+    onSuccess: (r) => { toast.success(`Link enviado no WhatsApp ${r.telefone}. Vale ${r.expira_horas} horas e funciona uma vez.`); onMudou(); }, onError: erro });
   const entrar = `${new URL(linkSemSenha).origin}/entrar`;
   const copiar = (t: string, m: string) => navigator.clipboard.writeText(t).then(() => toast.success(m));
   // só cita o usuário se ele tiver como entrar: código no WhatsApp ou senha já criada
@@ -414,6 +416,9 @@ function AcessoCard({ clienteId, email, telefone, linkSemSenha, codigo, acesso, 
         <div className="mt-2 flex flex-wrap gap-2">
           {acesso && !acesso.ativo ? <Button size="sm" loading={ligar.isPending} onClick={() => ligar.mutate()}>Religar</Button>
             : <Button size="sm" variant={acesso ? "outline" : "primary"} loading={criar.isPending} disabled={!acesso && !novoEmail} onClick={() => (!acesso?.tem_senha || confirm("Gerar uma senha nova? A senha atual do cliente para de funcionar.")) && criar.mutate()}>{acesso ? "Gerar senha" : "Criar usuário"}</Button>}
+          {(!acesso || acesso.ativo) && <Button size="sm" variant={acesso?.tem_senha ? "outline" : "primary"} loading={convite.isPending} disabled={!telefone || !codigo || (!acesso && !email && !novoEmail)}
+            title={!telefone ? "Preencha o telefone do cliente" : !codigo ? "O WhatsApp do sistema está desconectado" : undefined}
+            onClick={() => (!acesso?.tem_senha || confirm("Ele já tem senha. Mandar o link para criar uma nova? A atual continua valendo até ele trocar.")) && convite.mutate()}>Enviar link para criar senha (WhatsApp)</Button>}
           {acesso?.ativo && <Button size="sm" variant="ghost" className="text-coral-600" onClick={() => { if (confirm("Desligar o usuário do cliente e dos funcionários dele? O link sem senha continua abrindo.")) revogar.mutate(); }}>Desligar</Button>}
         </div>
       </div>
