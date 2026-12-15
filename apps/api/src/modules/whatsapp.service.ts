@@ -8,7 +8,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import QRCode from "qrcode";
-import { whatsapp as W } from "@place2u/domain";
+import { mascararDados, whatsapp as W } from "@place2u/domain";
 import { env } from "../env.ts";
 import { descartarAtrasados, mensagensLigadas } from "../lib/mensagens.ts";
 import { comTenant, sql, tenantAtual, type Tenant } from "../db.ts";
@@ -90,6 +90,11 @@ async function abrir(t: Tenant): Promise<void> {
           const { aoReceberNoGrupo, ehDaEquipe } = await import("./duvidas.service.ts");
           if (texto && !doNumero && ev.type === "notify") await aoReceberNoGrupo({ grupo: jid, texto, autor_nome: m.pushName ?? null, autor_fone: fone, wa_id: m.key?.id ?? null });
           const cliente = await clienteDoGrupo(jid);
+          if (cliente && (texto || midia)) { // central de atendimento: o grupo do cliente fica inteiro (cliente, equipe e o número da Place2u)
+            const daEquipe = doNumero || (!!fone && (await ehDaEquipe(fone)));
+            await sql`INSERT INTO mensagens_grupo (grupo_jid, wa_id, autor_nome, da_equipe, texto, recebida_em) VALUES (${jid}, ${m.key?.id ?? null}, ${doNumero ? "Place2u" : (m.pushName ?? null)}, ${daEquipe}, ${mascararDados(texto || midia).slice(0, 2000)}, ${em})
+              ON CONFLICT (wa_id) DO UPDATE SET da_equipe = mensagens_grupo.da_equipe OR EXCLUDED.da_equipe`.catch((e) => console.error("[central] guardar:", (e as Error).message));
+          }
           if (cliente && (texto || midia)) {
             if (doNumero || (fone && (await ehDaEquipe(fone)))) await aoRespostaEquipe(jid, doNumero ? "Número da Place2u" : m.pushName ?? null, em);
             else if (ev.type === "notify") await aoMensagemCliente({ origem: "grupo", chat: jid, cliente_id: cliente, texto: texto || midia });

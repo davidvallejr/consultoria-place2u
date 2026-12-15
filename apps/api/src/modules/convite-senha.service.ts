@@ -40,12 +40,16 @@ export async function enviarConviteSenha(clienteId: string, quem: string, emailN
 }
 
 async function convite(token: string) {
-  const [c] = await sql<Row[]>`SELECT cs.token_hash, cs.usuario_id, cs.expira_em, cs.usado_em, u.email, u.nome, u.ativo, u.papel FROM convites_senha cs JOIN usuarios u ON u.id = cs.usuario_id WHERE cs.token_hash = ${hash(token)}`;
+  const [c] = await sql<Row[]>`SELECT cs.token_hash, cs.usuario_id, cs.expira_em, cs.usado_em, u.email, u.nome, u.ativo, u.papel, cl.nome AS cliente_nome, cl.empresa, cl.telefone FROM convites_senha cs JOIN usuarios u ON u.id = cs.usuario_id LEFT JOIN clientes cl ON cl.id = u.cliente_id WHERE cs.token_hash = ${hash(token)}`;
   if (!c || c.usado_em || !c.ativo) throw new AppError(410, "Este link já foi usado ou não vale mais. Peça um novo para a equipe.");
   if (new Date(c.expira_em) < new Date()) throw new AppError(410, "Este link venceu. Peça um novo para a equipe.");
   return c;
 }
-export async function verConvite(token: string) { const c = await convite(token); return { email: c.email as string, nome: String(c.nome ?? "").split(" ")[0] }; }
+/** o que a tela do link mostra: o login e os dados do cadastro, para ele conferir antes de criar a senha */
+export async function verConvite(token: string) {
+  const c = await convite(token);
+  return { email: c.email as string, nome: String(c.nome ?? "").split(" ")[0], cadastro: { nome: (c.cliente_nome ?? c.nome ?? null) as string | null, empresa: (c.empresa ?? null) as string | null, telefone: (c.telefone ?? null) as string | null } };
+}
 /** grava a senha, queima o link e derruba sessões antigas; devolve o usuário para abrir a sessão */
 export async function usarConvite(token: string, nova: string) {
   const c = await convite(token);

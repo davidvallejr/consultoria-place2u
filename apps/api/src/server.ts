@@ -31,6 +31,7 @@ import { planosRoutes, posReuniaoRoutes, tarefasRoutes } from "./modules/pos-reu
 import { contratoPublicRoutes, contratoRoutes } from "./modules/contrato.routes.ts";
 import { climaRoutes } from "./modules/clima.routes.ts";
 import { seloRoutes } from "./modules/selo.routes.ts";
+import { centralRoutes } from "./modules/central.routes.ts";
 import { marketingRoutes } from "./modules/marketing.routes.ts";
 import { hojeRoutes } from "./modules/hoje.routes.ts";
 import { merovingioRoutes } from "./modules/merovingio.routes.ts";
@@ -158,7 +159,8 @@ panel.route("/contratos", diagnosticosContratoRoutes);
 panel.route("/contratos", contratoRoutes); // assinatura eletrônica e modelo do contrato
 panel.route("/hoje", hojeRoutes);
 panel.route("/marketing", marketingRoutes); // menu Marketing: tarefas com dependência, projetos, eventos, plano, processos (só Marketing e diretoria)
-panel.route("/selo", seloRoutes); // casos S.E.L.O.: o atendimento abre, o consultor resolve a causa, o head vê todos
+panel.route("/selo", seloRoutes);
+panel.route("/central", centralRoutes); // central de atendimento: grupos e conversas, agenda pela conversa, contexto do cliente // casos S.E.L.O.: o atendimento abre, o consultor resolve a causa, o head vê todos
 panel.route("/clima", climaRoutes);
 panel.route("/desenvolvimento", desenvolvimentoRoutes); // Gestão › Desenvolvimento: o painel do supervisor (pessoas, competências, 1:1, feedback)
 panel.route("/merovingio", merovingioRoutes); // o assistente: leitura de cada contrato + padrões da carteira (só leitura) // pendências do dia

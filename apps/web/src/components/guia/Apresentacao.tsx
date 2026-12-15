@@ -1,7 +1,8 @@
 /**
  * A explicação do painel em vídeo: David do Valle, sem fundo, ao lado da tela que ele explica, com a fala escrita embaixo.
  * É uma das duas formas de ver o guia do cliente; a outra é o passo a passo na própria tela (Passeio.tsx). Só existe na casa,
- * porque quem aparece é o fundador da Place2u (a mesma regra de jogo/Guia.tsx).
+ * porque quem aparece é o fundador da Place2u (a mesma regra de jogo/Guia.tsx). No primeiro acesso do cliente ela é a tela
+ * inteira (`abertura`): começa sozinha e, no fim, dá lugar ao painel.
  *
  * O vídeo de cada cena traz a imagem na metade de cima e a máscara na de baixo. Um canvas junta as duas a cada quadro: é por
  * isso que ele aparece recortado, e não dentro de um retângulo. As cenas e os cortes das falas moram em lib/guia-video.ts.
@@ -43,7 +44,13 @@ const Zap = () => (
 );
 const conteudo = (t: TelaGuia) => (t.tipo === "img" ? <img src={t.src} alt={t.alt} width={800} height={600} className="block h-[600px] w-[800px] max-w-none" /> : t.tipo === "zap" ? <Zap /> : <Cartaz />);
 
-export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /** troca para o passo a passo na tela */ onPassos: () => void }) {
+export function Apresentacao({ onFechar, onPassos, abertura = false }: {
+  onFechar: () => void;
+  /** troca para o passo a passo na tela; sem ele, o atalho não aparece */
+  onPassos?: () => void;
+  /** primeira tela do cliente: só o vídeo, que começa sozinho e, quando a última parte termina, fecha (o painel aparece) */
+  abertura?: boolean;
+}) {
   const [i, setI] = useState(0), [k, setK] = useState(0), [tocando, setTocando] = useState(false), [t, setT] = useState(0), [dim, setDim] = useState({ w: 960, h: 540 });
   const [semRecorte, setSemRecorte] = useState(false), [aviso, setAviso] = useState("");
   const caixa = useRef<HTMLDivElement>(null), palco = useRef<HTMLDivElement>(null), video = useRef<HTMLVideoElement>(null), quadro = useRef<HTMLCanvasElement>(null), botao = useRef<HTMLButtonElement>(null);
@@ -68,6 +75,13 @@ export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /**
     quando.forEach((e) => el.addEventListener(e, capa)); capa();
     return () => quando.forEach((e) => el.removeEventListener(e, capa));
   }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // na abertura ele tenta começar sozinho. Sem um toque antes, o navegador recusa: volta a capa, com o botão Tocar em foco
+  useEffect(() => {
+    const el = video.current; if (!abertura || !el) return;
+    naCapa.current = false; el.currentTime = 0;
+    el.play().then(() => setTocando(true)).catch(() => { if (viva.current.i === 0 && !viva.current.tocando) { naCapa.current = true; el.currentTime = v.capa; } });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a cada quadro novo do vídeo: a máscara vira a transparência da imagem, e a fala da vez acompanha o relógio
   useEffect(() => {
@@ -126,12 +140,15 @@ export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /**
   const redondo = "grid h-11 w-11 shrink-0 place-items-center rounded-full";
 
   return createPortal(
-    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm sm:p-6 print:hidden" role="dialog" aria-modal="true" aria-labelledby="apresentacao-titulo" data-apresentacao onClick={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+    // na abertura o fundo é fechado (nada do painel aparece) e tocar fora não fecha: só o Pular ou o fim do vídeo
+    <div className={cn("fixed inset-0 z-[95] flex items-center justify-center p-2 sm:p-6 print:hidden", abertura ? "bg-canvas" : "bg-black/70 backdrop-blur-sm")} role="dialog" aria-modal="true" aria-labelledby="apresentacao-titulo" data-apresentacao onClick={(e) => { if (!abertura && e.target === e.currentTarget) onFechar(); }}>
       <div ref={caixa} className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-surface text-ink shadow-2xl">
-        <div className="flex items-center gap-3 pl-5 pr-3 pt-3 sm:pl-6">
+        <div className="flex flex-wrap items-center gap-x-3 pl-5 pr-3 pt-3 sm:pl-6">
           <h2 id="apresentacao-titulo" className="min-w-0 text-lg font-semibold leading-tight">David do Valle explica o painel</h2>
           <span className="hidden whitespace-nowrap text-sm text-ink-muted sm:inline">{DURACAO_TEXTO}</span>
-          <button type="button" aria-label="Fechar" onClick={onFechar} className={cn(redondo, "ml-auto text-ink-muted hover:bg-canvas hover:text-ink")}><X className="h-5 w-5" /></button>
+          {abertura ? <button type="button" onClick={onFechar} className="ml-auto min-h-11 rounded-full px-4 text-sm font-medium text-ink-muted hover:bg-canvas hover:text-ink">Pular</button>
+            : <button type="button" aria-label="Fechar" onClick={onFechar} className={cn(redondo, "ml-auto text-ink-muted hover:bg-canvas hover:text-ink")}><X className="h-5 w-5" /></button>}
+          {abertura && <p className="w-full pr-2 text-sm text-ink-muted">Quando o vídeo terminar, o seu painel abre sozinho.</p>}
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-4 sm:px-6 sm:pb-5">
           {/* o palco é sempre claro, também no tema escuro: de camiseta preta, ele sumiria num fundo preto */}
@@ -149,8 +166,8 @@ export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /**
             <video ref={video} src={v.src} playsInline preload="auto" aria-hidden={!semRecorte} tabIndex={-1}
               className={semRecorte ? "absolute bottom-0 z-[3] max-w-none rounded-xl object-cover object-top" : "pointer-events-none absolute left-0 top-0 h-0.5 w-0.5 opacity-0"} style={semRecorte ? { height: altV, width: largV, left: xV } : undefined}
               onTimeUpdate={(e) => setT(naCapa.current ? 0 : e.currentTarget.currentTime)}
-              onEnded={() => { if (viva.current.i < CENAS_GUIA.length - 1) setI(viva.current.i + 1); else setTocando(false); }}
-              onError={() => { setTocando(false); setAviso("Não consegui abrir o vídeo desta parte. Tente a próxima ou veja o passo a passo na tela."); }} />
+              onEnded={() => { if (viva.current.i < CENAS_GUIA.length - 1) setI(viva.current.i + 1); else { setTocando(false); if (abertura) onFechar(); } }}
+              onError={() => { setTocando(false); setAviso(`Não consegui abrir o vídeo desta parte. Tente a próxima ou ${abertura ? "toque em Pular para ir ao painel" : "veja o passo a passo na tela"}.`); }} />
             <p className="absolute left-1/2 top-2.5 z-[4] -translate-x-1/2 whitespace-nowrap rounded-full bg-white/85 px-3 py-1 text-[13px] font-semibold text-[#6e6e73]">Parte {i + 1} de {CENAS_GUIA.length} · {cena.titulo}</p>
           </div>
 
@@ -169,7 +186,7 @@ export function Apresentacao({ onFechar, onPassos }: { onFechar: () => void; /**
           <ol aria-label="Partes" className="mt-3 flex flex-wrap gap-2">
             {CENAS_GUIA.map((c, n) => <li key={c.id}><button type="button" aria-current={n === i} onClick={() => ir(n)} className={cn("chip min-h-10 !px-3 !py-1.5", n === i && "chip-on")}><span className="tabular-nums opacity-70">{n + 1}</span>{c.titulo}</button></li>)}
           </ol>
-          <button type="button" onClick={onPassos} className="mt-3 min-h-11 text-sm font-medium text-ink-muted underline underline-offset-4 hover:text-ink">Prefiro o passo a passo na tela</button>
+          {onPassos && <button type="button" onClick={onPassos} className="mt-3 min-h-11 text-sm font-medium text-ink-muted underline underline-offset-4 hover:text-ink">Prefiro o passo a passo na tela</button>}
         </div>
       </div>
     </div>, document.querySelector(".area-cliente") ?? document.body); // dentro da área do cliente para herdar a letra e as cores dela

@@ -191,7 +191,7 @@ function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participant
 /** Consultoria: quem marca é o Sucesso do Cliente (ou a gestão); especialista e consultor de assessoria só antes das 09:00 ou a partir
  *  das 16:00 — o dia deles é da assessoria. A diretoria pode passar por cima marcando "forçar". */
 async function regraConsultoria(v: Viewer, especialistaId: string, inicio: string, fim: string, forcar?: boolean, contratoId?: string | null) {
-  if (!v.agendaDeTodos) {
+  if (!v.agendaDeTodos && !(v.especialistaId && v.especialistaId === especialistaId)) { // o próprio consultor marca na própria agenda
     if (v.cargo !== "Atendimento") throw new AppError(403, "Consultorias são marcadas pelo Sucesso do Cliente. Peça para o CS agendar.");
     if (!contratoId) throw new AppError(422, "Escolha o cliente: o atendimento marca só com o consultor e o CS dele.");
     const equipe = await equipeDoContrato(contratoId);

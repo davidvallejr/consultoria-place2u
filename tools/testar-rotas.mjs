@@ -267,7 +267,7 @@ try {
     const { rows: [u] } = await db2.query("SELECT id FROM usuarios WHERE email = 'novo@exemplo.test'"), tok = "convite-de-teste-123", h = createHash("sha256").update(tok).digest("hex");
     await db2.query("INSERT INTO convites_senha (token_hash, usuario_id, expira_em) VALUES ($1, $2, now() + interval '1 hour'), ($3, $2, now() - interval '1 minute')", [h, u.id, createHash("sha256").update("vencido").digest("hex")]);
     assert.equal((await c(null, "/api/auth/convite/vencido")).s, 410); assert.equal((await c(null, "/api/auth/convite/inventado")).s, 410);
-    assert.equal((await c(null, `/api/auth/convite/${tok}`)).j.email, "novo@exemplo.test");
+    { const v = (await c(null, `/api/auth/convite/${tok}`)).j; assert.equal(v.email, "novo@exemplo.test"); assert.deepEqual(v.cadastro, { nome: "Cliente Novo", empresa: null, telefone: "11999990001" }); } // o cadastro, para ele conferir antes da senha
     assert.equal((await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "curta" })).s, 422);
     const r = await c(null, `/api/auth/convite/${tok}`, "POST", { nova: "senhaDoLink2026" }); assert.equal(r.s, 200); assert.equal(r.j.destino, "/meu");
     assert.equal((await c(cl1, "/api/auth/me")).s, 401); // sessões antigas caem
@@ -574,6 +574,25 @@ try {
     assert.ok((await c(hd.cookie, `${SC}/conferir`, "POST", { valido: true })).j.revisado_em);
     const vt = await c(con, `${SC}/voltou`, "POST", { dia: new Date().toISOString().slice(0, 10), texto: "ruptura de novo" }); assert.equal(vt.j.quebras, 1); assert.equal(vt.j.estado, "Contido, sem causa provada");
     assert.equal((await d2.query("SELECT count(*)::int AS n FROM notificacoes WHERE tipo = 'selo_orientacao'")).rows[0].n >= 1, true);
+    // central de atendimento: grupo ligado nas duas telas, conversa inteira com o pedido como cartão, agenda da equipe do cliente
+    await d2.query("INSERT INTO whatsapp_grupos (jid, nome) VALUES ('999@g.us', 'Loja Exemplo | Place Prime')");
+    const fora = await novo("fora.teste@place2u.com.br", "Otto Fora", "especialista", "Analista");
+    assert.equal((await c(at.cookie, "/api/central/grupos/999%40g.us", "PATCH", { cliente_id: cli })).s, 403);
+    assert.equal((await c(adm, "/api/central/grupos/999%40g.us", "PATCH", { cliente_id: cli })).s, 200);
+    assert.deepEqual((await c(at.cookie, `/api/central/grupos?cliente=${cli}`)).j.items.map((g) => g.jid), ["999@g.us"]);
+    await d2.query("INSERT INTO mensagens_grupo (grupo_jid, wa_id, autor_nome, da_equipe, texto) VALUES ('999@g.us', 'w1', 'Cliente', false, 'Bom dia! Já temos os próximos passos?')");
+    await d2.query("INSERT INTO atendimentos (chat, origem, cliente_id, dono_id, tipo, tema, sentimento, sinais, resumo, texto, classificado_por, status, recebida_em, prazo_em) VALUES ('999@g.us', 'grupo', $1, $2, 'duvida', 'plano', 'neutro', '{}', 'Pergunta pelos próximos passos', 'Bom dia!', 'palavras', 'aberto', now(), now() + interval '2 hours')", [cli, k.especialista_id]);
+    const lst = (await c(at.cookie, "/api/central/conversas")).j.items.find((x) => x.id === "g:999@g.us"); assert.equal(lst.pendentes, 1);
+    assert.ok(!(await c(fora.cookie, "/api/central/conversas")).j.items.some((x) => x.id === "g:999@g.us"));
+    assert.equal((await c(fora.cookie, "/api/central/conversas/g%3A999%40g.us")).s, 403);
+    assert.equal((await c(mkt, "/api/central/conversas")).s, 403);
+    const cv = (await c(at.cookie, "/api/central/conversas/g%3A999%40g.us")).j;
+    assert.equal(cv.mensagens.length, 1); assert.equal(cv.pedidos.length, 1); assert.deepEqual(cv.contexto.equipe.map((p) => p.funcao).sort(), ["atendimento", "cs"]);
+    assert.equal((await c(at.cookie, "/api/central/conversas/g%3A999%40g.us/mensagens", "POST", { texto: "Bom dia! Já te mando." })).s, 409); // WhatsApp desligado no teste: não finge que enviou
+    const ag = (await c(at.cookie, `/api/central/agenda?cliente=${cli}&dia=${iniS.slice(0, 10)}`)).j; assert.deepEqual(ag.pessoas.map((p) => p.funcao).sort(), ["consultor", "cs"]);
+    assert.equal((await c(adm, "/api/central/grupos/999%40g.us", "PATCH", { tipo: "comunidade" })).s, 200);
+    assert.equal((await c(at.cookie, `/api/central/grupos?cliente=${cli}`)).j.items.length, 0);
+    ok("central: grupo ligado vale na ficha e na central; conversa inteira com o pedido aberto e a equipe; agenda só com consultor e CS; quem não é da carteira não vê; sem WhatsApp não finge envio");
     await d2.end();
     ok("S.E.L.O.: atendimento abre, mesmo problema soma; head vê tudo, orienta e confere o selo (não preenche); voltou depois do lacre quebra e volta para a causa");
   }
