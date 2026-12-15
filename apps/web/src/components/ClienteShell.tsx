@@ -11,14 +11,14 @@ import { TemaBotao } from "@/components/TemaBotao";
 import { cn } from "@/lib/cn";
 import { entradaQuery, raizDoCliente } from "@/lib/entrada";
 import { TermosGate } from "@/components/TermosGate";
-import { BotaoGuiaCliente, GuiaCliente } from "@/components/GuiaTela";
+import { BotaoGuiaCliente, GuiaCliente, VideoDeAbertura } from "@/components/GuiaTela";
 import { MedicaoCliente } from "@/components/cliente/Medicao";
 
 export function ClienteShell({ children, acoes, base, estreito }: { children: React.ReactNode; acoes?: React.ReactNode; base?: string; estreito?: boolean }) {
   const c = useConsultoria().data;
   const escola = useQuery({ queryKey: ["cliente-escola", base], enabled: !!base, staleTime: 300_000, queryFn: () => api.get<{ cor: string }>(`${base}/escola`) });
   // enquanto a entrada não termina, qualquer endereço do cliente volta para ela
-  const etapa = useQuery({ ...entradaQuery(base ?? ""), enabled: !!base }).data?.etapa, aqui = useLocation().pathname, raiz = base ? raizDoCliente(base) : aqui;
+  const entrada = useQuery({ ...entradaQuery(base ?? ""), enabled: !!base }).data, etapa = entrada?.etapa, aqui = useLocation().pathname, raiz = base ? raizDoCliente(base) : aqui;
   if (etapa === "perfil" && aqui.replace(/\/$/, "") !== raiz) return <Navigate to={raiz} replace />;
   const guia = !base || (!!etapa && etapa !== "perfil");
   const cor = escola.data?.cor ?? c?.marca.cor ?? "#ff6f21";
@@ -30,6 +30,8 @@ export function ClienteShell({ children, acoes, base, estreito }: { children: Re
       {base && <TermosGate base={base} />}
       {base && <MedicaoCliente base={base} />}
       {guia && <GuiaCliente automatico={etapa !== "encontro"} />}
+      {/* primeiro acesso (nada respondido ainda na entrada): o vídeo que explica o painel é a tela inteira */}
+      {entrada?.etapa === "perfil" && entrada.passos.every((p) => !p.feito) && <VideoDeAbertura />}
       <main className={cn("mx-auto px-4 pb-20 pt-4 sm:px-8 sm:pt-6", estreito ? "max-w-3xl" : "max-w-[1200px]")}>{children}</main>
       <footer className="pb-10 text-center text-xs text-ink-soft"><p>{c && !c.casa ? `${c.marca.nome}, feito com Place2u Consultoria` : "Place2u"}</p>{base && <p className="mx-auto mt-1 max-w-md px-4">Para deixar este painel mais fácil, registramos onde ele é clicado. O que você digita não é guardado.</p>}</footer>
     </div>
