@@ -10,7 +10,7 @@ export type Etapas = { liberadas: string[]; proxima: { id: string; label: string
 const COMECOU = (clienteId: string) => sql`EXISTS (SELECT 1 FROM curso_progresso cp JOIN curso_aulas a ON a.id = cp.aula_id JOIN curso_modulos m ON m.id = a.modulo_id WHERE m.curso_id = k.id AND cp.cliente_id = ${clienteId}) AS comecado`;
 /** curso incluso no contrato espera a etapa dele abrir. Avulso, fixado pelo consultor ou já começado continua aberto. */
 const etapaAberta = (k: Row, etapas: Etapas) => !etapas || k.avulso || k.comecado || etapas.liberadas.includes((k.etapa as string | null) ?? "kickoff");
-async function aulasDe(cursoIds: string[]) {
+export async function aulasDe(cursoIds: string[]) {
   return cursoIds.length ? sql<Row[]>`SELECT a.id, a.treino_id, a.modulo_id, m.curso_id, t.titulo, t.tipo, t.chave FROM curso_aulas a JOIN curso_modulos m ON m.id = a.modulo_id JOIN treinos t ON t.id = a.treino_id
     WHERE m.curso_id = ANY(${cursoIds}) ORDER BY m.ordem, a.ordem` : [];
 }
@@ -38,7 +38,8 @@ export async function cursosDoCliente(clienteId: string, contratoAtivo: boolean,
   // aulas mexidas, da mais recente para a mais antiga: vídeo aberto por esta pessoa ou aula concluída
   const mexidas = await sql<Row[]>`SELECT id, max(em) AS em, max(posicao_s) AS posicao_s FROM (SELECT ref_id AS id, ultimo_em AS em, posicao_s FROM video_views WHERE fonte = 'aula' AND cliente_id = ${clienteId} AND quem = ${quem}
     UNION ALL SELECT aula_id, concluida_em, 0 FROM curso_progresso WHERE cliente_id = ${clienteId}) x GROUP BY id ORDER BY em DESC LIMIT 400`;
-  return { chaves: prateleira(aulas, vis, new Set(feitas), (a) => a.chave), proximos: esperando && etapas?.proxima ? { ...etapas.proxima, cursos: esperando } : null, ...comContinuar(vis.map(({ publicado, incluso_no_contrato, avulso, fixado, publicos, produtos, etapa, comecado, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) })), aulas, new Set(feitas), mexidas) };
+  const { trilhaDe } = await import("./trilha-aulas.service.ts");
+  return { trilha: await trilhaDe(clienteId, vis, aulas, new Set(feitas)), chaves: prateleira(aulas, vis, new Set(feitas), (a) => a.chave), proximos: esperando && etapas?.proxima ? { ...etapas.proxima, cursos: esperando } : null, ...comContinuar(vis.map(({ publicado, incluso_no_contrato, avulso, fixado, publicos, produtos, etapa, comecado, ...k }) => ({ ...k, progresso: progressoCurso(aulas.filter((a) => a.curso_id === k.id).map((a) => a.id), feitas) })), aulas, new Set(feitas), mexidas) };
 }
 export async function cursoDoCliente(clienteId: string, contratoAtivo: boolean, cursoId: string, etapas: Etapas = null) {
   const [k] = await sql<Row[]>`SELECT k.*, ${COMECOU(clienteId)}, EXISTS (SELECT 1 FROM curso_acessos x WHERE x.curso_id = k.id AND x.cliente_id = ${clienteId}) AS avulso, EXISTS (SELECT 1 FROM jornada_itens j JOIN curso_aulas a ON a.id = j.aula_id JOIN curso_modulos m ON m.id = a.modulo_id JOIN contratos kk ON kk.id = j.contrato_id WHERE m.curso_id = k.id AND kk.cliente_id = ${clienteId}) AS fixado FROM cursos k WHERE k.id = ${cursoId}`;

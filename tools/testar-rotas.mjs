@@ -399,6 +399,19 @@ try {
   assert.ok(so((await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j.chaves).includes("Aula de fotos"));
   await tipo(null);
   ok("aula-chave aparece para a equipe e para o cliente; favorita é de cada um");
+  { // trilha por perfil: marca da equipe, a aula na trilha do cliente, consultor tira e põe
+    const pub = `/api/public/c/${tk.token_publico}/cursos`, T = `/api/trilha-aulas`, F = `${T}/cliente/${meu.cliente_id}`;
+    assert.equal((await c(con, T)).s, 403); const pn = (await c(adm, T)).j; assert.ok(pn.aulas.some((a) => a.treino_id === tr.id)); assert.equal(pn.tem_chave, false);
+    assert.equal((await c(adm, `${T}/aula/${tr.id}`, "PATCH", { canais: ["ML", "ZZ"], bases: [], momentos: [], nivel: "basico" })).s, 200);
+    assert.deepEqual((await c(adm, T)).j.aulas.find((a) => a.treino_id === tr.id).tags, { canais: ["ML"], bases: [], momentos: [], nivel: "basico" });
+    assert.ok(so((await c(null, pub)).j.trilha).includes("Aula de fotos"));
+    assert.equal((await c(adm, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: "tirar" })).s, 200);
+    assert.ok(!so((await c(null, pub)).j.trilha).includes("Aula de fotos")); assert.ok((await c(adm, F)).j.outras.find((o) => o.treino_id === tr.id).tirada);
+    assert.equal((await c(adm, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: "por" })).s, 200);
+    const t = (await c(null, pub)).j.trilha.find((a) => a.titulo === "Aula de fotos"); assert.equal(t.motivo, "Escolhida pelo seu consultor");
+    assert.equal((await c(adm, `${F}/ajuste`, "PUT", { treino_id: tr.id, acao: null })).s, 200);
+    ok("trilha por perfil: só a gestão marca, a aula entra na trilha do cliente e o consultor tira e põe");
+  }
   assert.equal((await c(con, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 403); assert.equal((await c(adm, `/api/cursos/${curso}`, "PATCH", { etapa: "continuo" })).s, 200);
   const cl2 = (await c(null, `/api/public/c/${tk.token_publico}/cursos`)).j, aberto = cl2.items.some((x) => x.id === curso);
   assert.ok(aberto || cl2.proximos?.cursos >= 1, JSON.stringify(cl2.proximos)); assert.equal((await c(null, `/api/public/c/${tk.token_publico}/cursos/${curso}`)).s, aberto ? 200 : 404);

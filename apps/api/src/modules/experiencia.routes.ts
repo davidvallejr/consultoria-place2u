@@ -50,7 +50,7 @@ export const experienciaRoutes = new Hono<{ Variables: { viewer: Viewer } }>();
 const exigir = (v: Viewer) => { if (!veExperiencia(v)) throw new AppError(403, "Só a gestão e o Sucesso do cliente veem a experiência dos clientes."); };
 
 experienciaRoutes.get("/", async (c) => { exigir(c.get("viewer")); return c.json(await painel(Math.min(180, Math.max(7, Number(c.req.query("dias")) || 30)))); });
-async function clienteDaFicha(c: Context) {
+export async function clienteDaFicha(c: Context) {
   const v = c.get("viewer") as Viewer, id = c.req.param("id") ?? "";
   if (!z.string().uuid().safeParse(id).success) throw notFound("Cliente não encontrado.");
   if (veExperiencia(v)) return id;

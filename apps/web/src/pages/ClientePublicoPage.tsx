@@ -382,7 +382,7 @@ export default function ClientePublicoPage() {
   );
 }
 
-const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ chaves: AulaFixa[]; proximos?: { id: string; label: string; faltam: number; cursos: number } | null; items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
+const cursosDoCliente = (base: string) => ({ queryKey: ["cliente-cursos", base], queryFn: () => api.get<{ trilha?: (AulaFixa & { motivo: string | null; etapa: string })[]; chaves: AulaFixa[]; proximos?: { id: string; label: string; faltam: number; cursos: number } | null; items: { id: string; titulo: string; descricao: string | null; capa_url: string | null; capa_vertical_url: string | null; secao: string | null; comecou: boolean; progresso: { feitas: number; total: number; pct: number } }[]; continuar: Continuar | null }>(`${base}/cursos`) });
 
 /** Biblioteca (o cliente pode assistir tudo): cursos por seção, em pôster vertical como na escola da Kiwify. */
 function SuasAulas({ base, token }: { base: string; token: string }) {
@@ -397,6 +397,10 @@ function SuasAulas({ base, token }: { base: string; token: string }) {
       <p className="mb-4 mt-1 text-sm text-ink-muted">Tudo o que está liberado para você, por plataforma. Assista no seu ritmo.</p>
       {q.data.proximos && <p className="mb-4 rounded-2xl bg-canvas p-4 text-sm" data-uso-area="aulas">{q.data.proximos.cursos === 1 ? "Mais 1 curso abre" : `Mais ${q.data.proximos.cursos} cursos abrem`} na etapa {q.data.proximos.label}. {q.data.proximos.faltam ? <>Para abrir, conclua {q.data.proximos.faltam === 1 ? "a tarefa que falta" : `as ${q.data.proximos.faltam} tarefas que faltam`} na sua jornada.</> : "Eles abrem quando o seu contrato chegar nessa etapa."}</p>}
       {c && <ContinuarAula c={c} para={`${raiz}/curso/${c.curso_id}?aula=${c.aula_id}`} />}
+      {(() => { // a trilha pelo perfil: as próximas que ainda faltam
+        const t = q.data.trilha ?? [], falta = t.filter((a) => !a.concluida);
+        return t.length > 0 && <AulasFixas titulo="Sua trilha" texto={falta.length ? `Escolhidas para o seu negócio. Você já viu ${t.length - falta.length} de ${t.length}.` : `Você viu as ${t.length} aulas da sua trilha nesta etapa.`} aulas={(falta.length ? falta : t).slice(0, 6)} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />;
+      })()}
       <AulasFixas titulo="Aulas-chave" texto="Comece por estas." aulas={q.data.chaves} para={(a) => `${raiz}/curso/${a.curso_id}?aula=${a.aula_id}`} />
       <FiltroCursos cursos={q.data.items} valor={filtro} onChange={setFiltro} className="mb-6" />
       <Estante cursos={cursos} para={(k) => `${raiz}/curso/${k.id}`} />
