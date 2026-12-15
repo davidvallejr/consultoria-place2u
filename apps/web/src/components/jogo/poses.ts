@@ -1,5 +1,5 @@
 /**
- * As poses do Empresário, o guia do cliente, em pontos: o rosto, o quanto a cabeça inclina e, de cada braço, o cotovelo, o
+ * As poses de David do Valle, o guia do cliente, em pontos: o rosto, o quanto a cabeça inclina e, de cada braço, o cotovelo, o
  * punho e a mão. Só dados, sem tela: quem desenha é o Empresario.tsx.
  */
 export const POSES = {

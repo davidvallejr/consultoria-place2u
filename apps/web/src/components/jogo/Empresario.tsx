@@ -1,5 +1,5 @@
 /**
- * O Empresário: o guia do cliente, desenhado a partir do fundador da Place2u. Cabelo curto com degradê e topete, olhos claros,
+ * David do Valle: o guia do cliente, o fundador da Place2u em desenho. Cabelo curto com degradê e topete, olhos claros,
  * rosto sem barba, porte forte, camiseta preta, aliança, cruz no punho esquerdo e a ponta da tatuagem tribal sob a manga
  * direita. Uma pose para cada momento do cliente: explica, pensa, aprova, reprova, comemora e sente a dor do problema.
  * Aqui fica o desenho do busto; as poses, em pontos, moram em poses.ts. Não depende de mais nada do site, de propósito: dá
@@ -168,7 +168,7 @@ function Tronco({ x, barra }: { x: Ossos; barra: string }) {
 export function Empresario({ pose = "bracos", className, rotulo }: { pose?: Pose; className?: string; /** descreve a imagem para quem usa leitor de tela */ rotulo?: boolean }) {
   const uid = useId().replace(/:/g, "");
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 250" className={className} role={rotulo ? "img" : undefined} aria-label={rotulo ? `O Empresário ${POSES[pose]}` : undefined} aria-hidden={rotulo ? undefined : true} data-empresario={pose}>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 250" className={className} role={rotulo ? "img" : undefined} aria-label={rotulo ? `David do Valle ${POSES[pose]}` : undefined} aria-hidden={rotulo ? undefined : true} data-empresario={pose}>
       <defs><clipPath id={`e${uid}`}><rect width="240" height="250" rx="30" /></clipPath></defs>
       <g clipPath={`url(#e${uid})`}>
         <rect width="240" height="250" fill={ESCOLA} /><circle cx="120" cy="118" r="104" fill="#fff" opacity=".13" />

@@ -143,7 +143,7 @@ function Conferir({ c, valor, onChange }: { c: O.Conferir; valor: number | null;
   );
 }
 
-/** como O Empresário aparece em cada passo: recebe, pergunta, escuta os números ou explica */
+/** como David do Valle aparece em cada passo: recebe, pergunta, escuta os números ou explica */
 const poseDoPasso = (p: O.Passo): Pose => (p.tipo === "avatar" ? "joia" : O.ehDado(p.tipo) ? "bracos" : O.ehPergunta(p.tipo) ? "pensa" : "explica");
 /** o que falta para poder continuar; null = pode */
 function pronto(p: O.Passo, v: O.Respostas, resposta: number | null): string | null {
