@@ -43,6 +43,7 @@ import { OnboardingDoCliente } from "@/components/onboarding/SituacaoCliente";
 import { JogoEquipe } from "@/components/jogo/JogoEquipe";
 import { useMarketplace } from "@/lib/consultoria";
 import { ContratoResumo } from "@/components/ContratoResumo";
+import { EquipeCliente } from "@/components/EquipeCliente";
 
 interface Ficha {
   cliente: { id: string; nome: string; empresa: string | null; email: string | null; telefone: string | null; link: string; notion_url?: string | null; nivel: T.Nivel | null; onde_paramos: string | null; temas_feitos: Record<string, string>; cnpj: string | null; nicho: string | null; uf: string | null; faturamento_medio: number | string | null; produtos: string[]; drive_folder_id?: string | null };
@@ -96,6 +97,9 @@ export default function ClientePage() {
   const feitas = tarefas.filter((t) => t.status === "feita").length, progresso = tarefas.length ? Math.round((100 * feitas) / tarefas.length) : null;
   const ultimo = [...diagnosticos].reverse()[0];
   const naoMkt = me.data?.papel !== "marketing", recarregar = () => void qc.invalidateQueries({ queryKey: ["ficha-cliente", id] });
+  // liderança não mexe no plano dos outros: orienta quem conduz (consultor ou CS) — a API confere o mesmo
+  const soOrienta = !!me.data && !me.data.isAdmin && !!me.data.lider && me.data.especialistaId !== ativo?.especialista_id && me.data.cargo !== "Sucesso do cliente";
+  const conduz = naoMkt && !soOrienta;
   const equipe = [...new Map(contratos.filter((k) => k.status === "ativo").map((k) => [k.especialista_id, { id: k.especialista_id, nome: k.especialista_nome, foto: k.especialista_foto }])).values()];
   const ABAS: { value: Aba; label: string; count?: number }[] = [
     { value: "geral", label: "Visão geral" },
@@ -186,6 +190,7 @@ export default function ClientePage() {
       </>}
 
       {aba === "contratos" && <div className="grid gap-4 lg:grid-cols-2">
+          {naoMkt && <EquipeCliente clienteId={cl.id} />}
           {ve("contratos") && <>
           <Card className="p-5">
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><FileSignature className="h-[18px] w-[18px] text-ink-muted" />Contratos</h2>
@@ -250,8 +255,9 @@ export default function ClientePage() {
                 </Menu>
               </>}
             </div>
-            {naoMkt && ativo?.status === "ativo" && <div className="mb-5 rounded-2xl bg-canvas p-4"><MontarDoTexto key={ativo.id} contratoId={ativo.id} onFeito={recarregar} /></div>}
-            {ativo ? <PlanoVisoes lista={<PlanoLista contratoId={ativo.id} tarefas={tarefas.filter((t) => (t as { contrato_id?: string }).contrato_id === ativo.id)} onAbrir={(t) => setTarefaAberta(t.id)} onMudou={recarregar} podeEditar={naoMkt} />} tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
+            {soOrienta && <p className="hint mb-3">A liderança não mexe no plano: oriente o consultor ou o CS a resolver e mostre como.</p>}
+            {conduz && ativo?.status === "ativo" && <div className="mb-5 rounded-2xl bg-canvas p-4"><MontarDoTexto key={ativo.id} contratoId={ativo.id} onFeito={recarregar} /></div>}
+            {ativo ? <PlanoVisoes lista={<PlanoLista contratoId={ativo.id} tarefas={tarefas.filter((t) => (t as { contrato_id?: string }).contrato_id === ativo.id)} onAbrir={(t) => setTarefaAberta(t.id)} onMudou={recarregar} podeEditar={conduz} />} tarefas={tarefas} chave={ativo.id} relatorioUrl={`/api/contratos/${ativo.id}/relatorio`} onAbrir={(t) => setTarefaAberta(t.id)} onMover={me.data?.papel !== "marketing" ? (t, c) => mover.mutate({ t, c }) : undefined} />
               : <p className="text-sm text-ink-muted">Sem contrato.</p>}
           </Card>
           </>}

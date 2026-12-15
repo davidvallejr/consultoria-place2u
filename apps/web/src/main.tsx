@@ -35,6 +35,7 @@ const HojePage = lazy(() => import("@/pages/HojePage"));
 const DuvidasPage = lazy(() => import("@/pages/DuvidasPage"));
 const CanaisPage = lazy(() => import("@/pages/CanaisPage"));
 const AtendimentoPage = lazy(() => import("@/pages/AtendimentoPage"));
+const SeloPage = lazy(() => import("@/pages/SeloPage"));
 const AgendaPage = lazy(() => import("@/pages/AgendaPage"));
 const AgendaPessoaPage = lazy(() => import("@/pages/AgendaPessoaPage"));
 const TermosPage = lazy(() => import("@/pages/TermosPage"));
@@ -206,6 +207,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="duvidas" element={<DuvidasPage />} />
               <Route path="canais" element={<CanaisPage />} />
               <Route path="atendimento" element={<AtendimentoPage />} />
+              <Route path="selo" element={<SeloPage />} />
               <Route path="tarefas/:id" element={<TarefaPage />} />
               <Route path="cursos" element={<CursosPage />} />
               <Route path="cursos/:id" element={<CursoPage />} />

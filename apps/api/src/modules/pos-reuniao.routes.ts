@@ -5,7 +5,7 @@ import { z } from "zod";
 import { addDaysIso, crm as CRM, historico as H, isIsoDate, reuniao as reuniaoD, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, query, notFound, AppError } from "../lib/http.ts";
-import { podeNoContrato, type Viewer } from "../lib/auth.ts";
+import { podeNoContrato, type Viewer, exigirConduzPlano } from "../lib/auth.ts";
 import { audit, auditMudanca } from "../lib/audit.ts";
 import { subirGravacao } from "./gravacoes.service.ts";
 import { aprovarPlano, gerarPlano } from "./plano.service.ts";
@@ -74,6 +74,7 @@ posReuniaoRoutes.patch("/:id/guia", async (c) => {
 posReuniaoRoutes.post("/:id/pauta", async (c) => {
   const v = c.get("viewer");
   const ev = await eventoDe(v, c.req.param("id"));
+  exigirConduzPlano(v, ev.especialista_id);
   if (!ev.contrato_id) throw new AppError(422, "Reunião sem contrato: ligue a um cliente com contrato para montar o plano.");
   const b = await body(c, z.object({ treino_id: z.string().max(80).optional(), titulo: z.string().trim().min(2).max(200).optional(), responsavel: z.enum(RESP).default("cliente"), prazo: date.nullable().optional(), frente: z.string().trim().max(40).nullable().optional() }));
   if (b.treino_id) {
@@ -203,6 +204,7 @@ planosRoutes.patch("/:id", async (c) => {
   const [p] = await sql<Row[]>`SELECT p.*, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
   if (!p) throw notFound("Plano não encontrado.");
   if (!podeNoContrato(v, p.especialista_id)) throw new AppError(403, "Plano de outro especialista.");
+  exigirConduzPlano(v, p.especialista_id);
   // depois de aprovado, o texto do registro continua editável; o que virou tarefa se edita na tarefa
   if (p.aprovado_em && (b.proximos_passos || b.licao_de_casa)) throw new AppError(409, "Estas linhas já estão no plano do cliente: edite por lá.");
   const campos: Row = {};
@@ -224,6 +226,7 @@ planosRoutes.post("/:id/aprovar", async (c) => {
   const [p] = await sql<Row[]>`SELECT p.id, ev.especialista_id FROM planos p JOIN eventos ev ON ev.id = p.evento_id WHERE p.id = ${c.req.param("id")}`;
   if (!p) throw notFound("Plano não encontrado.");
   if (!podeNoContrato(v, p.especialista_id)) throw new AppError(403, "Plano de outro especialista.");
+  exigirConduzPlano(v, p.especialista_id);
   const n = await aprovarPlano(p.id, v.userId);
   await audit(sql, { userId: v.userId, entidade: "plano", entidadeId: p.id, acao: "aprovar", depois: { tarefas: n } });
   return c.json({ ok: true, tarefas: n });
@@ -245,6 +248,7 @@ tarefasRoutes.post("/", async (c) => {
   const [k] = await sql<Row[]>`SELECT especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
   if (!k) throw notFound("Contrato não encontrado.");
   if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro especialista.");
+  exigirConduzPlano(v, k.especialista_id);
   const [t] = await sql<Row[]>`INSERT INTO tarefas ${sql(b as Row)} RETURNING id`;
   await registrarSemFalhar(t.id, "criada", autorDe(v), { responsavel: b.responsavel, prazo: b.prazo ?? null });
   return c.json({ id: t.id }, 201);
@@ -255,6 +259,7 @@ tarefasRoutes.patch("/:id", async (c) => {
   const [t] = await sql<Row[]>`SELECT t.id, t.status, t.passos, t.titulo, t.prazo, t.responsavel, k.especialista_id FROM tarefas t JOIN contratos k ON k.id = t.contrato_id WHERE t.id = ${c.req.param("id")}`;
   if (!t) throw notFound("Tarefa não encontrada.");
   if (!podeNoContrato(v, t.especialista_id)) throw new AppError(403, "Tarefa de outro especialista.");
+  exigirConduzPlano(v, t.especialista_id);
   if (!Object.keys(b).length) throw new AppError(400, "Nada para alterar.");
   const campos: Row = { ...b };
   if (b.status) campos.concluida_em = b.status === "feita" ? sql`now()` : null;

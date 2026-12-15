@@ -4,6 +4,7 @@
  * Responder no WhatsApp (grupo ou conversa) fecha o item sozinho; "Resolvido" fecha o que pedia solução.
  */
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { KeyRound } from "lucide-react";
@@ -25,7 +26,7 @@ const horas = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 export default function AtendimentoPage() {
-  const qc = useQueryClient();
+  const qc = useQueryClient(), nav = useNavigate();
   const q = useQuery({ queryKey: ["atendimento"], queryFn: () => api.get<Dados>("/api/atendimento"), refetchInterval: 60_000 });
   const clientes = useQuery({ queryKey: ["clientes"], enabled: !!q.data?.grupos_sem_cliente.length, queryFn: () => api.get<{ items: { id: string; nome: string; empresa: string | null }[] }>("/api/clientes") });
   const inval = () => { void qc.invalidateQueries({ queryKey: ["atendimento"] }); void qc.invalidateQueries({ queryKey: ["atendimento-sino"] }); };
@@ -100,7 +101,8 @@ export default function AtendimentoPage() {
       {i && (
         <Dialog open onOpenChange={(v) => !v && setAberto(null)} size="md" title={nomeDe(i)} description={`${i.origem === "grupo" ? `Grupo ${i.grupo ?? ""}` : "Conversa direta"}, ${quando(i.recebida_em)}`}
           footer={<>
-            <Select aria-label="Tipo" value={i.tipo} onChange={(e) => mudar.mutate({ id: i.id, tipo: e.target.value })} className="mr-auto h-10 w-36 text-sm">{A.TIPOS.map((t) => <option key={t} value={t}>{A.TIPO_TXT[t]}</option>)}</Select>
+            <Button variant="ghost" className="mr-auto" onClick={() => nav(`/selo?atendimento=${i.id}`)}>Abrir caso S.E.L.O.</Button>
+            <Select aria-label="Tipo" value={i.tipo} onChange={(e) => mudar.mutate({ id: i.id, tipo: e.target.value })} className="h-10 w-36 text-sm">{A.TIPOS.map((t) => <option key={t} value={t}>{A.TIPO_TXT[t]}</option>)}</Select>
             {i.status === "aberto"
               ? <Button variant="outline" onClick={() => { mudar.mutate({ id: i.id, status: "ignorado" }); setAberto(null); }}>Não precisa</Button>
               : <Button onClick={() => { mudar.mutate({ id: i.id, status: "resolvido" }); setAberto(null); }}>Resolvido</Button>}

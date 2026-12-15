@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { addDaysIso, buscarConteudo, canaisDoConteudo, clienteVeConteudo, equipeEdita, equipeEditaTexto, equipeVe, historico, todaySP, TREINOS_PADRAO } from "@place2u/domain";
-import { pessoaDe, podeNoContrato } from "../lib/auth.ts";
+import { pessoaDe, podeNoContrato, exigirConduzPlano } from "../lib/auth.ts";
 import { audit, auditMudanca, historicoDe } from "../lib/audit.ts";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
@@ -181,6 +181,7 @@ treinosRoutes.post("/:id/aplicar", async (c) => {
   const [k] = await sql<Row[]>`SELECT id, especialista_id FROM contratos WHERE id = ${b.contrato_id}`;
   if (!k) throw notFound("Contrato não encontrado.");
   if (!podeNoContrato(v, k.especialista_id)) throw new AppError(403, "Contrato de outro consultor.");
+  exigirConduzPlano(v, k.especialista_id);
   const tarefa_id = await aplicarTreino(t, k.id, { ...b, por: autorDe(v) });
   return c.json({ tarefa_id }, 201);
 });

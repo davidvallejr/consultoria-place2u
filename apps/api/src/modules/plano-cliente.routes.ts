@@ -8,11 +8,12 @@ import { z } from "zod";
 import { addDaysIso, historico as H, isIsoDate, temas as T, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { podeNoContrato, type Viewer } from "../lib/auth.ts";
+import { podeNoContrato, type Viewer, exigirConduzPlano } from "../lib/auth.ts";
 import { historicoDe } from "../lib/audit.ts";
 import { adaptar } from "../plataforma/consultorias.service.ts";
 import { chamarJSON, gastoIAHoje, provedorVivo } from "./ao-vivo.service.ts";
 import { autorDe, registrarSemFalhar } from "./evidencias.service.ts";
+import { avisarTarefaNova } from "./licoes.service.ts";
 
 export const planoClienteRoutes = new Hono();
 type Row = Record<string, any>;
@@ -47,6 +48,7 @@ const trecho = (t: string) => (t.length > 30_000 ? `${t.slice(0, 8000)}\n[…]\n
 /** Lê o texto colado ou a transcrição de uma reunião e devolve as linhas do plano para conferir. Não grava nada. */
 planoClienteRoutes.post("/:id/plano/ler", async (c) => {
   const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id"));
+  exigirConduzPlano(v, k.especialista_id);
   const b = await body(c, z.object({ texto: z.string().trim().max(200_000).optional(), evento_id: z.string().uuid().optional() }));
   const ev = b.evento_id ? await reuniaoDe(v, b.evento_id, k) : null;
   const texto = b.texto || String(ev?.transcricao ?? "").trim();
@@ -74,7 +76,9 @@ const item = z.object({ titulo: z.string().trim().min(2, "Escreva a tarefa.").ma
 /** Põe as linhas conferidas no plano: todas ou nenhuma. */
 planoClienteRoutes.post("/:id/plano/itens", async (c) => {
   const v = c.get("viewer"), k = await contratoDe(v, c.req.param("id"));
-  const b = await body(c, z.object({ itens: z.array(item).min(1, "Nenhuma tarefa para adicionar.").max(30), evento_id: z.string().uuid().nullable().optional(), onde_paramos: z.string().trim().max(600).optional() }));
+  const b = await body(c, z.object({ itens: z.array(item).min(1, "Nenhuma tarefa para adicionar.").max(30), evento_id: z.string().uuid().nullable().optional(), onde_paramos: z.string().trim().max(600).optional(), avisar: z.boolean().default(false) }));
+  if (v.verComo) throw new AppError(403, "Vendo como outra pessoa: só leitura.");
+  exigirConduzPlano(v, k.especialista_id);
   const ev = b.evento_id ? await reuniaoDe(v, b.evento_id, k) : null, hoje = todaySP();
   const ids = await sql.begin(async (tx) => {
     const r: string[] = [];
@@ -87,7 +91,8 @@ planoClienteRoutes.post("/:id/plano/itens", async (c) => {
     return r;
   });
   for (const [n, id] of ids.entries()) await registrarSemFalhar(id, "criada", autorDe(v), { responsavel: b.itens[n]!.responsavel, prazo: b.itens[n]!.prazo ?? null }, ev?.id ?? null);
-  return c.json({ ids }, 201);
+  const avisado = b.avisar ? await avisarTarefaNova(k.id, ids, v.nome) : 0;
+  return c.json({ ids, avisado }, 201);
 });
 
 const TXT: Record<string, string> = { criada: "Criou", conteudo: "Mudou o passo a passo", editada: "Editou", excluida: "Excluiu", restaurada: "Restaurou", concluida: "Concluiu", reaberta: "Reabriu", revisada: "Revisou no encontro" };

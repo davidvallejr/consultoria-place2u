@@ -23,7 +23,7 @@ const linkTarefa = (token: string | null) => (id: string) => (token ? `${urlBase
 const abertasDoCliente = (contratoId: string, ids?: string[]) => sql<Row[]>`SELECT id, titulo, prazo, status, responsavel FROM tarefas
   WHERE contrato_id = ${contratoId} AND responsavel = 'cliente' AND status = 'aberta' ${ids ? sql`AND id = ANY(${ids})` : sql``} ORDER BY prazo NULLS LAST, prioridade, criado_em`;
 
-async function emitir(evento: "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao", chave: string, k: Row, ts: readonly Row[], extra: Row = {}) {
+async function emitir(evento: "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao" | "plano.tarefa_nova", chave: string, k: Row, ts: readonly Row[], extra: Row = {}) {
   if (!ts.length) return 0;
   const hoje = todaySP();
   await emitirRotina(evento, chave, {
@@ -59,4 +59,13 @@ export async function rodadaLicoes(hora: number) {
     if (!k || avisadosHoje.has(k.cliente_id)) continue; // já recebeu o "antes da reunião": não manda dois no mesmo dia
     await emitir("licao.lembrete", `licao:${k.cliente_id}:${hoje}`, k, licoesParaLembrar((await abertasDoCliente(contrato_id)) as unknown as LicaoItem[], hoje));
   }
+}
+
+/** "Avisar o cliente" marcado ao pôr tarefa no plano: manda o link do painel com as tarefas novas (de qualquer responsável). */
+export async function avisarTarefaNova(contratoId: string, ids: string[], quem: string) {
+  const k = await contratoCtx(contratoId);
+  if (!k || !ids.length) return 0;
+  if (!telefoneWhats(k.telefone)) return -1;
+  const ts = await sql<Row[]>`SELECT id, titulo, prazo, status, responsavel FROM tarefas WHERE contrato_id = ${contratoId} AND id = ANY(${ids}) AND status <> 'cancelada' ORDER BY prazo NULLS LAST`;
+  return emitir("plano.tarefa_nova", `tarefa_nova:${contratoId}:${Date.now()}`, k, ts, { quem: quem.split(" ")[0] });
 }

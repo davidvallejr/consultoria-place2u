@@ -42,7 +42,7 @@ interface ReuniaoPlano { id: string; titulo: string; inicio: string; tem_transcr
 export function MontarDoTexto({ contratoId, onFeito }: { contratoId: string; onFeito: () => void }) {
   const qc = useQueryClient();
   const [texto, setTexto] = useState(""), [evento, setEvento] = useState<string | null>(null);
-  const [linhas, setLinhas] = useState<(Linha & { k: number })[] | null>(null), [onde, setOnde] = useState(""), [origem, setOrigem] = useState("");
+  const [linhas, setLinhas] = useState<(Linha & { k: number })[] | null>(null), [onde, setOnde] = useState(""), [origem, setOrigem] = useState(""), [avisar, setAvisar] = useState(false);
   const reunioes = useQuery({ queryKey: ["plano-reunioes", contratoId], queryFn: () => api.get<{ items: ReuniaoPlano[] }>(`/api/contratos/${contratoId}/plano/reunioes`) });
   const ler = useMutation({
     mutationFn: (b: { texto?: string; evento_id?: string }) => api.post<{ origem: string; onde_paramos: string; itens: Linha[] }>(`/api/contratos/${contratoId}/plano/ler`, b),
@@ -52,8 +52,8 @@ export function MontarDoTexto({ contratoId, onFeito }: { contratoId: string; onF
   const limpar = () => { setLinhas(null); setTexto(""); setEvento(null); setOnde(""); };
   const prontas = (linhas ?? []).filter((l) => l.titulo.trim().length > 1);
   const salvar = useMutation({
-    mutationFn: () => api.post<{ ids: string[] }>(`/api/contratos/${contratoId}/plano/itens`, { itens: prontas.map(({ k, ...l }) => l), evento_id: evento, onde_paramos: onde.trim() || undefined }),
-    onSuccess: (r) => { toast.success(r.ids.length === 1 ? "1 tarefa entrou no plano." : `${r.ids.length} tarefas entraram no plano.`); limpar(); void qc.invalidateQueries({ queryKey: ["plano-reunioes", contratoId] }); void qc.invalidateQueries({ queryKey: ["hoje", "pendencias"] }); onFeito(); },
+    mutationFn: () => api.post<{ ids: string[]; avisado: number }>(`/api/contratos/${contratoId}/plano/itens`, { itens: prontas.map(({ k, ...l }) => l), evento_id: evento, onde_paramos: onde.trim() || undefined, avisar }),
+    onSuccess: (r) => { toast.success((r.ids.length === 1 ? "1 tarefa entrou no plano." : `${r.ids.length} tarefas entraram no plano.`) + avisoTxt(r.avisado)); setAvisar(false); limpar(); void qc.invalidateQueries({ queryKey: ["plano-reunioes", contratoId] }); void qc.invalidateQueries({ queryKey: ["hoje", "pendencias"] }); onFeito(); },
     onError: (e) => toast.error((e as Error).message),
   });
   const mudar = (k: number, p: Partial<Linha>) => setLinhas((xs) => xs!.map((x) => (x.k === k ? { ...x, ...p } : x)));
@@ -64,6 +64,7 @@ export function MontarDoTexto({ contratoId, onFeito }: { contratoId: string; onF
       <ul className="divide-y divide-line">{linhas.map((l) => <LinhaPlano key={l.k} l={l} onMudar={(p) => mudar(l.k, p)} onTirar={() => setLinhas(linhas.filter((x) => x.k !== l.k))} fim={l.passos.length > 0 && <span className="hidden shrink-0 text-xs text-ink-soft md:block">{l.passos.length} passos</span>} />)}</ul>
       <button type="button" onClick={() => setLinhas([...linhas, { k: Math.max(-1, ...linhas.map((x) => x.k)) + 1, titulo: "", responsavel: "cliente", prazo: addDays(todayISO(), 7), passos: [] }])} className="inline-flex h-10 items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-ink"><Plus className="h-4 w-4" />Outra tarefa</button>
       {onde && <label className="block text-sm text-ink-muted">Onde paramos<Textarea value={onde} maxLength={600} onChange={(e) => setOnde(e.target.value)} className="mt-1 min-h-[52px] text-sm text-ink" /></label>}
+      <AvisarCliente v={avisar} on={setAvisar} />
       <div className="flex flex-wrap gap-2"><Button loading={salvar.isPending} disabled={!prontas.length} onClick={() => salvar.mutate()}>{prontas.length === 1 ? "Pôr 1 tarefa no plano" : `Pôr ${prontas.length} tarefas no plano`}</Button><Button variant="ghost" onClick={() => setLinhas(null)}>Voltar ao texto</Button></div>
     </div>
   );
@@ -82,14 +83,15 @@ export function MontarDoTexto({ contratoId, onFeito }: { contratoId: string; onF
 
 /** A lista do plano: cada linha se edita no lugar; a última acrescenta uma tarefa. */
 export function PlanoLista({ contratoId, tarefas, onAbrir, onMudou, podeEditar = true }: { contratoId: string; tarefas: Tarefa[]; onAbrir: (t: Tarefa) => void; onMudou: () => void; podeEditar?: boolean }) {
-  const [nova, setNova] = useState(""), [verFeitas, setVerFeitas] = useState(false);
+  const [nova, setNova] = useState(""), [verFeitas, setVerFeitas] = useState(false), [avisar, setAvisar] = useState(false);
   const erro = (e: unknown) => toast.error((e as Error).message);
   const mudar = useMutation({ mutationFn: (x: { id: string; b: Record<string, unknown> }) => api.patch(`/api/tarefas/${x.id}`, x.b), onSettled: onMudou, onError: erro });
   const excluir = useMutation({
     mutationFn: (t: Tarefa) => api.patch(`/api/tarefas/${t.id}`, { status: "cancelada" }), onError: erro,
     onSuccess: (_, t) => { onMudou(); toast.success("Tarefa excluída.", { action: { label: "Desfazer", onClick: () => mudar.mutate({ id: t.id, b: { status: t.status } }) } }); },
   });
-  const criar = useMutation({ mutationFn: () => api.post(`/api/contratos/${contratoId}/plano/itens`, { itens: [{ titulo: nova.trim() }] }), onSuccess: () => { setNova(""); onMudou(); }, onError: erro });
+  const criar = useMutation({ mutationFn: () => api.post<{ avisado: number }>(`/api/contratos/${contratoId}/plano/itens`, { itens: [{ titulo: nova.trim() }], avisar }),
+    onSuccess: (r) => { setNova(""); onMudou(); if (avisar) toast.success(`Tarefa no plano.${avisoTxt(r.avisado)}`); }, onError: erro });
   const hoje = todayISO(), abertas = tarefas.filter((t) => t.status !== "feita").sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9")), feitas = tarefas.filter((t) => t.status === "feita");
   const linha = (t: Tarefa) => (
     <LinhaPlano key={t.id} l={t} feita={t.status === "feita"} atrasada={t.status !== "feita" && !!t.prazo && t.prazo.slice(0, 10) < hoje} onMudar={(b) => mudar.mutate({ id: t.id, b })} onTirar={podeEditar ? () => excluir.mutate(t) : undefined}
@@ -99,7 +101,14 @@ export function PlanoLista({ contratoId, tarefas, onAbrir, onMudou, podeEditar =
     <div>
       <ul className="divide-y divide-line">{abertas.map(linha)}</ul>
       {podeEditar && <div className="flex items-center gap-2 border-t border-line py-2"><Plus className="ml-1.5 h-5 w-5 shrink-0 text-ink-soft" /><Input aria-label="Nova tarefa" value={nova} maxLength={160} onChange={(e) => setNova(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && nova.trim().length > 1 && !criar.isPending) criar.mutate(); }} placeholder="Nova tarefa" className={cn(campo, "h-10 flex-1 px-2 text-sm")} />{nova.trim().length > 1 && <Button size="sm" loading={criar.isPending} onClick={() => criar.mutate()}>Adicionar</Button>}</div>}
+      {podeEditar && nova.trim().length > 1 && <AvisarCliente v={avisar} on={setAvisar} />}
       {feitas.length > 0 && <><button type="button" aria-expanded={verFeitas} onClick={() => setVerFeitas(!verFeitas)} className="mt-1 h-10 px-1.5 text-sm font-semibold text-ink-muted hover:text-ink">{verFeitas ? "Esconder" : "Ver"} {feitas.length === 1 ? "1 feita" : `${feitas.length} feitas`}</button>{verFeitas && <ul className="divide-y divide-line">{feitas.map(linha)}</ul>}</>}
     </div>
   );
+}
+
+const avisoTxt = (n: number) => (n > 0 ? " O cliente vai receber o link do painel no WhatsApp." : n === -1 ? " O cliente não tem WhatsApp cadastrado: avise por outro canal." : "");
+/** a cada tarefa nova no plano, quem adiciona decide se o cliente recebe o aviso com o link do painel */
+function AvisarCliente({ v, on }: { v: boolean; on: (v: boolean) => void }) {
+  return <label className="flex items-center gap-2 px-1.5 py-1 text-sm"><input type="checkbox" checked={v} onChange={(e) => on(e.target.checked)} />Avisar o cliente no WhatsApp: “uma tarefa nova foi adicionada”, com o link do painel</label>;
 }

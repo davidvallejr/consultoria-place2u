@@ -13,7 +13,7 @@ export type Evento =
   | "escalacao.marcada" | "treinamento.marcado" | "gravacao.marcada"
   | "gravacao.pendente" | "tarefa.atrasada" | "cota.parada"
   | "contrato.pendente" | "contrato.assinado" // assinatura eletrônica do contrato (portada do fork)
-  | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao" // deveres de casa do plano no WhatsApp do cliente
+  | "licao.enviada" | "licao.lembrete" | "licao.antes_reuniao" | "plano.tarefa_nova" // deveres de casa do plano no WhatsApp do cliente
   | "implantacao.cobrar_cliente" | "implantacao.atrasada"
   | "cliente.sinal" // PR-07/PR-11/C2: risco, saída ou pausa detectados na mensagem
   | "cliente.aguardando" | "cliente.aguardando_decisor" // PR-09: pendência do cliente parada (3 e 5 dias úteis; 7 = decisor)
@@ -45,6 +45,7 @@ export const EVENTOS: Record<Evento, { nome: string; grupo: string; relativo?: "
   "contrato.pendente": { nome: "Contrato aguardando assinatura", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_contrato"] },
   "contrato.assinado": { nome: "Contrato assinado", grupo: "Contrato", variaveis: ["cliente", "empresa", "consultor", "codigo", "link_verificacao", "link_cliente"] },
   "licao.enviada": { nome: "Plano aprovado: deveres de casa enviados", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
+  "plano.tarefa_nova": { nome: "Tarefa nova no plano (quem adicionou marcou avisar)", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quem", "quantidade", "lista", "link_cliente"] },
   "licao.lembrete": { nome: "Dever de casa vencendo ou atrasado (9h)", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "consultor", "quantidade", "lista", "link_cliente"] },
   "video.incompleto": { nome: "Vídeo não assistido até o fim", grupo: "Plano do cliente", variaveis: ["cliente", "empresa", "pessoa", "video", "percentual", "assistido", "duracao", "parou_em", "motivo", "link_cliente"] },
   "implantacao.cobrar_cliente": { nome: "Implantação: pré-requisitos faltando (D2 e D4)", grupo: "Implantação", variaveis: ["cliente", "empresa", "consultor", "dia", "lista", "link_cliente"] },
@@ -143,6 +144,8 @@ export const AUTOMACOES_PADRAO: Automacao[] = [
   { id: "contrato_assinado_consultor", nome: "Contrato assinado (consultor)", ativo: true, evento: "contrato.assinado", para: "consultor", mensagem: "✍️ {{empresa}} assinou o contrato {{codigo}}. Já está ativo na sua carteira." },
   { id: "licao_enviada_cliente", nome: "Tarefas do plano (cliente)", ativo: true, evento: "licao.enviada", para: "cliente", respeita_janela: true,
     mensagem: "{{cliente}}, aqui estão as suas tarefas depois da reunião com {{consultor}} 📋\n\nSão {{quantidade}}:\n{{lista}}\n\nCada uma desenvolve uma competência de quem comanda o próprio e-commerce e tem o passo a passo no painel. Marque o que for concluindo. Na próxima reunião vemos juntos o que você já faz sem ajuda.\nSua evolução: {{link_cliente}}" },
+  { id: "plano_tarefa_nova_cliente", nome: "Tarefa nova no plano (cliente)", ativo: true, evento: "plano.tarefa_nova", para: "cliente", respeita_janela: true,
+    mensagem: "{{cliente}}, uma tarefa nova foi adicionada ao seu plano por {{quem}} 📌\n\n{{lista}}\n\nO passo a passo está no seu painel: {{link_cliente}}" },
   { id: "licao_lembrete_cliente", nome: "Tarefa vencendo ou atrasada (cliente)", ativo: true, evento: "licao.lembrete", para: "cliente", respeita_janela: true,
     mensagem: "Bom dia, {{cliente}}! ⏳ Tarefas vencendo ou atrasadas ({{quantidade}}):\n{{lista}}\n\nConcluir estas abre as próximas da sua trilha. Se algo travou, fale com {{consultor}}: a gente resolve junto." },
   { id: "licao_antes_reuniao_cliente", nome: "Antes da reunião: concluir as tarefas (cliente, 24 h antes)", ativo: true, evento: "licao.antes_reuniao", para: "cliente", respeita_janela: true,

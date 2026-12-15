@@ -228,7 +228,7 @@ export default function AgendaPage() {
           <MenuContent align="end" className="w-56">
             <MenuItem onSelect={() => setMarcar({ dia })}>Compromisso</MenuItem>
             {me.data?.lider && <MenuItem onSelect={() => setNovaReuniao(true)}>Nova reunião</MenuItem>}
-            {agendaDeTodos(me.data) && <MenuItem onSelect={() => setConsultoria(true)}>Consultoria</MenuItem>}
+            {(agendaDeTodos(me.data) || me.data?.cargo === "Atendimento") && <MenuItem onSelect={() => setConsultoria(true)}>Consultoria</MenuItem>}
             {(qDatas.data?.pode_criar || qDatas.data?.pode_gerir) && <MenuItem onSelect={() => setNovaData(true)}>Data importante</MenuItem>}
             {me.data?.especialistaId && <MenuItem onSelect={() => setBloquear(true)}>Bloquear horário</MenuItem>}
           </MenuContent>
@@ -466,7 +466,7 @@ export default function AgendaPage() {
       <AgendasDoTimeDialog aberto={agendasTime} onClose={() => setAgendasTime(false)} />
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       {me.data?.especialistaId && <BloquearDialog aberto={bloquear} especialistaId={me.data.especialistaId} diaInicial={dia} onClose={() => setBloquear(false)} />}
-      <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} onClose={() => setConsultoria(false)} />
+      <MarcarConsultoriaDialog aberto={consultoria} diaInicial={dia} soEquipe={!agendaDeTodos(me.data)} onClose={() => setConsultoria(false)} />
       <MarcarDialog aberto={!!marcar} inicial={marcar ?? {}} especialistas={dados.especialistas} onClose={() => setMarcar(null)} />
       <Dialog open={!!contrato} onOpenChange={(v) => !v && setContrato(null)} size="sm" title={contrato ? (contrato.cliente_empresa ?? contrato.cliente_nome) : ""} description={contrato ? `${contrato.tipo === "consultoria" ? "Consultoria" : "Assessoria"} · ${contrato.inicio.slice(8, 10)}/${contrato.inicio.slice(5, 7)}/${contrato.inicio.slice(0, 4)} → ${contrato.fim.slice(8, 10)}/${contrato.fim.slice(5, 7)}/${contrato.fim.slice(0, 4)} · ${contrato.reunioes_por_mes} reunião(ões)/mês · ${contrato.status}` : undefined}>
         {contrato && <div className="flex flex-wrap gap-2 text-sm"><Link to={`/clientes/${contrato.cliente_id}`} className="rounded-full bg-ink px-3 py-1.5 font-semibold text-canvas">Ficha do cliente</Link><Link to="/contratos" className="rounded-full border border-line px-3 py-1.5 font-semibold">Contratos</Link></div>}

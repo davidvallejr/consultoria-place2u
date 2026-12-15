@@ -40,7 +40,7 @@ const escolheCliente = (v: Viewer) => v.coordena.length > 0 || v.papel === "espe
 
 clientesRoutes.get("/", async (c) => {
   const v = c.get("viewer");
-  const dele = veTodosClientes(v) ? sql`true` : v.papel === "especialista" ? sql`EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.especialista_id = ${v.especialistaId})` : sql`false`;
+  const dele = veTodosClientes(v) ? sql`true` : v.papel === "especialista" ? sql`(EXISTS (SELECT 1 FROM contratos k WHERE k.cliente_id = cl.id AND k.especialista_id = ${v.especialistaId}) OR EXISTS (SELECT 1 FROM cliente_equipe ce WHERE ce.cliente_id = cl.id AND ce.especialista_id = ${v.especialistaId}))` : sql`false`;
   const rows = await sql<Row[]>`SELECT cl.*, ${dele} AS dele, (SELECT count(*)::int FROM contratos k WHERE k.cliente_id = cl.id AND k.status = 'ativo') AS contratos_ativos,
     (SELECT CASE WHEN NOT u.ativo THEN 'desligado' WHEN u.ultimo_login IS NULL THEN 'nunca entrou' ELSE 'já entrou' END FROM usuarios u WHERE u.cliente_id = cl.id AND u.vinculo = 'dono') AS usuario FROM clientes cl ${escolheCliente(v) ? sql`` : sql`WHERE ${dele}`} ORDER BY cl.nome`;
   return c.json({ items: rows.map(({ dele, ...r }) => (dele ? { ...r, link: linkPublico(r.token_publico) } : { id: r.id, nome: r.nome, empresa: r.empresa })) });
@@ -108,7 +108,7 @@ const FROM = sql`contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN espec
 contratosRoutes.get("/", async (c) => {
   const v = c.get("viewer");
   if (!v.agendaDeTodos && !PM.ve(v.papel, "contratos")) return c.json({ items: [] }); // Marketing não vê contrato nem link de cliente
-  const so = (v.papel === "especialista" && !v.agendaDeTodos) ? sql`WHERE k.especialista_id = ${v.especialistaId}` : sql``;
+  const so = (v.papel === "especialista" && !v.agendaDeTodos) ? sql`WHERE (k.especialista_id = ${v.especialistaId} OR k.cliente_id IN (SELECT ce.cliente_id FROM cliente_equipe ce WHERE ce.especialista_id = ${v.especialistaId}))` : sql``;
   const rows = await sql<Row[]>`SELECT ${CONTRATO} FROM ${FROM} ${so} ORDER BY k.status = 'ativo' DESC, cl.nome`;
   return c.json({ items: rows.map((r) => ({ ...r, link: linkPublico(r.token_publico) })) });
 });
@@ -379,4 +379,32 @@ contratosRoutes.post("/:id/relatorios/:rid/enviar", async (c) => {
     WHERE id = ${r.id} RETURNING *`;
   await audit(sql, { userId: c.get("viewer").userId, entidade: "contrato", entidadeId: k.id, acao: "relatorio_enviado", depois: { semana: r.semana, canal: b.canal } });
   return c.json(x);
+});
+
+// ── equipe do cliente: além do consultor do contrato, quem cuida dele (Sucesso do cliente, atendimento, suporte, analista)
+const FUNCOES_EQUIPE = ["consultor", "cs", "atendimento", "suporte", "analista"] as const;
+clientesRoutes.get("/:id/equipe", async (c) => {
+  const v = c.get("viewer"), id = c.req.param("id");
+  if (!veTodosClientes(v)) {
+    const [meu] = await sql`SELECT 1 FROM contratos WHERE cliente_id = ${id} AND especialista_id = ${v.especialistaId} UNION SELECT 1 FROM cliente_equipe WHERE cliente_id = ${id} AND especialista_id = ${v.especialistaId}`;
+    if (!meu) throw new AppError(403, "Este cliente não está na sua carteira.");
+  }
+  const contrato = await sql<Row[]>`SELECT DISTINCT e.id, e.nome, e.cargo FROM contratos k JOIN especialistas e ON e.id = k.especialista_id WHERE k.cliente_id = ${id} AND k.status = 'ativo'`;
+  const items = await sql<Row[]>`SELECT ce.funcao, e.id, e.nome, e.cargo FROM cliente_equipe ce JOIN especialistas e ON e.id = ce.especialista_id WHERE ce.cliente_id = ${id} ORDER BY ce.funcao, e.nome`;
+  return c.json({ contrato, items, pode: veTodosClientes(v) });
+});
+/** troca a equipe inteira de uma vez: [{ funcao, especialista_id }] */
+clientesRoutes.put("/:id/equipe", async (c) => {
+  const v = c.get("viewer"), id = c.req.param("id");
+  if (!veTodosClientes(v) || v.verComo) throw new AppError(403, "Quem liga a equipe do cliente é a gestão ou o Sucesso do cliente.");
+  const b = await body(c, z.object({ items: z.array(z.object({ funcao: z.enum(FUNCOES_EQUIPE), especialista_id: z.string().uuid() })).max(20) }));
+  const [cl] = await sql`SELECT id FROM clientes WHERE id = ${id}`;
+  if (!cl) throw notFound("Cliente não encontrado.");
+  const antes = await sql<Row[]>`SELECT funcao, especialista_id FROM cliente_equipe WHERE cliente_id = ${id}`;
+  await sql.begin(async (tx) => {
+    await tx`DELETE FROM cliente_equipe WHERE cliente_id = ${id}`;
+    for (const it of b.items) await tx`INSERT INTO cliente_equipe (cliente_id, especialista_id, funcao, criado_por) VALUES (${id}, ${it.especialista_id}, ${it.funcao}, ${v.userId}) ON CONFLICT DO NOTHING`;
+    await audit(tx, { userId: v.userId, entidade: "cliente", entidadeId: id, acao: "equipe", antes, depois: b.items });
+  });
+  return c.json({ ok: true });
 });

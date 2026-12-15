@@ -144,7 +144,7 @@ try {
     assert.equal((await linha()).situacao, "marcado"); assert.equal((await c(con, `${X}/agendar-todos`, "POST", {})).s, 409);
     const d = pg.getPgClient("teste"); await d.connect(); await d.query("UPDATE eventos SET status = 'realizado' WHERE cliente_id = $1", [cid]); await d.end();
     assert.equal((await c(null, `${P}/onboarding`)).j.etapa, "livre"); assert.equal((await c(null, `${P}/cursos`)).s, 200); assert.equal((await linha()).situacao, "pronto");
-    const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("DELETE FROM contratos WHERE cliente_id = $1", [cid]).catch(() => d2.query("UPDATE contratos SET status = 'cancelado' WHERE cliente_id = $1", [cid])); await d2.end();
+    const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("SET search_path TO public, extensoes"); await d2.query("DELETE FROM contratos WHERE cliente_id = $1", [cid]).catch(() => d2.query("UPDATE contratos SET status = 'cancelado' WHERE cliente_id = $1", [cid])); await d2.end();
     ok("cliente novo: contrato não marca antes da hora, o CS agenda quando ele conclui, e aulas e plano abrem depois do encontro");
     { // pagou e assinou: contrato e consultor saem sozinhos, uma vez só, e o cliente marca os dois encontros sem ninguém
       const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const q = async (t, v) => (await d.query(t, v)).rows;
@@ -528,6 +528,54 @@ try {
     assert.equal((await d.query("SELECT decisao FROM gravacao_pedidos WHERE evento_id = $1", [g1.j.id])).rows[0].decisao, "cancelado");
     await d.end();
     ok("gravação: canal e ritmo decidem a duração; pedido só entra na agenda com o aceite de quem grava (termo registrado); recusa pede motivo; Marketing desmarca");
+
+    // ── equipe do cliente, atendimento, plano e S.E.L.O.
+    const d2 = pg.getPgClient("teste"); await d2.connect(); await d2.query("SET search_path TO public, extensoes");
+    const novo = async (email, nome, papel, cargo) => {
+      const hash = (await import("bcryptjs")).default.hashSync("place2u2026", 4);
+      const [u] = (await d2.query("INSERT INTO usuarios (email, nome, papel, senha_hash) VALUES ($1, $2, $3, $4) RETURNING id", [email, nome, papel, hash])).rows;
+      const [e] = (await d2.query("INSERT INTO especialistas (nome, cargo, usuario_id) VALUES ($1, $2, $3) RETURNING id", [nome, cargo, u.id])).rows;
+      return { cookie: await entrar(B, email), eid: e.id };
+    };
+    const hd = await novo("head.teste@place2u.com.br", "Helena Head", "head", "Head"), at = await novo("atend.teste@place2u.com.br", "Ana Atendimento", "especialista", "Atendimento"), cs = await novo("cs.teste@place2u.com.br", "Carla CS", "especialista", "Sucesso do cliente");
+    const [{ cliente_id: cli }] = (await d2.query("SELECT cliente_id FROM contratos WHERE id = $1", [k.id])).rows;
+    // liderança não mexe no plano; o consultor põe e escolhe avisar o cliente; o CS também põe (ferramentas, como usar)
+    assert.equal((await c(hd.cookie, `/api/contratos/${k.id}/plano/itens`, "POST", { itens: [{ titulo: "Trocar fotos" }] })).s, 403);
+    const pi = await c(con, `/api/contratos/${k.id}/plano/itens`, "POST", { itens: [{ titulo: "Trocar as fotos dos 5 mais vendidos" }], avisar: true }); assert.equal(pi.s, 201, JSON.stringify(pi.j));
+    assert.equal(typeof pi.j.avisado, "number");
+    if (pi.j.avisado > 0) assert.equal((await d2.query("SELECT count(*)::int AS n FROM fila WHERE automacao_id = 'plano_tarefa_nova_cliente'")).rows[0].n, 1);
+    assert.equal((await c(cs.cookie, `/api/contratos/${k.id}/plano/itens`, "POST", { itens: [{ titulo: "Como usar o painel de estoque" }] })).s, 201);
+    ok("plano: liderança não mexe (orienta); consultor e CS põem tarefa e escolhem avisar o cliente com o link do painel");
+    // atendimento: só a equipe do cliente aparece e só nela marca
+    const ini = new Date(Date.now() + 50 * 864e5); ini.setUTCHours(20, 0, 0, 0); const iniS = ini.toISOString();
+    assert.equal((await c(at.cookie, `/api/distribuicao?inicio=${encodeURIComponent(iniS)}&duracao=60`)).s, 422);
+    let dist = await c(at.cookie, `/api/distribuicao?inicio=${encodeURIComponent(iniS)}&duracao=60&contrato=${k.id}`); assert.equal(dist.s, 200, JSON.stringify(dist.j));
+    assert.deepEqual(dist.j.equipe.map((p) => p.id), [k.especialista_id]);
+    assert.equal((await c(at.cookie, `/api/clientes/${cli}/equipe`, "PUT", { items: [] })).s, 403);
+    assert.equal((await c(adm, `/api/clientes/${cli}/equipe`, "PUT", { items: [{ funcao: "cs", especialista_id: cs.eid }, { funcao: "atendimento", especialista_id: at.eid }] })).s, 200);
+    dist = await c(at.cookie, `/api/distribuicao?inicio=${encodeURIComponent(iniS)}&duracao=60&contrato=${k.id}`);
+    assert.deepEqual(dist.j.equipe.map((p) => p.funcao).sort(), ["consultor", "cs"]);
+    assert.equal((await c(at.cookie, "/api/eventos", "POST", { especialista_id: hd.eid, tipo: "encontro_consultoria", inicio: iniS, duracao_min: 60, contrato_id: k.id })).s, 403);
+    assert.ok((await c(at.cookie, "/api/contratos")).j.items.some((x) => x.id === k.id));
+    ok("atendimento: cliente ligado à equipe (CS, atendimento); ao marcar, só aparecem e só valem o consultor e o CS dele");
+    // S.E.L.O.: atendimento abre, consultor conduz, head vê tudo, orienta e confere; voltou depois do lacre quebra
+    assert.equal((await c(mkt, "/api/selo")).s, 403);
+    const sc = await c(at.cookie, "/api/selo", "POST", { cliente_id: cli, tipo: 3, titulo: "Venda sem estoque", fato: "4 vendas canceladas" }); assert.equal(sc.s, 201, JSON.stringify(sc.j));
+    assert.equal(sc.j.estado, "Aberto"); assert.equal(sc.j.consultor_id, k.especialista_id);
+    assert.equal((await c(at.cookie, "/api/selo", "POST", { cliente_id: cli, tipo: 3, titulo: "De novo" })).j.somado, true);
+    assert.ok((await c(hd.cookie, "/api/selo")).j.items.some((x) => x.id === sc.j.id)); assert.ok((await c(hd.cookie, "/api/selo")).j.consultores.length >= 1);
+    const SC = `/api/selo/${sc.j.id}`;
+    assert.equal((await c(hd.cookie, SC, "PATCH", { ficha: { causa: "x" } })).s, 403);
+    assert.equal((await c(hd.cookie, `${SC}/orientar`, "POST", { texto: "Olhe o vínculo do SKU no ERP antes de pausar." })).s, 200);
+    const trava = new Date(Date.now() - 31 * 864e5).toISOString().slice(0, 10);
+    const fic = { fato: "4 vendas canceladas", cont: "pausado", avisou: true, volta: "não testamos o vínculo", pqs: "a\nb\nc", causa: "Vínculo do SKU errado no ERP", marca: "Fato", prova: "print", t1: true, t2: true, t3: true, corr: "vínculo refeito", iguais: "2 SKUs", trava: "alerta no ponto de reposição", forca: "Bloqueia", teste: "simulado", data: trava, num: "0 rupturas", d7: true, d15: true, d30: true };
+    const sel = await c(con, SC, "PATCH", { ficha: fic }); assert.equal(sel.s, 200, JSON.stringify(sel.j)); assert.equal(sel.j.estado, "Selado");
+    assert.equal((await c(con, `${SC}/conferir`, "POST", { valido: true })).s, 403);
+    assert.ok((await c(hd.cookie, `${SC}/conferir`, "POST", { valido: true })).j.revisado_em);
+    const vt = await c(con, `${SC}/voltou`, "POST", { dia: new Date().toISOString().slice(0, 10), texto: "ruptura de novo" }); assert.equal(vt.j.quebras, 1); assert.equal(vt.j.estado, "Contido, sem causa provada");
+    assert.equal((await d2.query("SELECT count(*)::int AS n FROM notificacoes WHERE tipo = 'selo_orientacao'")).rows[0].n >= 1, true);
+    await d2.end();
+    ok("S.E.L.O.: atendimento abre, mesmo problema soma; head vê tudo, orienta e confere o selo (não preenche); voltou depois do lacre quebra e volta para a causa");
   }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });

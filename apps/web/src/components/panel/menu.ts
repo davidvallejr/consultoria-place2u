@@ -72,6 +72,7 @@ export const GRUPOS: Grupo[] = [
   ] },
   { id: "whatsapp", label: "Mensagens", icon: MessagesSquare, abas: [
     { to: "/atendimento", label: "Fila de atendimento", icon: ListChecks, ve: area("whatsapp"), dica: "Cada mensagem de cliente com dono e prazo", busca: "sla prazo atrasado sem resposta urgente pedido escalonamento triagem grupos clientes", modulo: "whatsapp" },
+    { to: "/selo", label: "Casos S.E.L.O.", icon: ShieldCheck, ve: (me) => ["admin", "head", "especialista"].includes(me.papel), dica: "Problema só fecha com causa, trava e 30 dias de prova", busca: "selo segurar causa lacrar observar problema reclamação recorrente trava head liderança radar" },
     { to: "/mensagens", label: "Conversas", icon: Inbox, ve: area("whatsapp"), end: true, dica: "Mensagens dos clientes no número da Place2u", busca: "whatsapp caixa de entrada conversas respostas", modulo: "whatsapp" },
     { to: "/canais", label: "Conversa da equipe", icon: MessagesSquare, ve: todos, dica: "Só a equipe lê: por cliente, com dono e prazo", busca: "chat interno discord canal mensagem equipe pedido solicitação dono prazo decisão falar com a equipe" },
     { to: "/automacoes", label: "Automações", icon: Bot, ve: admin, dica: "Lembretes e avisos que saem sozinhos", busca: "lembretes fila fluxos simulação envio real", modulo: "whatsapp" },

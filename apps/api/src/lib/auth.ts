@@ -61,6 +61,13 @@ export interface Viewer {
 /** mexe no plano deste contrato: o consultor dele, a gestão e os líderes que cuidam da agenda de todos */
 export const podeNoContrato = (v: Viewer, especialistaId: string | null | undefined) =>
   v.papel !== "marketing" && v.papel !== "cliente" && (v.papel !== "especialista" || v.agendaDeTodos || v.especialistaId === especialistaId);
+/** liderança não mexe no plano do cliente dos outros: orienta quem conduz (consultor ou CS) a resolver e mostra como.
+ *  Valem: a diretoria, o dono do contrato e o Sucesso do cliente (que direciona ferramentas e como usar). */
+export const soOrienta = (v: Viewer, especialistaId: string | null | undefined) =>
+  !v.isAdmin && v.lider && v.especialistaId !== especialistaId && v.cargo !== "Sucesso do cliente";
+export function exigirConduzPlano(v: Viewer, especialistaId: string | null | undefined) {
+  if (soOrienta(v, especialistaId)) throw new AppError(403, "A liderança não mexe no plano do cliente: oriente o consultor ou o CS a resolver e mostre como (deixe a orientação no caso S.E.L.O. ou converse com quem conduz).");
+}
 /** a pessoa para as regras de conteúdo por setor: admin e head = gestão (veem e editam tudo) */
 export const pessoaDe = (v: Viewer) => ({ gestao: v.isAdmin || v.papel === "head", setores: v.setores ?? [], coordena: v.coordena ?? [] });
 

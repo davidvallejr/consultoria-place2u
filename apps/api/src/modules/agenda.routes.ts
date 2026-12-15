@@ -18,6 +18,7 @@ import { linkSala } from "./sala.service.ts";
 import { env } from "../env.ts";
 import { adaptar, prefixoTitulo } from "../plataforma/consultorias.service.ts";
 import { distribuicao as Distrib, marketing as Mkt } from "@place2u/domain";
+import { equipeDoContrato } from "./distribuicao.routes.ts";
 import { clientIp } from "../lib/auth.ts";
 
 export const agendaRoutes = new Hono();
@@ -181,6 +182,7 @@ const COM_LEAD = new Set<string>(["comercial", "growth"]);
 
 function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participantes: string[] = []) {
   if (v.agendaDeTodos) return;
+  if (t === "encontro_consultoria" && v.cargo === "Atendimento") return; // o atendimento marca consultoria só com a equipe do cliente (regraConsultoria confere)
   if (v.papel === "especialista" && (v.especialistaId === especialistaId || (v.especialistaId && participantes.includes(v.especialistaId)))) return; // dono da linha ou participante (escalação que eu pedi)
   if (v.papel === "marketing" && (t === "gravacao" || (t === "interno" && v.lider))) return; // gravações de conteúdo na agenda de qualquer um (reunião interna só se for liderança)
   throw new AppError(403, v.papel === "marketing" ? "Marketing marca gravações de conteúdo." : "Você só mexe na sua própria agenda.");
@@ -188,8 +190,13 @@ function podeMexer(v: Viewer, especialistaId: string, t: TipoEvento, participant
 
 /** Consultoria: quem marca é o Sucesso do Cliente (ou a gestão); especialista e consultor de assessoria só antes das 09:00 ou a partir
  *  das 16:00 — o dia deles é da assessoria. A diretoria pode passar por cima marcando "forçar". */
-async function regraConsultoria(v: Viewer, especialistaId: string, inicio: string, fim: string, forcar?: boolean) {
-  if (!v.agendaDeTodos) throw new AppError(403, "Consultorias são marcadas pelo Sucesso do Cliente. Peça para o CS agendar.");
+async function regraConsultoria(v: Viewer, especialistaId: string, inicio: string, fim: string, forcar?: boolean, contratoId?: string | null) {
+  if (!v.agendaDeTodos) {
+    if (v.cargo !== "Atendimento") throw new AppError(403, "Consultorias são marcadas pelo Sucesso do Cliente. Peça para o CS agendar.");
+    if (!contratoId) throw new AppError(422, "Escolha o cliente: o atendimento marca só com o consultor e o CS dele.");
+    const equipe = await equipeDoContrato(contratoId);
+    if (!equipe.some((p) => p.id === especialistaId)) throw new AppError(403, "O atendimento marca só na agenda do consultor ou do CS ligados a este cliente.");
+  }
   const [e] = await sql<{ nome: string; nivel_fila: Distrib.Nivel | null }[]>`SELECT nome, nivel_fila FROM especialistas WHERE id = ${especialistaId}`;
   if (e?.nivel_fila && !Distrib.horarioPermitido(e.nivel_fila, inicio, fim) && !(v.isAdmin && forcar))
     throw new AppError(422, `${e.nome.split(" ")[0]} é ${Distrib.NIVEL_TXT[e.nivel_fila].toLowerCase()}: consultoria só antes das ${Distrib.RESTRITO_ATE} ou a partir das ${Distrib.RESTRITO_DESDE}.`);
@@ -282,7 +289,7 @@ eventosRoutes.post("/", async (c) => {
     b.duracao_min = conta.minutos; ritmoUsado = { ritmo: conta.ritmo, preparo: ritmo.preparo_min };
   }
   if (b.tipo === "pessoal" && !b.titulo?.trim()) throw new AppError(422, "Descreva o bloqueio (ex.: médico, aula, viagem) — fica no seu calendário.");
-  if (b.tipo === "encontro_consultoria") { const ini = new Date(b.inicio).toISOString(); await regraConsultoria(v, b.especialista_id, ini, new Date(new Date(ini).getTime() + b.duracao_min * 60_000).toISOString(), b.forcar); }
+  if (b.tipo === "encontro_consultoria") { const ini = new Date(b.inicio).toISOString(); await regraConsultoria(v, b.especialista_id, ini, new Date(new Date(ini).getTime() + b.duracao_min * 60_000).toISOString(), b.forcar, b.contrato_id); }
   const [esp] = await sql<{ id: string; nome: string; email_google: string | null; funcao: string }[]>`SELECT id, nome, email_google, funcao FROM especialistas WHERE id = ${b.especialista_id} AND ativo`;
   if (!esp) throw notFound("Pessoa não encontrada.");
   if ((b.tipo === "escalacao" || b.tipo === "treinamento") && esp.funcao !== "especialista") throw new AppError(422, "Escalação e treinamento ficam na agenda de um especialista.");
@@ -366,7 +373,7 @@ eventosRoutes.patch("/:id", async (c) => {
     const inicio = new Date(b.inicio ?? ev.inicio).toISOString();
     const dur = b.duracao_min ?? Math.round((new Date(ev.fim).getTime() - new Date(ev.inicio).getTime()) / 60_000);
     const fim = new Date(new Date(inicio).getTime() + dur * 60_000).toISOString();
-    if (ev.tipo === "encontro_consultoria") await regraConsultoria(v, ev.especialista_id, inicio, fim);
+    if (ev.tipo === "encontro_consultoria") await regraConsultoria(v, ev.especialista_id, inicio, fim, false, ev.contrato_id);
     if (diaSP(inicio) !== diaSP(new Date(ev.inicio).toISOString())) await foraDeFeriado(inicio, ev.tipo);
     if (!(b.forcar && podeForcar(v, ev.tipo))) {
       await semConflito({ id: ev.especialista_id, email_google: ev.email_google }, inicio, fim, falhas, ev.id);

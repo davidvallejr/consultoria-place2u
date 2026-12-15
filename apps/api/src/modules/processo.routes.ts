@@ -9,7 +9,7 @@ import { z } from "zod";
 import { FASES, addDaysIso, faixaFaturamento, faseDoContrato, normalizarNicho, regiaoDe, todaySP, treinoServe, type Fase } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, notFound, AppError } from "../lib/http.ts";
-import { podeNoContrato } from "../lib/auth.ts";
+import { podeNoContrato, exigirConduzPlano } from "../lib/auth.ts";
 import { aplicarTreino } from "./treinos.routes.ts";
 import { autorDe, relatorio } from "./evidencias.service.ts";
 import { enviarLicoes } from "./licoes.service.ts";
@@ -48,6 +48,7 @@ processoRoutes.get("/:id/processo", async (c) => {
 /** Aplica os treinos que servem ao perfil (de uma fase, de uma lista de ids, só de certos responsáveis) como tarefas do contrato. */
 processoRoutes.post("/:id/processo/aplicar", async (c) => {
   const k = await contratoDoViewer(c);
+  exigirConduzPlano(c.get("viewer"), k.especialista_id);
   const b = await body(c, z.object({ fase: z.enum(FASES.map((f) => f.id) as [Fase, ...Fase[]]).optional(), ids: z.array(z.string().max(80)).max(300).optional(), responsaveis: z.array(z.enum(RESP)).min(1).default(["cliente", "especialista", "equipe"]), incluir_fora_do_perfil: z.boolean().default(false) }));
   if (!b.fase && !b.ids?.length) throw new AppError(400, "Diga a fase ou os treinos.");
   const perfil = perfilDe(k);
