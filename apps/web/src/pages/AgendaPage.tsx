@@ -83,7 +83,8 @@ export default function AgendaPage() {
   const [busca, setBusca] = useState("");
   const [livreAs, setLivreAs] = useState("");       // "14:00" → marca quem está livre/ocupado nesse horário do dia escolhido
   const [soLivres, setSoLivres] = useState(false);
-  const [soGravam, setSoGravam] = useState(false); // só quem tem horário de gravação (o marketing usa para marcar gravação)
+  const [soGravam, setSoGravam] = useState(false);
+  const [google, setGoogle] = useState<"" | "sim" | "nao">(""); // agenda do Google conectada (tem e-mail e o Google respondeu) ou não // só quem tem horário de gravação (o marketing usa para marcar gravação)
   const [mostrarContratos, setMostrarContratosRaw] = useState(() => localStorage.getItem("agenda-contratos") !== "0");
   const setMostrarContratos = (v: boolean) => { localStorage.setItem("agenda-contratos", v ? "1" : "0"); setMostrarContratosRaw(v); };
   const [contrato, setContrato] = useState<ContratoBarra | null>(null);
@@ -100,6 +101,7 @@ export default function AgendaPage() {
   const primeiro = cal.find((x) => x.data)?.data;
   const erro = cal.find((x) => x.error)?.error;
   const semGoogle = [...new Set(cal.flatMap((x) => x.data?.sem_google ?? []))];
+  const conectada = useCallback((p: { email_google: string | null; nome: string }) => !!p.email_google && !semGoogle.includes(p.nome), [semGoogle.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const carregando = cal.some((x) => x.isFetching);
   const dados = useMemo(() => {
     const prontos = cal.map((x) => x.data).filter(Boolean) as Agenda[];
@@ -129,9 +131,9 @@ export default function AgendaPage() {
     const [h, m] = livreAs.split(":").map(Number); const t = h * 60 + m;
     return (porCelula.get(`${pid}|${dia}`) ?? []).some((e) => e.status === "marcado" && minSP(e.inicio) <= t && minSP(e.fim) > t);
   }, [porCelula, dia, livreAs]);
-  const pessoas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || p.funcao === funcao) && (!soGravam || p.pode_gravar) && (!canais.size || (p.canais ?? []).some((c) => canais.has(c))) && (!soLivres || !livreAs || !ocupadoAs(p.id))
+  const pessoas = useMemo(() => dados.especialistas.filter((p) => !ocultos.has(p.id) && (!funcao || p.funcao === funcao) && (!soGravam || p.pode_gravar) && (!google || (google === "sim") === conectada(p)) && (!canais.size || (p.canais ?? []).some((c) => canais.has(c))) && (!soLivres || !livreAs || !ocupadoAs(p.id))
     && (!busca || p.nome.toLowerCase().includes(busca.toLowerCase()))),
-    [dados.especialistas, ocultos, funcao, soGravam, canais, soLivres, livreAs, ocupadoAs, busca]);
+    [dados.especialistas, ocultos, funcao, soGravam, google, conectada, canais, soLivres, livreAs, ocupadoAs, busca]);
   const M = medidas(pessoas.length, celular);
   const colW = M.col;
   const cellW = visao === "semana" ? Math.max(celular ? 44 : 96, Math.floor((largura - colW - 8) / 7)) : celular ? 104 : 128;
@@ -266,6 +268,10 @@ export default function AgendaPage() {
         )}
         <Secao titulo="Função">
           <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["consultor", "Consultores"], ["especialista", "Outros cargos"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setFuncao(v)} className={cn("min-h-8 flex-1 rounded-lg", funcao === v ? "bg-ink text-canvas" : "text-ink-muted")}>{t}</button>)}</div>
+        </Secao>
+        <Secao titulo="Agenda do Google" dica={`${dados.especialistas.filter(conectada).length} conectadas`}>
+          <div className="flex rounded-xl border border-line p-0.5 text-xs font-semibold">{([["", "Todos"], ["sim", "Conectada"], ["nao", "Sem agenda"]] as const).map(([v, t]) => <button key={v} type="button" onClick={() => setGoogle(v)} className={cn("min-h-8 flex-1 rounded-lg", google === v ? "bg-ink text-canvas" : "text-ink-muted")}>{t}</button>)}</div>
+          <p className="mt-1 text-xs text-ink-muted">Sem agenda: a pessoa não conectou o Google ou ele não respondeu agora. O que está vazio pode estar ocupado.</p>
         </Secao>
         <Secao titulo="Gravação de conteúdo">
           <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={soGravam} onChange={(e) => setSoGravam(e.target.checked)} />Só quem pode gravar ({dados.especialistas.filter((p) => p.pode_gravar).length})</label>
