@@ -6,7 +6,8 @@ import { sql } from "../db.ts";
 import { AppError, body, notFound } from "../lib/http.ts";
 import { podeNoContrato, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
-import { alvoDoCliente, equipeParaApresentar, exigirAgenda, lerConfig, liberar, painelDoCS, recomecar, registrarContato, resumoParaEquipe, salvarConfig } from "./onboarding.service.ts";
+import { avaliar } from "./dna.service.ts";
+import { alvoDoCliente, decisaoDe, equipeParaApresentar, exigirAgenda, lerConfig, liberar, painelDoCS, recomecar, registrarContato, resumoParaEquipe, salvarConfig } from "./onboarding.service.ts";
 import { contratoParaAgenda, horariosDoContrato, marcarEncontro } from "./publico.routes.ts";
 import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { salvarArquivo } from "./tarefas-mfit.routes.ts";
@@ -83,6 +84,15 @@ onboardingRoutes.post("/cliente/:id/contato", async (c) => {
   if (b.motivo === "pediu_ajuda") throw new AppError(422, "Escolha o que aconteceu.");
   if (b.motivo === "outro" && !b.nota) throw new AppError(422, "Conte em uma frase o que aconteceu.");
   await registrarContato(a.cliente.id, { motivo: b.motivo, nota: b.nota || null }, { id: v.userId, nome: v.nome });
+  return c.json({ ok: true }, 201);
+});
+/** a decisão sugerida serviu? Se não, a correção vai para a diretoria aprovar */
+onboardingRoutes.post("/cliente/:id/decisao", async (c) => {
+  const { v, a } = await cliente(c), b = await body(c, z.object({ causa: z.string(), certa: z.boolean(), faria: z.string().trim().max(600).nullish(), motivo: z.string().trim().max(600).nullish() }));
+  if (!b.certa && ((b.faria?.length ?? 0) < 10 || (b.motivo?.length ?? 0) < 5)) throw new AppError(422, "Conte o que você faria e por quê.");
+  const d = await decisaoDe(a);
+  if (!d || d.causa !== b.causa) throw new AppError(409, "A situação deste cliente mudou. Atualize a página.");
+  await avaliar(a.cliente.id, d, b, { id: v.userId, nome: v.nome });
   return c.json({ ok: true }, 201);
 });
 /** concluiu a entrada: abre a agenda do consultor escolhido também para o CS */

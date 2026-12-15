@@ -49,6 +49,9 @@ import { integracaoRoutes } from "./modules/integracao.routes.ts";
 import { minhaPjRoutes, prestadoresPjRoutes, prestadoresPjPublicRoutes } from "./modules/prestadores-pj.routes.ts";
 import { acessoPJ, podeVer as podeVerPJ } from "./modules/prestadores-pj.service.ts";
 import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cadastro-equipe.routes.ts";
+import { dnaRoutes } from "./modules/dna.routes.ts";
+import { comportamentoRoutes } from "./modules/comportamento.routes.ts";
+import { decisoesRoutes } from "./modules/decisoes.routes.ts";
 import { onboardingRoutes } from "./modules/onboarding.routes.ts";
 import { primeirosPassosRoutes } from "./modules/primeiros-passos.routes.ts";
 import { guiasRoutes } from "./modules/guias.routes.ts";
@@ -115,7 +118,7 @@ app.get("/api/health", async (c) => {
 const panel = new Hono();
 panel.use("*", requireAuth, sameOriginWrites);
 // white label: o que o plano da consultoria não libera responde 403 "disponível no plano X" (a Place2u tem tudo)
-for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsapp"], ["/conversas/*", "whatsapp"], ["/atendimento/*", "whatsapp"], ["/ia/*", "ia"], ["/conteudo/*", "ia"],
+for (const [rota, m] of [["/whatsapp/*", "whatsapp"], ["/automacoes/*", "whatsapp"], ["/conversas/*", "whatsapp"], ["/atendimento/*", "whatsapp"], ["/ia/*", "ia"], ["/dna/*", "ia"], ["/conteudo/*", "ia"],
   ["/eventos/:id/copiloto", "ia"], ["/eventos/:id/plano", "ia"], ["/clientes/:id/funcionarios", "funcionarios"], ["/clientes/:id/funcionarios/*", "funcionarios"],
   ["/clientes/:id/videos", "funcionarios"], ["/jornada/contrato/:id/consumo", "funcionarios"], ["/contratos/:id/assinatura", "assinatura"], ["/contratos/:id/assinatura/*", "assinatura"],
   ["/consultoria/dominio", "dominio"], ["/aprender/atribuicoes", "trilhas"], ["/aprender/atribuicoes/*", "trilhas"], ["/consultoria/dominio/*", "dominio"], ["/eventos/:id/fechamento", "fechamento"], ["/eventos/:id/crm", "fechamento"], ["/eventos/:id/crm/*", "fechamento"], ["/duvidas/*", "duvidas"]] as const) panel.use(rota, exigeModulo(m));
@@ -171,6 +174,9 @@ panel.route("/especialistas", carteiraRoutes);
 panel.route("/cliente", clienteRoutes); // área do cliente logado (papel cliente): só o próprio contrato
 panel.route("/contratos", processoRoutes); // processo de treinamento por fase e deveres de casa
 panel.route("/ia", iaRoutes);
+panel.route("/comportamento", comportamentoRoutes); // leitura de comportamento do cliente (só cliente, nunca parceiro)
+panel.route("/decisoes", decisoesRoutes); // Central de Decisões: registra e recomenda, nunca executa
+panel.route("/dna", dnaRoutes); // DNA Estratégico: os critérios que todas as IAs consultam
 panel.route("/integracoes", integracoesRoutes); // painel de integrações (admin)
 panel.route("/placepay", placepayRoutes); // PlacePay: vender na reunião, cobranças, config e banco de imagens
 panel.route("/prestadores-pj", prestadoresPjRoutes); // Prestadores PJ: cadastro, sugestão de nota, NFS-e (XML ou gateway), aprovação e pagamento

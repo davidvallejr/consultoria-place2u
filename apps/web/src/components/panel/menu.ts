@@ -82,6 +82,7 @@ export const GRUPOS: Grupo[] = [
     { secao: "Clientes", to: "/onboarding", label: "Onboarding do cliente", icon: ClipboardCheck, ve: (me) => operacao(me) || me.papel === "marketing", dica: "Quem está entrando, quem parou e o que o sistema ensina", busca: "onboarding entrada cliente novo sucesso do cliente cs avatar boas-vindas primeiro encontro kickoff apresentação equipe parou" },
     { secao: "Carteira", to: "/carteira", label: "Minha carteira", icon: Briefcase, ve: (me) => operacao(me) && !!me.especialistaId, dica: "Seus sellers e as lições de casa", busca: "sellers clientes lições de casa tarefas próxima última reunião" },
     { secao: "Carteira", to: "/contratos", label: "Contratos", icon: FileSignature, ve: area("contratos"), dica: "Cota do mês, vencimento e consultor", busca: "cota do mês link do cliente consultoria assessoria carteira" },
+    { secao: "Carteira", to: "/decisoes", label: "Central de Decisões", icon: ShieldCheck, ve: operacao, dica: "Cancelamento, renegociação e o que espera aprovação", busca: "decisão aprovar aprovação cancelamento cancelar renegociação suspensão escopo simular precedente" },
     { secao: "Carteira", to: "/placepay", label: "Cobranças", icon: Wallet, ve: area("cobrancas"), dica: "PlacePay: Pix, cartão e parcelas", busca: "placepay pagamento pix cartão mercado pago cobrança parcelas playparcela checkout vender fechamento" },
     { secao: "Carteira", to: "/propostas", label: "Gerador de proposta", icon: FileText, ve: todos, dica: "História + valores → página com aceite", busca: "proposta comercial orçamento closer fechamento natal condição especial parcelas aceite método place ccr html" },
     { secao: "Parceiros", to: "/especialistas", label: "Todos os parceiros", icon: UserRound, ve: areaToda("equipe"), dica: "Função contratada, janelas de atendimento e capacidade", busca: "parceiros pessoas equipe janelas horários função cargo canais telefone" },
@@ -111,6 +112,7 @@ export const CONFIGURACOES: Grupo = { id: "configuracoes", label: "Configuraçõ
   { to: "/prestadores/config", label: "Prestadores PJ", icon: Receipt, ve: admin, dica: "Notas, prazos e autocadastro", busca: "tomador nfs-e gateway focus certificado a1 autocadastro prazo nota" },
   { to: "/termos-de-uso", label: "Termos de uso", icon: ShieldCheck, ve: admin, dica: "Texto e quem já aceitou", busca: "termos de uso aceite contrato atualização obrigatório lgpd" },
   { to: "/ao-vivo", label: "Ao vivo e acessos", icon: Gauge, ve: admin, dica: "Quem está usando agora e de onde", busca: "online ao vivo usuários páginas tempo acessos login região cidade ip mapa" },
+  { to: "/dna", label: "DNA Estratégico", icon: BrainCircuit, ve: admin, dica: "Os critérios que as IAs consultam", busca: "dna david os critério princípio regra ensinar ia aprovar conhecimento", modulo: "ia" },
   { to: "/ia", label: "Inteligência artificial", icon: BrainCircuit, ve: admin, dica: "Chaves e uso", busca: "chave anthropic copiloto termômetro plano por ia", modulo: "ia" },
 ] };
 

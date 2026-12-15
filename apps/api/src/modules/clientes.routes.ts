@@ -14,6 +14,7 @@ import { preAgendarEncontros } from "./pre-agenda.service.ts";
 import { conferirLimite, urlBase } from "../plataforma/consultorias.service.ts";
 import { configContrato } from "./contrato.service.ts";
 import { checklistDoContrato, lerEntregaveisDoContrato, pendenciasDoCliente } from "./entregaveis.service.ts";
+import { exigirDecisao } from "./decisoes.service.ts";
 import { gerarRelatorio, grupoDoCliente } from "./relatorio.service.ts";
 import { abrirImplantacao, estadoImplantacao, preSchema, salvarPreRequisitos } from "./implantacao.service.ts";
 
@@ -151,6 +152,7 @@ contratosRoutes.patch("/:id", async (c) => {
   // PR-08/C2: pausa sempre com data de retorno (dezembro, férias, caixa: pausa programada, não churn)
   if (b.status === "pausado" && !b.retorno_em) throw new AppError(422, "Pausa precisa da data de retorno.", "retorno");
   if (b.status && b.status !== "pausado") b.retorno_em = null;
+  if (b.status === "pausado" || b.status === "encerrado" || b.status === "cancelado") await exigirDecisao(c.req.param("id"));
   const [r] = await sql`UPDATE contratos SET ${sql(b as Row)} WHERE id = ${c.req.param("id")} RETURNING id, cliente_id`;
   if (!r) throw notFound("Contrato não encontrado.");
   if (b.produtos || b.status) await sincronizarProdutos(r.cliente_id);

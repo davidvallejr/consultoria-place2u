@@ -10,6 +10,7 @@
  *    Entre uma chamada e outra, a última leitura da IA continua valendo e se mistura às regras.
  * Sem chave da OpenAI usa a Anthropic (mesma cadência); sem nenhuma, só regras.
  */
+import { comDNA } from "./dna.service.ts";
 import Anthropic from "@anthropic-ai/sdk";
 import { crm as CRM, fichaNegocio as F, reuniao as R, temas as T } from "@place2u/domain";
 import { sql } from "../db.ts";
@@ -124,7 +125,7 @@ export async function lerAoVivoPorObjetivo(eventoId: string, texto: string, nv?:
       ? `Reunião: ${String(ev?.titulo ?? "").replace(/^\[[^\]]*\]\s*/, "")}\nRoteiro do fechamento:\n${CRM.ROTEIRO_FECHAMENTO.map((e) => `- ${e.titulo}`).join("\n")}`
       : `Cliente: ${ev?.empresa || ev?.cliente_nome || "?"}\nEntregáveis: ${JSON.stringify(ev?.entregaveis_padrao ?? []).slice(0, 400)}\nGuia:\n${guiaEmTexto(guia!).slice(0, 1500)}`;
     try {
-      ia = await chamarIA(p!, sistema(objetivo, comFicha), `${contexto}\n\nSinais não verbais (últimos minutos): ${JSON.stringify(nv ?? {})}\nLeitura por regras: nota ${notaRegras}, pilar mais fraco ${lo.pior?.rotulo ?? "-"}.\n\nTranscrição recente:\n${texto.slice(-6000)}`);
+      ia = await chamarIA(p!, await comDNA(sistema(objetivo, comFicha), "ao_vivo"), `${contexto}\n\nSinais não verbais (últimos minutos): ${JSON.stringify(nv ?? {})}\nLeitura por regras: nota ${notaRegras}, pilar mais fraco ${lo.pior?.rotulo ?? "-"}.\n\nTranscrição recente:\n${texto.slice(-6000)}`);
       ia_em = new Date().toISOString(); chamadas++;
       if (comFicha && ia.ficha) {
         const daIA = ia.ficha, em = ia_em; // relê na hora de gravar: quem conduz pode ter digitado durante a chamada da IA

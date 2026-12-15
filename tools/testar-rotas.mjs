@@ -164,6 +164,46 @@ try {
       ok("venda paga e assinada: contrato e consultor automáticos, e o cliente marca os 2 encontros do mês sozinho");
     }
   }
+  { // DAVID OS: critério só vale aprovado, a Central registra e nunca executa, e comportamento é só de quem cuida do cliente
+    const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const q = async (t, v) => (await d.query(t, v)).rows;
+    assert.equal((await c(con, "/api/dna")).s, 403); assert.equal((await c(null, "/api/dna")).s, 401);
+    let dna = (await c(adm, "/api/dna")).j; assert.ok(dna.itens.length >= 9 && dna.itens.every((i) => i.status === "proposta"));
+    const alvo = dna.itens[0]; dna = (await c(adm, `/api/dna/${alvo.id}/decidir`, "POST", { aprovar: true })).j; assert.equal(dna.itens.find((i) => i.id === alvo.id).status, "aprovado"); assert.equal((await c(adm, `/api/dna/${alvo.id}/decidir`, "POST", { aprovar: true })).s, 409);
+    const v2 = await c(adm, "/api/dna", "POST", { secao: "decisao", titulo: "Nova versão", texto: "Texto da nova versão.", onde: ["plano"], substitui: alvo.id }); assert.equal(v2.s, 201); assert.equal(v2.j.itens.find((i) => i.id === alvo.id).status, "arquivado");
+    assert.ok((await c(adm, "/api/dna", "POST", { secao: "decisao", titulo: "Sem uso", texto: "Ninguém consulta isto." })).s >= 400);
+    ok("DNA: só a diretoria, nada vale antes de aprovar, e editar guarda a versão anterior");
+    const [entrando] = await q("INSERT INTO clientes (nome, empresa, telefone) VALUES ('Parado', 'Parado', '11977776666') RETURNING id"); await q("INSERT INTO contratos (cliente_id, especialista_id, tipo, inicio, fim) VALUES ($1, $2, 'consultoria', current_date, current_date + 90)", [entrando.id, k.especialista_id]);
+    const linha = async () => (await c(adm, "/api/onboarding/clientes")).j.items.find((l) => l.cliente_id === entrando.id); await c(adm, `/api/onboarding/cliente/${entrando.id}/contato`, "POST", { motivo: "insatisfeito", nota: "Esperava mais rapidez" });
+    const dec = (await linha()).decisao; assert.equal(dec.causa, "insatisfeito"); assert.equal(dec.nivel, 3); const rota = `/api/onboarding/cliente/${entrando.id}/decisao`;
+    assert.equal((await c(adm, rota, "POST", { causa: "insatisfeito", certa: false })).s, 422); assert.equal((await c(adm, rota, "POST", { causa: "tempo", certa: true })).s, 409);
+    assert.equal((await c(adm, rota, "POST", { causa: "insatisfeito", certa: false, faria: "Eu mesmo ligo no mesmo dia.", motivo: "Conta nova" })).s, 201); assert.equal((await linha()).decisao.acao, dec.acao);
+    const nova = (await c(adm, "/api/dna")).j.itens.find((i) => i.causa === "insatisfeito"); await c(adm, `/api/dna/${nova.id}/decidir`, "POST", { aprovar: true }); assert.equal((await linha()).decisao.acao, "Eu mesmo ligo no mesmo dia.");
+    ok("onboarding: a correção da equipe só muda a regra depois que a diretoria aprova");
+    const foto = async () => JSON.stringify([await q("SELECT id, status, fim FROM contratos ORDER BY id"), await q("SELECT id, status, centavos FROM pp_cobrancas ORDER BY id"), await q("SELECT count(*) FROM eventos")]), conta = async () => (await q("SELECT (SELECT count(*) FROM decisoes)::int AS d, (SELECT count(*) FROM notificacoes)::int AS n"))[0];
+    const antes = await foto(), vazio = await conta(), pedido = { tipo: "cancelamento", cliente_id: k.cliente_id, motivo: "resultados", relato: "Pago há dois meses e não vejo resultado." };
+    const sim = await c(con, "/api/decisoes/simular", "POST", pedido); assert.equal(sim.s, 200, JSON.stringify(sim.j)); assert.ok(sim.j.evidencias.length > 5 && sim.j.alternativas.includes("encerramento") && sim.j.precisa_aprovar); assert.deepEqual(await conta(), vazio);
+    ok("simular um cancelamento não grava nem avisa ninguém");
+    const deFora = ks.find((x) => x.especialista_nome !== "Ricardo" && !carteira.has(x.cliente_id)).cliente_id;
+    assert.equal((await c(con, "/api/decisoes", "POST", { ...pedido, cliente_id: deFora })).s, 403); assert.equal((await c(mkt, "/api/decisoes")).s, 403);
+    const [p1, p2] = await Promise.all([c(con, "/api/decisoes", "POST", pedido), c(con, "/api/decisoes", "POST", pedido)]); assert.deepEqual([p1.s, p2.s].sort(), [201, 409]); const id = (p1.j.id ?? p2.j.id), D = `/api/decisoes/${id}`;
+    assert.equal((await c(con, `${D}/decidir`, "POST", { acao: "aprovar", justificativa: "Concordo com isso" })).s, 403); assert.deepEqual((await c(con, D)).j.precedentes, []);
+    assert.equal((await c(adm, `/api/contratos/${k.id}`, "PATCH", { status: "encerrado" })).s, 409);
+    assert.equal((await c(adm, `${D}/decidir`, "POST", { acao: "modificar", escolhida: "inventada", justificativa: "Outro caminho" })).s, 422); assert.equal((await c(adm, `${D}/resultado`, "POST", { resultado: "Ficou.", funcionou: true })).s, 409);
+    assert.equal((await c(adm, `${D}/decidir`, "POST", { acao: "revisar", justificativa: "Qual era a meta?" })).j.status, "revisao"); assert.equal((await c(con, `${D}/complementar`, "POST", { texto: "Meta de 50 mil." })).j.status, "aberta");
+    const fim = (await c(adm, `${D}/decidir`, "POST", { acao: "modificar", escolhida: "troca", justificativa: "Trocar o consultor." })).j; assert.deepEqual([fim.status, fim.escolhida, fim.historico.length], ["modificada", "troca", 3]); assert.equal((await c(adm, `${D}/decidir`, "POST", { acao: "aprovar", justificativa: "De novo" })).s, 409);
+    assert.equal((await c(adm, `${D}/resultado`, "POST", { resultado: "O cliente ficou.", funcionou: true })).j.funcionou, true); assert.equal(await foto(), antes);
+    const outroPedido = (await c(con, "/api/decisoes", "POST", pedido)).j.id, prec = (await c(adm, `/api/decisoes/${outroPedido}`)).j.precedentes; assert.equal(prec[0].resultado, "O cliente ficou."); assert.ok(!JSON.stringify(prec).includes("dois meses")); await q("DELETE FROM decisoes", []);
+    ok("Central: só a gestão decide, uma vez, nada é executado sozinho e o resultado vira precedente");
+    const C = `/api/comportamento/${k.cliente_id}`; assert.equal((await c(mkt, C)).s, 403); assert.equal((await c(con, `/api/comportamento/${deFora}`)).s, 403);
+    const b0 = await c(con, C); assert.equal(b0.s, 200, JSON.stringify(b0.j)); assert.equal(b0.j.leitura.indicadores.length, 8);
+    for (const [dias, st] of [[10, "aberta"], [12, "aberta"], [14, "aberta"], [70, "feita"], [72, "feita"], [74, "feita"]]) await q("INSERT INTO tarefas (contrato_id, titulo, responsavel, prazo, status) VALUES ($1, 'tst-comp', 'cliente', current_date - $2::int, $3)", [k.id, dias, st]);
+    const ex = (await c(con, C)).j.leitura.indicadores.find((i) => i.k === "execucao"); assert.equal(ex.mudou, "caiu", JSON.stringify(ex));
+    assert.equal((await c(con, `${C}/tendencia`, "PUT", { tendencia: "analitico", evidencia: "Pede o relatório antes" })).j.tendencias.length, 1); assert.equal((await c(con, `${C}/tendencia`, "PUT", { tendencia: "analitico", evidencia: null })).j.tendencias.length, 0);
+    assert.equal((await c(con, `${C}/registro`, "POST", { hipotese: "tempo", acertou: false, feito: "Liguei e simplifiquei", ajudou: true, licao: "Perguntar o dia antes de cobrar." })).s, 201); assert.equal((await q("SELECT status FROM dna_criterios WHERE secao = 'experiencia'"))[0].status, "proposta");
+    await q("DELETE FROM tarefas WHERE titulo = 'tst-comp'", []); await q("DELETE FROM clientes WHERE id = $1", [entrando.id]); await d.end();
+    assert.equal((await c(con, "/api/decisoes/mesa")).s, 403); const mesa = await c(adm, "/api/decisoes/mesa"); assert.equal(mesa.s, 200, JSON.stringify(mesa.j)); assert.ok(Array.isArray(mesa.j.clientes));
+    ok("comportamento: compara o cliente com ele mesmo, fica na carteira e a lição espera aprovação");
+  }
   const livres = async () => (await c(null, `${pub}/slots?contrato=${k.id}&de=${de}`)).j.slots.map((s) => s.inicio);
   const slots = await livres(), [h1] = slots, h2 = slots.at(-1), evento = (p) => c(adm, "/api/eventos", "POST", { tipo: "interno", titulo: "Teste", duracao_min: 60, ...p });
   assert.ok(slots.length > 8);

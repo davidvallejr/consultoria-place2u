@@ -8,6 +8,7 @@ import { crise as C, atendimento as A, mascararDados } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { chaveIA } from "./plano.service.ts";
 import { adaptar } from "../plataforma/consultorias.service.ts";
+import { comDNA } from "./dna.service.ts";
 
 type Row = Record<string, any>;
 const MODELO = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
@@ -94,10 +95,10 @@ async function refinarComIA(id: string) {
   if (!i) return;
   const r = await new Anthropic({ apiKey: chave.chave }).messages.create({
     model: MODELO, max_tokens: 400,
-    system: adaptar(`Você faz a triagem das mensagens que clientes da Place2u (assessoria de marketplace: Mercado Livre, Shopee, Amazon, TikTok Shop) mandam no WhatsApp. Classifique a mensagem.
+    system: await comDNA(adaptar(`Você faz a triagem das mensagens que clientes da Place2u (assessoria de marketplace: Mercado Livre, Shopee, Amazon, TikTok Shop) mandam no WhatsApp. Classifique a mensagem.
 tipo: "urgente" (conta suspensa, venda parada, prejuízo acontecendo, cliente muito irritado), "pedido" (pede que a equipe faça algo), "duvida", "financeiro" (pagamento à Place2u, boleto, NF da mensalidade), "social" (cumprimento, ok, agradecimento, nada a fazer), "automatica" (mensagem automática do sistema do cliente).
 tema: 2 a 5 palavras. sentimento: "positivo", "neutro", "frustrado" ou "irritado". sinais: lista com os que se aplicam entre "risco_churn", "pede_dono", "contem_senha", "internalizar". resumo: uma frase curta do que o cliente quer, sem dados pessoais.
-Responda só com JSON: {"tipo": "...", "tema": "...", "sentimento": "...", "sinais": [], "resumo": "..."}`),
+Responda só com JSON: {"tipo": "...", "tema": "...", "sentimento": "...", "sinais": [], "resumo": "..."}`), "atendimento"),
     messages: [{ role: "user", content: String(i.texto).slice(0, 1500) }],
   });
   const t = r.content.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("");
