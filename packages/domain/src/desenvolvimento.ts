@@ -136,7 +136,7 @@ export function insights(pessoas: PessoaDev[], hoje: string): Insight[] {
     .filter((x) => media > 0 && x.r > media * L.risco_acima_da_media)
     .sort((a, b) => b.r - a.r);
   for (const { p, r } of acima) out.push({ prioridade: true, tipo: "risco", pessoas: [p.id],
-    texto: `${p.nome} tem ${pct(r)} da carteira em risco (o time: ${pct(media)}). É concentração, não volume: alinhar o escopo com a empresa parceira e acionar um especialista de apoio.` });
+    texto: `${p.nome} tem ${pct(r)} dos clientes pedindo atenção (o time: ${pct(media)}). É concentração, não volume: alinhar o escopo com a empresa parceira e acionar um especialista de apoio.` });
 
   // 2. ocupação e remanejamento (folga + maturidade)
   const comOcup = atendem.map((p) => ({ p, o: ocupacao(p), m: mesesDesde(p.data_entrada, hoje) })).filter((x) => x.o != null) as { p: PessoaDev; o: number; m: number | null }[];

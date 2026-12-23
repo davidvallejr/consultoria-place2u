@@ -667,7 +667,7 @@ try {
     await dz.query("UPDATE contratos SET inicio = current_date - 90, fim = current_date + 90 WHERE id = $1", [ct.id]);
     await dz.query("UPDATE tarefas SET prazo = current_date + 5 WHERE contrato_id = $1 AND status = 'aberta'", [ct.id]);
     await dz.query("UPDATE eventos SET status = 'cancelado' WHERE cliente_id = $1 OR contrato_id = $2", [ct.cliente_id, ct.id]);
-    await dz.query("INSERT INTO eventos (tipo, titulo, especialista_id, inicio, fim, status) VALUES ('reuniao_cliente', 'marco da agenda', $1, now() - interval '60 days', now() - interval '60 days' + interval '1 hour', 'realizado')", [eu.id]);
+    await dz.query("INSERT INTO eventos (tipo, titulo, especialista_id, inicio, fim, status, origem) VALUES ('reuniao_cliente', 'marco da agenda', $1, now() - interval '60 days', now() - interval '60 days' + interval '1 hour', 'realizado', 'google_sync')", [eu.id]);
     const saude = async (q) => (await c(q, "/api/merovingio")).j.leituras.find((l) => l.contrato_id === ct.id).saude;
     assert.equal((await saude(adm)).contrato, "vermelho");
     await dz.query("INSERT INTO eventos (tipo, titulo, especialista_id, cliente_id, inicio, fim, status) VALUES ('reuniao_cliente', 'veio do Google', $1, $2, now() - interval '3 days', now() - interval '3 days' + interval '1 hour', 'realizado')", [eu.id, ct.cliente_id]);
@@ -678,7 +678,7 @@ try {
     const sa = await saude(adm), sc = await saude(con); assert.equal(sa.cor, "vermelho"); assert.equal(sc.cor, "vermelho"); assert.match(JSON.stringify(sa), /nota 2/); assert.doesNotMatch(JSON.stringify(sc), /nota 2/);
     assert.doesNotMatch(JSON.stringify((await c(con, P)).j.carteira), /nota 2/);
     assert.equal((await c(adm, `${P}/registros`, "POST", { tipo: "um_a_um", situacao: "anotação interna", feedback: "retorno interno", combinado: "ata em 24 h" })).s, 201);
-    const meus = (await c(con, P)).j.registros; assert.ok(meus.some((r) => r.combinado === "ata em 24 h")); assert.doesNotMatch(JSON.stringify(meus), /interna|interno/); assert.match(JSON.stringify((await c(adm, P)).j.registros), /anotação interna/);
+    assert.deepEqual((await c(con, P)).j.registros, []); assert.match(JSON.stringify((await c(adm, P)).j.registros), /anotação interna/);
     ok("saúde: reunião só com o cliente conta; vale a pior entre contrato e relação; nota e anotações internas não chegam ao consultor"); await dz.end();
     ok("status: Operacional é só execução, só head e diretoria mudam, e o parceiro não recebe o 'posso contar para'"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)

@@ -53,8 +53,8 @@ export async function leiturasDaCarteira(especialistaId?: string) {
       EXISTS (SELECT 1 FROM onboarding_contatos o WHERE o.cliente_id = cl.id AND o.motivo = 'insatisfeito' AND o.criado_em > now() - interval '56 days') AS insatisfeito
     FROM clientes cl WHERE cl.id = ANY(${contratos.map((k) => k.cliente_id as string)})`;
   const relK = new Map(relacoes.map((r) => [r.id as string, { nota: r.nota, reclamacoes: r.reclamacoes, insatisfeito: r.insatisfeito } as saude.Relacao]));
-  // desde quando a agenda do sistema enxerga encontros: antes disso, falta de registro não é falta de encontro
-  const [{ desde }] = await sql<{ desde: string | null }[]>`SELECT to_char(min(ev.inicio) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS desde FROM eventos ev WHERE ev.tipo = ANY(${ENCONTROS}) AND ${SEM_HISTORICO}`;
+  // desde quando a agenda do sistema enxerga encontros (com Google ligado, desde a primeira reunião que veio dele): antes disso, falta de registro não é falta de encontro
+  const [{ desde }] = await sql<{ desde: string | null }[]>`SELECT to_char(coalesce(min(ev.inicio) FILTER (WHERE ev.origem = 'google_sync'), min(ev.inicio)) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS desde FROM eventos ev WHERE ev.tipo = ANY(${ENCONTROS}) AND ${SEM_HISTORICO}`;
 
   const grupo = <T extends Row>(rs: T[]) => { const m = new Map<string, T[]>(); for (const r of rs) m.set(r.contrato_id, [...(m.get(r.contrato_id) ?? []), r]); return m; };
   const evsK = grupo(evs), tarK = grupo(tarefas), diagK = grupo(diags), planoK = new Map(planos.map((p) => [p.contrato_id as string, p.em]));

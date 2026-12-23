@@ -111,13 +111,13 @@ desenvolvimentoRoutes.get("/pessoas/:id", async (c) => {
     matrizes(),
   ]);
   const matriz = p.matriz ?? D.matrizPadrao(p.cargo), lidera = v.isAdmin || v.papel === "head";
-  // na própria ficha a pessoa vê o ajuste acordado e a data; o que a liderança anotou fica com a liderança
+  // o que a liderança anotou (inclusive o "ajuste acordado", que na prática é usado como anotação) não vai para a própria pessoa
   const proprios = v.especialistaId === id && !v.isAdmin;
   return c.json({
     // "posso contar para" é leitura da liderança: a própria pessoa não recebe
     hoje, pessoa: { ...p, pode_contar: lidera && !proprios ? p.pode_contar : undefined, matriz_efetiva: matriz, meses: D.mesesDesde(p.data_entrada, hoje) },
     competencias: mats.find((m) => m.matriz === matriz)?.competencias ?? [], matrizes: mats.map((m) => m.matriz),
-    avaliacoes, registros: proprios ? registros.map((r) => ({ ...r, situacao: null, feedback: null, evolucao: null, traco_disc: null })) : registros,
+    avaliacoes, registros: proprios ? [] : registros,
     carteira: leituras.map((l) => ({ contrato_id: l.contrato_id, cliente_id: l.cliente_id, cliente: l.cliente, tipo: l.tipo, fim: l.fim, arquetipo: l.arquetipo, cor: l.saude.cor, motivo: (lidera ? l.saude : S.semReservado(l.saude)).motivos[0]?.texto ?? null })),
   });
 });
