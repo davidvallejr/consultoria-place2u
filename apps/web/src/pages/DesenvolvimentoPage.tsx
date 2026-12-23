@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Plus, Settings2 } from "lucide-react";
 import { desenvolvimento as D } from "@place2u/domain";
 import { api } from "@/lib/api";
+import { AbasAcompanhamento } from "@/components/AbasAcompanhamento";
 import { COR_DISC } from "@/components/DiscBarras";
 import { Tabela } from "@/components/Tabela";
 import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Stat } from "@/components/ui";
@@ -24,7 +25,7 @@ export const TOM_STATUS: Record<string, string> = {
   amarelo: "bg-amber-950/50 text-amber-300 ring-amber-900",
   vermelho: "bg-coral-950 text-coral-700 ring-coral-900",
 };
-export const COR_SAUDE = { verde: "bg-emerald-500", amarelo: "bg-amber-400", vermelho: "bg-coral-500" } as const;
+export const COR_SAUDE = { verde: "bg-[#639922]", amarelo: "bg-[#EF9F27]", vermelho: "bg-[#A32D2D]" } as const;
 
 export default function DesenvolvimentoPage() {
   const q = useQuery({ queryKey: ["desenvolvimento"], queryFn: () => api.get<Painel>("/api/desenvolvimento") });
@@ -55,12 +56,13 @@ export default function DesenvolvimentoPage() {
     <div className="page py-6">
       <PageHeader title="Acompanhamento de contratos" subtitle="Cada parceiro PJ: a carteira atendida, a qualidade da entrega, as ocorrências e os ajustes acordados entre as empresas. Os sinais saem da entrega registrada no sistema."
         actions={<Button variant="secondary" onClick={() => setConfig(true)}><Settings2 className="h-4 w-4" />Requisitos técnicos</Button>} />
+      <AbasAcompanhamento atual="/desenvolvimento" />
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Contratos acompanhados" value={acompanhadas.length} sub={`${pessoas.length} no filtro`} />
         <Stat label="Alinhamentos em dia" value={acompanhadas.length ? `${Math.round((100 * umEmDia) / acompanhadas.length)}%` : "—"} sub={`nos últimos ${D.LIMIARES_DEV.dias_um_a_um} dias`} />
         <Stat label="Ajustes vencidos" value={pessoas.reduce((s, p) => s + p.reavaliacoes_vencidas, 0)} sub="ocorrências sem conferir" />
-        <Stat label="Clientes críticos" value={carteira ? String(soma("vermelho")) : "—"} sub={`${soma("amarelo")} para acompanhar, ${soma("verde")} em dia`} />
+        <Stat label="Contratos críticos" value={carteira ? String(soma("vermelho")) : "—"} sub={`${soma("amarelo")} para acompanhar, ${soma("verde")} em dia`} />
       </div>
 
       <ConfirmarInicio pessoas={q.data.pessoas} />

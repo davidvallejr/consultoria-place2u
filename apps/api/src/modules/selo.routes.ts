@@ -94,19 +94,25 @@ r.post("/", async (c) => {
     conta = conta || cl.conta; consultor = consultor ?? cl.consultor;
   }
   if (!conta) throw new AppError(422, "Diga de qual conta é o problema.");
+  const { id, somado } = await registrarCaso(v, b, conta, consultor);
+  return somado ? c.json({ id, somado, ...lerCaso(await casoVisivel(v, id)) }, 200) : c.json(lerCaso(await casoVisivel(v, id)), 201);
+});
+
+/** grava o caso (ou soma ao igual já aberto) e avisa o head. Quem chama já conferiu o acesso ao cliente */
+export async function registrarCaso(v: Viewer, b: { cliente_id?: string | null; tipo: number; titulo?: string; fato?: string; nivel: number; atendimento_id?: string | null }, conta: string, consultor: string | null) {
   const hoje = todaySP();
   const [igual] = b.cliente_id ? await sql<Row[]>`SELECT * FROM selo_casos WHERE cliente_id = ${b.cliente_id} AND tipo = ${b.tipo} AND NOT arquivado ORDER BY criado_em DESC LIMIT 1` : [];
   if (igual) {
     const oc = [...igual.ocorrencias, { d: hoje, t: b.titulo || b.fato || S.TIPOS[b.tipo]![0] }];
     await voltou(igual, oc, v);
-    return c.json({ id: igual.id, somado: true, ...lerCaso((await casoVisivel(v, igual.id))) }, 200);
+    return { id: igual.id as string, somado: true };
   }
   const ficha: S.Ficha = { tipo: b.tipo, ...(b.titulo ? { titulo: b.titulo } : {}), ...(b.fato ? { fato: b.fato } : {}) };
   const [n] = await sql<Row[]>`INSERT INTO selo_casos ${sql({ cliente_id: b.cliente_id ?? null, conta, tipo: b.tipo, ficha: sql.json(ficha as any), ocorrencias: sql.json([{ d: hoje, t: b.titulo || b.fato || S.TIPOS[b.tipo]![0] }]), historico: sql.json([histo(v, "Caso aberto.")]), nivel: b.nivel, consultor_id: consultor, atendimento_id: b.atendimento_id ?? null, aberto_por: v.userId })} RETURNING id`;
   await audit(sql, { userId: v.userId, entidade: "selo_caso", entidadeId: n!.id, acao: "abrir", depois: b });
   await avisarHead(n!.id, `Caso S.E.L.O. aberto: ${conta}`, `${S.TIPOS[b.tipo]![0]}${b.nivel === 3 ? " · nível 3: a liderança decide" : ""}`);
-  return c.json(lerCaso(await casoVisivel(v, n!.id)), 201);
-});
+  return { id: n!.id as string, somado: false };
+}
 
 /** voltou: antes do lacre soma; depois do lacre quebra e volta para a causa */
 async function voltou(c: Row, oc: unknown[], v: Viewer) {

@@ -56,9 +56,17 @@ export async function leiturasDaCarteira(especialistaId?: string) {
   // desde quando a agenda do sistema enxerga encontros (com Google ligado, desde a primeira reunião que veio dele): antes disso, falta de registro não é falta de encontro
   const [{ desde }] = await sql<{ desde: string | null }[]>`SELECT to_char(coalesce(min(ev.inicio) FILTER (WHERE ev.origem = 'google_sync'), min(ev.inicio)) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS desde FROM eventos ev WHERE ev.tipo = ANY(${ENCONTROS}) AND ${SEM_HISTORICO}`;
 
+  // a situação que a equipe marcou: a mais nova que ninguém desfez, enquanto está no prazo
+  const marcadas = await sql<Row[]>`SELECT DISTINCT ON (cliente_id) cliente_id, cor, motivo, proxima_acao, por_nome, em, to_char(vale_ate, 'YYYY-MM-DD') AS vale_ate FROM cliente_situacoes
+    WHERE cliente_id = ANY(${contratos.map((k) => k.cliente_id as string)}) AND encerrada_em IS NULL AND vale_ate >= ${hoje}::date ORDER BY cliente_id, em DESC`;
+  const sitK = new Map(marcadas.map(({ cliente_id, ...m }) => [cliente_id as string, m as saude.Situacao]));
+
   const grupo = <T extends Row>(rs: T[]) => { const m = new Map<string, T[]>(); for (const r of rs) m.set(r.contrato_id, [...(m.get(r.contrato_id) ?? []), r]); return m; };
   const evsK = grupo(evs), tarK = grupo(tarefas), diagK = grupo(diags), planoK = new Map(planos.map((p) => [p.contrato_id as string, p.em]));
   const limite60 = Date.parse(`${hoje}T00:00:00-03:00`) - 60 * 86_400_000;
+
+  // cliente com mais de um contrato: "sem encontro" precisa dizer com quem
+  const varios = new Set<string>((await sql<Row[]>`SELECT cliente_id FROM contratos WHERE status = 'ativo' AND cliente_id = ANY(${contratos.map((k) => k.cliente_id as string)}) GROUP BY 1 HAVING count(*) > 1`).map((r) => r.cliente_id as string));
 
   const leituras = contratos.map((k) => {
     const ev = evsK.get(k.id) ?? [], ts = tarK.get(k.id) ?? [];
@@ -86,7 +94,8 @@ export async function leiturasDaCarteira(especialistaId?: string) {
     return {
       contrato_id: k.id, cliente_id: k.cliente_id, especialista_id: k.especialista_id, duracao_min: k.duracao_min,
       cliente: k.empresa || k.cliente_nome, consultor: k.consultor, tipo: k.tipo, fim: k.fim,
-      ...merovingio.lerContrato(estado), saude: saude.lerSaude(estado, relK.get(k.cliente_id)!, desde ?? hoje),
+      ...merovingio.lerContrato(estado), saude: saude.comSituacao(saude.lerSaude(estado, relK.get(k.cliente_id)!, desde ?? hoje, varios.has(k.cliente_id) ? k.consultor.split(" ")[0] : undefined), sitK.get(k.cliente_id) ?? null, hoje),
+      ultimo_encontro: [...estado.reunioes.realizadas].sort().at(-1) ?? null, proximo_encontro: estado.reunioes.proxima,
     };
   });
   return { hoje, leituras };

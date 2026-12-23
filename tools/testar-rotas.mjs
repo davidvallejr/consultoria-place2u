@@ -679,6 +679,29 @@ try {
     assert.doesNotMatch(JSON.stringify((await c(con, P)).j.carteira), /nota 2/);
     assert.equal((await c(adm, `${P}/registros`, "POST", { tipo: "um_a_um", situacao: "anotação interna", feedback: "retorno interno", combinado: "ata em 24 h" })).s, 201);
     assert.deepEqual((await c(con, P)).j.registros, []); assert.match(JSON.stringify((await c(adm, P)).j.registros), /anotação interna/);
+    // quadro: a equipe muda a situação com motivo; quem reclama não vira Em dia; Crítico abre um caso só
+    { const SA = "/api/saude", U = `${SA}/${ct.cliente_id}`, M = `${U}/situacao`, { rows: [cg] } = await dz.query("SELECT cargo FROM especialistas WHERE id = $1", [eu.id]);
+      const { rows: [us] } = await dz.query("SELECT u.id, u.tipo_uso FROM usuarios u JOIN especialistas e ON e.usuario_id = u.id WHERE e.id = $1", [eu.id]), tipo = (t) => dz.query("UPDATE usuarios SET tipo_uso = $2 WHERE id = $1", [us.id, t]);
+      await tipo("consultor"); const { rows: [alheio] } = await dz.query("SELECT cliente_id FROM contratos k WHERE status = 'ativo' AND especialista_id <> $1 AND NOT EXISTS (SELECT 1 FROM contratos x WHERE x.cliente_id = k.cliente_id AND x.especialista_id = $1) AND NOT EXISTS (SELECT 1 FROM cliente_equipe q WHERE q.cliente_id = k.cliente_id AND q.especialista_id = $1) LIMIT 1", [eu.id]);
+      const l = (await c(con, SA)).j; assert.equal(l.muda, true); assert.doesNotMatch(JSON.stringify(l), /nota 2/); assert.ok(l.clientes.some((x) => x.cliente_id === ct.cliente_id));
+      if (alheio) { assert.ok(!l.clientes.some((x) => x.cliente_id === alheio.cliente_id)); assert.equal((await c(con, `${SA}/${alheio.cliente_id}`)).s, 404); assert.equal((await c(con, `${SA}/${alheio.cliente_id}/situacao`, "POST", { cor: "amarelo", motivo: "teste de alcance", proxima_acao: "x" })).s, 404); }
+      assert.equal((await c(con, M, "POST", { cor: "verde", motivo: "Está tudo bem" })).s, 422); // nota 2: está insatisfeito
+      assert.equal((await c(con, M, "POST", { cor: "amarelo", motivo: "Pediu mais atenção" })).s, 422); assert.equal((await c(con, M, "POST", { cor: "amarelo", motivo: "", proxima_acao: "Ligar" })).s, 422);
+      const am = await c(con, M, "POST", { cor: "amarelo", motivo: "Conversamos e ele aceitou esperar", proxima_acao: "Ligar na sexta" }); assert.equal(am.s, 201, JSON.stringify(am.j)); assert.equal(am.j.saude.cor, "amarelo"); assert.equal(am.j.saude.calculada, "vermelho"); assert.equal(am.j.motivo, "Conversamos e ele aceitou esperar");
+      await dz.query("UPDATE selo_casos SET arquivado = true WHERE cliente_id = $1", [ct.cliente_id]); const casos = async () => Number((await dz.query("SELECT count(*) n FROM selo_casos WHERE cliente_id = $1 AND NOT arquivado", [ct.cliente_id])).rows[0].n);
+      assert.equal((await c(adm, M, "POST", { cor: "vermelho", motivo: "Disse que vai cancelar", proxima_acao: "Reunião com o head" })).s, 422);
+      const vm = await c(adm, M, "POST", { cor: "vermelho", motivo: "Disse que vai cancelar", proxima_acao: "Reunião com o head", problema: 7 }); assert.equal(vm.s, 201, JSON.stringify(vm.j)); assert.ok(vm.j.caso_aberto); assert.equal(await casos(), 1);
+      assert.equal((await c(adm, M, "POST", { cor: "vermelho", motivo: "Segue crítico hoje", proxima_acao: "Reunião com o head" })).s, 201); assert.equal(await casos(), 1);
+      assert.ok(Number((await dz.query("SELECT count(*) n FROM notificacoes WHERE especialista_id = $1 AND tipo = 'situacao'", [eu.id])).rows[0].n) >= 1);
+      await dz.query("UPDATE cliente_situacoes SET vale_ate = current_date - 1 WHERE cliente_id = $1 AND cor = 'vermelho'", [ct.cliente_id]); assert.equal((await c(adm, U)).j.saude.cor, "amarelo");
+      const volta = await c(con, M, "DELETE", {}); assert.equal(volta.s, 200, JSON.stringify(volta.j)); assert.equal(volta.j.saude.situacao, null); assert.equal(volta.j.historico.length, 3);
+      await tipo("analista"); assert.equal((await c(con, SA)).j.muda, false); assert.equal((await c(con, M, "POST", { cor: "amarelo", motivo: "não deveria", proxima_acao: "x" })).s, 403);
+      await tipo("sdr"); assert.equal((await c(con, SA)).s, 403);
+      await tipo("cs"); await dz.query("UPDATE especialistas SET cargo = 'Sucesso do cliente' WHERE id = $1", [eu.id]);
+      const cs = (await c(con, SA)).j; assert.equal(cs.muda, true); if (alheio) assert.ok(cs.clientes.some((x) => x.cliente_id === alheio.cliente_id));
+      const { rows: [outro] } = await dz.query("SELECT id FROM especialistas WHERE id <> $1 AND ativo LIMIT 1", [eu.id]); assert.equal((await c(con, `${D1}/pessoas/${outro.id}`)).s, 403);
+      await tipo(us.tipo_uso); await dz.query("UPDATE especialistas SET cargo = $2 WHERE id = $1", [eu.id, cg.cargo]);
+      ok("quadro de clientes: consultor, CS e head mudam com motivo e próxima ação; vale 14 dias; quem reclama não vira Em dia; Crítico abre um caso só; CS não abre ficha de parceiro"); }
     ok("saúde: reunião só com o cliente conta; vale a pior entre contrato e relação; nota e anotações internas não chegam ao consultor"); await dz.end();
     ok("status: Operacional é só execução, só head e diretoria mudam, e o parceiro não recebe o 'posso contar para'"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)

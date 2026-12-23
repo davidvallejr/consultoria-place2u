@@ -55,6 +55,7 @@ import { minhaPjRoutes, prestadoresPjRoutes, prestadoresPjPublicRoutes } from ".
 import { acessoPJ, podeVer as podeVerPJ } from "./modules/prestadores-pj.service.ts";
 import { cadastroEquipePublicRoutes, cadastroEquipeRoutes } from "./modules/cadastro-equipe.routes.ts";
 import { dnaRoutes } from "./modules/dna.routes.ts";
+import { saudeRoutes } from "./modules/saude.routes.ts";
 import { comportamentoRoutes } from "./modules/comportamento.routes.ts";
 import { decisoesRoutes } from "./modules/decisoes.routes.ts";
 import { crmReunioesRoutes, crmWebhookRoutes } from "./modules/crm-reunioes.routes.ts";
@@ -187,6 +188,7 @@ panel.route("/cliente", clienteRoutes); // área do cliente logado (papel client
 panel.route("/contratos", processoRoutes); // processo de treinamento por fase e deveres de casa
 panel.route("/ia", iaRoutes);
 panel.route("/comportamento", comportamentoRoutes); // leitura de comportamento do cliente (só cliente, nunca parceiro)
+panel.route("/saude", saudeRoutes); // Acompanhamento › Clientes: cor, quadro e situação marcada pela equipe
 panel.route("/decisoes", decisoesRoutes); // Central de Decisões: registra e recomenda, nunca executa
 panel.route("/dna", dnaRoutes);
 panel.route("/crm-reunioes", crmReunioesRoutes); // reuniões de venda com o CRM: o que chegou e o que saiu

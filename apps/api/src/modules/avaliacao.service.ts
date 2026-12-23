@@ -5,6 +5,7 @@
 import { SEM_HISTORICO } from "./historico.service.ts";
 import { avaliacao as A, tiposUsuario as TU } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { CONTRATO_DO_EVENTO } from "./encontros.sql.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import type { Quem } from "./video.service.ts";
 
@@ -32,7 +33,7 @@ export async function avaliar(clienteId: string | null, q: Quem, b: { fonte: Fon
   if (!A.podeEnviar(b.nota, b.comentario)) throw new AppError(422, "Conte em uma frase o que faltou: com até 4 estrelas o comentário é obrigatório.");
   let sobre = "", link = "/gestao?aba=avaliacoes";
   if (b.fonte === "reuniao") {
-    const [ev] = await sql<Row[]>`SELECT ev.id, e.nome FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.id = ${b.ref_id} AND k.cliente_id = ${clienteId} AND ${ACONTECEU}`;
+    const [ev] = await sql<Row[]>`SELECT ev.id, e.nome FROM eventos ev JOIN contratos k ON k.id = ${CONTRATO_DO_EVENTO} JOIN especialistas e ON e.id = ev.especialista_id WHERE ev.id = ${b.ref_id} AND k.cliente_id = ${clienteId} AND ${ACONTECEU}`;
     if (!ev) throw notFound("Esta reunião ainda não aconteceu.");
     sobre = `reunião com ${ev.nome}`;
   } else {
@@ -53,7 +54,7 @@ export async function avaliar(clienteId: string | null, q: Quem, b: { fonte: Fon
 
 /** a reunião mais recente que ainda não tem nota desta pessoa: toda reunião pede a sua, por alguns dias */
 export async function reuniaoParaAvaliar(clienteId: string, q: Quem) {
-  const [ev] = await sql<Row[]>`SELECT ev.id, ev.inicio, e.nome AS consultor FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id JOIN especialistas e ON e.id = ev.especialista_id
+  const [ev] = await sql<Row[]>`SELECT ev.id, ev.inicio, e.nome AS consultor FROM eventos ev JOIN contratos k ON k.id = ${CONTRATO_DO_EVENTO} JOIN especialistas e ON e.id = ev.especialista_id
     WHERE k.cliente_id = ${clienteId} AND ${ACONTECEU} AND ${SEM_HISTORICO} AND ev.inicio > now() - make_interval(days => ${A.DIAS_PARA_PEDIR})
       AND NOT EXISTS (SELECT 1 FROM avaliacoes a WHERE a.fonte = 'reuniao' AND a.ref_id = ev.id AND a.quem = ${q.quem} AND a.cliente_id = ${clienteId}) ORDER BY ev.inicio DESC LIMIT 1`;
   return ev ? { id: ev.id as string, inicio: ev.inicio, consultor: ev.consultor as string } : null;

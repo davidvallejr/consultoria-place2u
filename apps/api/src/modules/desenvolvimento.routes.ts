@@ -97,7 +97,8 @@ desenvolvimentoRoutes.get("/", async (c) => {
 /** Ficha de desenvolvimento de uma pessoa. */
 desenvolvimentoRoutes.get("/pessoas/:id", async (c) => {
   const v = c.get("viewer"), id = c.req.param("id");
-  if (v.especialistaId !== id) await exigePessoa(v, id);
+  // a ficha dos outros tem DISC e anotações da liderança: só diretoria e head (o CS enxerga clientes, não fichas de parceiros)
+  if (v.especialistaId !== id) { if (!v.isAdmin && v.papel !== "head") throw forbidden("Só a liderança abre a ficha de outro parceiro."); await exigePessoa(v, id); }
   const [p] = await sql<Row[]>`SELECT ${PERFIL}, m.nome AS mentor_nome FROM especialistas e LEFT JOIN especialistas m ON m.id = e.mentor_id WHERE e.id = ${id}`;
   if (!p) throw notFound("Pessoa não encontrada.");
   const hoje = await hojeSP();
@@ -118,7 +119,7 @@ desenvolvimentoRoutes.get("/pessoas/:id", async (c) => {
     hoje, pessoa: { ...p, pode_contar: lidera && !proprios ? p.pode_contar : undefined, matriz_efetiva: matriz, meses: D.mesesDesde(p.data_entrada, hoje) },
     competencias: mats.find((m) => m.matriz === matriz)?.competencias ?? [], matrizes: mats.map((m) => m.matriz),
     avaliacoes, registros: proprios ? [] : registros,
-    carteira: leituras.map((l) => ({ contrato_id: l.contrato_id, cliente_id: l.cliente_id, cliente: l.cliente, tipo: l.tipo, fim: l.fim, arquetipo: l.arquetipo, cor: l.saude.cor, motivo: (lidera ? l.saude : S.semReservado(l.saude)).motivos[0]?.texto ?? null })),
+    carteira: leituras.map((l) => ({ contrato_id: l.contrato_id, cliente_id: l.cliente_id, cliente: l.cliente, tipo: l.tipo, fim: l.fim, arquetipo: l.arquetipo, cor: l.saude.cor, motivo: S.motivoDaCor(lidera ? l.saude : S.semReservado(l.saude)) })),
   });
 });
 
