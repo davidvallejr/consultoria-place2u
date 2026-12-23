@@ -57,6 +57,10 @@ try {
   const db = pg.getPgClient("teste"); await db.connect();
   await db.query("INSERT INTO pp_pedidos (codigo, token, nome, produto, total_centavos, forma, cliente_id) VALUES ('T1', 'teste1', 'Cliente de fora', 'Teste', 10000, 'personalizado', $1)", [fora[0].id]); await db.end();
   const link = async (quem) => (await c(quem, "/api/placepay/clientes")).j.itens.find((i) => i.cliente_id === fora[0].id);
+  // foto dos losangos: quem paga não tem login, então o arquivo abre só com o endereço
+  { const fd = new FormData(); fd.append("arquivo", new File([Buffer.from("iVBORw0KGgo=", "base64")], "foto.png", { type: "image/png" })); fd.append("categoria", "casa");
+    const r = await fetch(`${B}/api/placepay/imagens`, { method: "POST", headers: { "x-requested-with": "place2u", cookie: adm }, body: fd }), j = await r.json(); assert.equal(r.status, 200, JSON.stringify(j));
+    const f = await fetch(B + j.arquivo); assert.equal(f.status, 200); assert.equal(f.headers.get("content-type"), "image/png"); ok("cobranças: a foto enviada para os losangos abre no checkout sem login"); }
   assert.ok((await link(adm)).link_painel); assert.equal((await link(con)).link_painel, null); await tipo(null);
   ok("Cobranças não entrega ao vendedor o link do painel de cliente dos outros");
   const alvo = todos[0], velho = alvo.token_publico;
