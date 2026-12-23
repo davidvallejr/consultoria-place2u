@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { merovingio } from "@place2u/domain";
+import type { merovingio, saude } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { diaDe, hora, type Agenda, type Evento } from "@/lib/agenda";
@@ -52,7 +52,7 @@ const DICAS: Record<string, string> = {
 };
 interface Pend { reuniao_perdendo?: { id: string; sala: string | null; titulo: string; empresa: string | null; cliente_nome: string; consultor: string; leitura_ao_vivo: { nota: number; riscos?: string[]; sugestao?: string } | null }[]; sem_transcricao: { id: string; cliente_id: string; inicio: string; empresa: string | null; cliente_nome: string }[]; sem_contato: { contrato_id: string; cliente_id: string; empresa: string | null; cliente_nome: string; ultima: string | null }[]; licao_atrasada: { id: string; titulo: string; cliente_id: string; empresa: string | null; cliente_nome: string }[]; diagnostico_velho: { cliente_id: string; empresa: string | null; cliente_nome: string }[] }
 interface Tarefa { ico: string; txt: string; cta: string; go: string }
-export type LeituraContrato = merovingio.Leitura & { contrato_id: string; cliente_id: string; especialista_id: string; duracao_min: number; cliente: string; consultor: string; tipo: string; fim: string };
+export type LeituraContrato = merovingio.Leitura & { saude: saude.Saude; contrato_id: string; cliente_id: string; especialista_id: string; duracao_min: number; cliente: string; consultor: string; tipo: string; fim: string };
 export interface RespostaMerovingio { hoje: string; leituras: LeituraContrato[]; padroes: merovingio.Padroes }
 const LEMBRADOS = "merovingio-lembrados";
 /** ordem de atenção na carteira: o arquétipo mais urgente primeiro; renovação no relógio sobe */

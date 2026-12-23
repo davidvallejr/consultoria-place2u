@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contarCom, corDoArquetipo, discDominante, lerDisc, insights, matrizPadrao, ocupacao, type PessoaDev } from "./desenvolvimento.ts";
+import { contarCom, discDominante, lerDisc, insights, matrizPadrao, ocupacao, type PessoaDev } from "./desenvolvimento.ts";
 
 const HOJE = "2026-12-09";
 const p = (x: Partial<PessoaDev> & { id: string }): PessoaDev => ({
@@ -16,7 +16,6 @@ describe("desenvolvimento", () => {
     expect(matrizPadrao("Consultor")).toBe("Consultor");
     expect(matrizPadrao("Especialista")).toBe("Analista");
     expect(matrizPadrao("Diretor")).toBeNull();
-    expect([corDoArquetipo("recuperar"), corDoArquetipo("destravar"), corDoArquetipo("acelerar")]).toEqual(["vermelho", "amarelo", "verde"]);
   });
   it("DISC mostra os dois traços mais fortes e nunca chama de dominante", () => {
     const s = lerDisc({ D: 52, I: 10, S: 63, C: 45 })!;

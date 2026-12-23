@@ -7,6 +7,7 @@
  */
 import { TIPO_TXT, addDaysIso, todaySP, type TipoEvento } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { EVENTO_DO_CONTRATO } from "./encontros.sql.ts";
 import { env } from "../env.ts";
 import { enviarAutomatico } from "./whatsapp.service.ts";
 import { linkSala } from "./sala.service.ts";
@@ -73,7 +74,7 @@ export async function rodadaAvisos() {
       const sem = await sql<Row[]>`SELECT k.id, coalesce(cl.empresa, cl.nome) AS cliente, cl.nome AS contato, cl.telefone AS contato_fone, cl.token_publico, e.nome AS especialista, e.telefone, k.reunioes_por_mes
         FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id
         WHERE k.status = 'ativo' AND k.reunioes_por_mes > 0 AND k.inicio <= ${hoje} AND k.fim >= ${hoje}
-          AND NOT EXISTS (SELECT 1 FROM eventos ev WHERE ev.contrato_id = k.id AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado' AND to_char(ev.inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes})`;
+          AND NOT EXISTS (SELECT 1 FROM eventos ev WHERE ${EVENTO_DO_CONTRATO} AND ev.tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND ev.status <> 'cancelado' AND to_char(ev.inicio AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') = ${mes})`;
       for (const k of sem) await emitirRotina("cota.parada", `cota:${k.id}:${mes}`, { consultor: k.especialista, empresa: k.cliente, mes: `${mes.slice(5)}/${mes.slice(0, 4)}`, cota: k.reunioes_por_mes, cliente: String(k.contato).split(" ")[0], link_cliente: `${(await import("../plataforma/consultorias.service.ts")).urlBase()}/c/${k.token_publico}` },
         { consultor: [{ fone: telefoneWhats(k.telefone), nome: k.especialista }], cliente: [{ fone: telefoneWhats(k.contato_fone), nome: k.contato }] });
     }

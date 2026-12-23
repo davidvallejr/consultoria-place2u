@@ -643,7 +643,7 @@ try {
   { const p = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "apps/api/src/modules/comunicacao.envio.test.ts"], { env: { ...base, TESTE_ENVIO_DB: base.DATABASE_URL }, stdio: ["ignore", "pipe", "pipe"] }); let log = ""; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { log += d; }); filhos.push(p);
     assert.equal(await new Promise((r) => p.on("close", r)), 0, log); assert.match(log, /8 passed/); ok("envio ao cliente: sem duplicar, sem grupo errado, espera a reconexão e só confirma com o número da mensagem"); }
   // ── Acompanhamento: status do parceiro, "posso contar para" e início do contrato
-  { const D1 = "/api/desenvolvimento", PP = "/api/primeiros-passos", dz = pg.getPgClient("teste"); await dz.connect();
+  { const D1 = "/api/desenvolvimento", PP = "/api/primeiros-passos", dz = pg.getPgClient("teste"); await dz.connect(); await dz.query("SET search_path TO public, extensoes");
     const { rows: [eu] } = await dz.query("SELECT e.id, e.cargo FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.email = 'ricardo@place2u.com.br'");
     await dz.query("UPDATE especialistas SET data_entrada = NULL, inicio_informado = NULL, status_dev = NULL WHERE id = $1", [eu.id]);
     const ficha = async (q) => (await c(q, `${D1}/pessoas/${eu.id}`)).j.pessoa, P = `${D1}/pessoas/${eu.id}`;
@@ -661,7 +661,25 @@ try {
     await dz.query("UPDATE especialistas SET cargo = 'Sucesso do cliente' WHERE id = $1", [eu.id]);
     assert.equal((await c(con, P, "PATCH", { status_dev: "potencia" })).s, 403);
     await dz.query("UPDATE especialistas SET cargo = $2, status_dev = NULL WHERE id = $1", [eu.id, eu.cargo]);
-    assert.equal((await c(adm, D1)).s, 200); await dz.end();
+    assert.equal((await c(adm, D1)).s, 200);
+    // saúde: encontro que veio do Google só com o cliente conta; a nota do cliente não chega ao consultor; as anotações ficam com a liderança
+    const { rows: [ct] } = await dz.query("SELECT id, cliente_id FROM contratos WHERE status = 'ativo' AND especialista_id = $1 AND reunioes_por_mes > 0 ORDER BY inicio LIMIT 1", [eu.id]);
+    await dz.query("UPDATE contratos SET inicio = current_date - 90, fim = current_date + 90 WHERE id = $1", [ct.id]);
+    await dz.query("UPDATE tarefas SET prazo = current_date + 5 WHERE contrato_id = $1 AND status = 'aberta'", [ct.id]);
+    await dz.query("UPDATE eventos SET status = 'cancelado' WHERE cliente_id = $1 OR contrato_id = $2", [ct.cliente_id, ct.id]);
+    await dz.query("INSERT INTO eventos (tipo, titulo, especialista_id, inicio, fim, status) VALUES ('reuniao_cliente', 'marco da agenda', $1, now() - interval '60 days', now() - interval '60 days' + interval '1 hour', 'realizado')", [eu.id]);
+    const saude = async (q) => (await c(q, "/api/merovingio")).j.leituras.find((l) => l.contrato_id === ct.id).saude;
+    assert.equal((await saude(adm)).contrato, "vermelho");
+    await dz.query("INSERT INTO eventos (tipo, titulo, especialista_id, cliente_id, inicio, fim, status) VALUES ('reuniao_cliente', 'veio do Google', $1, $2, now() - interval '3 days', now() - interval '3 days' + interval '1 hour', 'realizado')", [eu.id, ct.cliente_id]);
+    { const x = await saude(adm); assert.equal(x.contrato, "verde", JSON.stringify(x)); }
+    const parado = (await c(adm, "/api/entrega")).j.clientes.find((x) => x.contrato_id === ct.id); assert.equal(parado.realizadas, 1); assert.ok(parado.ultimo);
+    await dz.query("DELETE FROM avaliacoes WHERE cliente_id = $1", [ct.cliente_id]);
+    await dz.query("INSERT INTO avaliacoes (fonte, ref_id, quem, cliente_id, nome, nota, comentario) VALUES ('reuniao', gen_random_uuid(), 'teste', $1, 'Teste', 2, 'não gostei da reunião')", [ct.cliente_id]);
+    const sa = await saude(adm), sc = await saude(con); assert.equal(sa.cor, "vermelho"); assert.equal(sc.cor, "vermelho"); assert.match(JSON.stringify(sa), /nota 2/); assert.doesNotMatch(JSON.stringify(sc), /nota 2/);
+    assert.doesNotMatch(JSON.stringify((await c(con, P)).j.carteira), /nota 2/);
+    assert.equal((await c(adm, `${P}/registros`, "POST", { tipo: "um_a_um", situacao: "anotação interna", feedback: "retorno interno", combinado: "ata em 24 h" })).s, 201);
+    const meus = (await c(con, P)).j.registros; assert.ok(meus.some((r) => r.combinado === "ata em 24 h")); assert.doesNotMatch(JSON.stringify(meus), /interna|interno/); assert.match(JSON.stringify((await c(adm, P)).j.registros), /anotação interna/);
+    ok("saúde: reunião só com o cliente conta; vale a pior entre contrato e relação; nota e anotações internas não chegam ao consultor"); await dz.end();
     ok("status: Operacional é só execução, só head e diretoria mudam, e o parceiro não recebe o 'posso contar para'"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });

@@ -12,6 +12,7 @@ export * as jornada from "./jornada.ts";
 export * as plataforma from "./plataforma.ts";
 export * as trilhas from "./trilhas.ts";
 export * as merovingio from "./merovingio.ts";
+export * as saude from "./saude.ts";
 export * as reuniao from "./reuniao.ts";
 export * as placepay from "./placepay.ts";
 export * as desenvolvimento from "./desenvolvimento.ts";

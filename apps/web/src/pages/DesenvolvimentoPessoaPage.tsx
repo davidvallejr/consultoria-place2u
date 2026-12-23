@@ -8,7 +8,7 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronLeft } from "lucide-react";
-import { desenvolvimento as D } from "@place2u/domain";
+import { type saude, desenvolvimento as D } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import type { Especialista } from "@/lib/agenda";
@@ -17,7 +17,7 @@ import { DiscBarras } from "@/components/DiscBarras";
 import { cn } from "@/lib/cn";
 import { COR_SAUDE, TOM_STATUS } from "./DesenvolvimentoPage";
 
-interface Registro { id: string; tipo: D.TipoRegistro; data: string; situacao: string; traco_disc: D.Traco | null; feedback: string | null; combinado: string | null; reavaliar_em: string | null; evolucao: string | null; reavaliado_em: string | null; autor: string | null }
+interface Registro { id: string; tipo: D.TipoRegistro; data: string; situacao: string | null; traco_disc: D.Traco | null; feedback: string | null; combinado: string | null; reavaliar_em: string | null; evolucao: string | null; reavaliado_em: string | null; autor: string | null }
 interface Ficha {
   hoje: string;
   pessoa: { id: string; nome: string; cargo: string | null; area: string | null; canais: string[]; disc: D.Disc | null; status_dev: D.StatusDev | null; pode_contar?: D.PossoContar[]; inicio_informado: string | null; data_entrada: string | null; aniversario: string | null;
@@ -26,7 +26,7 @@ interface Ficha {
   competencias: { id: string; nome: string }[]; matrizes: string[];
   avaliacoes: { competencia_id: string; nome: string; nota: number; em: string }[];
   registros: Registro[];
-  carteira: { contrato_id: string; cliente_id: string; cliente: string; tipo: string; fim: string; arquetipo: { rotulo: string; emoji: string; tese: string }; cor: D.Cor }[];
+  carteira: { contrato_id: string; cliente_id: string; cliente: string; tipo: string; fim: string; arquetipo: { rotulo: string; emoji: string; tese: string }; cor: saude.Cor; motivo: string | null }[];
 }
 const n = (s: string) => (s === "" ? null : Number(s));
 
@@ -125,13 +125,13 @@ function Carteira({ ficha }: { ficha: Ficha }) {
   return (
     <section className="card p-5">
       <h2 className="text-lg font-semibold tracking-tight">Carteira ({ficha.carteira.length})</h2>
-      <p className="mt-0.5 text-sm text-ink-muted">A cor vem da leitura do Merovíngio de cada contrato.</p>
+      <p className="mt-0.5 text-sm text-ink-muted">A cor junta o contrato e a satisfação do cliente; vale a pior das duas.</p>
       <ul className="mt-3 divide-y divide-line">
         {[...ficha.carteira].sort((a, b) => ordem[a.cor] - ordem[b.cor]).map((k) => (
           <li key={k.contrato_id} className="flex items-center gap-3 py-2 text-sm">
             <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", COR_SAUDE[k.cor])} />
             <Link to={`/clientes/${k.cliente_id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">{k.cliente}</Link>
-            <span className="truncate text-xs text-ink-muted" title={k.arquetipo.tese}>{k.arquetipo.emoji} {k.arquetipo.rotulo}</span>
+            <span className="truncate text-xs text-ink-muted" title={k.motivo ?? undefined}>{k.motivo ?? "Em dia"}</span>
             <span className="text-xs text-ink-soft">{k.tipo}</span>
           </li>
         ))}
@@ -193,7 +193,7 @@ function Registros({ ficha, gestao }: { ficha: Ficha; gestao: boolean }) {
   return (
     <section className="card p-5">
       <h2 className="text-lg font-semibold tracking-tight">Ocorrências e alinhamentos</h2>
-      <p className="mt-0.5 text-sm text-ink-muted">O fato na entrega, o ajuste acordado entre as empresas e quando conferir. Conferir e anotar o resultado fecha a ocorrência.</p>
+      <p className="mt-0.5 text-sm text-ink-muted">{gestao ? "O fato na entrega, o ajuste acordado entre as empresas e quando conferir. Conferir e anotar o resultado fecha a ocorrência. O parceiro vê só o ajuste acordado e a data." : "O ajuste acordado entre as empresas e quando será conferido."}</p>
       {gestao && (
         <div className="mt-3 grid gap-2 rounded-2xl bg-canvas p-3 sm:grid-cols-3">
           <Field label="Tipo"><Select value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value })}>{Object.entries(D.TIPOS_REGISTRO).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
@@ -216,7 +216,7 @@ function Registros({ ficha, gestao }: { ficha: Ficha; gestao: boolean }) {
                 {r.traco_disc && <span>traço {r.traco_disc}</span>}{r.autor && <span>por {r.autor}</span>}
                 {r.reavaliar_em && <span className={cn("ml-auto", vencido ? "text-coral-600" : r.reavaliado_em ? "text-emerald-300" : "")}>{r.reavaliado_em ? `conferido em ${r.reavaliado_em.split("-").reverse().join("/")}` : `conferir em ${r.reavaliar_em.split("-").reverse().join("/")}`}</span>}
               </div>
-              <p className="mt-1.5 whitespace-pre-wrap">{r.situacao}</p>
+              {r.situacao && <p className="mt-1.5 whitespace-pre-wrap">{r.situacao}</p>}
               {r.feedback && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Retorno:</span> {r.feedback}</p>}
               {r.combinado && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Ajuste:</span> {r.combinado}</p>}
               {r.evolucao && <p className="mt-1 text-ink-muted"><span className="font-semibold text-ink">Resultado:</span> {r.evolucao}</p>}

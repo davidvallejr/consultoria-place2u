@@ -1,6 +1,7 @@
 /** Central de Decisões: junta os fatos do contrato, guarda o pedido e a decisão. Só registra: nenhuma função daqui altera contrato, cobrança ou agenda. */
 import { addDaysIso, decisoes as D, onboarding as O, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
+import { EVENTO_DO_CONTRATO } from "./encontros.sql.ts";
 import { AppError } from "../lib/http.ts";
 import { audit } from "../lib/audit.ts";
 import { chamarJSON, gastoIAHoje, provedorVivo } from "./ao-vivo.service.ts";
@@ -23,7 +24,7 @@ export async function fatosDoContrato(id: string): Promise<D.Fatos> {
       (SELECT o.respostas FROM onboarding_clientes o WHERE o.cliente_id = k.cliente_id) AS respostas,
       (SELECT json_build_object('feitos', count(*) FILTER (WHERE status = 'realizado' OR (status = 'marcado' AND fim <= now())), 'faltas', count(*) FILTER (WHERE status = 'faltou'),
         'ultimo', to_char(max(inicio) FILTER (WHERE status = 'realizado' OR (status = 'marcado' AND fim <= now())) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD'))
-        FROM eventos WHERE contrato_id = k.id AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria')) AS encontros,
+        FROM eventos ev WHERE ${EVENTO_DO_CONTRATO} AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria')) AS encontros,
       (SELECT json_build_object('cf', count(*) FILTER (WHERE responsavel = 'cliente' AND status = 'feita'), 'ca', count(*) FILTER (WHERE responsavel = 'cliente' AND status = 'aberta' AND prazo < ${hoje}::date),
         'nf', count(*) FILTER (WHERE responsavel <> 'cliente' AND status = 'feita'), 'na', count(*) FILTER (WHERE responsavel <> 'cliente' AND status = 'aberta' AND prazo < ${hoje}::date)) FROM tarefas WHERE contrato_id = k.id) AS tarefas,
       (SELECT json_build_object('atrasadas', count(*) FILTER (WHERE status = 'aberto' AND prazo_em < now()), 'irritadas', count(*) FILTER (WHERE sentimento = 'irritado' AND recebida_em > now() - interval '90 days')) FROM atendimentos WHERE cliente_id = k.cliente_id) AS mensagens,

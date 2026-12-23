@@ -91,7 +91,7 @@ interface Derivado {
   quedas: string[]; altas: string[];
 }
 
-function derivar(e: EstadoContrato): Derivado {
+export function derivar(e: EstadoContrato): Derivado {
   const realizadas = [...e.reunioes.realizadas].sort();
   const ultima = realizadas.at(-1) ?? null;
   const meses = Math.max(1, Math.round(dias(e.contrato.inicio, e.contrato.fim) / 30));
@@ -133,10 +133,10 @@ const ARQUETIPOS: Arquetipo[] = [
     k: "reconectar", rotulo: "Reconectar", emoji: "🛰️",
     quando: (d) => d.e.reunioes.marcadas === 0 && (d.diasSemEncontro == null ? d.diasDeContrato >= 7 : d.diasSemEncontro >= LIMIARES.dias_sem_encontro),
     tese: (d) => d.diasSemEncontro == null
-      ? `Contrato com ${d.diasDeContrato} dias e nenhum encontro realizado nem marcado — antes de qualquer estratégia, é colocar o cliente na agenda.`
+      ? `Contrato com ${d.diasDeContrato} dias e nenhum encontro registrado nem marcado — antes de qualquer estratégia, é colocar o cliente na agenda.`
       : `${d.diasSemEncontro} dias sem encontro e nada marcado${d.faltasRecentes ? ` (e ${plural(d.faltasRecentes, "falta", "faltas")} em 60 dias)` : ""} — o fio da meada está se perdendo; a jogada é marcar a próxima conversa hoje.`,
     cadeia: (d) => [
-      { elo: d.diasSemEncontro == null ? "nenhum encontro realizado no contrato" : `último encontro em ${dm(d.ultima!)} (${d.diasSemEncontro} dias)`, tipo: "fato" },
+      { elo: d.diasSemEncontro == null ? "nenhum encontro registrado no contrato" : `último encontro em ${dm(d.ultima!)} (${d.diasSemEncontro} dias)`, tipo: "fato" },
       { elo: "nenhuma reunião marcada daqui para a frente", tipo: "fato" },
       ...(d.faltasRecentes ? [{ elo: `${plural(d.faltasRecentes, "falta", "faltas")} do cliente nos últimos 60 dias`, tipo: "fato" as const }] : []),
       { elo: "sem encontro, a lição de casa deixa de ser cobrada e o plano esfria", tipo: "hipotese" },
@@ -221,7 +221,7 @@ const ARQUETIPOS: Arquetipo[] = [
 // ── candidatos a jogada, já no estágio certo da escada ──────────────────────
 function candidatas(d: Derivado, arq: ArquetipoK): Jogada[] {
   const e = d.e, out: Omit<Jogada, "rotulo" | "porque_antes">[] = [];
-  if (e.reunioes.marcadas === 0) out.push({ estagio: "encontro", acao: "marcar_reuniao", titulo: "Marcar o próximo encontro", detalhe: d.diasSemEncontro == null ? "Ainda não houve encontro neste contrato." : `Último encontro há ${d.diasSemEncontro} dias.` });
+  if (e.reunioes.marcadas === 0) out.push({ estagio: "encontro", acao: "marcar_reuniao", titulo: "Marcar o próximo encontro", detalhe: d.diasSemEncontro == null ? "Nenhum encontro registrado neste contrato." : `Último encontro há ${d.diasSemEncontro} dias.` });
   if (d.diasParaFim <= LIMIARES.renovacao_dias) out.push({ estagio: "renovacao", acao: "renovar", titulo: d.diasParaFim < 0 ? "Regularizar o contrato vencido" : "Abrir a conversa de renovação", detalhe: d.diasParaFim < 0 ? `Venceu há ${-d.diasParaFim} dias.` : `Vence em ${d.diasParaFim} dias (${dm(e.contrato.fim)}): leve a evolução do cliente.` });
   if (e.licoes.atrasadas > 0) out.push({ estagio: "cliente", acao: "cobrar_licoes", titulo: `Cobrar ${plural(e.licoes.atrasadas, "lição atrasada", "lições atrasadas")}`, detalhe: "Com data combinada no próximo encontro." });
   if (e.equipe.atrasadas > 0) out.push({ estagio: "equipe", acao: "destravar_equipe", titulo: `Destravar ${plural(e.equipe.atrasadas, "tarefa atrasada", "tarefas atrasadas")} da equipe`, detalhe: "Entregar ou reprogramar com o cliente avisado." });

@@ -48,7 +48,7 @@ export default function DesenvolvimentoPage() {
   const acompanhadas = pessoas.filter((p) => p.matriz);
   const umEmDia = acompanhadas.filter((p) => p.ultimo_um_a_um && (D.diasDesde(p.ultimo_um_a_um, q.data!.hoje) ?? 99) <= D.LIMIARES_DEV.dias_um_a_um).length;
   const carteira = pessoas.reduce((s, p) => s + p.carteira.consultoria + p.carteira.assessoria, 0);
-  const risco = pessoas.reduce((s, p) => s + p.carteira.amarelo + p.carteira.vermelho, 0);
+  const soma = (cor: "verde" | "amarelo" | "vermelho") => pessoas.reduce((s, p) => s + p.carteira[cor], 0);
   const opcoes = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
 
   return (
@@ -60,7 +60,7 @@ export default function DesenvolvimentoPage() {
         <Stat label="Contratos acompanhados" value={acompanhadas.length} sub={`${pessoas.length} no filtro`} />
         <Stat label="Alinhamentos em dia" value={acompanhadas.length ? `${Math.round((100 * umEmDia) / acompanhadas.length)}%` : "—"} sub={`nos últimos ${D.LIMIARES_DEV.dias_um_a_um} dias`} />
         <Stat label="Ajustes vencidos" value={pessoas.reduce((s, p) => s + p.reavaliacoes_vencidas, 0)} sub="ocorrências sem conferir" />
-        <Stat label="Carteira em risco" value={carteira ? `${Math.round((100 * risco) / carteira)}%` : "—"} sub={`${risco} de ${carteira} contratos`} />
+        <Stat label="Clientes críticos" value={carteira ? String(soma("vermelho")) : "—"} sub={`${soma("amarelo")} para acompanhar, ${soma("verde")} em dia`} />
       </div>
 
       <ConfirmarInicio pessoas={q.data.pessoas} />
@@ -70,7 +70,7 @@ export default function DesenvolvimentoPage() {
           { t: "Parceiro", v: (p) => p.nome, ord: (p) => p.nome },
           { t: "Função", v: (p) => p.cargo ?? "—", ord: (p) => p.cargo, a: "lg" },
           { t: "Carteira", v: (p) => (p.atende ? p.carteira.consultoria + p.carteira.assessoria : "—"), ord: (p) => p.carteira.consultoria + p.carteira.assessoria, a: "sm", direita: true },
-          { t: "Em risco", v: (p) => { const n = p.carteira.amarelo + p.carteira.vermelho; return n ? <span className="font-semibold text-coral-700">{n}</span> : "—"; }, ord: (p) => p.carteira.amarelo + p.carteira.vermelho, direita: true },
+          { t: "Pedem atenção", v: (p) => { const { vermelho, amarelo } = p.carteira; return vermelho + amarelo ? <span title={`${vermelho} críticos, ${amarelo} para acompanhar`} className={cn("font-semibold", vermelho ? "text-coral-700" : "text-amber-300")}>{vermelho + amarelo}</span> : "—"; }, ord: (p) => p.carteira.vermelho * 1000 + p.carteira.amarelo, direita: true },
           { t: "Capacidade", v: (p) => (p.ocupacao == null ? "—" : `${Math.round(p.ocupacao * 100)}%`), ord: (p) => p.ocupacao, a: "lg", direita: true },
           { t: "Último alinhamento", v: (p) => { const d = D.diasDesde(p.ultimo_um_a_um, q.data!.hoje); return d == null ? "nenhum" : d === 0 ? "hoje" : `há ${d} dia${d > 1 ? "s" : ""}`; }, ord: (p) => p.ultimo_um_a_um, a: "md" },
           { t: "Início", v: (p) => (p.data_entrada ? dataBR(p.data_entrada) : p.inicio_informado ? "a confirmar" : "—"), ord: (p) => p.data_entrada, a: "lg" },

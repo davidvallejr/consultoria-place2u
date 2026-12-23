@@ -14,6 +14,7 @@ import { query, AppError } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
 import { feriados } from "./datas-importantes.service.ts";
 import { listarAvaliacoes } from "./avaliacao.service.ts";
+import { CONTRATO_DO_EVENTO } from "./encontros.sql.ts";
 import { freeBusy, googleAtivo } from "./google.service.ts";
 
 export const entregaRoutes = new Hono();
@@ -45,16 +46,16 @@ entregaRoutes.get("/", async (c) => {
       cl.id AS cliente_id, cl.nome AS cliente_nome, cl.empresa, cl.telefone, cl.token_publico
     FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id WHERE k.status = 'ativo' ${gestao ? sql`` : sql`AND k.especialista_id = ${v.especialistaId}`}`;
   // todos os eventos do período até 14 dias à frente (passado = entrega; futuro = agenda/buracos)
-  const eventos = await sql<Row[]>`SELECT ev.id, ev.especialista_id, ev.participantes, ev.contrato_id, ev.cliente_id, ev.tipo, ev.status, ev.inicio, ev.fim,
+  const eventos = await sql<Row[]>`SELECT ev.id, ev.especialista_id, ev.participantes, ${CONTRATO_DO_EVENTO} AS contrato_id, ev.cliente_id, ev.tipo, ev.status, ev.inicio, ev.fim,
       ${ENCONTRO} AS encontro,
       (coalesce(length(trim(ev.anotacoes)), 0) > 0 OR EXISTS (SELECT 1 FROM gravacoes g WHERE g.evento_id = ev.id)
         OR coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(ev.entregaveis) = 'array' THEN ev.entregaveis END), 0) > 0) AS registrado
     FROM eventos ev WHERE ev.inicio < ${frenteIso} AND ev.fim > ${deIso}`;
   // último e próximo encontro de cada contrato (fora da janela do período também)
-  const marcos = await sql<Row[]>`SELECT ev.contrato_id,
+  const marcos = await sql<Row[]>`SELECT ${CONTRATO_DO_EVENTO} AS contrato_id,
       max(ev.inicio) FILTER (WHERE ev.fim < now() AND ev.status IN ('marcado','realizado')) AS ultimo,
       min(ev.inicio) FILTER (WHERE ev.inicio >= now() AND ev.status = 'marcado') AS proximo
-    FROM eventos ev WHERE ev.contrato_id IS NOT NULL AND ${ENCONTRO} GROUP BY 1`;
+    FROM eventos ev WHERE (ev.contrato_id IS NOT NULL OR ev.cliente_id IS NOT NULL) AND ${ENCONTRO} GROUP BY 1`;
   const marco = new Map(marcos.map((m) => [m.contrato_id, m]));
 
   // Google: o que está ocupado na agenda de cada um (compromissos fora do sistema)

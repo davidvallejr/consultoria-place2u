@@ -6,7 +6,7 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { desenvolvimento as D, tiposUsuario as TU } from "@place2u/domain";
+import { desenvolvimento as D, saude as S, tiposUsuario as TU } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { body, forbidden, notFound } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -71,7 +71,7 @@ desenvolvimentoRoutes.get("/", async (c) => {
   ]);
   const porId = <T extends Row>(rs: T[]) => { const m = new Map<string, T[]>(); for (const r of rs) m.set(r.especialista_id, [...(m.get(r.especialista_id) ?? []), r]); return m; };
   const cartK = porId(carteiras), notK = porId(notas), ultK = porId(ultimas), regK = porId(registros);
-  const corK = porId(leituras.map((l) => ({ especialista_id: l.especialista_id as string, cor: D.corDoArquetipo(l.arquetipo.k) })));
+  const corK = porId(leituras.map((l) => ({ especialista_id: l.especialista_id as string, cor: l.saude.cor })));
 
   const lista = pessoas.map((p) => {
     const matriz = p.matriz ?? D.matrizPadrao(p.cargo);
@@ -110,13 +110,15 @@ desenvolvimentoRoutes.get("/pessoas/:id", async (c) => {
     leiturasDaCarteira(id),
     matrizes(),
   ]);
-  const matriz = p.matriz ?? D.matrizPadrao(p.cargo);
+  const matriz = p.matriz ?? D.matrizPadrao(p.cargo), lidera = v.isAdmin || v.papel === "head";
+  // na própria ficha a pessoa vê o ajuste acordado e a data; o que a liderança anotou fica com a liderança
+  const proprios = v.especialistaId === id && !v.isAdmin;
   return c.json({
     // "posso contar para" é leitura da liderança: a própria pessoa não recebe
-    hoje, pessoa: { ...p, pode_contar: v.isAdmin || v.papel === "head" ? p.pode_contar : undefined, matriz_efetiva: matriz, meses: D.mesesDesde(p.data_entrada, hoje) },
+    hoje, pessoa: { ...p, pode_contar: lidera && !proprios ? p.pode_contar : undefined, matriz_efetiva: matriz, meses: D.mesesDesde(p.data_entrada, hoje) },
     competencias: mats.find((m) => m.matriz === matriz)?.competencias ?? [], matrizes: mats.map((m) => m.matriz),
-    avaliacoes, registros,
-    carteira: leituras.map((l) => ({ contrato_id: l.contrato_id, cliente_id: l.cliente_id, cliente: l.cliente, tipo: l.tipo, fim: l.fim, arquetipo: l.arquetipo, cor: D.corDoArquetipo(l.arquetipo.k) })),
+    avaliacoes, registros: proprios ? registros.map((r) => ({ ...r, situacao: null, feedback: null, evolucao: null, traco_disc: null })) : registros,
+    carteira: leituras.map((l) => ({ contrato_id: l.contrato_id, cliente_id: l.cliente_id, cliente: l.cliente, tipo: l.tipo, fim: l.fim, arquetipo: l.arquetipo, cor: l.saude.cor, motivo: (lidera ? l.saude : S.semReservado(l.saude)).motivos[0]?.texto ?? null })),
   });
 });
 

@@ -77,14 +77,6 @@ export function matrizPadrao(cargo: string | null | undefined): string | null {
   return null;
 }
 
-/** cor da saúde do contrato a partir do arquétipo do Merovíngio */
-export type Cor = "verde" | "amarelo" | "vermelho";
-export function corDoArquetipo(k: string): Cor {
-  if (k === "recuperar" || k === "reconectar") return "vermelho";
-  if (k === "cobrar_cliente" || k === "destravar" || k === "estruturar") return "amarelo";
-  return "verde";
-}
-
 export const LIMIARES_DEV = {
   risco_acima_da_media: 1.3,   // % da carteira em risco acima de 1,3 × a média do grupo
   carteira_minima: 3,          // proporção só conta com 3+ clientes

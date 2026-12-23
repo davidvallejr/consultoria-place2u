@@ -4,9 +4,11 @@
  * da carteira. Só leitura. Escopo: consultor/analista vê a própria carteira; diretor e head veem tudo; marketing não vê.
  */
 import { Hono } from "hono";
-import { merovingio } from "@place2u/domain";
+import { merovingio, saude } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
+import { CONTRATO_DO_EVENTO } from "./encontros.sql.ts";
+import { SEM_HISTORICO } from "./historico.service.ts";
 
 export const merovingioRoutes = new Hono();
 type Row = Record<string, any>;
@@ -17,7 +19,9 @@ merovingioRoutes.get("/", async (c) => {
   const v = c.get("viewer");
   if (v.papel === "marketing" || v.papel === "cliente") throw new AppError(403, "Sem acesso.");
   const { hoje, leituras } = await leiturasDaCarteira(v.papel === "especialista" ? v.especialistaId ?? "00000000-0000-0000-0000-000000000000" : undefined);
-  return c.json({ hoje, leituras, padroes: merovingio.padroesDaCarteira(leituras) });
+  // a nota do cliente é da gestão: o consultor vê a cor e o que fazer, não a nota
+  const gestao = v.isAdmin || v.papel === "head";
+  return c.json({ hoje, leituras: gestao ? leituras : leituras.map((l) => ({ ...l, saude: saude.semReservado(l.saude) })), padroes: merovingio.padroesDaCarteira(leituras) });
 });
 
 /** Leitura de cada contrato ativo (de uma pessoa, ou de todos). Também alimenta a saúde da carteira no painel de desenvolvimento. */
@@ -32,15 +36,25 @@ export async function leiturasDaCarteira(especialistaId?: string) {
   const ids = contratos.map((k) => k.id as string);
 
   // uma consulta por fonte para a carteira inteira (nada de N+1)
-  const evs = await sql<Row[]>`SELECT ev.contrato_id, ev.status, ev.inicio, ev.inicio <= now() AS passou,
+  const evs = await sql<Row[]>`SELECT k.id AS contrato_id, ev.contrato_id IS NOT NULL AS ligado, ev.status, ev.inicio, ev.inicio <= now() AS passou,
       EXISTS (SELECT 1 FROM planos p WHERE p.evento_id = ev.id AND p.aprovado_em IS NOT NULL) AS com_plano
-    FROM eventos ev JOIN contratos k ON k.id = ev.contrato_id
-    WHERE ev.contrato_id = ANY(${ids}) AND ev.tipo = ANY(${ENCONTROS}) AND ev.inicio >= k.inicio`;
+    FROM eventos ev JOIN contratos k ON k.id = ${CONTRATO_DO_EVENTO}
+    WHERE k.id = ANY(${ids}) AND ev.tipo = ANY(${ENCONTROS}) AND ev.inicio >= k.inicio`;
   const tarefas = await sql<Row[]>`SELECT t.contrato_id, t.responsavel = 'cliente' AS do_cliente, t.status, t.prazo < ${hoje}::date AS vencida, t.prazo IS NULL AS sem_prazo,
       t.concluida_em >= ${hoje}::date - 28 AS feita_28, (t.concluida_em >= ${hoje}::date - 56 AND t.concluida_em < ${hoje}::date - 28) AS feita_p28
     FROM tarefas t WHERE t.contrato_id = ANY(${ids}) AND t.status IN ('aberta','feita')`;
   const diags = await sql<Row[]>`SELECT contrato_id, canal, registrado_em, vendas, nota FROM diagnosticos WHERE contrato_id = ANY(${ids}) ORDER BY registrado_em`;
   const planos = await sql<Row[]>`SELECT contrato_id, max(aprovado_em) AS em FROM planos WHERE contrato_id = ANY(${ids}) AND aprovado_em IS NOT NULL GROUP BY contrato_id`;
+
+  // a relação: nota da última reunião avaliada, reclamações e o que ele disse à equipe (8 semanas)
+  const relacoes = await sql<Row[]>`SELECT cl.id,
+      (SELECT a.nota FROM avaliacoes a WHERE a.cliente_id = cl.id AND a.fonte = 'reuniao' AND a.atualizado_em > now() - interval '90 days' ORDER BY a.atualizado_em DESC LIMIT 1) AS nota,
+      (SELECT count(*)::int FROM atendimentos t WHERE t.cliente_id = cl.id AND t.tipo <> 'automatica' AND t.sentimento IN ('irritado','frustrado') AND t.recebida_em > now() - interval '56 days') AS reclamacoes,
+      EXISTS (SELECT 1 FROM onboarding_contatos o WHERE o.cliente_id = cl.id AND o.motivo = 'insatisfeito' AND o.criado_em > now() - interval '56 days') AS insatisfeito
+    FROM clientes cl WHERE cl.id = ANY(${contratos.map((k) => k.cliente_id as string)})`;
+  const relK = new Map(relacoes.map((r) => [r.id as string, { nota: r.nota, reclamacoes: r.reclamacoes, insatisfeito: r.insatisfeito } as saude.Relacao]));
+  // desde quando a agenda do sistema enxerga encontros: antes disso, falta de registro não é falta de encontro
+  const [{ desde }] = await sql<{ desde: string | null }[]>`SELECT to_char(min(ev.inicio) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS desde FROM eventos ev WHERE ev.tipo = ANY(${ENCONTROS}) AND ${SEM_HISTORICO}`;
 
   const grupo = <T extends Row>(rs: T[]) => { const m = new Map<string, T[]>(); for (const r of rs) m.set(r.contrato_id, [...(m.get(r.contrato_id) ?? []), r]); return m; };
   const evsK = grupo(evs), tarK = grupo(tarefas), diagK = grupo(diags), planoK = new Map(planos.map((p) => [p.contrato_id as string, p.em]));
@@ -60,7 +74,8 @@ export async function leiturasDaCarteira(especialistaId?: string) {
         realizadas: feitos.map((x) => dia(x.inicio)!),
         faltas: ev.filter((x) => x.status === "faltou").map((x) => dia(x.inicio)!),
         marcadas: futuros.length, proxima: futuros[0] ?? null,
-        sem_plano: feitos.filter((x) => !x.com_plano && new Date(x.inicio).getTime() >= limite60).length,
+        // o plano nasce da reunião ligada ao contrato; a que só veio do Google não tem como ter um
+        sem_plano: feitos.filter((x) => x.ligado && !x.com_plano && new Date(x.inicio).getTime() >= limite60).length,
       },
       licoes: { abertas: abertas(licoes).length, atrasadas: abertas(licoes).filter((t) => t.vencida).length, sem_prazo: abertas(licoes).filter((t) => t.sem_prazo).length,
         feitas_28: licoes.filter((t) => t.status === "feita" && t.feita_28).length, feitas_p28: licoes.filter((t) => t.status === "feita" && t.feita_p28).length },
@@ -71,7 +86,7 @@ export async function leiturasDaCarteira(especialistaId?: string) {
     return {
       contrato_id: k.id, cliente_id: k.cliente_id, especialista_id: k.especialista_id, duracao_min: k.duracao_min,
       cliente: k.empresa || k.cliente_nome, consultor: k.consultor, tipo: k.tipo, fim: k.fim,
-      ...merovingio.lerContrato(estado),
+      ...merovingio.lerContrato(estado), saude: saude.lerSaude(estado, relK.get(k.cliente_id)!, desde ?? hoje),
     };
   });
   return { hoje, leituras };

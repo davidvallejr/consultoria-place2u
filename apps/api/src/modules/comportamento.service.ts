@@ -11,7 +11,7 @@ export async function medidas(clienteId: string): Promise<B.Medidas> {
   const rs = await sql<{ fonte: string; janela: number; de: number; total: number }[]>`
     WITH ks AS (SELECT id FROM contratos WHERE cliente_id = ${clienteId}), x AS (
       SELECT 'encontros' AS fonte, (inicio AT TIME ZONE 'America/Sao_Paulo')::date AS dia, (status <> 'faltou')::int AS de, 1 AS total FROM eventos
-        WHERE contrato_id IN (SELECT id FROM ks) AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND fim <= now() AND status IN ('realizado','marcado','faltou')
+        WHERE (contrato_id IN (SELECT id FROM ks) OR (contrato_id IS NULL AND cliente_id = ${clienteId})) AND tipo IN ('reuniao_cliente','encontro_consultoria','assessoria') AND fim <= now() AND status IN ('realizado','marcado','faltou')
       UNION ALL SELECT CASE WHEN treino_id IS NULL THEN 'tarefas' ELSE 'aulas' END, prazo, (status = 'feita')::int, 1 FROM tarefas WHERE contrato_id IN (SELECT id FROM ks) AND responsavel = 'cliente' AND status IN ('aberta','feita') AND prazo < ${hoje}::date
       UNION ALL SELECT 'mensagens', (recebida_em AT TIME ZONE 'America/Sao_Paulo')::date, (sentimento NOT IN ('irritado','frustrado'))::int, 1 FROM atendimentos WHERE cliente_id = ${clienteId} AND tipo <> 'automatica'
       UNION ALL SELECT 'notas', (atualizado_em AT TIME ZONE 'America/Sao_Paulo')::date, nota, 1 FROM avaliacoes WHERE cliente_id = ${clienteId} AND fonte = 'reuniao')
