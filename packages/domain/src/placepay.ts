@@ -13,6 +13,7 @@
  * Régua de cobrança no estilo Asaas: aviso na criação, lembrete antes, no dia, e depois do vencimento até 30 dias.
  * Dinheiro sempre em centavos inteiros aqui dentro; o navegador nunca calcula valor — só mostra o que o servidor devolve.
  */
+import { GERAL, NICHOS, nichoDoTexto } from "./nichos.ts";
 import { addDaysIso } from "./dates.ts";
 
 /** Forma do pedido. Em cada cobrança o cliente escolhe Pix ou cartão (se o vendedor liberou o cartão); no híbrido o vendedor fixa a divisão. */
@@ -231,21 +232,14 @@ export function temaDosCanais(canais: string[] | null | undefined): Tema {
 
 /* ═══════════════ Categoria do cliente → banco de imagens ═══════════════ */
 
-/** Normaliza o nicho livre do cadastro numa categoria do banco de imagens. */
-export const CATEGORIAS: { k: string; rotulo: string; re: RegExp }[] = [
-  { k: "automotivo", rotulo: "Automotivo e auto peças", re: /auto|carro|ve[ií]cul|caminh|moto|pe[çc]as/i },
-  { k: "moda", rotulo: "Moda e acessórios", re: /moda|roupa|[ií]ntima|lingerie|cal[çc]ad|bols|bordad|estampa|vestu/i },
-  { k: "casa", rotulo: "Casa e utilidades", re: /casa|dom[ée]stic|cozinha|decora|m[óo]ve|utilidade|cama|banho/i },
-  { k: "beleza", rotulo: "Beleza e cuidados", re: /beleza|cosm[ée]t|perfum|cabelo|maquia|skin/i },
-  { k: "eletronicos", rotulo: "Eletrônicos e acessórios", re: /eletr[ôo]n|celular|inform[áa]tic|gamer|fone|smart/i },
-  { k: "esporte", rotulo: "Esporte e fitness", re: /esport|fitness|academia|suplement|bike|camping/i },
-  { k: "pet", rotulo: "Pet", re: /\bpet|cachorr|gato|ra[çc][ãa]o/i },
-  { k: "infantil", rotulo: "Bebê e infantil", re: /beb[êe]|infantil|brinquedo|crian/i },
-  { k: "ferramentas", rotulo: "Ferramentas e construção", re: /ferrament|constru|el[ée]tric|hidr[áa]ul/i },
-];
+/** As categorias do banco de imagens são os nichos do formulário de entrada (nichos.ts); "geral" vale para multinicho e para o que não foi reconhecido. */
+export const CATEGORIAS: { k: string; rotulo: string }[] = NICHOS.map(({ k, rotulo }) => ({ k, rotulo }));
+/** o texto livre que os sinônimos não pegam ainda cai no grupo mais próximo */
+const RESERVA: [RegExp, string][] = [[/auto|carro|ve[ií]cul|caminh|moto|pe[çc]as/i, "automotivo"], [/cal[çc]ad|sapat/i, "calcados"], [/[ií]ntima|lingerie/i, "moda_intima"], [/moda|roupa|vestu/i, "moda"], [/m[óo]ve/i, "moveis"], [/dom[ée]stic|cozinha|utilidade|limpeza/i, "utilidades"], [/casa|decora/i, "casa"],
+  [/perfum/i, "perfumaria"], [/beleza|cosm[ée]t|cabelo|maquia|skin/i, "beleza"], [/eletr[ôo]n|celular|inform[áa]tic|gamer|fone|smart/i, "eletronicos"], [/suplement/i, "suplementos"], [/esport|fitness|academia|bike|camping/i, "esporte"], [/\bpet|cachorr|gato|ra[çc][ãa]o/i, "pet"], [/brinquedo/i, "brinquedos"], [/beb[êe]|infantil|crian/i, "infantil"], [/ferrament|constru|hidr[áa]ul/i, "ferramentas"], [/el[ée]tric/i, "iluminacao"]];
 export function categoriaDoNicho(nicho: string | null | undefined): string {
   const n = (nicho ?? "").trim();
-  return CATEGORIAS.find((c) => c.re.test(n))?.k ?? "geral";
+  return nichoDoTexto(n) ?? RESERVA.find(([re]) => re.test(n))?.[1] ?? GERAL.k;
 }
 
 /* ═══════════════ Pix copia-e-cola (BR Code estático, padrão EMV do Banco Central) ═══════════════ */

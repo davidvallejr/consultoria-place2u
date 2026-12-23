@@ -103,8 +103,8 @@ describe("tema pelo canal do cliente", () => {
 describe("categoria do nicho", () => {
   it("normaliza o nicho livre do cadastro", () => {
     expect(categoriaDoNicho("Auto Peças")).toBe("automotivo");
-    expect(categoriaDoNicho("Moda Intima")).toBe("moda");
-    expect(categoriaDoNicho("Utilidades domésticas")).toBe("casa");
+    expect(["Moda Intima", "Utilidades domésticas", "Cosméticos", "Vestuário", "3D", "Impressão 3D", "Material de construção", "Eletrônicos Smartwatch", "Produtos de Limpeza", "Peças de motocicletas", "EPI", "Fraldas", "Perfumaria e Cosméticos", "Moda Praia", "Acessórios para caminhoes", "Eletrodoméstico", "Bordados e Estampas", "", "xyz"].map(categoriaDoNicho))
+      .toEqual(["moda_intima", "utilidades", "beleza", "moda", "impressao_3d", "impressao_3d", "ferramentas", "eletronicos", "utilidades", "automotivo", "uniformes", "infantil", "beleza", "moda_praia", "automotivo", "eletrodomesticos", "camisetas", "geral", "geral"]);
     expect(categoriaDoNicho("Multinicho")).toBe("geral");
   });
 });

@@ -36,7 +36,7 @@ placepayRoutes.use("*", async (c, next) => { equipe(c.get("viewer")); await next
 placepayRoutes.get("/config", async (c) => {
   const v = c.get("viewer"); const cfg = await configPP();
   return c.json({
-    vendas: { produtos: cfg.produtos, cartao: cfg.cartao, cartao_disponivel: cartaoPronto(cfg), pix_mp_disponivel: pixMPPronto(cfg), pix_chave_ok: !!cfg.pix, confirmacao_padrao: cfg.confirmacao_padrao, formas: PP.FORMAS.map((f) => ({ id: f, rotulo: PP.FORMA_ROTULO[f] })), categorias: [...PP.CATEGORIAS.map((x) => ({ k: x.k, rotulo: x.rotulo })), { k: "geral", rotulo: "Geral" }] },
+    vendas: { produtos: cfg.produtos, cartao: cfg.cartao, cartao_disponivel: cartaoPronto(cfg), pix_mp_disponivel: pixMPPronto(cfg), pix_chave_ok: !!cfg.pix, confirmacao_padrao: cfg.confirmacao_padrao, formas: PP.FORMAS.map((f) => ({ id: f, rotulo: PP.FORMA_ROTULO[f] })), categorias: [...PP.CATEGORIAS.map((x) => ({ k: x.k, rotulo: x.rotulo })), { k: "geral", rotulo: "Variedades e outros (geral)" }] },
     admin: v.isAdmin ? visaoConfig(cfg) : null,
   });
 });
@@ -371,7 +371,7 @@ placepayRoutes.post("/pedidos/:id/aprovacao", admin, async (c) => {
 
 /** Dados do cliente da reunião para pré-preencher o pedido (nome, WhatsApp, canais do contrato, categoria pelo nicho). */
 placepayRoutes.get("/contexto/:eventoId", async (c) => {
-  const [ev] = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.contrato_id, ev.titulo, ev.participantes, cl.nome, cl.empresa, cl.email, cl.telefone, cl.cnpj, cl.nicho
+  const [ev] = await sql<Row[]>`SELECT ev.id, ev.cliente_id, ev.contrato_id, ev.titulo, ev.participantes, cl.nome, cl.empresa, cl.email, cl.telefone, cl.cnpj, coalesce(nullif(cl.nicho, ''), nullif(ev.ficha->'nicho'->>'valor', '')) AS nicho -- lead ainda sem cadastro: o nicho anotado na ficha da reunião
     FROM eventos ev LEFT JOIN clientes cl ON cl.id = ev.cliente_id WHERE ev.id = ${c.req.param("eventoId")}`;
   if (!ev) throw notFound();
   const [ct] = ev.cliente_id ? await sql<{ canais: string[] }[]>`SELECT canais FROM contratos WHERE (${ev.contrato_id}::uuid IS NOT NULL AND id = ${ev.contrato_id}) OR (${ev.contrato_id}::uuid IS NULL AND cliente_id = ${ev.cliente_id}) ORDER BY criado_em DESC LIMIT 1` : [];
