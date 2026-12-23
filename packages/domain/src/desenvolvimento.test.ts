@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { corDoArquetipo, discDominante, insights, matrizPadrao, ocupacao, type PessoaDev } from "./desenvolvimento.ts";
+import { contarCom, corDoArquetipo, discDominante, lerDisc, insights, matrizPadrao, ocupacao, type PessoaDev } from "./desenvolvimento.ts";
 
 const HOJE = "2026-12-09";
 const p = (x: Partial<PessoaDev> & { id: string }): PessoaDev => ({
@@ -17,6 +17,19 @@ describe("desenvolvimento", () => {
     expect(matrizPadrao("Especialista")).toBe("Analista");
     expect(matrizPadrao("Diretor")).toBeNull();
     expect([corDoArquetipo("recuperar"), corDoArquetipo("destravar"), corDoArquetipo("acelerar")]).toEqual(["vermelho", "amarelo", "verde"]);
+  });
+  it("DISC mostra os dois traços mais fortes e nunca chama de dominante", () => {
+    const s = lerDisc({ D: 52, I: 10, S: 63, C: 45 })!;
+    expect(s.nome).toBe("Estabilidade, com Dominância");
+    expect(s.flui).toEqual(["Ansioso", "Tranquilo", "Exigente", "Pouco responsivo"]);
+    expect(s.cuidados.map(([perfil]) => perfil)).toEqual(["Orientado a dados"]);
+    expect(lerDisc({ D: 10, I: 60, S: 20, C: 10 })).toMatchObject({ nome: "Influência", tracos: ["I"] });
+    expect(lerDisc({ D: 0, I: 0, S: 0, C: 0 })).toBeNull();
+    expect(lerDisc(null)).toBeNull();
+  });
+  it("Operacional é só execução", () => {
+    expect(contarCom("operacional", ["melhorias"])).toEqual([]);
+    expect(contarCom("completa", ["melhorias", "melhorias"])).toEqual(["melhorias"]);
   });
   it("ocupação usa as capacidades por tipo e cai para a única", () => {
     expect(ocupacao(p({ id: "a", capacidade: { consultoria: 5, assessoria: 15, total: 99 } }))).toBe(0.5);

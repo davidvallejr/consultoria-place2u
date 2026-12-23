@@ -642,6 +642,27 @@ try {
   // ── envio de verdade com WhatsApp falso (comunicacao.envio.test.ts): duplicidade, reconexão, destino trocado, recibos
   { const p = spawn(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "apps/api/src/modules/comunicacao.envio.test.ts"], { env: { ...base, TESTE_ENVIO_DB: base.DATABASE_URL }, stdio: ["ignore", "pipe", "pipe"] }); let log = ""; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { log += d; }); filhos.push(p);
     assert.equal(await new Promise((r) => p.on("close", r)), 0, log); assert.match(log, /8 passed/); ok("envio ao cliente: sem duplicar, sem grupo errado, espera a reconexão e só confirma com o número da mensagem"); }
+  // ── Acompanhamento: status do parceiro, "posso contar para" e início do contrato
+  { const D1 = "/api/desenvolvimento", PP = "/api/primeiros-passos", dz = pg.getPgClient("teste"); await dz.connect();
+    const { rows: [eu] } = await dz.query("SELECT e.id, e.cargo FROM especialistas e JOIN usuarios u ON u.id = e.usuario_id WHERE u.email = 'ricardo@place2u.com.br'");
+    await dz.query("UPDATE especialistas SET data_entrada = NULL, inicio_informado = NULL, status_dev = NULL WHERE id = $1", [eu.id]);
+    const ficha = async (q) => (await c(q, `${D1}/pessoas/${eu.id}`)).j.pessoa, P = `${D1}/pessoas/${eu.id}`;
+    assert.equal((await c(con, PP)).j.falta_inicio, true); assert.equal((await c(adm, PP)).j.falta_inicio, false);
+    assert.equal((await c(con, `${PP}/inicio-contrato`, "PUT", { data: "2099-01-01" })).s, 422); assert.equal((await c(con, `${PP}/inicio-contrato`, "PUT", { data: "2025-02-31" })).s, 422);
+    assert.equal((await c(con, `${PP}/inicio-contrato`, "PUT", { data: "2025-03-10" })).s, 200); assert.equal((await c(con, PP)).j.falta_inicio, false);
+    let f = await ficha(adm); assert.equal(f.data_entrada, null); assert.equal(f.inicio_informado, "2025-03-10");
+    assert.equal((await c(adm, P, "PATCH", { data_entrada: "2025-03-10" })).s, 200); f = await ficha(adm); assert.equal(f.data_entrada, "2025-03-10"); assert.equal(f.inicio_informado, null);
+    assert.equal((await c(con, `${PP}/inicio-contrato`, "PUT", { data: "2024-01-01" })).s, 403);
+    ok("início do contrato: o parceiro informa uma vez, só vale confirmado e depois não muda por ele");
+    assert.equal((await c(adm, P, "PATCH", { status_dev: "completa", pode_contar: ["melhorias"] })).s, 200); assert.deepEqual((await ficha(adm)).pode_contar, ["melhorias"]);
+    assert.ok(!("pode_contar" in (await ficha(con))));
+    assert.equal((await c(adm, P, "PATCH", { status_dev: "operacional" })).s, 200); assert.deepEqual((await ficha(adm)).pode_contar, []);
+    assert.equal((await c(adm, P, "PATCH", { pode_contar: ["melhorias"] })).s, 200); assert.deepEqual((await ficha(adm)).pode_contar, []);
+    await dz.query("UPDATE especialistas SET cargo = 'Sucesso do cliente' WHERE id = $1", [eu.id]);
+    assert.equal((await c(con, P, "PATCH", { status_dev: "potencia" })).s, 403);
+    await dz.query("UPDATE especialistas SET cargo = $2, status_dev = NULL WHERE id = $1", [eu.id, eu.cargo]);
+    assert.equal((await c(adm, D1)).s, 200); await dz.end();
+    ok("status: Operacional é só execução, só head e diretoria mudam, e o parceiro não recebe o 'posso contar para'"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

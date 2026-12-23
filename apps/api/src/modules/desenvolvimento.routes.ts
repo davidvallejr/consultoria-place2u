@@ -24,6 +24,8 @@ const exigePessoa = async (v: Viewer, id: string) => {
   const [p] = await sql<Row[]>`SELECT coalesce(u.papel, 'especialista') AS papel, u.tipo_uso, e.cargo FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.id = ${id}`;
   if (!p || !TU.alcancaPessoa(v.tipo, p as { papel: string })) throw forbidden("Esta pessoa não é da sua equipe.");
 };
+/** o status e o "posso contar para" são decisão da liderança: só diretoria e head */
+const exigeHead = (v: Viewer) => { if (!v.isAdmin && v.papel !== "head") throw forbidden("Só o head e a diretoria mudam o status do parceiro."); };
 const exigeRegistro = async (v: Viewer, id: string) => {
   exigeGestao(v);
   const [r] = await sql<Row[]>`SELECT especialista_id FROM registros_dev WHERE id = ${id}`;
@@ -36,7 +38,8 @@ const dia = (d: unknown) => (d == null ? null : d instanceof Date ? d.toISOStrin
 const hojeSP = async () => (await sql<{ h: string }[]>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS h`)[0]!.h;
 
 const PERFIL = sql`e.id, e.nome, e.cargo, e.funcao, e.canais, e.cor, e.foto_url, e.area, e.capacidade, e.capacidade_consultoria, e.capacidade_assessoria,
-  e.disc, e.status_dev, to_char(e.data_entrada, 'YYYY-MM-DD') AS data_entrada, e.aniversario, e.mentor_id, e.interesse_consultor, e.prontidao, e.matriz, e.responde_a, e.usuario_id`;
+  e.disc, e.status_dev, e.pode_contar, to_char(coalesce(e.data_entrada, (SELECT pj.inicio_em FROM pj_prestadores pj WHERE pj.especialista_id = e.id)), 'YYYY-MM-DD') AS data_entrada,
+  CASE WHEN e.data_entrada IS NULL THEN to_char(e.inicio_informado, 'YYYY-MM-DD') END AS inicio_informado, e.aniversario, e.mentor_id, e.interesse_consultor, e.prontidao, e.matriz, e.responde_a, e.usuario_id`;
 
 /** competências ativas agrupadas por matriz */
 async function matrizes() {
@@ -85,7 +88,7 @@ desenvolvimentoRoutes.get("/", async (c) => {
       notas: Object.fromEntries((notK.get(p.id) ?? []).filter((n) => n.matriz === matriz).map((n) => [n.nome, n.nota])),
       ultima_avaliacao: dia(ultK.get(p.id)?.[0]?.em), ultimo_um_a_um: dia(reg?.um), reavaliacoes_vencidas: reg?.vencidas ?? 0,
     };
-    return { ...pd, canais: p.canais, cor: p.cor, foto_url: p.foto_url, area: p.area, aniversario: p.aniversario, mentor_id: p.mentor_id,
+    return { ...pd, canais: p.canais, cor: p.cor, foto_url: p.foto_url, area: p.area, aniversario: p.aniversario, mentor_id: p.mentor_id, pode_contar: p.pode_contar, inicio_informado: p.inicio_informado,
       interesse_consultor: p.interesse_consultor, prontidao: p.prontidao, ocupacao: D.ocupacao(pd), meses: D.mesesDesde(p.data_entrada, hoje), ultimo_registro: dia(reg?.ultimo) };
   });
   return c.json({ hoje, pessoas: lista, insights: D.insights(lista, hoje), matrizes: mats });
@@ -109,7 +112,8 @@ desenvolvimentoRoutes.get("/pessoas/:id", async (c) => {
   ]);
   const matriz = p.matriz ?? D.matrizPadrao(p.cargo);
   return c.json({
-    hoje, pessoa: { ...p, matriz_efetiva: matriz, meses: D.mesesDesde(p.data_entrada, hoje) },
+    // "posso contar para" é leitura da liderança: a própria pessoa não recebe
+    hoje, pessoa: { ...p, pode_contar: v.isAdmin || v.papel === "head" ? p.pode_contar : undefined, matriz_efetiva: matriz, meses: D.mesesDesde(p.data_entrada, hoje) },
     competencias: mats.find((m) => m.matriz === matriz)?.competencias ?? [], matrizes: mats.map((m) => m.matriz),
     avaliacoes, registros,
     carteira: leituras.map((l) => ({ contrato_id: l.contrato_id, cliente_id: l.cliente_id, cliente: l.cliente, tipo: l.tipo, fim: l.fim, arquetipo: l.arquetipo, cor: D.corDoArquetipo(l.arquetipo.k) })),
@@ -120,7 +124,8 @@ const nivel = z.enum(Object.keys(D.NIVEIS_PRONTIDAO) as [string, ...string[]]);
 const perfil = z.object({
   disc: z.object({ D: z.number().int().min(0).max(100), I: z.number().int().min(0).max(100), S: z.number().int().min(0).max(100), C: z.number().int().min(0).max(100) }).nullable(),
   status_dev: z.enum(Object.keys(D.STATUS_DEV) as [string, ...string[]]).nullable(),
-  data_entrada: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  pode_contar: z.array(z.enum(Object.keys(D.POSSO_CONTAR) as [D.PossoContar, ...D.PossoContar[]])).max(10),
+  data_entrada: z.string().date().nullable(),
   aniversario: z.string().regex(/^\d{2}\/\d{2}$/, "aniversário em DD/MM").nullable(),
   capacidade_consultoria: z.number().int().min(0).max(500).nullable(),
   capacidade_assessoria: z.number().int().min(0).max(500).nullable(),
@@ -135,6 +140,13 @@ desenvolvimentoRoutes.patch("/pessoas/:id", async (c) => {
   const b = await body(c, perfil);
   if (b.mentor_id === id) throw forbidden("A pessoa não pode ser mentora de si mesma.");
   const campos: Record<string, unknown> = { ...b };
+  if (b.status_dev !== undefined || b.pode_contar !== undefined) {
+    exigeHead(v);
+    const [atual] = await sql<Row[]>`SELECT status_dev, pode_contar FROM especialistas WHERE id = ${id}`;
+    if (!atual) throw notFound("Pessoa não encontrada.");
+    campos.pode_contar = D.contarCom((b.status_dev === undefined ? atual.status_dev : b.status_dev) as D.StatusDev | null, b.pode_contar ?? atual.pode_contar);
+  }
+  if (b.data_entrada) campos.inicio_informado = null; // confirmado (ou corrigido) pela liderança
   if (b.disc !== undefined) campos.disc = b.disc ? sql.json(b.disc) : null;
   if (b.prontidao) campos.prontidao = sql.json(b.prontidao);
   if (!Object.keys(campos).length) return c.json({ ok: true });

@@ -5,15 +5,17 @@
  */
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Plus, Settings2 } from "lucide-react";
 import { desenvolvimento as D } from "@place2u/domain";
 import { api } from "@/lib/api";
+import { COR_DISC } from "@/components/DiscBarras";
 import { Tabela } from "@/components/Tabela";
-import { Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Stat } from "@/components/ui";
+import { Badge, Button, Dialog, Field, Input, LoadError, PageHeader, Select, Spinner, Stat } from "@/components/ui";
 import { cn } from "@/lib/cn";
 
-export interface PessoaPainel extends D.PessoaDev { canais: string[]; cor: string; foto_url: string | null; area: string | null; aniversario: string | null; ocupacao: number | null; meses: number | null; ultimo_registro: string | null }
+export interface PessoaPainel extends D.PessoaDev { canais: string[]; cor: string; foto_url: string | null; area: string | null; aniversario: string | null; pode_contar: D.PossoContar[]; inicio_informado: string | null; ocupacao: number | null; meses: number | null; ultimo_registro: string | null }
 export interface Matriz { matriz: string; competencias: { id: string; nome: string; ordem: number }[] }
 interface Painel { hoje: string; pessoas: PessoaPainel[]; insights: D.Insight[]; matrizes: Matriz[] }
 
@@ -26,12 +28,14 @@ export const COR_SAUDE = { verde: "bg-emerald-500", amarelo: "bg-amber-400", ver
 
 export default function DesenvolvimentoPage() {
   const q = useQuery({ queryKey: ["desenvolvimento"], queryFn: () => api.get<Painel>("/api/desenvolvimento") });
-  const [filtro, setFiltro] = useState<{ tipo: "todos" | "cargo" | "canal" | "matriz"; valor: string }>({ tipo: "todos", valor: "" });
+  const [filtro, setFiltro] = useState<{ tipo: "todos" | "cargo" | "canal" | "matriz" | "status" | "contar"; valor: string }>({ tipo: "todos", valor: "" });
   const [config, setConfig] = useState(false);
 
   const pessoas = useMemo(() => (q.data?.pessoas ?? []).filter((p) => {
     if (filtro.tipo === "cargo") return p.cargo === filtro.valor;
     if (filtro.tipo === "canal") return p.canais.includes(filtro.valor);
+    if (filtro.tipo === "status") return (p.status_dev ?? "") === filtro.valor;
+    if (filtro.tipo === "contar") return p.pode_contar.includes(filtro.valor as D.PossoContar);
     if (filtro.tipo === "matriz") return p.matriz === filtro.valor;
     return true;
   }), [q.data, filtro]);
@@ -59,8 +63,9 @@ export default function DesenvolvimentoPage() {
         <Stat label="Carteira em risco" value={carteira ? `${Math.round((100 * risco) / carteira)}%` : "—"} sub={`${risco} de ${carteira} contratos`} />
       </div>
 
+      <ConfirmarInicio pessoas={q.data.pessoas} />
       <Tabela nome="Parceiros acompanhados" itens={pessoas} chave={(p) => p.id} texto={(p) => `${p.nome} ${p.cargo ?? ""} ${p.canais.join(" ")}`} placeholder="Buscar parceiro, função ou canal" link={(p) => `/desenvolvimento/${p.id}`} vazio="Ninguém neste filtro."
-        filtros={<Select aria-label="Filtrar" value={`${filtro.tipo}:${filtro.valor}`} onChange={(e) => { const [tipo, ...v] = e.target.value.split(":"); setFiltro({ tipo: tipo as typeof filtro.tipo, valor: v.join(":") }); }} className="h-11 w-full sm:w-52"><option value="todos:">Todos</option><optgroup label="Função">{opcoes(q.data.pessoas.map((p) => p.cargo)).map((v) => <option key={v} value={`cargo:${v}`}>{v}</option>)}</optgroup><optgroup label="Canal">{opcoes(q.data.pessoas.flatMap((p) => p.canais)).map((v) => <option key={v} value={`canal:${v}`}>{v}</option>)}</optgroup></Select>}
+        filtros={<Select aria-label="Filtrar" value={`${filtro.tipo}:${filtro.valor}`} onChange={(e) => { const [tipo, ...v] = e.target.value.split(":"); setFiltro({ tipo: tipo as typeof filtro.tipo, valor: v.join(":") }); }} className="h-11 w-full sm:w-52"><option value="todos:">Todos</option><optgroup label="Status">{Object.entries(D.STATUS_DEV).map(([k, s]) => <option key={k} value={`status:${k}`}>{s.rotulo}</option>)}<option value="status:">Sem status</option></optgroup><optgroup label="Posso contar para">{Object.entries(D.POSSO_CONTAR).map(([k, l]) => <option key={k} value={`contar:${k}`}>{l}</option>)}</optgroup><optgroup label="Função">{opcoes(q.data.pessoas.map((p) => p.cargo)).map((v) => <option key={v} value={`cargo:${v}`}>{v}</option>)}</optgroup><optgroup label="Canal">{opcoes(q.data.pessoas.flatMap((p) => p.canais)).map((v) => <option key={v} value={`canal:${v}`}>{v}</option>)}</optgroup></Select>}
         colunas={[
           { t: "Parceiro", v: (p) => p.nome, ord: (p) => p.nome },
           { t: "Função", v: (p) => p.cargo ?? "—", ord: (p) => p.cargo, a: "lg" },
@@ -68,17 +73,42 @@ export default function DesenvolvimentoPage() {
           { t: "Em risco", v: (p) => { const n = p.carteira.amarelo + p.carteira.vermelho; return n ? <span className="font-semibold text-coral-700">{n}</span> : "—"; }, ord: (p) => p.carteira.amarelo + p.carteira.vermelho, direita: true },
           { t: "Capacidade", v: (p) => (p.ocupacao == null ? "—" : `${Math.round(p.ocupacao * 100)}%`), ord: (p) => p.ocupacao, a: "lg", direita: true },
           { t: "Último alinhamento", v: (p) => { const d = D.diasDesde(p.ultimo_um_a_um, q.data!.hoje); return d == null ? "nenhum" : d === 0 ? "hoje" : `há ${d} dia${d > 1 ? "s" : ""}`; }, ord: (p) => p.ultimo_um_a_um, a: "md" },
-          { t: "Situação", v: (p) => (p.status_dev ? D.STATUS_DEV[p.status_dev].rotulo : "—"), ord: (p) => (p.status_dev ? D.STATUS_DEV[p.status_dev].rotulo : null) },
+          { t: "Início", v: (p) => (p.data_entrada ? dataBR(p.data_entrada) : p.inicio_informado ? "a confirmar" : "—"), ord: (p) => p.data_entrada, a: "lg" },
+          { t: "Status", v: (p) => (p.status_dev ? <span title={D.STATUS_DEV[p.status_dev].explica}><Badge tone={TOM_STATUS[D.STATUS_DEV[p.status_dev].tom]}>{D.STATUS_DEV[p.status_dev].rotulo}</Badge></span> : "—"), ord: (p) => (p.status_dev ? D.STATUS_DEV[p.status_dev].rotulo : null) },
         ]} />
 
       {insights.length > 0 && <details className="card mt-6 px-5 py-4">
         <summary className="cursor-pointer font-semibold">O que precisa de decisão ({insights.length})</summary>
         <ul className="mt-3 space-y-2 text-sm">{insights.map((i, n) => <li key={n} className={cn(!i.prioridade && "text-ink-muted")}>{i.texto}</li>)}</ul>
       </details>}
+      <details className="card mt-3 px-5 py-4"><summary className="cursor-pointer font-semibold">O que significa cada status</summary>
+        <dl className="mt-3 space-y-3 text-sm">{Object.entries(D.STATUS_DEV).map(([k, s]) => <div key={k} className="grid gap-1 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-3"><dt><Badge tone={TOM_STATUS[s.tom]}>{s.rotulo}</Badge></dt><dd>{s.explica} <span className="text-ink-muted">Exemplo: {s.exemplo}</span></dd></div>)}</dl>
+      </details>
       <details className="card mt-3 px-5 py-4"><summary className="cursor-pointer font-semibold">Estilo de comunicação</summary><MapaDisc pessoas={pessoas} /></details>
 
       <ConfigMatrizes open={config} onOpenChange={setConfig} matrizes={q.data.matrizes} />
     </div>
+  );
+}
+
+const dataBR = (d: string) => d.split("-").reverse().join("/");
+
+/** datas de início que os parceiros informaram: a liderança confirma aqui ou corrige na ficha */
+function ConfirmarInicio({ pessoas }: { pessoas: PessoaPainel[] }) {
+  const qc = useQueryClient(), lista = pessoas.filter((p) => p.inicio_informado);
+  const confirmar = useMutation({ mutationFn: (p: PessoaPainel) => api.patch(`/api/desenvolvimento/pessoas/${p.id}`, { data_entrada: p.inicio_informado }), onSuccess: () => { toast.success("Início confirmado."); void qc.invalidateQueries({ queryKey: ["desenvolvimento"] }); void qc.invalidateQueries({ queryKey: ["dev-pessoa"] }); }, onError: (e) => toast.error((e as Error).message) });
+  if (!lista.length) return null;
+  return (
+    <section className="card mb-5 px-5 py-4">
+      <h2 className="font-semibold">Início do contrato para confirmar ({lista.length})</h2>
+      <ul className="mt-2 divide-y divide-line text-sm">{lista.map((p) => (
+        <li key={p.id} className="flex flex-wrap items-center gap-3 py-2">
+          <Link to={`/desenvolvimento/${p.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">{p.nome}</Link>
+          <span className="tabular-nums text-ink-muted">informou {dataBR(p.inicio_informado!)}</span>
+          <Button size="sm" variant="secondary" loading={confirmar.isPending && confirmar.variables?.id === p.id} onClick={() => confirmar.mutate(p)}>Confirmar</Button>
+        </li>))}
+      </ul>
+    </section>
   );
 }
 
@@ -94,9 +124,9 @@ function MapaDisc({ pessoas }: { pessoas: PessoaPainel[] }) {
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {(Object.keys(grupos) as D.Traco[]).map((t) => (
           <div key={t} className="rounded-2xl bg-canvas p-3">
-            <div className="text-sm font-semibold"><span className="mr-1.5 text-brand-500">{t}</span>{D.DISC[t].nome}</div>
+            <div className="text-sm font-semibold"><span aria-hidden className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: COR_DISC[t] }} />{t} · {D.DISC[t].nome}</div>
             <div className="text-xs text-ink-soft">{D.DISC[t].traco}</div>
-            <div className="mt-2 text-sm text-ink-muted">{grupos[t].join(", ") || "ninguém dominante"}</div>
+            <div className="mt-2 text-sm text-ink-muted">{grupos[t].join(", ") || "ninguém com este traço mais forte"}</div>
           </div>
         ))}
       </div>

@@ -6,12 +6,21 @@
  * Funções puras: a API monta as pessoas, aqui saem os sinais e os insights ("o que precisa de decisão hoje").
  */
 
+/** cinco níveis, do que mais contribui ao que pede ação; as chaves antigas estão no banco, não renomear */
 export const STATUS_DEV = {
-  potencia: { rotulo: "Entrega acima do acordado", tom: "verde" },
-  desenvolvimento: { rotulo: "Entrega com ajustes", tom: "amarelo" },
-  atencao: { rotulo: "Entrega abaixo do acordado", tom: "vermelho" },
+  potencia: { rotulo: "Referência", tom: "verde", explica: "Entrega acima do acordado e ajuda nas diretrizes e nas melhorias.", exemplo: "Propõe um padrão novo de entrega e outros parceiros passam a usar." },
+  completa: { rotulo: "Entrega completa", tom: "verde", explica: "Faz bem tudo o que está no contrato e tem abertura para assumir mais.", exemplo: "Carteira em dia e aceita apoiar um projeto quando convidado." },
+  operacional: { rotulo: "Operacional", tom: "verde", explica: "Entrega o combinado e só. O escopo é de execução: é peça firme do time, sem contar com ele para diretrizes e melhorias.", exemplo: "Faz o básico bem feito, no prazo, e não busca nada além do contrato." },
+  desenvolvimento: { rotulo: "Entrega com ajustes", tom: "amarelo", explica: "Algo do contrato está fora do acordado, com ajuste combinado e data para conferir.", exemplo: "Atrasou relatórios em duas semanas; novo prazo acordado e conferência marcada." },
+  atencao: { rotulo: "Entrega abaixo do acordado", tom: "vermelho", explica: "O contrato não está sendo cumprido e pede ação da liderança agora.", exemplo: "Clientes sem retorno e ajuste anterior vencido sem resultado." },
 } as const;
 export type StatusDev = keyof typeof STATUS_DEV;
+
+/** para que dá para contar com o parceiro, além da execução do contrato */
+export const POSSO_CONTAR = { melhorias: "Diretrizes e melhorias", capacitar: "Capacitar parceiros", cliente_dificil: "Cliente difícil", novos_projetos: "Novos projetos" } as const;
+export type PossoContar = keyof typeof POSSO_CONTAR;
+/** o Operacional é só execução: nada além do contrato fica marcado */
+export const contarCom = (status: StatusDev | null | undefined, marcados: PossoContar[]): PossoContar[] => (status === "operacional" ? [] : [...new Set(marcados)]);
 
 export const TIPOS_REGISTRO = { um_a_um: "Alinhamento de escopo", feedback: "Ocorrência", reconhecimento: "Entrega destacada" } as const;
 export type TipoRegistro = keyof typeof TIPOS_REGISTRO;
@@ -43,6 +52,22 @@ export const GUIA_DISC_CLIENTE: Record<Traco, { facil: string[]; atencao: Record
   S: { facil: ["Ansioso", "Tranquilo"], atencao: { Exigente: "seja mais assertivo; evitar o confronto passa insegurança.", "Pouco responsivo": "crie uma leve urgência para a conversa andar.", "Orientado a dados": "estruture a análise antes da conversa." } },
   C: { facil: ["Orientado a dados", "Exigente"], atencao: { Ansioso: "acrescente acolhimento; só dado soa frio.", "Pouco responsivo": "simplifique a mensagem.", Tranquilo: "não trave em detalhe; mantenha o ritmo." } },
 };
+
+/**
+ * O estilo pelos dois traços mais fortes (o segundo só entra a partir de 40). Nunca escrever "S dominante": quem lê entende
+ * Dominância, que é o D. O segundo traço amplia com quem flui e tira esses perfis da lista de cuidados.
+ */
+export function lerDisc(d: Disc | null | undefined): { nome: string; tracos: Traco[]; flui: string[]; cuidados: [string, string][] } | null {
+  const x = discDominante(d);
+  if (!d || !x) return null;
+  const segundo = d[x.secundario] >= 40 ? x.secundario : null;
+  const flui = [...new Set([...GUIA_DISC_CLIENTE[x.primario].facil, ...(segundo ? GUIA_DISC_CLIENTE[segundo].facil : [])])];
+  return {
+    nome: segundo ? `${DISC[x.primario].nome}, com ${DISC[segundo].nome}` : DISC[x.primario].nome,
+    tracos: segundo ? [x.primario, segundo] : [x.primario], flui,
+    cuidados: Object.entries(GUIA_DISC_CLIENTE[x.primario].atencao).filter(([perfil]) => !flui.includes(perfil)),
+  };
+}
 
 /** requisitos técnicos do escopo contratado, quando o contrato não tem uma matriz escolhida */
 export function matrizPadrao(cargo: string | null | undefined): string | null {

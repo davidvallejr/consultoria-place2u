@@ -13,13 +13,14 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import type { Especialista } from "@/lib/agenda";
 import { Badge, Button, Field, Input, LoadError, PageHeader, Select, Spinner, Switch, Textarea } from "@/components/ui";
+import { DiscBarras } from "@/components/DiscBarras";
 import { cn } from "@/lib/cn";
 import { COR_SAUDE, TOM_STATUS } from "./DesenvolvimentoPage";
 
 interface Registro { id: string; tipo: D.TipoRegistro; data: string; situacao: string; traco_disc: D.Traco | null; feedback: string | null; combinado: string | null; reavaliar_em: string | null; evolucao: string | null; reavaliado_em: string | null; autor: string | null }
 interface Ficha {
   hoje: string;
-  pessoa: { id: string; nome: string; cargo: string | null; area: string | null; canais: string[]; disc: D.Disc | null; status_dev: D.StatusDev | null; data_entrada: string | null; aniversario: string | null;
+  pessoa: { id: string; nome: string; cargo: string | null; area: string | null; canais: string[]; disc: D.Disc | null; status_dev: D.StatusDev | null; pode_contar?: D.PossoContar[]; inicio_informado: string | null; data_entrada: string | null; aniversario: string | null;
     capacidade: number | null; capacidade_consultoria: number | null; capacidade_assessoria: number | null; mentor_id: string | null; mentor_nome: string | null; interesse_consultor: boolean;
     prontidao: Record<string, string>; matriz: string | null; matriz_efetiva: string | null; meses: number | null };
   competencias: { id: string; nome: string }[]; matrizes: string[];
@@ -41,7 +42,7 @@ export default function DesenvolvimentoPessoaPage() {
   return (
     <div className="page py-6">
       {gestao && <Link to="/desenvolvimento" className="mb-2 inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink"><ChevronLeft className="h-4 w-4" />Acompanhamento de contratos</Link>}
-      <PageHeader title={p.nome} subtitle={[p.cargo, p.area, p.meses != null && `${p.meses} meses de casa`, p.mentor_nome && `mentor: ${p.mentor_nome}`].filter(Boolean).join(" · ")}
+      <PageHeader title={p.nome} subtitle={[p.cargo, p.area, p.meses != null && `${p.meses} meses de contrato`, p.mentor_nome && `ponto focal: ${p.mentor_nome}`].filter(Boolean).join(" · ")}
         actions={st ? <Badge tone={TOM_STATUS[st.tom]}>{st.rotulo}</Badge> : undefined} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-6">
@@ -60,14 +61,15 @@ export default function DesenvolvimentoPessoaPage() {
 function Perfil({ ficha }: { ficha: Ficha }) {
   const p = ficha.pessoa, qc = useQueryClient();
   const equipe = useQuery({ queryKey: ["especialistas"], queryFn: () => api.get<{ items: Especialista[] }>("/api/especialistas") });
-  const inicial = () => ({ status_dev: p.status_dev ?? "", matriz: p.matriz ?? "", data_entrada: p.data_entrada ?? "", aniversario: p.aniversario ?? "", capacidade_consultoria: p.capacidade_consultoria?.toString() ?? "", capacidade_assessoria: p.capacidade_assessoria?.toString() ?? "",
+  const inicial = () => ({ status_dev: p.status_dev ?? "", pode_contar: p.pode_contar ?? [], matriz: p.matriz ?? "", data_entrada: p.data_entrada ?? p.inicio_informado ?? "", aniversario: p.aniversario ?? "", capacidade_consultoria: p.capacidade_consultoria?.toString() ?? "", capacidade_assessoria: p.capacidade_assessoria?.toString() ?? "",
     mentor_id: p.mentor_id ?? "", D: p.disc?.D.toString() ?? "", I: p.disc?.I.toString() ?? "", S: p.disc?.S.toString() ?? "", C: p.disc?.C.toString() ?? "", interesse_consultor: p.interesse_consultor, prontidao: p.prontidao ?? {} });
   const [f, setF] = useState(inicial);
   useEffect(() => setF(inicial()), [ficha]); // eslint-disable-line react-hooks/exhaustive-deps
+  const st = f.status_dev ? D.STATUS_DEV[f.status_dev as D.StatusDev] : null;
   const discVazio = [f.D, f.I, f.S, f.C].every((x) => x === "");
   const salvar = useMutation({
     mutationFn: () => api.patch(`/api/desenvolvimento/pessoas/${p.id}`, {
-      status_dev: f.status_dev || null, matriz: f.matriz || null, data_entrada: f.data_entrada || null, aniversario: f.aniversario || null,
+      status_dev: f.status_dev || null, pode_contar: f.pode_contar, matriz: f.matriz || null, data_entrada: f.data_entrada || null, aniversario: f.aniversario || null,
       capacidade_consultoria: n(f.capacidade_consultoria), capacidade_assessoria: n(f.capacidade_assessoria), mentor_id: f.mentor_id || null,
       disc: discVazio ? null : { D: Number(f.D || 0), I: Number(f.I || 0), S: Number(f.S || 0), C: Number(f.C || 0) },
       interesse_consultor: f.interesse_consultor, prontidao: f.prontidao,
@@ -79,9 +81,16 @@ function Perfil({ ficha }: { ficha: Ficha }) {
     <section className="card p-5">
       <div className="flex items-center justify-between"><h2 className="text-lg font-semibold tracking-tight">Perfil</h2><Button size="sm" loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar</Button></div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <Field label="Status"><Select value={f.status_dev} onChange={(e) => setF({ ...f, status_dev: e.target.value })}><option value="">Sem status</option>{Object.entries(D.STATUS_DEV).map(([k, s]) => <option key={k} value={k}>{s.rotulo}</option>)}</Select></Field>
+        <Field label="Status" className="sm:col-span-2" hint={st ? `${st.explica} Exemplo: ${st.exemplo}` : "Escolha pela entrega do contrato, não pela pessoa."}><Select value={f.status_dev} onChange={(e) => setF({ ...f, status_dev: e.target.value })}><option value="">Sem status</option>{Object.entries(D.STATUS_DEV).map(([k, s]) => <option key={k} value={k}>{s.rotulo}</option>)}</Select></Field>
+        <fieldset className="sm:col-span-2">
+          <legend className="label">Posso contar para</legend>
+          {f.status_dev === "operacional" ? <p className="text-sm text-ink-muted">Só execução do contrato.</p> : (
+            <div className="flex flex-wrap gap-2">{(Object.entries(D.POSSO_CONTAR) as [D.PossoContar, string][]).map(([k, l]) => { const on = f.pode_contar.includes(k); return (
+              <button key={k} type="button" aria-pressed={on} className={cn("chip h-9 px-3 text-sm", on && "chip-on")} onClick={() => setF({ ...f, pode_contar: on ? f.pode_contar.filter((x) => x !== k) : [...f.pode_contar, k] })}>{l}</button>); })}</div>)}
+          <span className="hint block">Só a liderança vê esta marcação.</span>
+        </fieldset>
         <Field label="Requisitos técnicos" hint={!f.matriz && p.matriz_efetiva ? `Pela função contratada: ${p.matriz_efetiva}` : undefined}><Select value={f.matriz} onChange={(e) => setF({ ...f, matriz: e.target.value })}><option value="">Os do escopo contratado</option>{ficha.matrizes.map((m) => <option key={m} value={m}>{m}</option>)}</Select></Field>
-        <Field label="Início do contrato"><Input type="date" value={f.data_entrada} onChange={(e) => setF({ ...f, data_entrada: e.target.value })} /></Field>
+        <Field label="Início do contrato" hint={!p.data_entrada && p.inicio_informado ? `O parceiro informou ${p.inicio_informado.split("-").reverse().join("/")}. Salve a data para confirmar.` : undefined}><Input type="date" value={f.data_entrada} onChange={(e) => setF({ ...f, data_entrada: e.target.value })} /></Field>
         <Field label="Aniversário (DD/MM, opcional)"><Input value={f.aniversario} onChange={(e) => setF({ ...f, aniversario: e.target.value })} placeholder="25/03" maxLength={5} /></Field>
         <Field label="Capacidade · consultoria" hint={p.capacidade != null ? `Capacidade única hoje: ${p.capacidade}` : undefined}><Input type="number" min={0} value={f.capacidade_consultoria} onChange={(e) => setF({ ...f, capacidade_consultoria: e.target.value })} /></Field>
         <Field label="Capacidade · assessoria"><Input type="number" min={0} value={f.capacidade_assessoria} onChange={(e) => setF({ ...f, capacidade_assessoria: e.target.value })} /></Field>
@@ -89,38 +98,24 @@ function Perfil({ ficha }: { ficha: Ficha }) {
         <Field label="Estilo de comunicação · DISC (%)" className="sm:col-span-2" hint="Opcional e informado pelo próprio parceiro: Dominância, Influência, Estabilidade e Conformidade. Serve só para combinar parceiro e cliente.">
           <div className="grid grid-cols-4 gap-2">{(["D", "I", "S", "C"] as const).map((t) => <label key={t} className="text-xs text-ink-muted">{t}<Input type="number" min={0} max={100} value={f[t]} onChange={(e) => setF({ ...f, [t]: e.target.value })} aria-label={D.DISC[t].nome} /></label>)}</div>
         </Field>
-        <div className="sm:col-span-2"><Switch checked={f.interesse_consultor} onChange={(v) => setF({ ...f, interesse_consultor: v })} label="Interesse em ampliar o escopo (atender consultoria)" description="Abre a aptidão técnica: requisitos que já atende e o que falta para o novo escopo." /></div>
-        {f.interesse_consultor && D.PRONTIDAO.map((k) => (
+        {f.status_dev !== "operacional" && <div className="sm:col-span-2"><Switch checked={f.interesse_consultor} onChange={(v) => setF({ ...f, interesse_consultor: v })} label="Interesse em ampliar o escopo (atender consultoria)" description="Abre a aptidão técnica: requisitos que já atende e o que falta para o novo escopo." /></div>}
+        {f.status_dev !== "operacional" && f.interesse_consultor && D.PRONTIDAO.map((k) => (
           <Field key={k} label={k}><Select value={f.prontidao[k] ?? ""} onChange={(e) => { const pr = { ...f.prontidao }; if (e.target.value) pr[k] = e.target.value; else delete pr[k]; setF({ ...f, prontidao: pr }); }}><option value="">Não conferido</option>{Object.entries(D.NIVEIS_PRONTIDAO).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         ))}
       </div>
-      <GuiaDisc disc={p.disc} />
+      <DiscBarras disc={p.disc} />
     </section>
   );
 }
 
 function PerfilLeitura({ ficha }: { ficha: Ficha }) {
-  const p = ficha.pessoa, d = D.discDominante(p.disc);
+  const p = ficha.pessoa;
   return (
     <section className="card p-5">
       <h2 className="text-lg font-semibold tracking-tight">Seu perfil</h2>
-      <p className="mt-1 text-sm text-ink-muted">{d ? `DISC: ${D.DISC[d.primario].nome}${d.forte ? "" : ` + ${D.DISC[d.secundario].nome}`} (${D.DISC[d.primario].traco}).` : "Estilo de comunicação não informado (opcional)."}</p>
-      <GuiaDisc disc={p.disc} />
+      {!D.lerDisc(p.disc) && <p className="mt-1 text-sm text-ink-muted">Estilo de comunicação não informado (opcional).</p>}
+      <DiscBarras disc={p.disc} />
     </section>
-  );
-}
-
-/** perfil de cliente × DISC: com quem flui e onde se policiar */
-function GuiaDisc({ disc }: { disc: D.Disc | null }) {
-  const d = D.discDominante(disc);
-  if (!d) return null;
-  const g = D.GUIA_DISC_CLIENTE[d.primario];
-  return (
-    <div className="mt-4 rounded-2xl bg-canvas p-3 text-sm">
-      <div className="font-semibold">Clientes × {d.primario} dominante</div>
-      <div className="mt-1 text-ink-muted">Flui com: {g.facil.join(", ")}.</div>
-      <ul className="mt-1 space-y-0.5 text-ink-muted">{Object.entries(g.atencao).map(([perfil, dica]) => <li key={perfil}><span className="text-ink">{perfil}:</span> {dica}</li>)}</ul>
-    </div>
   );
 }
 

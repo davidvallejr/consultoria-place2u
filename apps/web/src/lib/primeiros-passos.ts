@@ -58,4 +58,4 @@ export function passosDe(me: Me): Passo[] {
   const telas = new Set(gruposDo(me).flatMap((g) => g.abas.map((a) => (a.to === "/agenda" && a.label !== "Multicalendário" ? "sua-agenda" : a.to))));
   return PASSOS.filter((p) => (!p.agenda || !!me.especialistaId) && (!p.tela || telas.has(p.tela)));
 }
-export const usePrimeirosPassos = (ligado = true) => useQuery({ queryKey: ["primeiros-passos"], enabled: ligado, queryFn: () => api.get<{ feitos: string[] }>("/api/primeiros-passos") });
+export const usePrimeirosPassos = (ligado = true) => useQuery({ queryKey: ["primeiros-passos"], enabled: ligado, queryFn: () => api.get<{ feitos: string[]; falta_inicio?: boolean }>("/api/primeiros-passos") });

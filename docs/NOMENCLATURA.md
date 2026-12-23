@@ -22,7 +22,7 @@ Evite termos de gestão de pessoas (subordinação, avaliação de desempenho, c
 | Requisitos técnicos do escopo · conferência | matriz de competências do cargo · avaliação | Acompanhamento › Requisitos técnicos |
 | Atende / Atende em parte / Ainda não atende | domina / em desenvolvimento / precisa desenvolver | aptidão técnica |
 | Interesse em ampliar o escopo | interesse em ser promovido / virar consultor | idem |
-| Entrega acima do acordado / com ajustes / abaixo do acordado | lugar de potência / em desenvolvimento / em atenção | status do contrato |
+| Referência / Entrega completa / Operacional / Entrega com ajustes / Entrega abaixo do acordado | lugar de potência / em desenvolvimento / em atenção | status do contrato |
 | Início do contrato · meses de contrato | entrada no time · meses de casa | ficha |
 | Ponto focal técnico · consultor de referência da carteira | mentor · responde a · chefe | ficha |
 | Estilo de comunicação (DISC, **opcional e autodeclarado**) | perfil comportamental, mapa comportamental | só para combinar parceiro × cliente |
