@@ -287,6 +287,10 @@ export const GUIAS: Guia[] = [
     { alvo: "=Gerar sugestões", titulo: "O passo a passo do mês", itens: [["Gerar sugestões", "1. Calcula quanto cada um deve faturar."], ["Liberar no portal", "2. A pessoa passa a ver o valor no portal dela."], ["Conciliação", "Baixa a planilha para o contador."], ["Mês anterior", "Vê o mês passado."], ["Próximo mês", "Avança um mês."]] },
     { alvo: ["table", "main ul"], titulo: "As notas", texto: "Abra a pessoa para conferir a nota que chegou.", itens: [["Aprovar", "A nota está certa.", S], ["Reprovar", "Devolve com o motivo.", S], ["Marcar paga", "Depois de fazer o pagamento.", S], ["Emitir pelo sistema", "Emite a nota para quem tem a emissão automática.", S], ["Buscar prestador ou situação", "Filtra a lista enquanto você digita."], ["Valor", "Quanto a pessoa fatura no mês."], ["Situação", "Em que passo está a nota."]] },
   ] },
+  { id: "rh-rotinas", rota: r("/prestadores/rh"), paradas: [
+    { alvo: "=Pessoa", titulo: "Lançar", itens: [["Pessoa", "Cadastra quem é CLT ou estagiário. Abre a lista de admissão."], ["Ausência", "Férias, atestado ou o recesso combinado com um prestador."], ["Vaga", "Abre a lista da seleção e a relação de candidatos."], ["Rodar agora", "Gera os lotes do mês e os avisos do dia."]] },
+    { alvo: "=Processos", titulo: "As abas", itens: [["Processos", "Admissão, saída e vagas, cada uma com os passos e os prazos."], ["Vales do mês", "Transporte e alimentação: confira os dias, aprove e baixe a planilha."], ["Férias e ausências", "O que foi lançado e o que espera aprovação."], ["CLT e estágio", "O cadastro, com o saldo de férias e de recesso."]] },
+  ] },
   { id: "minhas-notas", rota: r("/minhas-notas-pj"), paradas: [{ alvo: ["main h1", "main"], titulo: "Minhas notas PJ", texto: "O valor do mês para faturar, o envio da sua nota e a situação do pagamento." }] },
 
   // ───────── Capacitação
