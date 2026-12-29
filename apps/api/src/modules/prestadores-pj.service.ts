@@ -8,7 +8,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { prestadores as PJ, esteiraPJ as EP, rh as RH, todaySP } from "@place2u/domain";
+import { prestadores as PJ, esteiraPJ as EP, rh as RH, provasPJ as PV, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -51,6 +51,8 @@ export interface ConfigPJ {
   rotinas: EP.Rotina[];
   /** RH: dias dos vales, antecedência do lote, marcos de férias e de estágio, regras dos benefícios */
   rh: RH.ConfigRH;
+  /** entrega do mês com evidência: se a nota depende dela, quantas evidências, lembretes */
+  provas: PV.ConfigProvas;
 }
 
 /** Place2u (dados do cadastro na Receita, os mesmos do Contrata PJ). Praia Grande = IBGE 3541000. */
@@ -72,6 +74,7 @@ export async function configPJ(): Promise<ConfigPJ> {
     esteira: { ...EP.ESTEIRA_PADRAO, ...(v.esteira ?? {}), modelos: { ...EP.ESTEIRA_PADRAO.modelos, ...(v.esteira?.modelos ?? {}) } },
     dia_pagamento: Number.isInteger(v.dia_pagamento) ? v.dia_pagamento : 20,
     rotinas: Array.isArray(v.rotinas) ? v.rotinas : EP.ROTINAS_PADRAO,
+    provas: { ...PV.PROVAS_PADRAO, ...(v.provas ?? {}) },
     rh: { ...RH.RH_PADRAO, ...(v.rh ?? {}), regras: { ...RH.REGRAS_BENEFICIOS, ...(v.rh?.regras ?? {}) } },
   };
 }
@@ -260,7 +263,8 @@ export async function receberXml(p: Row, xml: string, opts: { sugestaoId?: strin
   // nota sem pedido em aberto (ou uma segunda no mês): a gestão precisa olhar antes de aprovar — ou é recusada, se a empresa exige sugestão
   if (!sug && cfg.exige_sugestao) throw new AppError(409, "A empresa só aceita nota de um pedido (sugestão) em aberto. Confira com o financeiro o que faturar.");
   if (!sug) div.push({ campo: "sugestao", esperado: "uma sugestão em aberto no mês", recebido: "nota sem sugestão" });
-  const autoAprova = cfg.aprovacao_automatica && div.length === 0;
+  // aprovar sozinho também passa pela trava da entrega: nota que bate, mas sem entrega conferida, espera
+  const autoAprova = cfg.aprovacao_automatica && div.length === 0 && !(await (await import("./prestadores-provas.service.ts")).travaDaNota(p.id, competencia));
   const xmlUrl = await guardar(p.id, `nfse-${lida.numero ?? "sem-numero"}.xml`, xml);
   const pdfUrl = opts.pdf ? await guardar(p.id, opts.pdf.nome, opts.pdf.dados) : null;
   const [nota] = await sql<Row[]>`INSERT INTO pj_notas ${sql({
@@ -396,7 +400,9 @@ export async function rodadaPrestadoresPJ() {
     WHERE certificado_status = 'valido' AND certificado_validade < ${todaySP()} RETURNING id`;
   for (const v of vencidos) await evento(v.id, "certificado_vencido", "Certificado A1 venceu: emissão automática desligada até enviar um novo");
   await rodadaLembretes();
+  const cfg0 = await configPJ();
   await (await import("./prestadores-esteira.service.ts")).rodadaEsteira().catch((e) => console.error("[pj] esteira", (e as Error).message));
+  if (cfg0.esteira.ligada) await (await import("./prestadores-provas.service.ts")).rodadaProvas().catch((e) => console.error("[pj] provas", (e as Error).message));
   await (await import("./rh.service.ts")).rodadaRH().catch((e) => console.error("[rh] rodada", (e as Error).message));
 }
 

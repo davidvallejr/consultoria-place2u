@@ -61,8 +61,8 @@ rhRoutes.post("/processos", async (c) => {
   return c.json(await abrirProcesso({ tipo: "vaga", titulo: `Vaga — ${b.cargo}`, base: b.abertura ?? hoje, dados: { cargo: b.cargo, requisitos: b.requisitos ?? null, modalidade: b.modalidade ?? "pj" } }, nome(c)), 201);
 });
 rhRoutes.put(`/processos/:id${uuid}/item`, async (c) => {
-  const b = await body(c, z.object({ k: z.string().regex(/^[a-z_]{2,30}$/), feito: z.boolean() }));
-  return c.json(await marcarItem(c.req.param("id"), b.k, b.feito, nome(c)));
+  const b = await body(c, z.object({ k: z.string().regex(/^[a-z_]{2,30}$/), feito: z.boolean(), evidencia: opt(z.string().trim().max(500)) }));
+  return c.json(await marcarItem(c.req.param("id"), b.k, b.feito, nome(c), b.evidencia));
 });
 rhRoutes.post(`/processos/:id${uuid}/cancelar`, async (c) => c.json(await cancelarProcesso(c.req.param("id"))));
 rhRoutes.post(`/processos/:id${uuid}/candidatos`, async (c) => {

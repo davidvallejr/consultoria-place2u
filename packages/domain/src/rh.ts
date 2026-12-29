@@ -168,7 +168,7 @@ export type TipoProcesso = "admissao_clt" | "admissao_estagio" | "desligamento_c
 export const TIPOS_PROCESSO: Record<TipoProcesso, string> = { admissao_clt: "Admissão CLT", admissao_estagio: "Contratação de estagiário", desligamento_clt: "Desligamento CLT", desligamento_estagio: "Encerramento de estágio", vaga: "Vaga" };
 /** `dias` conta da data-base do processo (início do trabalho, último dia ou abertura da vaga); negativo = antes */
 export interface ItemModelo { k: string; rotulo: string; dias: number }
-export interface ItemProcesso { k: string; rotulo: string; prazo: string; feito_em: string | null; por: string | null }
+export interface ItemProcesso { k: string; rotulo: string; prazo: string; feito_em: string | null; por: string | null; /** onde está a prova de que foi feito */ evidencia?: string }
 
 // As listas vêm das fichas de processo do administrativo. Editar aqui muda os processos novos; os abertos guardam a própria lista.
 export const MODELOS_PROCESSO: Record<TipoProcesso, ItemModelo[]> = {

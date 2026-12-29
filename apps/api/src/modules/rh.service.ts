@@ -195,13 +195,15 @@ export async function abrirProcesso(b: { tipo: RH.TipoProcesso; titulo: string; 
   const [p] = await sql<Row[]>`INSERT INTO rh_processos (tipo, titulo, rh_pessoa_id, base, itens, dados, criado_por) VALUES (${b.tipo}, ${b.titulo}, ${b.rh_pessoa_id ?? null}, ${b.base}, ${sql.json(RH.itensDoProcesso(b.tipo, b.base) as never)}, ${sql.json((b.dados ?? {}) as never)}, ${por}) RETURNING *`;
   return p!;
 }
-export async function marcarItem(processoId: string, k: string, feito: boolean, por: string) {
+export async function marcarItem(processoId: string, k: string, feito: boolean, por: string, evidencia?: string | null) {
   const [p] = await sql<Row[]>`SELECT * FROM rh_processos WHERE id = ${processoId}`;
   if (!p) throw notFound("Processo não encontrado.");
   if (p.status === "cancelado") throw new AppError(409, "Este processo foi cancelado.");
   const itens = p.itens as RH.ItemProcesso[], i = itens.find((x) => x.k === k);
   if (!i) throw notFound("Item fora deste processo.");
   i.feito_em = feito ? new Date().toISOString() : null; i.por = feito ? por : null;
+  // onde está a prova do item (link do documento assinado, do e-mail enviado, do comprovante)
+  if (feito && evidencia) i.evidencia = evidencia; else if (!feito) delete i.evidencia;
   const ok = RH.processoConcluido(itens);
   const [r] = await sql<Row[]>`UPDATE rh_processos SET itens = ${sql.json(itens as never)}, status = ${ok ? "concluido" : "aberto"}, concluido_em = ${ok ? sql`now()` : null} WHERE id = ${processoId} RETURNING id, status, itens`;
   if (ok) await avisarGestao(`rh-processo-ok:${processoId}`, `✅ ${p.titulo}: lista concluída.`);

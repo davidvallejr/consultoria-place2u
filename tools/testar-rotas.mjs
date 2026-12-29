@@ -809,6 +809,41 @@ try {
     p = (await c(adm, R)).j; assert.equal(p.pessoas.find((x) => x.id === clt.j.id).ativo, false); assert.equal(p.processos.find((x) => x.id === dl.j.id).status, "concluido");
     await c(adm, `${PJ}/config`, "PUT", { esteira: { ...e2, ligada: false } });
     ok("RH: desligar abre a lista; com tudo conferido e na data, a rodada inativa a pessoa (só com a esteira ligada)"); }
+  // ── provas PJ: entrega com evidência trava a nota; declaração de autonomia; sinais de risco; dossiê
+  { const PJ = "/api/prestadores-pj", comp = hoje.slice(0, 7) + "-01";
+    const novo = (await c(adm, PJ, "POST", { nome: "Nina Prova Teste", cpf: "529.982.247-25", cnpj: "11.222.333/0001-81", razao_social: "NINA PROVA ME", email: "nina@exemplo.test", pix_tipo: "cpf", pix_chave: "52998224725", status: "ativo", inicio_em: "2026-01-10" })).j;
+    const tok = novo.link_portal.split("/pj/")[1], P = `/api/public/pj/${tok}`;
+    const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes");
+    const { rows: [nota] } = await d.query("INSERT INTO pj_notas (prestador_id, origem, competencia, numero, valor_bruto_centavos, valor_liquido_centavos) VALUES ($1, 'manual', $2, '77', 300000, 300000) RETURNING id", [novo.id, comp]); await d.end();
+    let det = (await c(adm, `${PJ}/${novo.id}`)).j; assert.equal(det.grau, "alto");
+    assert.deepEqual(det.sinais.map((x) => x.k).sort(), ["pix_cpf", "sem_contrato", "sem_declaracao"]);
+    assert.ok((await c(adm, `${PJ}/sinais`)).j.items.some((x) => x.id === novo.id));
+    ok("provas PJ: sinais de risco saem dos fatos do cadastro (Pix em CPF, sem contrato, sem declaração)");
+    // sem a exigência, a nota segue; com ela, aprovar e pagar ficam travados até a entrega conferida
+    const cfg = (await c(adm, `${PJ}/config`)).j; await c(adm, `${PJ}/config`, "PUT", { provas: { ...cfg.provas, exige_entrega: true } });
+    const ap = await c(adm, `${PJ}/notas/${nota.id}/aprovar`, "POST", {}); assert.equal(ap.s, 409); assert.match(ap.j.error, /ainda não registrou a entrega/);
+    assert.equal((await chamar(B, null, `${P}/entregas`, "POST", { competencia: comp, descricao: "feito", evidencias: [] })).s, 422);
+    assert.equal((await chamar(B, null, `${P}/entregas`, "POST", { competencia: comp, descricao: "Otimizei 40 anúncios da Acme e entreguei o relatório do mês.", evidencias: [{ tipo: "link", valor: "javascript:alert(1)" }] })).s, 422);
+    const en = await chamar(B, null, `${P}/entregas`, "POST", { competencia: comp, descricao: "Otimizei 40 anúncios da Acme e entreguei o relatório do mês.", evidencias: [{ tipo: "link", valor: "https://docs.exemplo.test/relatorio" }] }); assert.equal(en.s, 201, JSON.stringify(en.j));
+    assert.match((await c(adm, `${PJ}/notas/${nota.id}/aprovar`, "POST", {})).j.error, /não foi conferida/);
+    assert.equal((await c(con, `${PJ}/entregas/${en.j.id}/conferir`, "POST", { aceitar: true })).s, 403);
+    assert.equal((await c(adm, `${PJ}/entregas/${en.j.id}/conferir`, "POST", { aceitar: false })).s, 422); // ajuste pede o motivo
+    assert.equal((await c(adm, `${PJ}/entregas/${en.j.id}/conferir`, "POST", { aceitar: false, observacao: "faltou o link da pasta" })).s, 200);
+    assert.match((await c(adm, `${PJ}/notas/${nota.id}/aprovar`, "POST", {})).j.error, /voltou para ajuste/);
+    const en2 = await chamar(B, null, `${P}/entregas`, "POST", { competencia: comp, descricao: "Otimizei 40 anúncios da Acme e entreguei o relatório do mês.", evidencias: [{ tipo: "link", valor: "https://docs.exemplo.test/relatorio" }, { tipo: "link", valor: "https://drive.exemplo.test/pasta" }] });
+    assert.equal((await c(adm, `${PJ}/entregas/${en2.j.id}/conferir`, "POST", { aceitar: true })).s, 200); assert.equal((await c(adm, `${PJ}/entregas/${en2.j.id}/conferir`, "POST", { aceitar: true })).s, 409);
+    assert.equal((await chamar(B, null, `${P}/entregas`, "POST", { competencia: comp, descricao: "Tentando trocar a entrega já conferida deste mês.", evidencias: [{ tipo: "link", valor: "https://x.exemplo.test/a" }] })).s, 409);
+    assert.equal((await c(adm, `${PJ}/notas/${nota.id}/aprovar`, "POST", {})).s, 200); assert.equal((await c(adm, `${PJ}/notas/${nota.id}/pagar`, "POST", {})).s, 200);
+    await c(adm, `${PJ}/config`, "PUT", { provas: { ...cfg.provas, exige_entrega: false } });
+    ok("provas PJ: nota não é aprovada nem paga sem entrega conferida; ajuste pede motivo; conferida não se altera");
+    // declaração do próprio prestador: "não" vira sinal alto
+    assert.equal((await chamar(B, null, `${P}/autonomia`, "POST", { outros_clientes: true, define_horario: false, meios_proprios: true, pode_substituir: true, nome: "Nina Prova Teste" })).s, 200);
+    det = (await c(adm, `${PJ}/${novo.id}`)).j; assert.ok(det.sinais.some((x) => x.k === "declarou_define_horario")); assert.ok(!det.sinais.some((x) => x.k === "sem_declaracao")); assert.equal(det.entregas[0].status, "conferida");
+    assert.ok((await chamar(B, null, P)).j.autonomia.respondida_em);
+    const ds = await fetch(`${B}${PJ}/${novo.id}/dossie`, { headers: { ...H, cookie: adm } }), html = await ds.text(); assert.equal(ds.status, 200);
+    assert.match(html, /Dossiê do contrato/); assert.match(html, /NINA PROVA ME/); assert.match(html, /Otimizei 40 anúncios/); assert.match(html, /não define os próprios horários/); assert.match(html, /SHA-256 deste dossiê: [0-9a-f]{64}/);
+    assert.equal((await fetch(`${B}${PJ}/${novo.id}/dossie`, { headers: { ...H, cookie: con } })).status, 403);
+    ok("provas PJ: declaração de autonomia entra nos sinais; o dossiê junta contrato, notas, entregas e pontos de atenção, com hash"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));
