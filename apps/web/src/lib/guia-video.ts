@@ -93,7 +93,7 @@ export const CENAS_GUIA: CenaGuia[] = [
     ] },
   { id: "fim", titulo: "Comece agora",
     video: { src: "/guia/video/c10.mp4", dur: 11.0, cortes: [0.1927, 0.6782, 0.9818], lado: "dir", capa: 10.2 },
-    telas: [{ tipo: "img", src: "/guia/telas/fim.jpg", alt: "Tela final da entrada: sua operação começa agora", focos: { titulo: [52, 266, 500, 50], botao: [52, 426, 140, 46] } }],
+    telas: [{ tipo: "img", src: "/guia/telas/fim.jpg", alt: "Tela final da entrada: sua operação começa agora", focos: { titulo: [52, 247, 500, 50], botao: [52, 407, 140, 46] } }],
     falas: [
       { t: "É isso.", tela: 0 },
       { t: "O caminho está na tela, e o próximo passo é sempre um só.", tela: 0, foco: "titulo" },
