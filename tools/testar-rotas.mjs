@@ -765,6 +765,14 @@ try {
     ok("esteira PJ: aceite só com CPF do cadastro e leitura marcada; aceito não cancela nem aceita de novo; boas-vindas saem");
     // rodar de novo não duplica contrato
     await c(adm, `${PJ}/esteira/rodar`, "POST", {}); assert.equal((await c(adm, `${PJ}/${id}`)).j.documentos.length, 1);
+    // mudou o telefone: nada; mudou o valor: o aditivo sai sozinho com o valor novo
+    await c(adm, `${PJ}/${id}`, "PATCH", { telefone: "13988887777" }); assert.equal((await c(adm, `${PJ}/${id}`)).j.documentos.length, 1);
+    await c(adm, `${PJ}/${id}`, "PATCH", { valor_mensal_centavos: 300000 });
+    const adt = (await chamar(B, null, P)).j.documentos.find((x) => x.tipo === "aditivo"); assert.ok(adt, "aditivo gerado"); assert.match(adt.conteudo, /R\$\s3\.000,00/);
+    // contrato com fim no passado e sem pedido de encerramento: renova por mais um período
+    await c(adm, `${PJ}/${id}`, "PATCH", { fim_em: "2026-01-09" }); await c(adm, `${PJ}/esteira/rodar`, "POST", {});
+    const ren = (await c(adm, `${PJ}/${id}`)).j; assert.ok(ren.prestador.fim_em.slice(0, 10) >= hoje, ren.prestador.fim_em); assert.ok(ren.eventos.some((e) => e.tipo === "contrato_renovado"));
+    ok("esteira PJ: mudança de valor gera o aditivo sozinho (cadastro simples não); contrato vencido se renova por mais um período");
     // cadastro incompleto: aprovar não gera, e a linha do tempo diz o que falta
     const inc = await c(adm, PJ, "POST", { nome: "Sem Dados Teste", email: "sem@exemplo.test", status: "pendente" }); await c(adm, `${PJ}/${inc.j.id}`, "PATCH", { status: "ativo" });
     const di = (await c(adm, `${PJ}/${inc.j.id}`)).j; assert.equal(di.documentos.length, 0); assert.ok(di.eventos.some((e) => e.tipo === "documento_travado" && /CNPJ/.test(e.detalhe)));
@@ -820,6 +828,8 @@ try {
     p = (await c(adm, R)).j; assert.equal(p.pessoas.find((x) => x.id === clt.j.id).ferias.saldo, 10);
     const va = (await c(adm, `${R}/lotes`, "POST", { tipo: "va", competencia: mes(3) })).j, cheio = (await c(adm, `${R}/lotes`, "POST", { tipo: "va", competencia: mes(4) })).j;
     assert.equal(va.itens.length, 1); assert.ok(va.itens[0].dias < cheio.itens[0].dias - 10, "férias tiram os dias do vale"); assert.equal(va.itens[0].vr_centavos + va.itens[0].va_centavos, va.itens[0].valor_centavos);
+    const pac = await c(adm, `${R}/folha/pacote?competencia=${mes(3)}`); assert.equal(pac.s, 200, JSON.stringify(pac.j));
+    assert.match(pac.j.texto, /Férias:\n- Rita Lopes Teste: 01\/\d\d\/\d{4} a 20\/\d\d\/\d{4} \(20 dias\)/); assert.match(pac.j.texto, /Pessoas no mês:\n- Rita Lopes Teste \(CLT, Assistente\)/); assert.doesNotMatch(pac.j.texto, /Paulo Dias/);
     ok("RH: férias fora da lei não entram, período repetido não entra, PJ só combina recesso; férias baixam o saldo e os dias do vale-alimentação");
     // vaga com candidatos e mensagem pronta
     const vg = await c(adm, `${R}/processos`, "POST", { cargo: "Analista de Marketplaces", requisitos: "Excel; experiência com anúncios" }); assert.equal(vg.s, 201);

@@ -19,7 +19,7 @@ import {
 } from "./prestadores-pj.service.ts";
 import { rhRoutes } from "./rh.routes.ts";
 import { conferirEntrega, declararAutonomia, dossie, dossieHtml, enviarEntrega, entregasDe, sinaisDaBase, sinaisDe, travaDaNota } from "./prestadores-provas.service.ts";
-import { aceitarDocumento, aoAtivar, cancelarDocumento, cancelarEncerramento, documentosDe, documentosDoPortal, gerarDocumento, iniciarEncerramento, integracaoDe, marcarEncerramento, previaDocumento, rodadaEsteira } from "./prestadores-esteira.service.ts";
+import { aceitarDocumento, aoAlterarCondicoes, aoAtivar, cancelarDocumento, cancelarEncerramento, documentosDe, documentosDoPortal, gerarDocumento, iniciarEncerramento, integracaoDe, marcarEncerramento, previaDocumento, rodadaEsteira } from "./prestadores-esteira.service.ts";
 
 type Row = Record<string, any>;
 const PVP = PV.PERGUNTAS_AUTONOMIA;
@@ -80,7 +80,7 @@ prestadoresPjRoutes.put("/config", async (c) => {
     esteira: z.object({
       ligada: z.boolean(), vigencia_meses: z.number().int().min(1).max(60), link_cadastro_equipe: z.string().trim().url().max(300).nullable(),
       modelos: z.object({ contrato: z.string().trim().min(50).max(60_000), aditivo: z.string().trim().min(50).max(60_000), distrato: z.string().trim().min(50).max(60_000) }),
-      encerramento: z.array(z.string().trim().min(2).max(120)).max(20), cobrar_aceite: z.array(z.number().int().min(1).max(30)).max(4),
+      encerramento: z.array(z.string().trim().min(2).max(120)).max(20), cobrar_aceite: z.array(z.number().int().min(1).max(30)).max(4), renovacao_automatica: z.boolean().default(true),
     }).optional(),
     rotinas: z.array(z.object({ k: z.string().regex(/^[a-z0-9_]{2,30}$/), dia: z.number().int().min(1).max(31).optional(), dia_semana: z.number().int().min(0).max(6).optional(), titulo: z.string().trim().min(3).max(160), antecedencia: z.number().int().min(0).max(10) })
       .refine((x) => (x.dia == null) !== (x.dia_semana == null), "Cada rotina tem um dia do mês ou um dia da semana.")).max(40).optional(),
@@ -173,6 +173,8 @@ prestadoresPjRoutes.patch("/:id{[0-9a-f-]{36}}", async (c) => {
   if (mudou.length) await evento(p!.id, b.status && b.status !== antes.status ? `status_${b.status}` : "edicao", `Alterado: ${mudou.join(", ")}`, c.get("viewer").nome);
   // gatilho da esteira: aprovado → o contrato sai sozinho (se a esteira estiver ligada)
   if (p!.status === "ativo" && antes.status !== "ativo") await aoAtivar(p!.id, c.get("viewer").nome);
+  // mudou valor, função ou escopo: o aditivo sai sozinho
+  else if (mudou.length) await aoAlterarCondicoes(p!.id, mudou, c.get("viewer").nome);
   return c.json({ ...visaoPrestador(p!, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p!.token) });
 });
 

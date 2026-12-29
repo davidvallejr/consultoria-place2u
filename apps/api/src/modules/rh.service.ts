@@ -228,6 +228,18 @@ export async function moverCandidato(id: string, etapa: RH.EtapaCandidato, obser
   return { ...c, mensagem: RH.mensagemCandidato(etapa, c.nome, v.dados?.cargo ?? String(v.titulo).replace(/^Vaga — /, "")) };
 }
 
+/** o pacote do mês para a contabilidade: movimentações tiradas do próprio sistema (texto para colar no e-mail) */
+export async function pacoteFolha(competencia: string) {
+  const comp = RH.primeiroDia(competencia);
+  const [pessoas, aus, lotes] = await Promise.all([pessoasRH(), ausencias(comp), sql<Row[]>`SELECT itens FROM rh_lotes WHERE tipo = 'vt' AND competencia = ${comp}`]);
+  return { competencia: comp, texto: RH.pacoteDaFolha({
+    competencia: comp,
+    pessoas: pessoas.map((p) => ({ id: `rh:${p.id}`, nome: p.nome, vinculo: p.vinculo, cargo: p.cargo, inicio_em: iso(p.inicio_em), fim_em: iso(p.fim_em), ativo: p.ativo })),
+    ausencias: aus as never,
+    descontos_vt: ((lotes[0]?.itens ?? []) as RH.ItemLote[]).map((i) => ({ pessoa: i.pessoa, desconto_centavos: i.desconto_centavos })),
+  }) };
+}
+
 /* ───────── rodada (junto com a esteira) ───────── */
 
 export async function rodadaRH(agora = new Date(), { forcar = false } = {}) {
@@ -245,9 +257,16 @@ export async function rodadaRH(agora = new Date(), { forcar = false } = {}) {
     pessoas: pessoas.map((p) => ({ id: p.id, nome: p.nome, vinculo: p.vinculo, ativo: p.ativo, inicio_em: iso(p.inicio_em), fim_em: iso(p.fim_em) })),
     ausencias: aus.filter((a) => a.rh_pessoa_id).map((a) => ({ id: a.id, pessoa: a.rh_pessoa_id, tipo: a.tipo, inicio: a.inicio, fim: a.fim, status: a.status })),
     lotes: lotes as never, processos: processos.filter((p) => p.status === "aberto") as never,
+    folhas: (await sql<Row[]>`SELECT base::text FROM rh_processos WHERE tipo = 'folha' AND status <> 'cancelado' AND base >= ${RH.primeiroDia(hoje)}`).map((f) => f.base),
   });
   let n = 0;
   for (const a of plano.acoes) {
+    if (a.tipo === "abrir_folha") {
+      // base = dia 1º do mês do pagamento; o pacote é do mês que está fechando
+      await abrirProcesso({ tipo: "folha", titulo: `Fechamento da folha — ${hoje.slice(5, 7)}/${hoje.slice(0, 4)}`, base: a.competencia, dados: { mes_trabalhado: RH.primeiroDia(hoje) } }, "sistema");
+      await avisarGestao(`rh-folha:${a.competencia}`, `🗂️ Fechamento da folha de ${hoje.slice(5, 7)}/${hoje.slice(0, 4)} aberto em Gestão › RH: o pacote para a contabilidade já está montado, falta conferir o ponto.`);
+      n++; continue;
+    }
     const l = await gerarLote(a.lote, a.competencia, "sistema").catch((e) => { console.error("[rh] lote", a.lote, (e as Error).message); return null; });
     if (!l) continue;
     n++;

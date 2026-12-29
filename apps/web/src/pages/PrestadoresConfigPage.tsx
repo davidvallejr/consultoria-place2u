@@ -14,7 +14,7 @@ interface Config {
   aprovacao_automatica: boolean; exige_sugestao: boolean;
   dia_pagamento: number;
   provas: { exige_entrega: boolean; minimo_evidencias: number; lembrar_antes: number; conferir_em: number };
-  esteira: { ligada: boolean; desde: string | null; vigencia_meses: number; link_cadastro_equipe: string | null; modelos: Record<"contrato" | "aditivo" | "distrato", string>; encerramento: string[]; cobrar_aceite: number[] };
+  esteira: { ligada: boolean; desde: string | null; vigencia_meses: number; link_cadastro_equipe: string | null; modelos: Record<"contrato" | "aditivo" | "distrato", string>; encerramento: string[]; cobrar_aceite: number[]; renovacao_automatica: boolean };
   rotinas: { k: string; dia: number; titulo: string; antecedencia: number }[];
   lembretes: { ligado: boolean; antes_do_prazo: number | null; atraso: number[]; sem_nota: number[]; das_mei: boolean; vigencia: number[] };
   acesso: string[];
@@ -92,6 +92,7 @@ export default function PrestadoresConfigPage() {
         <SectionTitle title="Esteira do contrato" subtitle="Aprovou o prestador, o contrato sai do modelo e vai para ele aceitar no portal; aceitou, recebe as boas-vindas; encerrou, sai o distrato e a lista de encerramento. Quem já estava na base antes de ligar não recebe nada sozinho." />
         <div className="mt-3 space-y-3">
           <Switch checked={q.data.esteira.ligada} onChange={(v) => salvarEsteira({ ligada: v })} label="Esteira ligada" description={q.data.esteira.ligada && q.data.esteira.desde ? `Ligada desde ${q.data.esteira.desde.split("-").reverse().join("/")}. Inclui os avisos do calendário (folha, ponto, vales) para a gestão.` : "Desligada: nada sai sozinho. Dá para gerar documento à mão na ficha. Cole o texto do jurídico nos modelos antes de ligar."} />
+          <Switch checked={q.data.esteira.renovacao_automatica} onChange={(v) => salvarEsteira({ renovacao_automatica: v })} label="Renovar o contrato sozinho" description="Passada a data de fim sem pedido de encerramento, a vigência é estendida por mais um período, como diz a cláusula de renovação automática. Só com a esteira ligada." />
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Vigência do contrato (meses)"><Input type="number" min={1} max={60} value={est.vigencia_meses} onChange={(e) => setEst({ ...est, vigencia_meses: Number(e.target.value) })} /></Field>
             <Field label="Dia do pagamento das notas"><Input type="number" min={1} max={28} value={est.dia_pagamento} onChange={(e) => setEst({ ...est, dia_pagamento: Number(e.target.value) })} /></Field>

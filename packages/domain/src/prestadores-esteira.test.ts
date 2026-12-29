@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ESTEIRA_PADRAO, ROTINAS_PADRAO, camposDoDocumento, cpfConfere, documentoHtml, etapasIntegracao, fimDaVigencia, planejarEsteira, preencherModelo, proximaEtapa, rotinasDeHoje, type DadosDocumento, type DocumentoEsteira, type PrestadorEsteira } from "./prestadores-esteira.ts";
+import { ESTEIRA_PADRAO, ROTINAS_PADRAO, camposDoDocumento, cpfConfere, documentoHtml, etapasIntegracao, fimDaVigencia, pedeAditivo, planejarEsteira, preencherModelo, proximaEtapa, rotinasDeHoje, type DadosDocumento, type DocumentoEsteira, type PrestadorEsteira } from "./prestadores-esteira.ts";
 
 const dados: DadosDocumento = {
   empresa: { razao_social: "EMPRESA LTDA", cnpj: "11222333000181", logradouro: "Rua A", numero: "10", bairro: "Centro", cidade: "Praia Grande", uf: "SP", cep: "11700030" },
@@ -74,6 +74,18 @@ describe("esteira do dia", () => {
     expect(planejarEsteira("2027-01-06", cfg, [p()], [d()])).toEqual([]);
     expect(planejarEsteira("2027-01-07", cfg, [p()], [d()])).toEqual([{ tipo: "cobrar", prestadorId: "a", documentoId: "d1", dias: 2, avisarGestao: false }]);
     expect(planejarEsteira("2027-01-10", cfg, [p()], [d()])).toEqual([{ tipo: "cobrar", prestadorId: "a", documentoId: "d1", dias: 5, avisarGestao: true }]);
+  });
+  it("renova sozinho quando o fim passou, há contrato aceito e ninguém pediu o encerramento", () => {
+    const aceito = d({ status: "aceito" });
+    expect(planejarEsteira("2028-01-09", cfg, [p()], [aceito])).toEqual([]); // último dia ainda vale
+    expect(planejarEsteira("2028-01-10", cfg, [p()], [aceito])).toEqual([{ tipo: "renovar", prestadorId: "a", fim: "2029-01-09" }]);
+    expect(planejarEsteira("2030-03-01", cfg, [p()], [aceito])).toEqual([{ tipo: "renovar", prestadorId: "a", fim: "2031-01-09" }]); // parado há 2 anos: cobre hoje
+    expect(planejarEsteira("2028-01-10", cfg, [p()], [d()])).toEqual([]); // contrato só pendente: não renova
+    expect(planejarEsteira("2028-01-10", { ...cfg, renovacao_automatica: false }, [p()], [aceito])).toEqual([]);
+    expect(planejarEsteira("2028-01-10", cfg, [p({ encerrando: true })], [aceito]).some((a) => a.tipo === "renovar")).toBe(false);
+  });
+  it("só valor, função e escopo pedem aditivo", () => {
+    expect(pedeAditivo(["telefone", "pix_chave"])).toBe(false); expect(pedeAditivo(["telefone", "valor_mensal_centavos"])).toBe(true); expect(pedeAditivo(["descricao_servico"])).toBe(true);
   });
   it("encerramento: gera o distrato; só inativa com aceite, lista completa e fim alcançado", () => {
     const contrato = d({ status: "aceito" }), sai = p({ encerrando: true, fim_em: "2027-06-30" });

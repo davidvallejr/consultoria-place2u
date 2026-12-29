@@ -164,8 +164,8 @@ export function recessoEstagio(inicioEm: string, ate: string, concedidos: number
 
 /* ───────── processos com lista e prazo ───────── */
 
-export type TipoProcesso = "admissao_clt" | "admissao_estagio" | "desligamento_clt" | "desligamento_estagio" | "vaga";
-export const TIPOS_PROCESSO: Record<TipoProcesso, string> = { admissao_clt: "Admissão CLT", admissao_estagio: "Contratação de estagiário", desligamento_clt: "Desligamento CLT", desligamento_estagio: "Encerramento de estágio", vaga: "Vaga" };
+export type TipoProcesso = "admissao_clt" | "admissao_estagio" | "desligamento_clt" | "desligamento_estagio" | "vaga" | "folha";
+export const TIPOS_PROCESSO: Record<TipoProcesso, string> = { admissao_clt: "Admissão CLT", admissao_estagio: "Contratação de estagiário", desligamento_clt: "Desligamento CLT", desligamento_estagio: "Encerramento de estágio", vaga: "Vaga", folha: "Fechamento da folha" };
 /** `dias` conta da data-base do processo (início do trabalho, último dia ou abertura da vaga); negativo = antes */
 export interface ItemModelo { k: string; rotulo: string; dias: number }
 export interface ItemProcesso { k: string; rotulo: string; prazo: string; feito_em: string | null; por: string | null; /** onde está a prova de que foi feito */ evidencia?: string }
@@ -180,18 +180,21 @@ export const MODELOS_PROCESSO: Record<TipoProcesso, ItemModelo[]> = {
     { k: "contrato", rotulo: "Receber os documentos de contratação da contabilidade e enviar para assinatura", dias: -2 },
     { k: "arquivo", rotulo: "Arquivar os documentos assinados na pasta da pessoa", dias: 1 },
     { k: "ponto", rotulo: "Criar o perfil no ponto eletrônico e orientar sobre o registro", dias: 0 },
-    { k: "beneficios", rotulo: "Incluir nos benefícios: transporte, alimentação e seguro de vida (valores no cadastro)", dias: 0 },
+    { k: "beneficios", rotulo: "Incluir nos benefícios: transporte, alimentação e seguro de vida (valores no cadastro; enviar o certificado individual do seguro)", dias: 0 },
     { k: "lideranca", rotulo: "Confirmar a data de início com a liderança", dias: -3 },
   ],
   admissao_estagio: [
-    { k: "docs", rotulo: "Pedir e conferir os documentos e a declaração de matrícula", dias: -10 },
-    { k: "ciee", rotulo: "Enviar os dados ao agente de integração (curso, horário, atividades, bolsa) e pedir o termo", dias: -8 },
-    { k: "termo", rotulo: "Termo de estágio assinado pelas três partes", dias: -2 },
-    { k: "exame", rotulo: "Agendar o exame e enviar a guia", dias: -4 },
-    { k: "contabilidade", rotulo: "Informar a contabilidade (bolsa e data de início)", dias: -3 },
-    { k: "arquivo", rotulo: "Arquivar o termo assinado na pasta da pessoa", dias: 1 },
-    { k: "ponto", rotulo: "Criar o perfil no ponto eletrônico (até 6 horas por dia, sem hora extra)", dias: 0 },
-    { k: "beneficios", rotulo: "Incluir no auxílio-transporte e no seguro de vida", dias: 0 },
+    { k: "docs", rotulo: "Pedir o documento de identidade e o comprovante de matrícula (conferir se a matrícula está regular)", dias: -22 },
+    { k: "supervisor", rotulo: "Definir o supervisor do estágio (nome, CPF e cargo; precisa ter cursado o mesmo curso)", dias: -22 },
+    { k: "ciee", rotulo: "Enviar o e-mail ao agente de integração com o texto padrão, os dados, os documentos e pelo menos 3 atividades da lista, com os gestores em cópia (início previsto para uns 20 dias à frente)", dias: -20 },
+    { k: "termo_conferir", rotulo: "Receber o termo (até 2 dias úteis) e conferir nome, CPF, curso, instituição, horário, bolsa e período", dias: -17 },
+    { k: "termo", rotulo: "Assinaturas do termo: empresa, estudante e coordenador do curso (pela plataforma do agente ou, se a instituição pedir, pela nossa, e o estudante leva à instituição)", dias: -3 },
+    { k: "exame", rotulo: "Agendar o exame na clínica e encaminhar a guia", dias: -5 },
+    { k: "docs_demais", rotulo: "Pedir os demais documentos (residência, banco, carteira de trabalho, certidão, foto)", dias: -8 },
+    { k: "contabilidade", rotulo: "Encaminhar os documentos à contabilidade e enviar para assinatura o que ela devolver", dias: -4 },
+    { k: "arquivo", rotulo: "Arquivar tudo na pasta da pessoa", dias: 1 },
+    { k: "ponto", rotulo: "Criar o perfil no ponto eletrônico e orientar (até 6 horas por dia e 30 por semana, sem hora extra)", dias: 0 },
+    { k: "beneficios", rotulo: "Incluir no auxílio-transporte e no seguro de vida (enviar o certificado individual)", dias: 0 },
   ],
   desligamento_clt: [
     { k: "contabilidade", rotulo: "Comunicar a contabilidade (data, tipo de desligamento, aviso prévio)", dias: -10 },
@@ -222,7 +225,20 @@ export const MODELOS_PROCESSO: Record<TipoProcesso, ItemModelo[]> = {
     { k: "retorno_avaliadores", rotulo: "Cobrar o retorno dos avaliadores", dias: 18 },
     { k: "teste", rotulo: "Aplicar o teste prático, quando a vaga pede", dias: 18 },
     { k: "retornos", rotulo: "Dar retorno a todos os candidatos", dias: 21 },
+    { k: "curso", rotulo: "Enviar ao aprovado o curso de integração", dias: 22 },
     { k: "encaminhar", rotulo: "Encaminhar o aprovado para contratação", dias: 22 },
+  ],
+  // base = dia 1º do mês do pagamento: o ponto fecha no fim do mês anterior, a contabilidade recebe até o dia 3 e a folha é paga até o 5º dia útil
+  folha: [
+    { k: "ponto", rotulo: "Conferir o ponto do mês e resolver as pendências (marcações que faltam, correções aprovadas pela liderança)", dias: -2 },
+    { k: "espelho", rotulo: "Fechar o espelho de ponto no sistema de ponto", dias: 0 },
+    { k: "pacote", rotulo: "Conferir o pacote do mês montado pelo sistema (admissões, saídas, faltas, atestados, férias, descontos e benefícios)", dias: 1 },
+    { k: "enviar", rotulo: "Enviar o espelho de ponto e o pacote à contabilidade", dias: 2 },
+    { k: "conferir", rotulo: "Conferir a folha recebida: pessoas, salário-base, dias, faltas e atrasos, horas extras, desconto do transporte, encargos, férias e rescisões, líquido de cada um", dias: 3 },
+    { k: "corrigir", rotulo: "Pedir à contabilidade a correção das divergências e conferir a folha corrigida", dias: 4 },
+    { k: "liberar", rotulo: "Liberar a folha para o pagamento (aprovação interna)", dias: 4 },
+    { k: "pagar", rotulo: "Folha paga pelo financeiro (até o 5º dia útil)", dias: 6 },
+    { k: "holerites", rotulo: "Enviar o holerite a cada pessoa por e-mail", dias: 7 },
   ],
 };
 export const itensDoProcesso = (tipo: TipoProcesso, base: string): ItemProcesso[] =>
@@ -264,7 +280,41 @@ export const RH_PADRAO: ConfigRH = { antecedencia_lote: 5, dia_vt: 30, dia_va: 2
 
 export interface PessoaRH { id: string; nome: string; vinculo: "clt" | "estagio"; ativo: boolean; inicio_em: string | null; fim_em: string | null }
 export interface AvisoRH { chave: string; texto: string }
-export interface AcaoRH { tipo: "gerar_lote"; lote: "vt" | "va"; competencia: string }
+export type AcaoRH = { tipo: "gerar_lote"; lote: "vt" | "va"; competencia: string } | { tipo: "abrir_folha"; competencia: string };
+
+/**
+ * Limite de estagiários pelo número de empregados (Lei 11.788, art. 17): até 5 → 1; 6 a 10 → 2; 11 a 25 → 5; acima → 20%.
+ * Não vale para estágio de nível superior nem de nível médio profissional, por isso é só um aviso para conferir.
+ */
+export const limiteEstagiarios = (empregados: number) => (empregados <= 0 ? 0 : empregados <= 5 ? 1 : empregados <= 10 ? 2 : empregados <= 25 ? 5 : Math.ceil(empregados * 0.2));
+
+/* ───────── pacote da folha: o que aconteceu no mês, para a contabilidade ───────── */
+
+export interface DadosFolha {
+  /** mês trabalhado (a folha paga no mês seguinte) */
+  competencia: string;
+  pessoas: { id: string; nome: string; vinculo: "clt" | "estagio"; cargo: string | null; inicio_em: string | null; fim_em: string | null; ativo: boolean }[];
+  ausencias: (Ausencia & { observacao?: string | null })[];
+  /** desconto do transporte do lote do mês, por pessoa */
+  descontos_vt: { pessoa: string; desconto_centavos: number }[];
+}
+/** texto pronto para colar no e-mail à contabilidade: só fatos do mês, uma seção por assunto */
+export function pacoteDaFolha(d: DadosFolha): string {
+  const ini = primeiroDia(d.competencia), fim = ultimoDia(d.competencia), noMes = (x: string | null) => !!x && x.slice(0, 10) >= ini && x.slice(0, 10) <= fim;
+  const nome = new Map(d.pessoas.map((p) => [p.id, p.nome]));
+  const L: string[] = [`Movimentações de ${ini.slice(5, 7)}/${ini.slice(0, 4)}`, ""];
+  const secao = (titulo: string, linhas: string[]) => { L.push(`${titulo}:`); L.push(...(linhas.length ? linhas.map((x) => `- ${x}`) : ["- nada no mês"])); L.push(""); };
+  const ativos = d.pessoas.filter((p) => p.inicio_em && p.inicio_em.slice(0, 10) <= fim && (!p.fim_em || p.fim_em.slice(0, 10) >= ini));
+  secao("Pessoas no mês", ativos.map((p) => `${p.nome} (${VINCULOS[p.vinculo]}${p.cargo ? `, ${p.cargo}` : ""})`));
+  secao("Admissões", d.pessoas.filter((p) => noMes(p.inicio_em)).map((p) => `${p.nome}: início em ${br(p.inicio_em!)}`));
+  secao("Desligamentos", d.pessoas.filter((p) => noMes(p.fim_em) && (p.vinculo === "clt" || !p.ativo)).map((p) => `${p.nome}: último dia em ${br(p.fim_em!)}`));
+  const doMes = d.ausencias.filter((a) => a.status === "aprovado" && nome.has(a.pessoa) && a.inicio.slice(0, 10) <= fim && a.fim.slice(0, 10) >= ini);
+  for (const [tipo, titulo] of [["falta", "Faltas"], ["atestado", "Atestados"], ["afastamento", "Afastamentos"], ["ferias", "Férias"], ["recesso", "Recessos de estágio"]] as const)
+    secao(titulo, doMes.filter((a) => a.tipo === tipo).map((a) => `${nome.get(a.pessoa)}: ${br(a.inicio)}${a.fim !== a.inicio ? ` a ${br(a.fim)}` : ""} (${diasDaAusencia(a)} dia${diasDaAusencia(a) > 1 ? "s" : ""})${a.observacao ? ` — ${a.observacao}` : ""}`));
+  secao("Desconto de vale-transporte", d.descontos_vt.filter((x) => x.desconto_centavos > 0 && nome.has(x.pessoa)).map((x) => `${nome.get(x.pessoa)}: ${reais(x.desconto_centavos)}`));
+  L.push("Segue em anexo o espelho de ponto fechado.");
+  return L.join("\n");
+}
 
 const marcoAlcancado = (marcos: number[], faltam: number) => [...marcos].sort((a, b) => a - b).find((m) => faltam <= m);
 const diaNoMes = (hoje: string, dia: number) => `${hoje.slice(0, 8)}${String(Math.min(dia, Number(ultimoDia(hoje).slice(8)))).padStart(2, "0")}`;
@@ -276,6 +326,8 @@ const diaNoMes = (hoje: string, dia: number) => `${hoje.slice(0, 8)}${String(Mat
 export function planejarRH(hoje: string, cfg: ConfigRH, dados: {
   pessoas: PessoaRH[]; ausencias: Ausencia[]; lotes: { tipo: "vt" | "va"; competencia: string }[];
   processos: { id: string; titulo: string; itens: ItemProcesso[] }[];
+  /** competências (mês do pagamento) que já têm fechamento de folha aberto ou feito */
+  folhas?: string[];
 }): { acoes: AcaoRH[]; avisos: AvisoRH[] } {
   const acoes: AcaoRH[] = [], avisos: AvisoRH[] = [];
   // lotes do mês seguinte: saem alguns dias antes do vencimento, como rascunho para conferir
@@ -283,6 +335,11 @@ export function planejarRH(hoje: string, cfg: ConfigRH, dados: {
   for (const [lote, dia] of [["vt", cfg.dia_vt], ["va", cfg.dia_va]] as const) {
     if (hoje >= somarDias(diaNoMes(hoje, dia), -cfg.antecedencia_lote) && !dados.lotes.some((l) => l.tipo === lote && l.competencia.slice(0, 7) === comp.slice(0, 7))) acoes.push({ tipo: "gerar_lote", lote, competencia: comp });
   }
+  // fechamento da folha: abre 2 dias antes de o mês virar, se há alguém em CLT ou estágio
+  const ativos = dados.pessoas.filter((x) => x.ativo);
+  if (ativos.length && hoje >= somarDias(ultimoDia(hoje), -2) && !(dados.folhas ?? []).some((f) => f.slice(0, 7) === comp.slice(0, 7))) acoes.push({ tipo: "abrir_folha", competencia: comp });
+  const clt = ativos.filter((x) => x.vinculo === "clt").length, est = ativos.filter((x) => x.vinculo === "estagio").length;
+  if (est > limiteEstagiarios(clt)) avisos.push({ chave: `estagio-limite:${hoje.slice(0, 7)}`, texto: `⚠️ ${est} estagiário(s) para ${clt} empregado(s) CLT: acima do limite geral da lei (${limiteEstagiarios(clt)}). O limite não vale para estágio de nível superior nem médio profissional: confira o nível de cada um.` });
   for (const p of dados.pessoas.filter((x) => x.ativo && x.inicio_em)) {
     const minhas = dados.ausencias.filter((a) => a.pessoa === p.id && a.status === "aprovado");
     if (p.vinculo === "clt") {
