@@ -12,7 +12,7 @@ interface Config {
   autocadastro: { codigo: string | null; exige_aprovacao: boolean };
   gateway: { provedor: "focus"; ambiente: "homologacao" | "producao"; final: string } | null;
   aprovacao_automatica: boolean; exige_sugestao: boolean;
-  lembretes: { ligado: boolean; antes_do_prazo: number | null; atraso: number[]; sem_nota: number[]; das_mei: boolean };
+  lembretes: { ligado: boolean; antes_do_prazo: number | null; atraso: number[]; sem_nota: number[]; das_mei: boolean; vigencia: number[] };
   acesso: string[];
   usuarios: { id: string; nome: string; email: string; papel: string }[];
 }
@@ -23,9 +23,9 @@ export default function PrestadoresConfigPage() {
   const q = useQuery({ queryKey: ["pj-config"], queryFn: () => api.get<Config>("/api/prestadores-pj/config") });
   const [t, setT] = useState<Config["tomador"] | null>(null);
   const [geral, setGeral] = useState({ dia_limite: 5, codigo_tributacao_padrao: "170101" });
-  const [lem, setLem] = useState({ antes: "2", atraso: "1, 3, 5", sem_nota: "30, 45, 60" });
-  useEffect(() => { if (q.data) { setT(q.data.tomador); setGeral({ dia_limite: q.data.dia_limite, codigo_tributacao_padrao: q.data.codigo_tributacao_padrao }); const l = q.data.lembretes; setLem({ antes: l.antes_do_prazo ? String(l.antes_do_prazo) : "", atraso: l.atraso.join(", "), sem_nota: l.sem_nota.join(", ") }); } }, [q.data]);
-  const salvarLembretes = (parcial: Partial<Config["lembretes"]> = {}) => salvar.mutate({ lembretes: { ...q.data!.lembretes, antes_do_prazo: lem.antes ? Number(lem.antes) : null, atraso: lista(lem.atraso), sem_nota: lista(lem.sem_nota), ...parcial } });
+  const [lem, setLem] = useState({ antes: "2", atraso: "1, 3, 5", sem_nota: "30, 45, 60", vigencia: "30, 7" });
+  useEffect(() => { if (q.data) { setT(q.data.tomador); setGeral({ dia_limite: q.data.dia_limite, codigo_tributacao_padrao: q.data.codigo_tributacao_padrao }); const l = q.data.lembretes; setLem({ antes: l.antes_do_prazo ? String(l.antes_do_prazo) : "", atraso: l.atraso.join(", "), sem_nota: l.sem_nota.join(", "), vigencia: (l.vigencia ?? []).join(", ") }); } }, [q.data]);
+  const salvarLembretes = (parcial: Partial<Config["lembretes"]> = {}) => salvar.mutate({ lembretes: { ...q.data!.lembretes, antes_do_prazo: lem.antes ? Number(lem.antes) : null, atraso: lista(lem.atraso), sem_nota: lista(lem.sem_nota), vigencia: lista(lem.vigencia), ...parcial } });
   const salvar = useMutation({
     mutationFn: (b: Record<string, unknown>) => api.put<Config>("/api/prestadores-pj/config", b),
     onSuccess: () => { toast.success("Configuração salva."); qc.invalidateQueries({ queryKey: ["pj-config"] }); qc.invalidateQueries({ queryKey: ["pj"] }); },
@@ -67,10 +67,11 @@ export default function PrestadoresConfigPage() {
         <div className="mt-3 space-y-3">
           <Switch checked={q.data.lembretes.ligado} onChange={(v) => salvarLembretes({ ligado: v })} label="Régua ligada" />
           <Switch checked={q.data.lembretes.das_mei} onChange={(v) => salvarLembretes({ das_mei: v })} label="Lembrar a DAS no dia 1 (só MEI)" />
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Dias antes do prazo" hint="Vazio = não lembra antes."><Input inputMode="numeric" value={lem.antes} onChange={(e) => setLem({ ...lem, antes: e.target.value })} /></Field>
             <Field label="Dias de atraso" hint="Lembra o prestador e avisa a gestão."><Input value={lem.atraso} onChange={(e) => setLem({ ...lem, atraso: e.target.value })} /></Field>
             <Field label="Dias sem nota" hint="Avisa a gestão."><Input value={lem.sem_nota} onChange={(e) => setLem({ ...lem, sem_nota: e.target.value })} /></Field>
+            <Field label="Dias antes do fim do contrato" hint="Avisa a gestão. Vazio = não avisa."><Input value={lem.vigencia} onChange={(e) => setLem({ ...lem, vigencia: e.target.value })} /></Field>
           </div>
           <div className="flex justify-end"><Button loading={salvar.isPending} onClick={() => salvarLembretes()}>Salvar régua</Button></div>
         </div>

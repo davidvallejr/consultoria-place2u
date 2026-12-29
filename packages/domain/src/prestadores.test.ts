@@ -157,6 +157,19 @@ describe("régua de lembretes", () => {
     const l = planejarLembretes("2026-12-08", LEMBRETES_PADRAO, { ...base, sugestoes: [], prestadores: [{ ...base.prestadores[1]!, inicio_em: "2020-06-17", cadastrado_em: "2026-12-08T10:00:00Z" }] });
     expect(l).toEqual([]);
   });
+  it("vigência: avisa a gestão no menor marco alcançado e quando o fim passou; sem fim ou inativo fica fora", () => {
+    const cfg = { ...LEMBRETES_PADRAO, sem_nota: [] };
+    const com = (fim_em: string | null, status = "ativo") => planejarLembretes("2026-12-08", cfg, { ...base, sugestoes: [], prestadores: [{ ...base.prestadores[1]!, status, fim_em }] }).map((x) => x.chave);
+    expect(com("2027-02-01")).toEqual([]);                              // 55 dias: ainda longe
+    expect(com("2027-01-07")).toEqual(["vigencia30:2027-01-07"]);       // 30 dias
+    expect(com("2026-12-20")).toEqual(["vigencia30:2026-12-20"]);       // 12 dias: ainda o marco de 30
+    expect(com("2026-12-15")).toEqual(["vigencia7:2026-12-15"]);        // 7 dias
+    expect(com("2026-12-08")).toEqual(["vigencia7:2026-12-08"]);        // termina hoje
+    expect(com("2026-12-01")).toEqual(["vigencia-vencida:2026-12-01"]); // passou e segue ativo
+    expect(com(null)).toEqual([]);
+    expect(com("2026-12-15", "inativo")).toEqual([]);
+    expect(planejarLembretes("2026-12-08", { ...cfg, vigencia: [] }, { ...base, sugestoes: [], prestadores: [{ ...base.prestadores[1]!, fim_em: "2026-12-01" }] })).toEqual([]);
+  });
   it("dia 1 lembra a DAS só de quem é MEI", () => {
     const l = planejarLembretes("2027-01-01", { ...LEMBRETES_PADRAO, sem_nota: [] }, base);
     expect(l.filter((x) => x.chave.startsWith("das:")).map((x) => x.prestadorId)).toEqual(["a"]);

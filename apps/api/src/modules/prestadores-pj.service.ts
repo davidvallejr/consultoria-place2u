@@ -393,7 +393,7 @@ export async function rodadaLembretes(agora = new Date()) {
   const hora = Number(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false }).format(agora));
   if (hora < 9 || hora >= 20) return { enviados: 0 };
   const hoje = todaySP(agora);
-  const prestadores = await sql<Row[]>`SELECT p.id, p.nome, p.status, p.regime, p.inicio_em::text, p.criado_em::text AS cadastrado_em, p.telefone, p.email, p.token,
+  const prestadores = await sql<Row[]>`SELECT p.id, p.nome, p.status, p.regime, p.inicio_em::text, p.fim_em::text, p.criado_em::text AS cadastrado_em, p.telefone, p.email, p.token,
     (SELECT max(coalesce(n.emitida_em, n.criado_em))::text FROM pj_notas n WHERE n.prestador_id = p.id AND n.status_fiscal = 'autorizada') AS ultima_nota_em
     FROM pj_prestadores p WHERE p.status = 'ativo'`;
   const sugestoes = await sql<Row[]>`SELECT id, prestador_id, competencia::text, prazo::text, status, valor_centavos FROM pj_sugestoes WHERE status = 'enviada' AND prazo >= ${hoje}::date - 30`;

@@ -69,7 +69,7 @@ prestadoresPjRoutes.put("/config", async (c) => {
     gateway: z.object({ provedor: z.literal("focus"), token: z.string().trim().min(10).max(200), ambiente: z.enum(["homologacao", "producao"]) }).nullable().optional(),
     aprovacao_automatica: z.boolean().optional(),
     exige_sugestao: z.boolean().optional(),
-    lembretes: z.object({ ligado: z.boolean(), antes_do_prazo: z.number().int().min(1).max(15).nullable(), atraso: z.array(z.number().int().min(1).max(30)).max(5), sem_nota: z.array(z.number().int().min(15).max(120)).max(5), das_mei: z.boolean() }).optional(),
+    lembretes: z.object({ ligado: z.boolean(), antes_do_prazo: z.number().int().min(1).max(15).nullable(), atraso: z.array(z.number().int().min(1).max(30)).max(5), sem_nota: z.array(z.number().int().min(15).max(120)).max(5), das_mei: z.boolean(), vigencia: z.array(z.number().int().min(1).max(120)).max(5).default(PJ.LEMBRETES_PADRAO.vigencia) }).optional(),
     acesso: z.array(z.string().uuid()).max(30).optional(),
   }));
   if (b.tomador && !PJ.cnpjValido(b.tomador.cnpj)) throw new AppError(422, "CNPJ do tomador inválido.");
@@ -81,7 +81,7 @@ prestadoresPjRoutes.put("/config", async (c) => {
     ...(b.gateway !== undefined ? { gateway: b.gateway } : {}),
     ...(b.aprovacao_automatica !== undefined ? { aprovacao_automatica: b.aprovacao_automatica } : {}),
     ...(b.exige_sugestao !== undefined ? { exige_sugestao: b.exige_sugestao } : {}),
-    ...(b.lembretes ? { lembretes: { ...b.lembretes, atraso: [...new Set(b.lembretes.atraso)].sort((x, y) => x - y), sem_nota: [...new Set(b.lembretes.sem_nota)].sort((x, y) => x - y) } } : {}),
+    ...(b.lembretes ? { lembretes: { ...b.lembretes, atraso: [...new Set(b.lembretes.atraso)].sort((x, y) => x - y), sem_nota: [...new Set(b.lembretes.sem_nota)].sort((x, y) => x - y), vigencia: [...new Set(b.lembretes.vigencia)].sort((x, y) => y - x) } } : {}),
     ...(b.acesso ? { acesso: b.acesso } : {}),
   });
   await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "prestadores_pj", acao: "editar", depois: { ...visaoConfig(novo) } });
