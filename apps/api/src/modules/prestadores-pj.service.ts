@@ -8,7 +8,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { prestadores as PJ, todaySP } from "@place2u/domain";
+import { prestadores as PJ, esteiraPJ as EP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -43,6 +43,12 @@ export interface ConfigPJ {
   lembretes: PJ.ConfigLembretes & { ligado: boolean };
   /** usuários (fora diretor e head) que operam o módulo — ex.: o financeiro */
   acesso: string[];
+  /** esteira do contrato: modelos, vigência padrão, lista de encerramento e o liga/desliga */
+  esteira: EP.ConfigEsteira;
+  /** dia do mês em que as notas aprovadas são pagas (vai no contrato) */
+  dia_pagamento: number;
+  /** calendário de obrigações avisado à gestão (folha, ponto, vales); roda junto com a esteira */
+  rotinas: EP.Rotina[];
 }
 
 /** Place2u (dados do cadastro na Receita, os mesmos do Contrata PJ). Praia Grande = IBGE 3541000. */
@@ -61,6 +67,9 @@ export async function configPJ(): Promise<ConfigPJ> {
     exige_sugestao: !!v.exige_sugestao,
     lembretes: { ...PJ.LEMBRETES_PADRAO, ligado: false, ...(v.lembretes ?? {}) },
     acesso: Array.isArray(v.acesso) ? v.acesso.filter((x: unknown) => typeof x === "string") : [],
+    esteira: { ...EP.ESTEIRA_PADRAO, ...(v.esteira ?? {}), modelos: { ...EP.ESTEIRA_PADRAO.modelos, ...(v.esteira?.modelos ?? {}) } },
+    dia_pagamento: Number.isInteger(v.dia_pagamento) ? v.dia_pagamento : 20,
+    rotinas: Array.isArray(v.rotinas) ? v.rotinas : EP.ROTINAS_PADRAO,
   };
 }
 /** O token da Focus agora mora em Integrações › Nota fiscal (um lugar só para prestadores e empresas). */
@@ -384,6 +393,7 @@ export async function rodadaPrestadoresPJ() {
     WHERE certificado_status = 'valido' AND certificado_validade < ${todaySP()} RETURNING id`;
   for (const v of vencidos) await evento(v.id, "certificado_vencido", "Certificado A1 venceu: emissão automática desligada até enviar um novo");
   await rodadaLembretes();
+  await (await import("./prestadores-esteira.service.ts")).rodadaEsteira().catch((e) => console.error("[pj] esteira", (e as Error).message));
 }
 
 /** régua do dia (a partir das 9h): cada chave sai uma vez — prestador por WhatsApp (ou e-mail), gestão pelo Discord */

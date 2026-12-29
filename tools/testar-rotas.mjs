@@ -708,6 +708,56 @@ try {
       ok("quadro de clientes: consultor, CS e head mudam com motivo e próxima ação; vale 14 dias; quem reclama não vira Em dia; Crítico abre um caso só; CS não abre ficha de parceiro"); }
     ok("saúde: reunião só com o cliente conta; vale a pior entre contrato e relação; nota e anotações internas não chegam ao consultor"); await dz.end();
     ok("status: Operacional é só execução, só head e diretoria mudam, e o parceiro não recebe o 'posso contar para'"); }
+  // ── prestadores PJ: esteira do contrato (aprovado → contrato → aceite → encerramento → inativo)
+  { const PJ = "/api/prestadores-pj", cad = { nome: "Lia Prado Teste", cpf: "529.982.247-25", cnpj: "11.444.777/0001-61", razao_social: "LIA PRADO ME", email: "lia@exemplo.test", telefone: "13999990000", cargo: "Analista de Marketplaces",
+      atividade: "gestão de anúncios", data_nascimento: "1990-05-10", cep: "11045000", logradouro: "Rua B", numero: "5", bairro: "Boqueirão", cidade: "Santos", uf: "SP", pix_tipo: "cnpj", pix_chave: "11444777000161", valor_mensal_centavos: 250000, status: "pendente" };
+    const cfg0 = (await c(adm, `${PJ}/config`)).j; assert.equal(cfg0.esteira.ligada, false);
+    const est = { ...cfg0.esteira, ligada: true, link_cadastro_equipe: "https://painel.exemplo.test/cadastro/abc" }; delete est.desde;
+    assert.equal((await c(adm, `${PJ}/config`, "PUT", { esteira: { ...est, modelos: { ...est.modelos, contrato: est.modelos.contrato + " {{salario}}" } } })).s, 422);
+    const cfg1 = await c(adm, `${PJ}/config`, "PUT", { esteira: est }); assert.equal(cfg1.s, 200, JSON.stringify(cfg1.j)); assert.equal(cfg1.j.esteira.desde, hoje);
+    ok("esteira PJ: modelo com campo que não existe não salva; ligar marca o dia");
+    // desligada na criação (pendente): nada sai; aprovar dispara o contrato
+    const novo = await c(adm, PJ, "POST", cad); assert.equal(novo.s, 201, JSON.stringify(novo.j));
+    const id = novo.j.id, tok = novo.j.link_portal.split("/pj/")[1], P = `/api/public/pj/${tok}`;
+    assert.equal((await c(adm, `${PJ}/${id}`)).j.documentos.length, 0);
+    assert.equal((await c(adm, `${PJ}/${id}`, "PATCH", { status: "ativo" })).s, 200);
+    const det = (await c(adm, `${PJ}/${id}`)).j; assert.equal(det.documentos.length, 1, JSON.stringify(det.documentos)); assert.equal(det.documentos[0].tipo, "contrato"); assert.equal(det.documentos[0].status, "pendente");
+    assert.ok(det.prestador.inicio_em && det.prestador.fim_em, "o contrato assume início e vigência"); assert.equal(det.integracao.proxima.k, "contrato");
+    ok("esteira PJ: aprovar gera o contrato sozinho, com vigência de 12 meses");
+    const portal = (await chamar(B, null, P)).j; const doc = portal.documentos[0]; assert.match(doc.conteudo, /LIA PRADO ME/); assert.match(doc.conteudo, /R\$\s2\.500,00/); assert.doesNotMatch(doc.conteudo, /\{\{/);
+    const A = `${P}/documentos/${doc.id}/aceitar`;
+    assert.equal((await chamar(B, null, A, "POST", { nome: "Lia Prado Teste", cpf: "111.444.777-35", li: true })).s, 422);
+    assert.equal((await chamar(B, null, A, "POST", { nome: "Lia Prado Teste", cpf: "529.982.247-25" })).s, 422); // sem marcar que leu
+    const ac = await chamar(B, null, A, "POST", { nome: "Lia Prado Teste", cpf: "52998224725", li: true }); assert.equal(ac.s, 200, JSON.stringify(ac.j)); assert.equal(ac.j.hash, doc.hash);
+    assert.equal((await chamar(B, null, A, "POST", { nome: "Lia Prado Teste", cpf: "52998224725", li: true })).s, 409);
+    assert.equal((await chamar(B, null, P)).j.documentos[0].conteudo, null);
+    const det2 = (await c(adm, `${PJ}/${id}`)).j; assert.equal(det2.integracao.proxima.k, "painel"); assert.ok(det2.eventos.some((e) => e.tipo === "boas_vindas"));
+    const guardado = (await c(adm, `${PJ}/documentos/${doc.id}`)).j; assert.equal(guardado.aceite.nome, "Lia Prado Teste"); assert.equal(guardado.aceite.hash, doc.hash);
+    assert.equal((await c(adm, `${PJ}/documentos/${doc.id}/cancelar`, "POST", {})).s, 409);
+    ok("esteira PJ: aceite só com CPF do cadastro e leitura marcada; aceito não cancela nem aceita de novo; boas-vindas saem");
+    // rodar de novo não duplica contrato
+    await c(adm, `${PJ}/esteira/rodar`, "POST", {}); assert.equal((await c(adm, `${PJ}/${id}`)).j.documentos.length, 1);
+    // cadastro incompleto: aprovar não gera, e a linha do tempo diz o que falta
+    const inc = await c(adm, PJ, "POST", { nome: "Sem Dados Teste", email: "sem@exemplo.test", status: "pendente" }); await c(adm, `${PJ}/${inc.j.id}`, "PATCH", { status: "ativo" });
+    const di = (await c(adm, `${PJ}/${inc.j.id}`)).j; assert.equal(di.documentos.length, 0); assert.ok(di.eventos.some((e) => e.tipo === "documento_travado" && /CNPJ/.test(e.detalhe)));
+    const pv = (await c(adm, `${PJ}/${inc.j.id}/documentos/previa?tipo=contrato`)).j; assert.ok(pv.faltam.includes("CNPJ") && pv.faltam.includes("valor mensal"));
+    assert.equal((await c(adm, `${PJ}/${inc.j.id}/documentos`, "POST", { tipo: "contrato" })).s, 422);
+    ok("esteira PJ: cadastro incompleto trava o contrato e diz o que falta; rodar de novo não duplica");
+    // encerramento: distrato na hora; só inativa com aceite + lista + data
+    const enc = await c(adm, `${PJ}/${id}/encerramento`, "POST", { fim_em: hoje, motivo_saida: "fim do projeto" }); assert.equal(enc.s, 201, JSON.stringify(enc.j)); assert.equal(enc.j.distrato_gerado, true);
+    assert.equal((await c(adm, `${PJ}/${id}/encerramento`, "POST", { fim_em: hoje })).s, 409);
+    const dist = (await chamar(B, null, P)).j.documentos.find((d) => d.tipo === "distrato"); assert.match(dist.conteudo, /encerram/);
+    await c(adm, `${PJ}/esteira/rodar`, "POST", {}); assert.equal((await c(adm, `${PJ}/${id}`)).j.prestador.status, "ativo");
+    assert.equal((await chamar(B, null, `${P}/documentos/${dist.id}/aceitar`, "POST", { nome: "Lia Prado Teste", cpf: "52998224725", li: true })).s, 200);
+    const lista = (await c(adm, `${PJ}/${id}`)).j.lista_encerramento; assert.ok(lista.length >= 3);
+    assert.equal((await c(adm, `${PJ}/${id}/encerramento/item`, "PUT", { item: "item que não existe", feito: true })).s, 422);
+    for (const item of lista.slice(1)) assert.equal((await c(adm, `${PJ}/${id}/encerramento/item`, "PUT", { item, feito: true })).s, 200);
+    await c(adm, `${PJ}/esteira/rodar`, "POST", {}); assert.equal((await c(adm, `${PJ}/${id}`)).j.prestador.status, "ativo"); // falta um item
+    await c(adm, `${PJ}/${id}/encerramento/item`, "PUT", { item: lista[0], feito: true });
+    await c(adm, `${PJ}/esteira/rodar`, "POST", {}); assert.equal((await c(adm, `${PJ}/${id}`)).j.prestador.status, "inativo");
+    assert.equal((await c(con, `${PJ}/${id}/documentos`, "POST", { tipo: "aditivo" })).s, 403);
+    ok("esteira PJ: encerrar gera o distrato; inativa só com aceite, lista completa e data alcançada; consultor não gera documento");
+    await c(adm, `${PJ}/config`, "PUT", { esteira: { ...est, ligada: false } }); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

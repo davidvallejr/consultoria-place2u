@@ -6,17 +6,18 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { prestadores as PJ, todaySP } from "@place2u/domain";
+import { prestadores as PJ, esteiraPJ as EP, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
-import { requireAdmin, newToken, type Viewer } from "../lib/auth.ts";
+import { requireAdmin, newToken, clientIp, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import {
   CAMPOS_CADASTRO, carteiras, configPJ, csvConciliacao, emitirDaSugestao, enviarCertificado, evento, importar, normalizarCadastro, pessoasDoPainel, podeGerir, podeVer,
   prestadorDoUsuario, receberXml, rodadaLembretes, salvarConfigPJ, valoresDoMes, vincularPessoas, visaoConfig, visaoDoMes, visaoPrestador,
 } from "./prestadores-pj.service.ts";
+import { aceitarDocumento, aoAtivar, cancelarDocumento, cancelarEncerramento, documentosDe, documentosDoPortal, gerarDocumento, iniciarEncerramento, integracaoDe, marcarEncerramento, previaDocumento, rodadaEsteira } from "./prestadores-esteira.service.ts";
 
 type Row = Record<string, any>;
 const gestao = async (v: Viewer) => { if (!(await podeGerir(v))) throw forbidden("Alterar prestadores PJ é da diretoria, do administrativo e do financeiro."); return v; };
@@ -71,7 +72,19 @@ prestadoresPjRoutes.put("/config", async (c) => {
     exige_sugestao: z.boolean().optional(),
     lembretes: z.object({ ligado: z.boolean(), antes_do_prazo: z.number().int().min(1).max(15).nullable(), atraso: z.array(z.number().int().min(1).max(30)).max(5), sem_nota: z.array(z.number().int().min(15).max(120)).max(5), das_mei: z.boolean(), vigencia: z.array(z.number().int().min(1).max(120)).max(5).default(PJ.LEMBRETES_PADRAO.vigencia) }).optional(),
     acesso: z.array(z.string().uuid()).max(30).optional(),
+    dia_pagamento: z.number().int().min(1).max(28).optional(),
+    esteira: z.object({
+      ligada: z.boolean(), vigencia_meses: z.number().int().min(1).max(60), link_cadastro_equipe: z.string().trim().url().max(300).nullable(),
+      modelos: z.object({ contrato: z.string().trim().min(50).max(60_000), aditivo: z.string().trim().min(50).max(60_000), distrato: z.string().trim().min(50).max(60_000) }),
+      encerramento: z.array(z.string().trim().min(2).max(120)).max(20), cobrar_aceite: z.array(z.number().int().min(1).max(30)).max(4),
+    }).optional(),
+    rotinas: z.array(z.object({ k: z.string().regex(/^[a-z0-9_]{2,30}$/), dia: z.number().int().min(1).max(31), titulo: z.string().trim().min(3).max(160), antecedencia: z.number().int().min(0).max(10) })).max(40).optional(),
   }));
+  // modelo com {{campo}} que não existe nunca entra: o erro aparece na hora de salvar, não na hora de gerar
+  for (const [tipo, texto] of Object.entries(b.esteira?.modelos ?? {})) {
+    const errados = [...texto.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]!.toLowerCase()).filter((k) => !(EP.CAMPOS_MODELO as readonly string[]).includes(k));
+    if (errados.length) throw new AppError(422, `Modelo de ${tipo}: campo que não existe: ${[...new Set(errados)].map((k) => `{{${k}}}`).join(", ")}.`);
+  }
   if (b.tomador && !PJ.cnpjValido(b.tomador.cnpj)) throw new AppError(422, "CNPJ do tomador inválido.");
   const atual = await configPJ();
   const novo = await salvarConfigPJ({
@@ -83,6 +96,10 @@ prestadoresPjRoutes.put("/config", async (c) => {
     ...(b.exige_sugestao !== undefined ? { exige_sugestao: b.exige_sugestao } : {}),
     ...(b.lembretes ? { lembretes: { ...b.lembretes, atraso: [...new Set(b.lembretes.atraso)].sort((x, y) => x - y), sem_nota: [...new Set(b.lembretes.sem_nota)].sort((x, y) => x - y), vigencia: [...new Set(b.lembretes.vigencia)].sort((x, y) => y - x) } } : {}),
     ...(b.acesso ? { acesso: b.acesso } : {}),
+    ...(b.dia_pagamento ? { dia_pagamento: b.dia_pagamento } : {}),
+    // "desde" marca o dia em que ligou: só quem entra a partir daí recebe contrato sozinho
+    ...(b.esteira ? { esteira: { ...b.esteira, desde: b.esteira.ligada ? atual.esteira.desde ?? todaySP() : null, cobrar_aceite: [...new Set(b.esteira.cobrar_aceite)].sort((x, y) => x - y), encerramento: [...new Set(b.esteira.encerramento)] } } : {}),
+    ...(b.rotinas ? { rotinas: b.rotinas } : {}),
   });
   await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "prestadores_pj", acao: "editar", depois: { ...visaoConfig(novo) } });
   return c.json(visaoConfig(novo));
@@ -117,7 +134,8 @@ prestadoresPjRoutes.get("/:id{[0-9a-f-]{36}}", async (c) => {
   const [pessoa] = p.especialista_id ? await sql<Row[]>`SELECT e.id, e.nome, e.cargo, e.ativo, u.email FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.id = ${p.especialista_id}` : [];
   const carteira = p.especialista_id ? (await carteiras([p.especialista_id])).get(p.especialista_id) ?? [] : [];
   const valor = (await valoresDoMes([p])).get(p.id)!;
-  return c.json({ prestador: { ...visaoPrestador(p, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p.token) }, pessoa: pessoa ?? null, carteira, valor_mes: valor, notas, sugestoes, eventos });
+  return c.json({ prestador: { ...visaoPrestador(p, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p.token) }, pessoa: pessoa ?? null, carteira, valor_mes: valor, notas, sugestoes, eventos,
+    documentos: await documentosDe(p.id), integracao: await integracaoDe(p), lista_encerramento: (await configPJ()).esteira.encerramento });
 });
 
 prestadoresPjRoutes.post("/", async (c) => {
@@ -139,8 +157,43 @@ prestadoresPjRoutes.patch("/:id{[0-9a-f-]{36}}", async (c) => {
   const [p] = await sql<Row[]>`UPDATE pj_prestadores SET ${sql(campos as never)}, atualizado_em = now() WHERE id = ${antes.id} RETURNING *`;
   const mudou = Object.keys(campos).filter((k) => String(antes[k] ?? "") !== String(p![k] ?? ""));
   if (mudou.length) await evento(p!.id, b.status && b.status !== antes.status ? `status_${b.status}` : "edicao", `Alterado: ${mudou.join(", ")}`, c.get("viewer").nome);
+  // gatilho da esteira: aprovado → o contrato sai sozinho (se a esteira estiver ligada)
+  if (p!.status === "ativo" && antes.status !== "ativo") await aoAtivar(p!.id, c.get("viewer").nome);
   return c.json({ ...visaoPrestador(p!, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p!.token) });
 });
+
+/* ───────── esteira: documentos e encerramento ───────── */
+
+const tipoDoc = z.enum(["contrato", "aditivo", "distrato"]);
+const idPrestador = "/:id{[0-9a-f-]{36}}";
+/** o texto como vai sair e o que falta no cadastro, sem gravar nada */
+prestadoresPjRoutes.get(`${idPrestador}/documentos/previa`, async (c) => {
+  const tipo = tipoDoc.parse(c.req.query("tipo"));
+  const { titulo, texto, faltam, desconhecidos } = await previaDocumento(c.req.param("id"), tipo);
+  return c.json({ titulo, texto, faltam, desconhecidos });
+});
+prestadoresPjRoutes.post(`${idPrestador}/documentos`, async (c) => {
+  const b = await body(c, z.object({ tipo: tipoDoc }));
+  return c.json(await gerarDocumento(c.req.param("id"), b.tipo, c.get("viewer").nome), 201);
+});
+/** o texto de um documento (a gestão confere o que foi aceito) */
+prestadoresPjRoutes.get("/documentos/:doc{[0-9a-f-]{36}}", async (c) => {
+  const [d] = await sql<Row[]>`SELECT id, prestador_id, tipo, titulo, status, conteudo, hash, criado_em, criado_por, aceito_em, aceite FROM pj_documentos WHERE id = ${c.req.param("doc")}`;
+  if (!d) throw notFound("Documento não encontrado.");
+  return c.json(d);
+});
+prestadoresPjRoutes.post("/documentos/:doc{[0-9a-f-]{36}}/cancelar", async (c) => c.json(await cancelarDocumento(c.req.param("doc"), c.get("viewer").nome)));
+prestadoresPjRoutes.post(`${idPrestador}/encerramento`, async (c) => {
+  const b = await body(c, z.object({ fim_em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), motivo_saida: opt(z.string().trim().max(200)) }));
+  return c.json(await iniciarEncerramento(c.req.param("id"), b, c.get("viewer").nome), 201);
+});
+prestadoresPjRoutes.delete(`${idPrestador}/encerramento`, async (c) => c.json(await cancelarEncerramento(c.req.param("id"), c.get("viewer").nome)));
+prestadoresPjRoutes.put(`${idPrestador}/encerramento/item`, async (c) => {
+  const b = await body(c, z.object({ item: z.string().trim().min(2).max(120), feito: z.boolean() }));
+  return c.json(await marcarEncerramento(c.req.param("id"), b.item, b.feito, c.get("viewer").nome));
+});
+/** roda a esteira agora (a automática roda a cada 5 min, das 9h às 20h) */
+prestadoresPjRoutes.post("/esteira/rodar", async (c) => c.json(await rodadaEsteira(new Date(), { forcar: true })));
 
 /** gera um link novo do portal (o anterior para de funcionar) */
 prestadoresPjRoutes.post("/:id{[0-9a-f-]{36}}/novo-link", async (c) => {
@@ -298,6 +351,8 @@ prestadoresPjPublicRoutes.get("/pj/:token", rateLimit("pj-ver", 120, 60_000), as
     prestador: { ...cad, cpf_ok: PJ.cpfValido(p.cpf) },
     emissao_automatica_disponivel: !!cfg.gateway,
     sugestoes, notas,
+    // o texto só vai enquanto o aceite está pendente; depois fica o hash
+    documentos: (await documentosDoPortal(p.id)).map(({ conteudo, ...d }) => ({ ...d, conteudo: d.status === "pendente" ? conteudo : null })),
   });
 });
 
@@ -319,6 +374,13 @@ prestadoresPjPublicRoutes.post("/pj/:token/notas", rateLimit("pj-nota", 20, 10 *
   const { xml, pdf, sugestaoId } = await arquivosDaNota(c);
   const n = await receberXml(p, xml, { sugestaoId, pdf, por: "prestador" });
   return c.json({ id: n.id, numero: n.numero, divergencias: n.divergencias }, 201);
+});
+
+/** aceite do documento: nome completo + CPF, que precisa bater com o cadastro */
+prestadoresPjPublicRoutes.post("/pj/:token/documentos/:doc{[0-9a-f-]{36}}/aceitar", rateLimit("pj-aceite", 10, 10 * 60_000), async (c) => {
+  const p = await porToken(c.req.param("token"));
+  const b = await body(c, z.object({ nome: z.string().trim().min(5).max(120), cpf: z.string().trim().min(11).max(14), li: z.literal(true) }));
+  return c.json(await aceitarDocumento(p, c.req.param("doc"), b, { ip: clientIp(c), userAgent: c.req.header("user-agent") ?? null }));
 });
 
 /** certificado A1 (.pfx) + senha: repassados ao gateway na hora, nada fica gravado aqui */
@@ -344,6 +406,7 @@ prestadoresPjPublicRoutes.post("/pj/cadastro/:codigo", rateLimit("pj-autocad", 1
   if (dup) throw new AppError(409, "Já existe um cadastro com este CNPJ ou e-mail. Peça à empresa o seu link de acesso.");
   const [p] = await sql<Row[]>`INSERT INTO pj_prestadores ${sql(Object.fromEntries(Object.entries({ ...b, grupo: PJ.grupoDoCargo(b.cargo ?? b.atividade, b.area), origem: "autocadastro", status: cfg.autocadastro.exige_aprovacao ? "pendente" : "ativo" }).filter(([, v]) => v !== undefined)) as never)} RETURNING id, token, status`;
   await evento(p!.id, "cadastro", "Autocadastro pelo link da empresa", "prestador");
+  if (p!.status === "ativo") await aoAtivar(p!.id, "sistema");
   return c.json({ link_portal: linkPortal(p!.token), status: p!.status }, 201);
 });
 

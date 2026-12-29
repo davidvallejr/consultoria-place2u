@@ -20,6 +20,7 @@ export * as desenvolvimento from "./desenvolvimento.ts";
 export * as fechamento from "./fechamento.ts";
 export * as cobranca from "./cobranca.ts";
 export * as prestadores from "./prestadores.ts";
+export * as esteiraPJ from "./prestadores-esteira.ts";
 export * as entrega from "./entrega.ts";
 export * as permissoes from "./permissoes.ts";
 export * as tiposUsuario from "./tipos-usuario.ts";
