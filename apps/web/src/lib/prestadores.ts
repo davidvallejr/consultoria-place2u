@@ -17,6 +17,9 @@ export interface Prestador {
   especialista_id: string | null; pessoa_nome?: string | null; valor_por_cliente_centavos: number | null; clientes_ativos?: number | null;
 }
 export interface DocumentoPJ { id: string; tipo: "contrato" | "aditivo" | "distrato"; titulo: string; status: "pendente" | "aceito" | "cancelado"; hash: string; criado_em: string; criado_por?: string; aceito_em: string | null; aceito_por?: string | null; conteudo?: string | null }
+export interface EntregaPJ { id: string; competencia: string; descricao: string; evidencias: { tipo: "link" | "texto"; valor: string }[]; hash: string; status: "enviada" | "conferida" | "ajuste"; enviada_em: string; conferida_por: string | null; conferida_em: string | null; observacao: string | null }
+export interface SinalPJ { k: string; grau: "alto" | "medio"; texto: string; corrigir: string }
+export const STATUS_ENTREGA: Record<EntregaPJ["status"], [string, string]> = { enviada: ["aguardando conferência", "alerta"], conferida: ["conferida", "ok"], ajuste: ["ajuste pedido", "erro"] };
 export interface EtapaIntegracao { k: string; rotulo: string; feito: boolean; de: "prestador" | "gestao" | "sistema" }
 export const STATUS_DOC: Record<DocumentoPJ["status"], [string, string]> = { pendente: ["aguardando aceite", "alerta"], aceito: ["aceito", "ok"], cancelado: ["cancelado", "neutro"] };
 export interface Sugestao { id: string; prestador_id: string; competencia: string; tipo: string; descricao: string; valor_centavos: number; prazo: string; status: "rascunho" | "enviada" | "faturada" | "cancelada" }

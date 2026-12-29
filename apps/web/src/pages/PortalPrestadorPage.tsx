@@ -13,13 +13,14 @@ import { podeTela, useMe } from "@/lib/session";
 import { api } from "@/lib/api";
 import { Logo } from "@/components/Logo";
 import { Badge, Button, Card, Field, Input, LoadError, SectionTitle, Select, Spinner } from "@/components/ui";
-import { APROVACAO, FISCAL, PIX_TIPOS, REGIMES, TOM, mesTitulo, reais, type Divergencia, type DocumentoPJ } from "@/lib/prestadores";
+import { APROVACAO, FISCAL, PIX_TIPOS, REGIMES, TOM, mesTitulo, reais, type Divergencia, type DocumentoPJ, type EntregaPJ, STATUS_ENTREGA } from "@/lib/prestadores";
 
 interface Portal {
   empresa: { razao_social: string; cnpj: string; endereco: string; cep: string; codigo_tributacao: string };
   prestador: Record<string, string | null | boolean | string[]> & { nome: string; pendencias: string[]; cpf_ok: boolean; certificado_status: string; certificado_validade: string | null; emissao_automatica: boolean };
   emissao_automatica_disponivel: boolean;
   documentos: DocumentoPJ[];
+  entregas: EntregaPJ[]; exige_entrega: boolean; autonomia: { respondida_em: string } | null; perguntas_autonomia: { k: string; pergunta: string }[];
   sugestoes: { id: string; competencia: string; tipo: string; descricao: string; valor_centavos: number; prazo: string; status: string }[];
   notas: { id: string; competencia: string; numero: string | null; valor_bruto_centavos: number; valor_liquido_centavos: number; status_fiscal: keyof typeof FISCAL; erro_fiscal: string | null; aprovacao: keyof typeof APROVACAO; aprovacao_motivo: string | null; pagamento: string; pago_em: string | null; divergencias: Divergencia[] }[];
 }
@@ -57,6 +58,8 @@ function PortalConteudo({ token }: { token: string }) {
       {d.prestador.pendencias.length > 0 && <Card className="mb-5 border-amber-900 p-4 text-sm"><b>Complete seu cadastro:</b> falta {d.prestador.pendencias.join(", ")}. Sem isso a nota não pode ser paga.</Card>}
 
       <Documentos url={url} docs={d.documentos ?? []} onFeito={recarregar} />
+      {!d.autonomia && d.perguntas_autonomia?.length > 0 && <DeclaracaoAutonomia url={url} perguntas={d.perguntas_autonomia} onFeito={recarregar} />}
+      <EntregaDoMes url={url} entregas={d.entregas ?? []} exige={d.exige_entrega} onFeito={recarregar} />
 
       <Card className="mb-5 p-5">
         <SectionTitle title="O que faturar" subtitle="Emita a nota no Emissor Nacional (gov.br/nfse) com estes dados e envie o XML aqui embaixo." />
@@ -92,6 +95,50 @@ function PortalConteudo({ token }: { token: string }) {
 
       <Cadastro url={url} p={d.prestador} onFeito={recarregar} />
     </>
+  );
+}
+
+/** o que foi entregue no mês, com os links: é o que a empresa confere antes de aprovar a nota */
+function EntregaDoMes({ url, entregas, exige, onFeito }: { url: string; entregas: EntregaPJ[]; exige: boolean; onFeito: () => void }) {
+  const mesAtual = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
+  const [f, setF] = useState({ competencia: mesAtual, descricao: "", links: "" });
+  const doMes = entregas.find((e) => e.competencia.slice(0, 7) === f.competencia);
+  const m = useMutation({
+    mutationFn: () => api.post(`${url}/entregas`, { competencia: f.competencia, descricao: f.descricao, evidencias: f.links.split("\n").map((x) => x.trim()).filter(Boolean).map((valor) => ({ tipo: /^https?:\/\//i.test(valor) ? "link" : "texto", valor })) }),
+    onSuccess: () => { toast.success("Entrega enviada para conferência."); setF({ ...f, descricao: "", links: "" }); onFeito(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  return (
+    <Card className="mb-5 p-5">
+      <SectionTitle title="Entrega do mês" subtitle={exige ? "Registre o que a sua empresa entregou, com os links. A nota do mês só é aprovada e paga depois que a entrega for conferida." : "Registre o que a sua empresa entregou no mês, com os links. Fica como comprovante do serviço prestado."} />
+      {entregas.length > 0 && <ul className="mt-2 divide-y divide-line">{entregas.slice(0, 6).map((e) => (
+        <li key={e.id} className="py-2 text-sm"><div className="flex flex-wrap items-center gap-2"><b className="flex-1">{mesTitulo(e.competencia)}</b><Badge tone={TOM[STATUS_ENTREGA[e.status][1] as keyof typeof TOM]}>{STATUS_ENTREGA[e.status][0]}</Badge></div>
+          <p className="text-ink-muted">{e.descricao}</p>{e.status === "ajuste" && e.observacao && <p className="text-coral-700">Ajustar: {e.observacao}</p>}</li>))}</ul>}
+      {doMes?.status === "conferida" ? <p className="mt-3 text-sm text-ink-muted">A entrega de {mesTitulo(doMes.competencia)} já foi conferida.</p> : (
+        <div className="mt-3 rounded-2xl bg-canvas p-4">
+          <div className="grid gap-3 sm:grid-cols-3"><Field label="Mês"><Input type="month" value={f.competencia} onChange={(e) => setF({ ...f, competencia: e.target.value })} /></Field></div>
+          <Field className="mt-3" label="O que foi entregue"><textarea className="w-full rounded-xl border border-line bg-surface p-3 text-sm" rows={3} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></Field>
+          <Field className="mt-3" label="Evidências" hint="Um link por linha: relatório, pasta, anúncio, vídeo. Sem link, escreva um relato do que foi feito."><textarea className="w-full rounded-xl border border-line bg-surface p-3 text-sm" rows={3} value={f.links} onChange={(e) => setF({ ...f, links: e.target.value })} /></Field>
+          <div className="mt-3 flex justify-end"><Button loading={m.isPending} disabled={f.descricao.trim().length < 20 || !f.links.trim()} onClick={() => m.mutate()}>{doMes ? "Reenviar entrega" : "Enviar entrega"}</Button></div>
+        </div>)}
+    </Card>
+  );
+}
+
+/** quatro perguntas sobre como o serviço é prestado; a resposta é do prestador e vale o que ele disser */
+function DeclaracaoAutonomia({ url, perguntas, onFeito }: { url: string; perguntas: { k: string; pergunta: string }[]; onFeito: () => void }) {
+  const [r, setR] = useState<Record<string, boolean>>({});
+  const [nome, setNome] = useState("");
+  const m = useMutation({ mutationFn: () => api.post(`${url}/autonomia`, { ...r, nome }), onSuccess: () => { toast.success("Declaração registrada."); onFeito(); }, onError: (e) => toast.error((e as Error).message) });
+  return (
+    <Card className="mb-5 p-5">
+      <SectionTitle title="Como a sua empresa presta o serviço" subtitle="Quatro perguntas. Responda como é de verdade: se alguma resposta for não, a contratante ajusta o combinado." />
+      <ul className="mt-3 space-y-3">{perguntas.map((q) => (
+        <li key={q.k} className="text-sm"><p>{q.pergunta}</p>
+          <div className="mt-1 flex gap-4">{[[true, "Sim"], [false, "Não"]].map(([v, rot]) => <label key={String(v)} className="flex items-center gap-1.5"><input type="radio" name={q.k} checked={r[q.k] === v} onChange={() => setR({ ...r, [q.k]: v as boolean })} />{rot as string}</label>)}</div></li>))}</ul>
+      <div className="mt-3 flex flex-wrap items-end gap-3"><Field className="min-w-60 flex-1" label="Seu nome completo"><Input value={nome} onChange={(e) => setNome(e.target.value)} /></Field>
+        <Button loading={m.isPending} disabled={nome.trim().length < 5 || perguntas.some((q) => r[q.k] === undefined)} onClick={() => m.mutate()}>Registrar</Button></div>
+    </Card>
   );
 }
 

@@ -13,6 +13,7 @@ interface Config {
   gateway: { provedor: "focus"; ambiente: "homologacao" | "producao"; final: string } | null;
   aprovacao_automatica: boolean; exige_sugestao: boolean;
   dia_pagamento: number;
+  provas: { exige_entrega: boolean; minimo_evidencias: number; lembrar_antes: number; conferir_em: number };
   esteira: { ligada: boolean; desde: string | null; vigencia_meses: number; link_cadastro_equipe: string | null; modelos: Record<"contrato" | "aditivo" | "distrato", string>; encerramento: string[]; cobrar_aceite: number[] };
   rotinas: { k: string; dia: number; titulo: string; antecedencia: number }[];
   lembretes: { ligado: boolean; antes_do_prazo: number | null; atraso: number[]; sem_nota: number[]; das_mei: boolean; vigencia: number[] };
@@ -82,6 +83,10 @@ export default function PrestadoresConfigPage() {
           </div>
           <div className="flex justify-end"><Button loading={salvar.isPending} onClick={() => salvarLembretes()}>Salvar régua</Button></div>
         </div>
+      </Card>
+      <Card className="mb-5 p-5">
+        <SectionTitle title="Entrega do mês" subtitle="O prestador registra no portal o que entregou, com os links. É a prova do serviço prestado e o que justifica o pagamento." />
+        <div className="mt-3"><Switch checked={q.data.provas.exige_entrega} onChange={(v) => salvar.mutate({ provas: { ...q.data!.provas, exige_entrega: v } })} label="Nota só é aprovada e paga com a entrega conferida" description="Ligado: sem entrega conferida no mês, ninguém aprova nem paga a nota, nem a aprovação automática. O prestador é lembrado 3 dias antes do prazo." /></div>
       </Card>
       {est && <Card className="mb-5 p-5">
         <SectionTitle title="Esteira do contrato" subtitle="Aprovou o prestador, o contrato sai do modelo e vai para ele aceitar no portal; aceitou, recebe as boas-vindas; encerrou, sai o distrato e a lista de encerramento. Quem já estava na base antes de ligar não recebe nada sozinho." />

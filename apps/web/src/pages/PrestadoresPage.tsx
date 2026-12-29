@@ -10,7 +10,7 @@ import { Copy, FileUp, Link2, Plus, UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { Tabela } from "@/components/Tabela";
 import { Badge, Button, Dialog, Empty, Field, Input, LoadError, PageHeader, Select, Spinner, Tabs, Textarea } from "@/components/ui";
-import { CERTIFICADO, FISCAL, APROVACAO, PIX_TIPOS, PJ, REGIMES, TOM, centavosDe, reais, type ClienteCarteira, type Evento, type Nota, type Pessoa, type Prestador, type Sugestao, STATUS_DOC, type DocumentoPJ, type EtapaIntegracao } from "@/lib/prestadores";
+import { CERTIFICADO, FISCAL, APROVACAO, PIX_TIPOS, PJ, REGIMES, TOM, centavosDe, reais, type ClienteCarteira, type Evento, type Nota, type Pessoa, type Prestador, type Sugestao, STATUS_DOC, STATUS_ENTREGA, type DocumentoPJ, type EntregaPJ, type EtapaIntegracao, type SinalPJ } from "@/lib/prestadores";
 
 type Aba = "rotina" | "avulso" | "pendente" | "inativo";
 const copiar = (t: string, msg = "Link copiado.") => navigator.clipboard.writeText(t).then(() => toast.success(msg), () => toast.error("Não deu para copiar."));
@@ -91,10 +91,10 @@ const CAMPOS: { k: keyof Prestador; rotulo: string; tipo?: "data" | "uf" | "regi
 
 function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["pj", id], queryFn: () => api.get<{ prestador: Prestador; pessoa: { id: string; nome: string; cargo: string | null; email: string | null } | null; carteira: ClienteCarteira[]; valor_mes: { valor: number; clientes: number }; notas: Nota[]; sugestoes: Sugestao[]; eventos: Evento[]; documentos: DocumentoPJ[]; integracao: { etapas: EtapaIntegracao[]; proxima: EtapaIntegracao | null }; lista_encerramento: string[] }>(`/api/prestadores-pj/${id}`) });
+  const q = useQuery({ queryKey: ["pj", id], queryFn: () => api.get<{ prestador: Prestador; pessoa: { id: string; nome: string; cargo: string | null; email: string | null } | null; carteira: ClienteCarteira[]; valor_mes: { valor: number; clientes: number }; notas: Nota[]; sugestoes: Sugestao[]; eventos: Evento[]; documentos: DocumentoPJ[]; integracao: { etapas: EtapaIntegracao[]; proxima: EtapaIntegracao | null }; lista_encerramento: string[]; entregas: EntregaPJ[]; sinais: SinalPJ[]; grau: "alto" | "medio" | "ok"; exige_entrega: boolean }>(`/api/prestadores-pj/${id}`) });
   const pessoas = useQuery({ queryKey: ["pj-pessoas"], queryFn: () => api.get<Pessoa[]>("/api/prestadores-pj/pessoas") });
   const [ed, setEd] = useState<Record<string, unknown>>({});
-  const [aba, setAba] = useState<"dados" | "contrato" | "notas" | "historico">("dados");
+  const [aba, setAba] = useState<"dados" | "contrato" | "provas" | "notas" | "historico">("dados");
   const p = q.data?.prestador;
   const valor = (k: keyof Prestador) => (k in ed ? ed[k] : p?.[k]) as string | number | null | undefined;
   const salvar = useMutation({
@@ -131,7 +131,7 @@ function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
         <>
           {p.pendencias.length > 0 && <div className="mb-4 rounded-2xl bg-amber-950/40 px-4 py-3 text-sm text-amber-300">Falta para a nota fiscal: {p.pendencias.join(", ")}. O prestador pode completar pelo link do portal.</div>}
           {p.certificado_erro && <div className="mb-4 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">Certificado: {p.certificado_erro}</div>}
-          <Tabs className="mb-4" value={aba} onChange={setAba} items={[{ value: "dados", label: "Cadastro" }, { value: "contrato", label: "Contrato", count: q.data!.documentos.filter((x) => x.status === "pendente").length || undefined }, { value: "notas", label: "Notas", count: q.data!.notas.length }, { value: "historico", label: "Linha do tempo" }]} />
+          <Tabs className="mb-4" value={aba} onChange={setAba} items={[{ value: "dados", label: "Cadastro" }, { value: "contrato", label: "Contrato", count: q.data!.documentos.filter((x) => x.status === "pendente").length || undefined }, { value: "provas", label: "Provas", count: q.data!.sinais.length + q.data!.entregas.filter((x) => x.status === "enviada").length || undefined }, { value: "notas", label: "Notas", count: q.data!.notas.length }, { value: "historico", label: "Linha do tempo" }]} />
           {aba === "dados" && <div className="space-y-3">
             <div className="rounded-2xl bg-canvas p-4">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -149,6 +149,7 @@ function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
             {CAMPOS.map((linha, i) => <div key={i} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(linha.length, 3)}, minmax(0, 1fr))` }}>{linha.map(campo)}</div>)}
           </div>}
           {aba === "contrato" && <Contrato id={id} p={p} documentos={q.data!.documentos} integracao={q.data!.integracao} lista={q.data!.lista_encerramento} />}
+          {aba === "provas" && <Provas id={id} entregas={q.data!.entregas} sinais={q.data!.sinais} grau={q.data!.grau} exige={q.data!.exige_entrega} />}
           {aba === "notas" && (q.data!.notas.length ? (
             <ul className="divide-y divide-line">
               {q.data!.notas.map((n) => (
@@ -171,6 +172,41 @@ function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
         </>
       )}
     </Dialog>
+  );
+}
+
+/* ───────── provas: pontos de atenção, entregas do mês e dossiê ───────── */
+
+function Provas({ id, entregas, sinais, grau, exige }: { id: string; entregas: EntregaPJ[]; sinais: SinalPJ[]; grau: "alto" | "medio" | "ok"; exige: boolean }) {
+  const qc = useQueryClient();
+  const [ajuste, setAjuste] = useState<Record<string, string>>({});
+  const conferir = useMutation({
+    mutationFn: (b: { ent: string; aceitar: boolean }) => api.post(`/api/prestadores-pj/entregas/${b.ent}/conferir`, { aceitar: b.aceitar, observacao: b.aceitar ? null : ajuste[b.ent] }),
+    onSuccess: () => { toast.success("Entrega conferida."); qc.invalidateQueries({ queryKey: ["pj"] }); }, onError: (e) => toast.error((e as Error).message),
+  });
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-canvas p-4">
+        <div className="mb-2 flex items-center gap-2"><p className="flex-1 text-xs font-semibold uppercase tracking-wide text-ink-soft">Pontos de atenção do contrato</p>
+          <Badge tone={grau === "alto" ? TOM.erro : grau === "medio" ? TOM.alerta : TOM.ok}>{grau === "alto" ? "risco alto" : grau === "medio" ? "atenção" : "sem sinais"}</Badge>
+          <a className="text-sm font-semibold text-brand-700 underline" href={`/api/prestadores-pj/${id}/dossie`} target="_blank" rel="noreferrer">Abrir o dossiê</a></div>
+        {sinais.length ? <ul className="space-y-2">{sinais.map((s) => <li key={s.k} className="text-sm"><b className={s.grau === "alto" ? "text-coral-700" : "text-amber-300"}>{s.texto}</b><br /><span className="text-ink-muted">{s.corrigir}</span></li>)}</ul>
+          : <p className="text-sm text-ink-muted">Os registros do sistema batem com um contrato entre empresas: contrato aceito, nota do CNPJ, pagamento na conta da empresa e declaração do prestador.</p>}
+        <p className="mt-3 text-xs text-ink-soft">O sistema mostra fatos e onde a prática foge do contrato. Não é parecer jurídico: leve o dossiê ao advogado.</p>
+      </div>
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Entregas do mês{exige ? " · a nota só segue com a entrega conferida" : ""}</p>
+        {entregas.length ? <ul className="divide-y divide-line">{entregas.map((e) => (
+          <li key={e.id} className="py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2"><b className="flex-1">{PJ.rotuloCompetencia(e.competencia)}</b><Badge tone={TOM[STATUS_ENTREGA[e.status][1] as keyof typeof TOM]}>{STATUS_ENTREGA[e.status][0]}</Badge></div>
+            <p className="mt-1">{e.descricao}</p>
+            <ul className="mt-1 space-y-0.5">{e.evidencias.map((x, i) => <li key={i} className="text-ink-muted">{x.tipo === "link" ? <a className="text-brand-700 underline" href={x.valor} target="_blank" rel="noreferrer noopener">{x.valor}</a> : x.valor}</li>)}</ul>
+            {e.conferida_por && <p className="mt-1 text-xs text-ink-soft">{e.status === "conferida" ? "Conferida" : "Ajuste pedido"} por {e.conferida_por}{e.observacao ? `: ${e.observacao}` : ""} · código {e.hash.slice(0, 12)}</p>}
+            {e.status === "enviada" && <div className="mt-2 flex flex-wrap items-center gap-2"><Input className="min-w-48 flex-1" placeholder="O que ajustar (só se for devolver)" value={ajuste[e.id] ?? ""} onChange={(ev) => setAjuste({ ...ajuste, [e.id]: ev.target.value })} />
+              <Button size="sm" variant="ghost" disabled={!(ajuste[e.id] ?? "").trim()} onClick={() => conferir.mutate({ ent: e.id, aceitar: false })}>Pedir ajuste</Button><Button size="sm" loading={conferir.isPending} onClick={() => conferir.mutate({ ent: e.id, aceitar: true })}>Conferir</Button></div>}
+          </li>))}</ul> : <Empty title="Nenhuma entrega registrada." />}
+      </div>
+    </div>
   );
 }
 
