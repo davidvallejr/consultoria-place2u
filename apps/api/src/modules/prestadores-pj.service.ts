@@ -8,7 +8,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { prestadores as PJ, esteiraPJ as EP, todaySP } from "@place2u/domain";
+import { prestadores as PJ, esteiraPJ as EP, rh as RH, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
 import type { Viewer } from "../lib/auth.ts";
@@ -49,6 +49,8 @@ export interface ConfigPJ {
   dia_pagamento: number;
   /** calendário de obrigações avisado à gestão (folha, ponto, vales); roda junto com a esteira */
   rotinas: EP.Rotina[];
+  /** RH: dias dos vales, antecedência do lote, marcos de férias e de estágio, regras dos benefícios */
+  rh: RH.ConfigRH;
 }
 
 /** Place2u (dados do cadastro na Receita, os mesmos do Contrata PJ). Praia Grande = IBGE 3541000. */
@@ -70,6 +72,7 @@ export async function configPJ(): Promise<ConfigPJ> {
     esteira: { ...EP.ESTEIRA_PADRAO, ...(v.esteira ?? {}), modelos: { ...EP.ESTEIRA_PADRAO.modelos, ...(v.esteira?.modelos ?? {}) } },
     dia_pagamento: Number.isInteger(v.dia_pagamento) ? v.dia_pagamento : 20,
     rotinas: Array.isArray(v.rotinas) ? v.rotinas : EP.ROTINAS_PADRAO,
+    rh: { ...RH.RH_PADRAO, ...(v.rh ?? {}), regras: { ...RH.REGRAS_BENEFICIOS, ...(v.rh?.regras ?? {}) } },
   };
 }
 /** O token da Focus agora mora em Integrações › Nota fiscal (um lugar só para prestadores e empresas). */
@@ -394,6 +397,7 @@ export async function rodadaPrestadoresPJ() {
   for (const v of vencidos) await evento(v.id, "certificado_vencido", "Certificado A1 venceu: emissão automática desligada até enviar um novo");
   await rodadaLembretes();
   await (await import("./prestadores-esteira.service.ts")).rodadaEsteira().catch((e) => console.error("[pj] esteira", (e as Error).message));
+  await (await import("./rh.service.ts")).rodadaRH().catch((e) => console.error("[rh] rodada", (e as Error).message));
 }
 
 /** régua do dia (a partir das 9h): cada chave sai uma vez — prestador por WhatsApp (ou e-mail), gestão pelo Discord */

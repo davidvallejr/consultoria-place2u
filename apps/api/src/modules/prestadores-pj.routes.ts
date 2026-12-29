@@ -17,6 +17,7 @@ import {
   CAMPOS_CADASTRO, carteiras, configPJ, csvConciliacao, emitirDaSugestao, enviarCertificado, evento, importar, normalizarCadastro, pessoasDoPainel, podeGerir, podeVer,
   prestadorDoUsuario, receberXml, rodadaLembretes, salvarConfigPJ, valoresDoMes, vincularPessoas, visaoConfig, visaoDoMes, visaoPrestador,
 } from "./prestadores-pj.service.ts";
+import { rhRoutes } from "./rh.routes.ts";
 import { aceitarDocumento, aoAtivar, cancelarDocumento, cancelarEncerramento, documentosDe, documentosDoPortal, gerarDocumento, iniciarEncerramento, integracaoDe, marcarEncerramento, previaDocumento, rodadaEsteira } from "./prestadores-esteira.service.ts";
 
 type Row = Record<string, any>;
@@ -38,6 +39,7 @@ const gestaoSchema = cadastroSchema.extend({
   vinculo: z.enum(["rotina", "avulso"]).optional(), grupo: z.string().refine((g) => PJ.GRUPOS.some((x) => x.k === g), "Grupo inválido.").optional(),
   status: z.enum(["pendente", "ativo", "inativo"]).optional(), inicio_em: opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), fim_em: opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), motivo_saida: opt(z.string().trim().max(200)),
   valor_mensal_centavos: opt(z.number().int().min(0).max(100_000_00)), valor_por_cliente_centavos: opt(z.number().int().min(0).max(100_000_00)), descricao_servico: opt(z.string().trim().max(500)), codigo_tributacao: opt(z.string().regex(/^\d{6}$/, "cTribNac tem 6 dígitos.")),
+  vt_diaria_centavos: opt(z.number().int().min(0).max(100_000)), dias_presenciais_semana: opt(z.number().int().min(0).max(5)),
   pix_no_cpf_autorizado: z.boolean().optional(), observacoes: opt(z.string().trim().max(2000)), especialista_id: opt(z.string().uuid()),
 });
 
@@ -78,7 +80,10 @@ prestadoresPjRoutes.put("/config", async (c) => {
       modelos: z.object({ contrato: z.string().trim().min(50).max(60_000), aditivo: z.string().trim().min(50).max(60_000), distrato: z.string().trim().min(50).max(60_000) }),
       encerramento: z.array(z.string().trim().min(2).max(120)).max(20), cobrar_aceite: z.array(z.number().int().min(1).max(30)).max(4),
     }).optional(),
-    rotinas: z.array(z.object({ k: z.string().regex(/^[a-z0-9_]{2,30}$/), dia: z.number().int().min(1).max(31), titulo: z.string().trim().min(3).max(160), antecedencia: z.number().int().min(0).max(10) })).max(40).optional(),
+    rotinas: z.array(z.object({ k: z.string().regex(/^[a-z0-9_]{2,30}$/), dia: z.number().int().min(1).max(31).optional(), dia_semana: z.number().int().min(0).max(6).optional(), titulo: z.string().trim().min(3).max(160), antecedencia: z.number().int().min(0).max(10) })
+      .refine((x) => (x.dia == null) !== (x.dia_semana == null), "Cada rotina tem um dia do mês ou um dia da semana.")).max(40).optional(),
+    rh: z.object({ antecedencia_lote: z.number().int().min(0).max(15), dia_vt: z.number().int().min(1).max(31), dia_va: z.number().int().min(1).max(31), ferias_marcos: z.array(z.number().int().min(1).max(180)).max(5), estagio_marcos: z.array(z.number().int().min(1).max(120)).max(5),
+      regras: z.object({ vt_desconto_pct: z.number().min(0).max(6), va_minimo_centavos: z.number().int().min(0).max(100_000) }) }).optional(),
   }));
   // modelo com {{campo}} que não existe nunca entra: o erro aparece na hora de salvar, não na hora de gerar
   for (const [tipo, texto] of Object.entries(b.esteira?.modelos ?? {})) {
@@ -99,11 +104,15 @@ prestadoresPjRoutes.put("/config", async (c) => {
     ...(b.dia_pagamento ? { dia_pagamento: b.dia_pagamento } : {}),
     // "desde" marca o dia em que ligou: só quem entra a partir daí recebe contrato sozinho
     ...(b.esteira ? { esteira: { ...b.esteira, desde: b.esteira.ligada ? atual.esteira.desde ?? todaySP() : null, cobrar_aceite: [...new Set(b.esteira.cobrar_aceite)].sort((x, y) => x - y), encerramento: [...new Set(b.esteira.encerramento)] } } : {}),
-    ...(b.rotinas ? { rotinas: b.rotinas } : {}),
+    ...(b.rotinas ? { rotinas: b.rotinas as EP.Rotina[] } : {}),
+    ...(b.rh ? { rh: b.rh } : {}),
   });
   await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "prestadores_pj", acao: "editar", depois: { ...visaoConfig(novo) } });
   return c.json(visaoConfig(novo));
 });
+
+// RH e departamento pessoal (CLT, estágio, ausências, vales, processos): mesmas permissões deste módulo
+prestadoresPjRoutes.route("/rh", rhRoutes);
 
 /* ───────── cadastro ───────── */
 

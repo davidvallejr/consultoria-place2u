@@ -213,7 +213,8 @@ export function planejarEsteira(hoje: string, cfg: Pick<ConfigEsteira, "ligada" 
 
 /* ───────── calendário de obrigações (o que não é de prestador: folha, ponto, vales) ───────── */
 
-export interface Rotina { k: string; dia: number; titulo: string; /** quantos dias antes avisar */ antecedencia: number }
+/** mensal (`dia` do mês) ou semanal (`dia_semana`: 0 = domingo … 6 = sábado) */
+export interface Rotina { k: string; dia?: number; dia_semana?: number; titulo: string; /** quantos dias antes avisar (só mensal) */ antecedencia: number }
 // ponytail: dia fixo do mês (o que passa do fim do mês cai no último dia); 5º dia útil e feriados ficam para quando alguém pedir
 export const ROTINAS_PADRAO: Rotina[] = [
   { k: "ponto_espelho", dia: 3, titulo: "Enviar o espelho de ponto e as ocorrências da folha à contabilidade", antecedencia: 2 },
@@ -222,6 +223,7 @@ export const ROTINAS_PADRAO: Rotina[] = [
   { k: "pj_pagamento", dia: 20, titulo: "Pagar as notas aprovadas dos prestadores PJ", antecedencia: 1 },
   { k: "va_vr", dia: 29, titulo: "Pedir o crédito de vale-alimentação e refeição do mês seguinte", antecedencia: 2 },
   { k: "vt", dia: 30, titulo: "Pagar o vale-transporte do mês seguinte", antecedencia: 2 },
+  { k: "ponto_semanal", dia_semana: 1, titulo: "Conferir as marcações de ponto da semana anterior e pedir as correções", antecedencia: 0 },
   { k: "seguro", dia: 28, titulo: "Conferir a lista de segurados do seguro de vida contra quem está ativo", antecedencia: 0 },
 ];
 
@@ -230,7 +232,10 @@ const ultimoDia = (ano: number, mes: number) => new Date(Date.UTC(ano, mes, 0)).
 export function rotinasDeHoje(hoje: string, rotinas: Rotina[]): { chave: string; texto: string }[] {
   const [a, m, d] = hoje.split("-").map(Number) as [number, number, number];
   const out: { chave: string; texto: string }[] = [];
+  const semana = new Date(Date.UTC(a, m - 1, d)).getUTCDay();
   for (const r of rotinas) {
+    if (r.dia_semana != null) { if (r.dia_semana === semana) out.push({ chave: `rotina:${r.k}:${hoje}`, texto: `📌 Hoje: ${r.titulo}.` }); continue; }
+    if (r.dia == null) continue;
     const venc = Math.min(r.dia, ultimoDia(a, m));
     const mes = hoje.slice(0, 7);
     if (d === venc) out.push({ chave: `rotina:${r.k}:${mes}:dia`, texto: `📌 Hoje: ${r.titulo}.` });

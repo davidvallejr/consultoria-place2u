@@ -90,9 +90,10 @@ describe("esteira do dia", () => {
 
 describe("calendário de obrigações", () => {
   it("avisa antes e no dia, uma chave por mês", () => {
-    expect(rotinasDeHoje("2027-03-01", ROTINAS_PADRAO).map((x) => x.chave)).toEqual(["rotina:ponto_espelho:2027-03:antes"]);
+    // 01/03/2027 é segunda: entra também a conferência semanal do ponto
+    expect(rotinasDeHoje("2027-03-01", ROTINAS_PADRAO).map((x) => x.chave)).toEqual(["rotina:ponto_espelho:2027-03:antes", "rotina:ponto_semanal:2027-03-01"]);
     expect(rotinasDeHoje("2027-03-03", ROTINAS_PADRAO).map((x) => x.chave)).toEqual(["rotina:ponto_espelho:2027-03:dia", "rotina:folha_pagamento:2027-03:antes"]);
-    expect(rotinasDeHoje("2027-03-15", ROTINAS_PADRAO)).toEqual([]);
+    expect(rotinasDeHoje("2027-03-16", ROTINAS_PADRAO)).toEqual([]);
   });
   it("dia que não existe no mês cai no último dia", () => {
     const fev = rotinasDeHoje("2027-02-28", ROTINAS_PADRAO).map((x) => x.chave);
