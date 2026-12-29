@@ -13,12 +13,13 @@ import { podeTela, useMe } from "@/lib/session";
 import { api } from "@/lib/api";
 import { Logo } from "@/components/Logo";
 import { Badge, Button, Card, Field, Input, LoadError, SectionTitle, Select, Spinner } from "@/components/ui";
-import { APROVACAO, FISCAL, PIX_TIPOS, REGIMES, TOM, mesTitulo, reais, type Divergencia } from "@/lib/prestadores";
+import { APROVACAO, FISCAL, PIX_TIPOS, REGIMES, TOM, mesTitulo, reais, type Divergencia, type DocumentoPJ } from "@/lib/prestadores";
 
 interface Portal {
   empresa: { razao_social: string; cnpj: string; endereco: string; cep: string; codigo_tributacao: string };
   prestador: Record<string, string | null | boolean | string[]> & { nome: string; pendencias: string[]; cpf_ok: boolean; certificado_status: string; certificado_validade: string | null; emissao_automatica: boolean };
   emissao_automatica_disponivel: boolean;
+  documentos: DocumentoPJ[];
   sugestoes: { id: string; competencia: string; tipo: string; descricao: string; valor_centavos: number; prazo: string; status: string }[];
   notas: { id: string; competencia: string; numero: string | null; valor_bruto_centavos: number; valor_liquido_centavos: number; status_fiscal: keyof typeof FISCAL; erro_fiscal: string | null; aprovacao: keyof typeof APROVACAO; aprovacao_motivo: string | null; pagamento: string; pago_em: string | null; divergencias: Divergencia[] }[];
 }
@@ -55,6 +56,8 @@ function PortalConteudo({ token }: { token: string }) {
 
       {d.prestador.pendencias.length > 0 && <Card className="mb-5 border-amber-900 p-4 text-sm"><b>Complete seu cadastro:</b> falta {d.prestador.pendencias.join(", ")}. Sem isso a nota não pode ser paga.</Card>}
 
+      <Documentos url={url} docs={d.documentos ?? []} onFeito={recarregar} />
+
       <Card className="mb-5 p-5">
         <SectionTitle title="O que faturar" subtitle="Emita a nota no Emissor Nacional (gov.br/nfse) com estes dados e envie o XML aqui embaixo." />
         {abertas.length ? abertas.map((s) => (
@@ -89,6 +92,41 @@ function PortalConteudo({ token }: { token: string }) {
 
       <Cadastro url={url} p={d.prestador} onFeito={recarregar} />
     </>
+  );
+}
+
+/** documentos para ler e aceitar (contrato, aditivo, distrato) e os já aceitos, com o código de conferência */
+function Documentos({ url, docs, onFeito }: { url: string; docs: DocumentoPJ[]; onFeito: () => void }) {
+  if (!docs.length) return null;
+  const pendentes = docs.filter((x) => x.status === "pendente"), aceitos = docs.filter((x) => x.status === "aceito");
+  return (
+    <Card className={`mb-5 p-5 ${pendentes.length ? "border-amber-900" : ""}`}>
+      <SectionTitle title="Seus documentos" subtitle={pendentes.length ? "Leia com calma e aceite. O aceite fica registrado com data, hora e o texto exato que você leu." : undefined} />
+      {pendentes.map((x) => <AceitarDocumento key={x.id} url={url} doc={x} onFeito={onFeito} />)}
+      {aceitos.length > 0 && <ul className="mt-3 divide-y divide-line">{aceitos.map((x) => (
+        <li key={x.id} className="flex flex-wrap items-center gap-2 py-2 text-sm"><CheckCircle2 className="h-4 w-4 text-emerald-400" /><span className="flex-1">{x.titulo}</span>
+          <span className="text-ink-muted">aceito em {new Date(x.aceito_em!).toLocaleDateString("pt-BR")} · código {x.hash.slice(0, 12)}</span></li>))}</ul>}
+    </Card>
+  );
+}
+function AceitarDocumento({ url, doc, onFeito }: { url: string; doc: DocumentoPJ; onFeito: () => void }) {
+  const [f, setF] = useState({ nome: "", cpf: "", li: false });
+  const m = useMutation({
+    mutationFn: () => api.post(`${url}/documentos/${doc.id}/aceitar`, f),
+    onSuccess: () => { toast.success("Documento aceito."); onFeito(); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  return (
+    <div className="mt-3 rounded-2xl bg-canvas p-4">
+      {/* o HTML vem do servidor com tudo escapado (o modelo é texto) */}
+      <div className="max-h-96 overflow-y-auto rounded-xl bg-surface p-4 text-sm leading-relaxed [&_h1]:mb-3 [&_h1]:text-base [&_h1]:font-semibold [&_p]:mb-3" dangerouslySetInnerHTML={{ __html: doc.conteudo ?? "" }} />
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Seu nome completo"><Input value={f.nome} autoComplete="name" onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
+        <Field label="Seu CPF" hint="Precisa ser o mesmo do cadastro."><Input value={f.cpf} inputMode="numeric" onChange={(e) => setF({ ...f, cpf: e.target.value })} /></Field>
+      </div>
+      <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={f.li} onChange={(e) => setF({ ...f, li: e.target.checked })} /><span>Li o documento acima e aceito os termos em nome da minha empresa.</span></label>
+      <div className="mt-3 flex justify-end"><Button loading={m.isPending} disabled={!f.li || f.nome.trim().length < 5 || f.cpf.replace(/\D/g, "").length !== 11} onClick={() => m.mutate()}>Aceitar documento</Button></div>
+    </div>
   );
 }
 

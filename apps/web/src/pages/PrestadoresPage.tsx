@@ -10,7 +10,7 @@ import { Copy, FileUp, Link2, Plus, UserCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { Tabela } from "@/components/Tabela";
 import { Badge, Button, Dialog, Empty, Field, Input, LoadError, PageHeader, Select, Spinner, Tabs, Textarea } from "@/components/ui";
-import { CERTIFICADO, FISCAL, APROVACAO, PIX_TIPOS, PJ, REGIMES, TOM, centavosDe, reais, type ClienteCarteira, type Evento, type Nota, type Pessoa, type Prestador, type Sugestao } from "@/lib/prestadores";
+import { CERTIFICADO, FISCAL, APROVACAO, PIX_TIPOS, PJ, REGIMES, TOM, centavosDe, reais, type ClienteCarteira, type Evento, type Nota, type Pessoa, type Prestador, type Sugestao, STATUS_DOC, type DocumentoPJ, type EtapaIntegracao } from "@/lib/prestadores";
 
 type Aba = "rotina" | "avulso" | "pendente" | "inativo";
 const copiar = (t: string, msg = "Link copiado.") => navigator.clipboard.writeText(t).then(() => toast.success(msg), () => toast.error("Não deu para copiar."));
@@ -91,10 +91,10 @@ const CAMPOS: { k: keyof Prestador; rotulo: string; tipo?: "data" | "uf" | "regi
 
 function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["pj", id], queryFn: () => api.get<{ prestador: Prestador; pessoa: { id: string; nome: string; cargo: string | null; email: string | null } | null; carteira: ClienteCarteira[]; valor_mes: { valor: number; clientes: number }; notas: Nota[]; sugestoes: Sugestao[]; eventos: Evento[] }>(`/api/prestadores-pj/${id}`) });
+  const q = useQuery({ queryKey: ["pj", id], queryFn: () => api.get<{ prestador: Prestador; pessoa: { id: string; nome: string; cargo: string | null; email: string | null } | null; carteira: ClienteCarteira[]; valor_mes: { valor: number; clientes: number }; notas: Nota[]; sugestoes: Sugestao[]; eventos: Evento[]; documentos: DocumentoPJ[]; integracao: { etapas: EtapaIntegracao[]; proxima: EtapaIntegracao | null }; lista_encerramento: string[] }>(`/api/prestadores-pj/${id}`) });
   const pessoas = useQuery({ queryKey: ["pj-pessoas"], queryFn: () => api.get<Pessoa[]>("/api/prestadores-pj/pessoas") });
   const [ed, setEd] = useState<Record<string, unknown>>({});
-  const [aba, setAba] = useState<"dados" | "notas" | "historico">("dados");
+  const [aba, setAba] = useState<"dados" | "contrato" | "notas" | "historico">("dados");
   const p = q.data?.prestador;
   const valor = (k: keyof Prestador) => (k in ed ? ed[k] : p?.[k]) as string | number | null | undefined;
   const salvar = useMutation({
@@ -131,7 +131,7 @@ function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
         <>
           {p.pendencias.length > 0 && <div className="mb-4 rounded-2xl bg-amber-950/40 px-4 py-3 text-sm text-amber-300">Falta para a nota fiscal: {p.pendencias.join(", ")}. O prestador pode completar pelo link do portal.</div>}
           {p.certificado_erro && <div className="mb-4 rounded-2xl bg-coral-950 px-4 py-3 text-sm text-coral-700">Certificado: {p.certificado_erro}</div>}
-          <Tabs className="mb-4" value={aba} onChange={setAba} items={[{ value: "dados", label: "Cadastro" }, { value: "notas", label: "Notas", count: q.data!.notas.length }, { value: "historico", label: "Linha do tempo" }]} />
+          <Tabs className="mb-4" value={aba} onChange={setAba} items={[{ value: "dados", label: "Cadastro" }, { value: "contrato", label: "Contrato", count: q.data!.documentos.filter((x) => x.status === "pendente").length || undefined }, { value: "notas", label: "Notas", count: q.data!.notas.length }, { value: "historico", label: "Linha do tempo" }]} />
           {aba === "dados" && <div className="space-y-3">
             <div className="rounded-2xl bg-canvas p-4">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -148,6 +148,7 @@ function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
             </div>
             {CAMPOS.map((linha, i) => <div key={i} className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.min(linha.length, 3)}, minmax(0, 1fr))` }}>{linha.map(campo)}</div>)}
           </div>}
+          {aba === "contrato" && <Contrato id={id} p={p} documentos={q.data!.documentos} integracao={q.data!.integracao} lista={q.data!.lista_encerramento} />}
           {aba === "notas" && (q.data!.notas.length ? (
             <ul className="divide-y divide-line">
               {q.data!.notas.map((n) => (
@@ -170,6 +171,65 @@ function FichaPrestador({ id, onClose }: { id: string; onClose: () => void }) {
         </>
       )}
     </Dialog>
+  );
+}
+
+/* ───────── contrato: integração, documentos e encerramento ───────── */
+
+function Contrato({ id, p, documentos, integracao, lista }: { id: string; p: Prestador; documentos: DocumentoPJ[]; integracao: { etapas: EtapaIntegracao[]; proxima: EtapaIntegracao | null }; lista: string[] }) {
+  const qc = useQueryClient();
+  const base = `/api/prestadores-pj/${id}`;
+  const [enc, setEnc] = useState({ fim_em: "", motivo_saida: "" });
+  const feito = (msg: string) => () => { toast.success(msg); qc.invalidateQueries({ queryKey: ["pj"] }); };
+  const erro = (e: unknown) => toast.error((e as Error).message);
+  const gerar = useMutation({ mutationFn: (tipo: DocumentoPJ["tipo"]) => api.post(`${base}/documentos`, { tipo }), onSuccess: feito("Documento gerado. O prestador recebe o link do portal para aceitar."), onError: erro });
+  const cancelar = useMutation({ mutationFn: (doc: string) => api.post(`/api/prestadores-pj/documentos/${doc}/cancelar`, {}), onSuccess: feito("Documento cancelado."), onError: erro });
+  const encerrar = useMutation({ mutationFn: () => api.post(`${base}/encerramento`, { fim_em: enc.fim_em, motivo_saida: enc.motivo_saida || null }), onSuccess: feito("Encerramento iniciado. O distrato foi para o prestador aceitar."), onError: erro });
+  const desistir = useMutation({ mutationFn: () => api.del(`${base}/encerramento`), onSuccess: feito("Encerramento cancelado."), onError: erro });
+  const marcar = useMutation({ mutationFn: (b: { item: string; feito: boolean }) => api.put(`${base}/encerramento/item`, b), onSuccess: () => qc.invalidateQueries({ queryKey: ["pj"] }), onError: erro });
+  const temContrato = documentos.some((x) => x.tipo === "contrato" && x.status !== "cancelado");
+  const feitos = p.encerramento?.feitos ?? [];
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-canvas p-4">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">Integração{integracao.proxima ? ` · falta: ${integracao.proxima.rotulo.toLowerCase()}` : " · concluída"}</p>
+        <ol className="grid gap-1.5 text-sm sm:grid-cols-2">{integracao.etapas.map((e) => (
+          <li key={e.k} className="flex items-center gap-2"><span aria-hidden className={e.feito ? "text-emerald-400" : "text-ink-soft"}>{e.feito ? "●" : "○"}</span><span className={e.feito ? "" : "text-ink-muted"}>{e.rotulo}</span>{!e.feito && <span className="text-xs text-ink-soft">({e.de === "gestao" ? "gestão" : e.de})</span>}</li>))}</ol>
+      </div>
+
+      <div>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <p className="flex-1 text-xs font-semibold uppercase tracking-wide text-ink-soft">Documentos{p.inicio_em ? ` · contrato de ${p.inicio_em.split("-").reverse().join("/")}${p.fim_em ? ` a ${p.fim_em.split("-").reverse().join("/")}` : ""}` : ""}</p>
+          <Button size="sm" variant="ghost" loading={gerar.isPending} onClick={() => gerar.mutate(temContrato ? "aditivo" : "contrato")}>{temContrato ? "Gerar aditivo" : "Gerar contrato"}</Button>
+        </div>
+        {documentos.length ? <ul className="divide-y divide-line">{documentos.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+            <span className="min-w-0 flex-1"><b>{x.titulo}</b><br /><span className="text-ink-muted">{new Date(x.criado_em).toLocaleDateString("pt-BR")} · por {x.criado_por}{x.aceito_em ? ` · aceito por ${x.aceito_por} em ${new Date(x.aceito_em).toLocaleDateString("pt-BR")} · código ${x.hash.slice(0, 12)}` : ""}</span></span>
+            <Badge tone={TOM[STATUS_DOC[x.status][1] as keyof typeof TOM]}>{STATUS_DOC[x.status][0]}</Badge>
+            {x.status === "pendente" && <Button size="sm" variant="ghost" loading={cancelar.isPending} onClick={() => cancelar.mutate(x.id)}>Cancelar</Button>}
+          </li>))}</ul> : <Empty title="Nenhum documento ainda." />}
+        <p className="mt-2 text-xs text-ink-soft">O texto sai do modelo em Configurações. Mudou valor, função ou datas no cadastro? Salve e gere um aditivo.</p>
+      </div>
+
+      {p.status === "ativo" && (p.encerramento ? (
+        <div className="rounded-2xl bg-canvas p-4">
+          <div className="mb-2 flex items-center gap-2"><p className="flex-1 text-sm"><b>Encerramento em andamento</b>{p.fim_em ? ` · fim em ${p.fim_em.split("-").reverse().join("/")}` : ""}{p.motivo_saida ? ` · ${p.motivo_saida}` : ""}</p>
+            <Button size="sm" variant="ghost" loading={desistir.isPending} onClick={() => desistir.mutate()}>Cancelar encerramento</Button></div>
+          <ul className="space-y-1.5">{lista.map((item) => (
+            <li key={item}><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={feitos.includes(item)} onChange={(e) => marcar.mutate({ item, feito: e.target.checked })} /><span>{item}</span></label></li>))}</ul>
+          <p className="mt-3 text-xs text-ink-soft">Com o distrato aceito, a lista conferida e a data alcançada, o prestador é desligado sozinho.</p>
+        </div>
+      ) : (
+        <div className="rounded-2xl bg-canvas p-4">
+          <p className="mb-2 text-sm font-semibold">Encerrar o contrato</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Último dia"><Input type="date" value={enc.fim_em} onChange={(e) => setEnc({ ...enc, fim_em: e.target.value })} /></Field>
+            <Field label="Motivo (interno)"><Input value={enc.motivo_saida} maxLength={200} onChange={(e) => setEnc({ ...enc, motivo_saida: e.target.value })} /></Field>
+          </div>
+          <div className="mt-3 flex justify-end"><Button variant="ghost" loading={encerrar.isPending} disabled={!enc.fim_em} onClick={() => encerrar.mutate()}>Gerar distrato e iniciar</Button></div>
+        </div>
+      ))}
+    </div>
   );
 }
 

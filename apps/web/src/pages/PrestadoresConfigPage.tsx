@@ -3,8 +3,8 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { Button, Card, Field, Input, LoadError, PageHeader, SectionTitle, Spinner, Switch } from "@/components/ui";
-import { PJ } from "@/lib/prestadores";
+import { Button, Card, Field, Input, LoadError, PageHeader, SectionTitle, Spinner, Switch, Textarea } from "@/components/ui";
+import { CAMPOS_MODELO, PJ } from "@/lib/prestadores";
 
 interface Config {
   tomador: { cnpj: string; razao_social: string; email: string | null; codigo_municipio: string; cep: string; logradouro: string; numero: string; complemento: string | null; bairro: string; cidade: string; uf: string };
@@ -12,6 +12,9 @@ interface Config {
   autocadastro: { codigo: string | null; exige_aprovacao: boolean };
   gateway: { provedor: "focus"; ambiente: "homologacao" | "producao"; final: string } | null;
   aprovacao_automatica: boolean; exige_sugestao: boolean;
+  dia_pagamento: number;
+  esteira: { ligada: boolean; desde: string | null; vigencia_meses: number; link_cadastro_equipe: string | null; modelos: Record<"contrato" | "aditivo" | "distrato", string>; encerramento: string[]; cobrar_aceite: number[] };
+  rotinas: { k: string; dia: number; titulo: string; antecedencia: number }[];
   lembretes: { ligado: boolean; antes_do_prazo: number | null; atraso: number[]; sem_nota: number[]; das_mei: boolean; vigencia: number[] };
   acesso: string[];
   usuarios: { id: string; nome: string; email: string; papel: string }[];
@@ -25,6 +28,10 @@ export default function PrestadoresConfigPage() {
   const [geral, setGeral] = useState({ dia_limite: 5, codigo_tributacao_padrao: "170101" });
   const [lem, setLem] = useState({ antes: "2", atraso: "1, 3, 5", sem_nota: "30, 45, 60", vigencia: "30, 7" });
   useEffect(() => { if (q.data) { setT(q.data.tomador); setGeral({ dia_limite: q.data.dia_limite, codigo_tributacao_padrao: q.data.codigo_tributacao_padrao }); const l = q.data.lembretes; setLem({ antes: l.antes_do_prazo ? String(l.antes_do_prazo) : "", atraso: l.atraso.join(", "), sem_nota: l.sem_nota.join(", "), vigencia: (l.vigencia ?? []).join(", ") }); } }, [q.data]);
+  const [est, setEst] = useState<(Config["esteira"] & { lista: string; dia_pagamento: number }) | null>(null);
+  useEffect(() => { if (q.data) setEst({ ...q.data.esteira, lista: q.data.esteira.encerramento.join("\n"), dia_pagamento: q.data.dia_pagamento }); }, [q.data]);
+  const salvarEsteira = (parcial: Partial<Config["esteira"]> = {}) => { if (!est) return; const { lista: l, dia_pagamento, desde: _d, ...e } = est;
+    salvar.mutate({ dia_pagamento, esteira: { ...e, link_cadastro_equipe: e.link_cadastro_equipe?.trim() || null, encerramento: l.split("\n").map((x) => x.trim()).filter(Boolean), ...parcial } }); };
   const salvarLembretes = (parcial: Partial<Config["lembretes"]> = {}) => salvar.mutate({ lembretes: { ...q.data!.lembretes, antes_do_prazo: lem.antes ? Number(lem.antes) : null, atraso: lista(lem.atraso), sem_nota: lista(lem.sem_nota), vigencia: lista(lem.vigencia), ...parcial } });
   const salvar = useMutation({
     mutationFn: (b: Record<string, unknown>) => api.put<Config>("/api/prestadores-pj/config", b),
@@ -76,6 +83,22 @@ export default function PrestadoresConfigPage() {
           <div className="flex justify-end"><Button loading={salvar.isPending} onClick={() => salvarLembretes()}>Salvar régua</Button></div>
         </div>
       </Card>
+      {est && <Card className="mb-5 p-5">
+        <SectionTitle title="Esteira do contrato" subtitle="Aprovou o prestador, o contrato sai do modelo e vai para ele aceitar no portal; aceitou, recebe as boas-vindas; encerrou, sai o distrato e a lista de encerramento. Quem já estava na base antes de ligar não recebe nada sozinho." />
+        <div className="mt-3 space-y-3">
+          <Switch checked={q.data.esteira.ligada} onChange={(v) => salvarEsteira({ ligada: v })} label="Esteira ligada" description={q.data.esteira.ligada && q.data.esteira.desde ? `Ligada desde ${q.data.esteira.desde.split("-").reverse().join("/")}. Inclui os avisos do calendário (folha, ponto, vales) para a gestão.` : "Desligada: nada sai sozinho. Dá para gerar documento à mão na ficha. Cole o texto do jurídico nos modelos antes de ligar."} />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Vigência do contrato (meses)"><Input type="number" min={1} max={60} value={est.vigencia_meses} onChange={(e) => setEst({ ...est, vigencia_meses: Number(e.target.value) })} /></Field>
+            <Field label="Dia do pagamento das notas"><Input type="number" min={1} max={28} value={est.dia_pagamento} onChange={(e) => setEst({ ...est, dia_pagamento: Number(e.target.value) })} /></Field>
+            <Field label="Link de cadastro no painel" hint="Vai nas boas-vindas. Vazio = não manda."><Input value={est.link_cadastro_equipe ?? ""} onChange={(e) => setEst({ ...est, link_cadastro_equipe: e.target.value })} /></Field>
+          </div>
+          {(["contrato", "aditivo", "distrato"] as const).map((k) => (
+            <Field key={k} label={`Modelo de ${k}`}><Textarea rows={k === "contrato" ? 14 : 7} value={est.modelos[k]} onChange={(e) => setEst({ ...est, modelos: { ...est.modelos, [k]: e.target.value } })} /></Field>))}
+          <p className="text-xs text-ink-soft">Campos que o modelo pode usar: {CAMPOS_MODELO.map((k) => `{{${k}}}`).join(" ")}</p>
+          <Field label="Lista de encerramento" hint="Um item por linha. O prestador só é desligado com todos conferidos."><Textarea rows={5} value={est.lista} onChange={(e) => setEst({ ...est, lista: e.target.value })} /></Field>
+          <div className="flex justify-end"><Button loading={salvar.isPending} onClick={() => salvarEsteira()}>Salvar esteira</Button></div>
+        </div>
+      </Card>}
       <Card className="mb-5 p-5">
         <SectionTitle title="Quem opera o módulo" subtitle="Diretor e heads sempre. Libere aqui quem mais cuida das notas e pagamentos (o financeiro). Só o diretor muda as configurações." />
         <div className="mt-3 space-y-2">

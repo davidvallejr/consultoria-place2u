@@ -1,7 +1,8 @@
 /** Prestadores PJ — tipos e utilidades do front. */
-import { prestadores as PJ } from "@place2u/domain";
+import { prestadores as PJ, esteiraPJ } from "@place2u/domain";
 
 export { PJ };
+export const CAMPOS_MODELO = esteiraPJ.CAMPOS_MODELO;
 
 export interface Prestador {
   id: string; vinculo: "rotina" | "avulso"; grupo: string; grupo_rotulo: string; status: "pendente" | "ativo" | "inativo";
@@ -12,8 +13,12 @@ export interface Prestador {
   inicio_em: string | null; fim_em: string | null; motivo_saida: string | null; valor_mensal_centavos: number | null; descricao_servico: string | null; codigo_tributacao: string | null;
   emissao_automatica: boolean; certificado_validade: string | null; certificado_status: "sem" | "enviado" | "valido" | "vencido" | "erro"; certificado_erro: string | null;
   origem: string; observacoes: string | null; pendencias: string[]; link_portal: string; ultima_nota?: string | null;
+  encerramento: { iniciado_em: string; por: string; feitos: string[] } | null;
   especialista_id: string | null; pessoa_nome?: string | null; valor_por_cliente_centavos: number | null; clientes_ativos?: number | null;
 }
+export interface DocumentoPJ { id: string; tipo: "contrato" | "aditivo" | "distrato"; titulo: string; status: "pendente" | "aceito" | "cancelado"; hash: string; criado_em: string; criado_por?: string; aceito_em: string | null; aceito_por?: string | null; conteudo?: string | null }
+export interface EtapaIntegracao { k: string; rotulo: string; feito: boolean; de: "prestador" | "gestao" | "sistema" }
+export const STATUS_DOC: Record<DocumentoPJ["status"], [string, string]> = { pendente: ["aguardando aceite", "alerta"], aceito: ["aceito", "ok"], cancelado: ["cancelado", "neutro"] };
 export interface Sugestao { id: string; prestador_id: string; competencia: string; tipo: string; descricao: string; valor_centavos: number; prazo: string; status: "rascunho" | "enviada" | "faturada" | "cancelada" }
 export interface Divergencia { campo: string; esperado: string; recebido: string }
 export interface Nota {
