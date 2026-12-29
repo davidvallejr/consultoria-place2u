@@ -190,6 +190,25 @@ export const CATALOGO: Integracao[] = [
     descricao: "O contrato nasce no CRM, vai à Autentique pelo n8n e volta para cá; o jurídico valida no WhatsApp antes de liberar ao cliente.",
     pagina: { rotulo: "Jurídico e API do CRM", to: "/placepay?aba=config" },
     status: async () => { const { configPP } = await import("./placepay.service.ts"); const c = await configPP(); return c.integracao?.final ? { status: "configurado", detalhe: `Pelo CRM/n8n${c.juridico.ativo ? " · jurídico valida antes" : " · sem etapa do jurídico"}` } : { status: "desligado", detalhe: "Gere a chave da API do CRM no PlacePay" }; } },
+  { id: "autentique_api", nome: "Autentique (contratos de prestador, CLT e estágio)", categoria: "pagamentos",
+    descricao: "Ligação direta com a Autentique: o contrato, o aditivo e o distrato do prestador saem sozinhos para assinatura; o contrato de CLT e o termo de estágio são enviados pela tela de RH. Assinou lá, o sistema fica sabendo e segue o processo.",
+    envia: ["O documento e os signatários (a pessoa e a empresa)"], recebe: ["Quem assinou e quando", "Recusa, com o motivo", "Link do PDF assinado"],
+    pagina: { rotulo: "Prestadores PJ", to: "/prestadores" },
+    campos: [
+      { chave: "token", rotulo: "Chave da API", segredo: true, ajuda: "Autentique › Perfil › API. Fica guardada cifrada." },
+      { chave: "modo", rotulo: "Modo", ajuda: "Escreva valendo para os documentos terem valor. Qualquer outra coisa (ou vazio) = teste: a Autentique não cobra e a assinatura não tem valor jurídico." },
+      { chave: "empresa_nome", rotulo: "Quem assina pela empresa (nome)" },
+      { chave: "empresa_email", rotulo: "Quem assina pela empresa (e-mail)", tipo: "email", ajuda: "Recebe todo documento para assinar. Tem que ser diferente do e-mail da pessoa contratada." },
+      { chave: "webhook_segredo", rotulo: "Segredo dos avisos (opcional)", segredo: true, ajuda: "Se a Autentique mostrar um segredo ao cadastrar o endereço dos avisos, cole aqui. Sem ele o sistema ainda confere tudo direto na Autentique antes de acreditar no aviso." },
+    ],
+    webhook: (b) => [{ rotulo: "Endereço dos avisos (Autentique › Desenvolvedor › Webhooks)", url: `${b}/api/public/webhooks/autentique`, ajuda: "Marque os eventos document.finished, signature.accepted e signature.rejected. Sem isso o sistema ainda consulta a cada 30 minutos." }],
+    status: (cfg) => {
+      if (!cfg.campos.token) return { status: "desligado", detalhe: "Sem a chave: os documentos seguem pelo aceite no portal" };
+      if (!cfg.campos.empresa_email) return { status: "parcial", detalhe: "Falta o e-mail de quem assina pela empresa" };
+      const valendo = (cfg.campos.modo ?? "").trim().toLowerCase() === "valendo";
+      return testeOk(cfg, { status: cfg.teste?.ok ? "conectado" : "configurado", detalhe: valendo ? "Valendo: documentos com valor jurídico" : "MODO DE TESTE: sem custo e sem valor jurídico. Escreva valendo no campo Modo para valer." });
+    },
+    testar: async (cfg) => { if (!cfg.campos.token) throw new Error("Cole a chave da API primeiro."); const { testarChave } = await import("../lib/autentique.ts"); const n = await testarChave({ token: cfg.campos.token, sandbox: true, url: val("AUTENTIQUE_URL") || undefined }); return `A Autentique aceitou a chave ✓ (${n} documento(s) na conta)`; } },
   { id: "focus_nfe", nome: "Nota fiscal (Focus NFe)", categoria: "pagamentos",
     descricao: "Um token só para emitir NFS-e: das notas dos prestadores PJ (cada um com o próprio certificado A1) e das empresas da casa (Place2u, Playtodigital…) no Financeiro.",
     envia: ["Cadastro da empresa + certificado A1 no gateway", "DPS da NFS-e Nacional", "Cancelamento"], recebe: ["Número, XML e PDF da nota autorizada"],

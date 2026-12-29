@@ -29,4 +29,6 @@ webhooksPublicRoutes.get("/meta", async (c) => {
   return r === null ? c.text("token inválido", 403) : c.text(r);
 });
 webhooksPublicRoutes.post("/meta", async (c) => { await metaReceber(await c.req.text(), c.req.header("x-hub-signature-256")); return c.text("ok"); });
+// Autentique: o aviso só manda conferir o documento na API (o conteúdo dele não é tomado como verdade)
+webhooksPublicRoutes.post("/autentique", async (c) => c.json(await (await import("./assinaturas.service.ts")).receberAviso(await c.req.text(), c.req.header("x-autentique-signature"))));
 webhooksPublicRoutes.post("/:canal", async (c) => { await webhookAgenda(c.req.param("canal"), c.req.query("token") ?? c.req.header("x-webhook-token"), await c.req.json().catch(() => ({}))); return c.json({ ok: true }); });
