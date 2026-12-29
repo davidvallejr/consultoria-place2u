@@ -85,6 +85,20 @@ export function enderecoEmLinha(x: Endereco): string {
   return `${x.logradouro}, ${x.numero}${x.complemento ? `, ${x.complemento}` : ""} — ${x.bairro}, ${x.cidade}/${x.uf}, CEP ${formatarCep(x.cep)}`;
 }
 
+/** O que o cliente preencheu, em rótulo e valor: a tela de Cobranças e o aviso no Discord mostram a mesma lista. */
+export function linhasDadosContrato(d: DadosContrato): { rotulo: string; valor: string }[] {
+  const [a, m, dia] = d.nascimento.split("-");
+  return [
+    ...(d.tem_cnpj ? [{ rotulo: "Razão social", valor: d.razao_social ?? "" }, { rotulo: "CNPJ", valor: formatarCnpj(d.cnpj ?? "") }] : []),
+    { rotulo: d.tem_cnpj ? "Responsável" : "Nome completo", valor: d.nome },
+    { rotulo: "CPF", valor: formatarCpf(d.cpf) },
+    { rotulo: "Nascimento", valor: `${dia}/${m}/${a}` },
+    { rotulo: "Estado civil", valor: ESTADOS_CIVIS.find((x) => x.id === d.estado_civil)?.rotulo ?? d.estado_civil },
+    { rotulo: "E-mail", valor: d.email },
+    { rotulo: "Endereço", valor: enderecoEmLinha(d.endereco) },
+  ];
+}
+
 /** Folga padrão: a última parcela vence 7 dias antes do último encontro de consultoria (decisão de 08/12/2026). */
 export const FOLGA_ULTIMO_ENCONTRO_DIAS = 7;
 /** Data-limite das parcelas: último encontro menos a folga. Sem encontro conhecido, usa o fim do contrato. */

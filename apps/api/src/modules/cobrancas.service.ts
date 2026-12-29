@@ -197,7 +197,8 @@ export async function clientesComCobranca(criadoPor: string | null = null, semPo
   for (const p of peds) if (p.cliente_id) { if (so(p.documento).length >= 11) doCadastro.set(`d${so(p.documento)}`, p.cliente_id); if (so(p.telefone).length >= 10) doCadastro.set(`t${so(p.telefone).slice(-11)}`, p.cliente_id); }
   const chaveDe = (p: Row) => {
     const d = so(p.documento), t = so(p.telefone).slice(-11);
-    return p.cliente_id ?? (d.length >= 11 && doCadastro.get(`d${d}`)) ?? (t.length >= 10 && doCadastro.get(`t${t}`)) ?? (d.length >= 11 ? `d${d}` : t.length >= 10 ? `t${t}` : `n${String(p.nome).trim().toLowerCase()}`);
+    // || e não ??: sem documento a conta dava "false", e todo mundo sem cadastro virava um cliente só
+    return p.cliente_id || (d.length >= 11 && doCadastro.get(`d${d}`)) || (t.length >= 10 && doCadastro.get(`t${t}`)) || (d.length >= 11 ? `d${d}` : t.length >= 10 ? `t${t}` : `n${String(p.nome).trim().toLowerCase()}`);
   };
   const grupos = new Map<string, Row[]>();
   for (const p of peds) { const k = chaveDe(p); grupos.set(k, [...(grupos.get(k) ?? []), p]); }

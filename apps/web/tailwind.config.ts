@@ -5,7 +5,7 @@ import plugin from "tailwindcss/plugin";
 type Escala = Record<string, string>;
 const SHADES = ["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
 const SAND = ["50", "100", "200", "300", "400", "500"];
-const CORAL = ["50", "100", "500", "600", "700", "900", "950"];
+const CORAL = ["50", "100", "200", "500", "600", "700", "900", "950"];
 const v = (nome: string) => `rgb(var(--c-${nome}) / <alpha-value>)`;
 const escala = (nome: string, shades = SHADES) => Object.fromEntries(shades.map((s) => [s, v(`${nome}-${s}`)]));
 const rgb = (hex: string) => { const h = hex.replace("#", ""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(" "); };
@@ -18,14 +18,14 @@ const TEMAS = {
   escuro: {
     brand: { 50: "#2a1a10", 100: "#3b2214", 200: "#52301b", 300: "#7a3f1a", 400: "#a53a00", 500: "#c24400", 600: "#ed5300", 700: "#ff6f21", 800: "#ff8b4d", 900: "#ffb68f", 950: "#ffd4bd" },
     sand: { 50: "#1c1a17", 100: "#2a2520", 200: "#3d352b", 300: "#5c4d3a", 400: "#8a7050", 500: "#c9a875" },
-    coral: { 50: "#2a1410", 100: "#3d1a12", 500: "#f0573c", 600: "#ff6b50", 700: "#ff8a74", 900: "#3d1a12", 950: "#2a1410" },
+    coral: { 50: "#2a1410", 100: "#3d1a12", 200: "#5e2618", 500: "#f0573c", 600: "#ff6b50", 700: "#ff8a74", 900: "#3d1a12", 950: "#2a1410" },
     emerald: colors.emerald, amber: colors.amber, sky: colors.sky, violet: colors.violet,
     base: { ink: "#fafafa", "ink-muted": "#a3a3a3", "ink-soft": "#737373", line: "#2a2a2a", canvas: "#0a0a0a", surface: "#171717" },
   },
   claro: {
     brand: { 50: "#fff4ed", 100: "#ffe6d5", 200: "#ffd0b0", 300: "#ffb185", 400: "#ff8f55", 500: "#ff7a33", 600: "#ea580c", 700: "#ff6f21", 800: "#c2410c", 900: "#9a3412", 950: "#7c2d12" },
     sand: { 50: "#faf8f5", 100: "#f3efe8", 200: "#e6ddd0", 300: "#cdbba2", 400: "#a8895f", 500: "#8a6a3d" },
-    coral: { 50: "#fff1ee", 100: "#ffe1da", 500: "#e5482d", 600: "#d63d22", 700: "#b8321b", 900: "#ffe1da", 950: "#fff1ee" },
+    coral: { 50: "#fff1ee", 100: "#ffe1da", 200: "#ffc8bb", 500: "#e5482d", 600: "#d63d22", 700: "#b8321b", 900: "#ffe1da", 950: "#fff1ee" },
     emerald: espelho(colors.emerald), amber: espelho(colors.amber), sky: espelho(colors.sky), violet: espelho(colors.violet),
     base: { ink: "#16212b", "ink-muted": "#5b6875", "ink-soft": "#7d8995", line: "#e8ebef", canvas: "#f5f6f8", surface: "#ffffff" },
   },

@@ -245,6 +245,10 @@ export const CATALOGO: Integracao[] = [
     campos: [{ chave: "url", rotulo: "Webhook do canal", env: "DISCORD_WEBHOOK_CS", segredo: true, tipo: "url", ajuda: "No Discord: engrenagem do canal › Integrações › Webhooks › Novo webhook › Copiar URL." }],
     status: (cfg) => testeOk(cfg, val("DISCORD_WEBHOOK_CS") ? { status: "conectado", detalhe: "Canal configurado" } : { status: "desligado", detalhe: "Sem canal" }),
     testar: async () => { if (!val("DISCORD_WEBHOOK_CS")) throw new Error("Preencha o webhook do canal primeiro."); const r = await fetch(val("DISCORD_WEBHOOK_CS"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "✅ Teste: os avisos do onboarding vão chegar aqui." }) }); if (!r.ok) throw new Error(`Discord respondeu ${r.status}`); return "Mensagem de teste enviada ao canal ✓"; } },
+  { id: "discord_aquisicao", nome: "Discord da Aquisição", categoria: "avisos", descricao: "Manda para o canal Aquisição os dados que o cliente preenche no link de pagamento. Vão completos, com CPF e endereço: use um canal fechado.", envia: ["Dados do contrato preenchidos pelo cliente"], pagina: { rotulo: "Vendas", to: "/placepay?aba=vendas" },
+    campos: [{ chave: "url", rotulo: "Webhook do canal", env: "DISCORD_WEBHOOK_AQUISICAO", segredo: true, tipo: "url", ajuda: "No Discord: engrenagem do canal Aquisição › Integrações › Webhooks › Novo webhook › Copiar URL." }],
+    status: (cfg) => testeOk(cfg, val("DISCORD_WEBHOOK_AQUISICAO") ? { status: "conectado", detalhe: "Canal configurado" } : { status: "desligado", detalhe: "Sem canal: os dados ficam só dentro da venda, em Cobranças" }),
+    testar: async () => { if (!val("DISCORD_WEBHOOK_AQUISICAO")) throw new Error("Preencha o webhook do canal primeiro."); const r = await fetch(val("DISCORD_WEBHOOK_AQUISICAO"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "✅ Teste: os dados preenchidos pelos clientes vão chegar aqui." }) }); if (!r.ok) throw new Error(`Discord respondeu ${r.status}`); return "Mensagem de teste enviada ao canal ✓"; } },
   { id: "clarity", nome: "Microsoft Clarity (mapa de calor e gravações)", categoria: "medicao",
     descricao: "Grava como os clientes usam o painel deles, com mapa de calor, sem o que eles digitam. Só no painel do cliente, nunca nas telas da equipe.", pagina: { rotulo: "Experiência do cliente", to: "/experiencia" },
     campos: [{ chave: "projeto", rotulo: "Código do projeto", env: "CLARITY_PROJETO", tipo: "texto", ajuda: "Em clarity.microsoft.com: novo projeto com o endereço do painel › Configurações › Visão geral › ID do projeto (10 letras e números). Em Configurações › Mascaramento, escolha \"Estrito\"." }],
@@ -324,6 +328,8 @@ export async function salvar(id: string, campos: Record<string, string | null>, 
     v = v.trim();
     if (c.tipo === "json") { try { const j = JSON.parse(v); if (id === "google_workspace" && (!j.client_email || !j.private_key)) throw new Error(); } catch { throw new AppError(422, `${c.rotulo}: cole o arquivo JSON inteiro da Service Account.`); } }
     if (c.tipo === "url" && !/^(https?|wss?):\/\//.test(v)) throw new AppError(422, `${c.rotulo}: precisa começar com https:// (ou wss://).`);
+    // vai dado pessoal de cliente: só aceita endereço de webhook do próprio Discord
+    if (c.env === "DISCORD_WEBHOOK_AQUISICAO" && !/^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(v)) throw new AppError(422, `${c.rotulo}: cole a URL copiada do Discord (https://discord.com/api/webhooks/…).`);
     if (c.tipo === "email" && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new AppError(422, `${c.rotulo}: e-mail inválido.`);
     atual.campos[c.chave] = c.segredo ? await cifrar(v) : v;
   }

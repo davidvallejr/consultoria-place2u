@@ -13,9 +13,11 @@ import { Bell, CalendarClock, Check, ChevronRight, Copy, Download, ExternalLink,
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/session";
 import { cn } from "@/lib/cn";
-import { Badge, Button, Dialog, Field, Input, Select, Spinner, Switch, Textarea } from "@/components/ui";
+import { Button, Dialog, Field, Input, Select, Spinner, Switch, Textarea } from "@/components/ui";
 import { brl } from "./Checkout";
 import { CartaoPedido, type PedidoPP } from "./VenderPlacePay";
+import { DadosDoCliente, StatusDados, type PedidoDados } from "./DadosDoCliente";
+import { Busca, Filtros, Moldura, Status, TD, TH, TR, TituloSecao, dia, type Tom } from "./Lista";
 
 /* ───────── tipos e utilidades ───────── */
 
@@ -28,10 +30,8 @@ export interface Cobranca {
 }
 interface Extrato { itens: Cobranca[]; resumo: { recebido: number; liquido: number; taxas: number; a_receber: number; vencido: number; vence_hoje: number; em_analise: number; qtd: Record<Situacao, number> } }
 
-export const SIT: Record<Situacao, [string, string]> = {
-  vencida: ["Vencida", "bg-coral-50 text-coral-700 ring-coral-200"], em_analise: ["Cliente diz que pagou", "bg-sky-950/50 text-sky-300 ring-sky-900"],
-  vence_hoje: ["Vence hoje", "bg-amber-950/50 text-amber-300 ring-amber-900"], a_vencer: ["A vencer", "bg-canvas text-ink ring-line"],
-  paga: ["Paga", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], cancelada: ["Cancelada", "bg-canvas text-ink-muted ring-line"],
+const SIT: Record<Situacao, [string, Tom]> = {
+  paga: ["Paga", "ok"], em_analise: ["Conferir", "info"], vence_hoje: ["Vence hoje", "alerta"], a_vencer: ["A vencer", "neutro"], vencida: ["Vencida", "atraso"], cancelada: ["Cancelada", "neutro"],
 };
 const MEIO: Record<string, string> = { pix_chave: "Pix (chave)", pix_mp: "Pix automático", cartao_mp: "Cartão", boleto_mp: "Boleto" };
 const TOQUE: Record<string, string> = { lembrete: "lembrete", vence_hoje: "vence hoje", vencida: "atraso", criada: "link enviado" };
@@ -71,23 +71,20 @@ function useAcoesCobranca() {
   });
 }
 
-/* ───────── ações rápidas de uma cobrança (lista e painel) ───────── */
+/* ───────── ações rápidas de uma cobrança: só as duas que se usa na lista (o resto fica no painel) ───────── */
 
-function AcoesRapidas({ l, compacto, podeBaixar }: { l: Cobranca; compacto?: boolean; podeBaixar: boolean }) {
+function AcoesRapidas({ l, podeBaixar }: { l: Cobranca; podeBaixar: boolean }) {
   const acao = useAcoesCobranca();
-  const aberta = ABERTA.includes(l.situacao);
-  const sz = compacto ? "h-7" : "h-8";
+  if (!ABERTA.includes(l.situacao)) return null;
+  const icone = "inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-canvas hover:text-ink";
   return (
-    <div className={cn("flex justify-end gap-1", compacto ? "flex-nowrap" : "flex-wrap")} onClick={(e) => e.stopPropagation()}>
-      {aberta && podeBaixar && l.meio_fixo !== "cartao" && (
-        <Button size="sm" variant={l.situacao === "em_analise" ? "primary" : "outline"} className={sz} title="Confirmar que o Pix caiu na conta"
-          onClick={() => { if (confirm(`Confirmar que ${brl(l.centavos)} de ${l.nome} caiu na conta?`)) acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/recebi`, ok: "Baixa feita: cobrança paga." }); }}><Check className="h-3.5 w-3.5" />Recebi</Button>
+    <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+      {podeBaixar && l.meio_fixo !== "cartao" && (
+        <Button size="sm" variant={l.situacao === "em_analise" ? "primary" : "outline"} className="h-8" title="Confirmar que o Pix caiu na conta" disabled={acao.isPending}
+          onClick={() => { if (confirm(`Confirmar que ${brl(l.centavos)} de ${l.nome} caiu na conta?`)) acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/recebi`, ok: "Baixa feita: cobrança paga." }); }}>Recebi</Button>
       )}
-      {aberta && <a className={cn("inline-flex items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-900 hover:bg-emerald-950/50", sz)} title="Abrir o WhatsApp com a mensagem e o link prontos"
-        href={linkWhats(l.telefone, textoCobranca(l, l.situacao === "vencida"))} target="_blank" rel="noreferrer"><MessageCircle className="h-3.5 w-3.5" />{compacto ? "" : "WhatsApp"}</a>}
-      {aberta && <Button size="sm" variant="ghost" className={sz} title="Mandar o lembrete agora pelo WhatsApp do sistema" disabled={acao.isPending}
-        onClick={() => acao.mutate({ url: `/api/placepay/cobrancas/${l.id}/lembrar`, ok: "Lembrete enviado pelo WhatsApp do sistema." })}><Bell className="h-3.5 w-3.5" /></Button>}
-      <Button size="sm" variant="ghost" className={sz} title="Copiar o link de pagamento" onClick={() => copiar(l.link)}><Copy className="h-3.5 w-3.5" /></Button>
+      <a className={icone} title="Cobrar pelo WhatsApp, com a mensagem pronta" aria-label={`Cobrar ${l.nome} pelo WhatsApp`} href={linkWhats(l.telefone, textoCobranca(l, l.situacao === "vencida"))} target="_blank" rel="noreferrer"><MessageCircle className="h-[18px] w-[18px]" /></a>
+      <button type="button" className={icone} title="Copiar o link de pagamento" aria-label={`Copiar o link de ${l.nome}`} onClick={() => copiar(l.link)}><Copy className="h-4 w-4" /></button>
     </div>
   );
 }
@@ -110,78 +107,87 @@ export function VisaoGeral({ onAbrir, onVenda, onIr }: { onAbrir: (id: string) =
   const prox30 = it.filter((x) => (x.situacao === "a_vencer" || x.situacao === "vence_hoje") && x.vencimento <= em30);
   const paradas = (ped.data?.itens ?? []).filter((p) => p.status !== "cancelado" && (p.aprovacao?.status === "aguardando" || (p.opcoes?.length && !p.opcao_escolhida)));
   const recentes = it.filter((x) => x.situacao === "paga" && x.pago_em).sort((a, b) => (b.pago_em ?? "").localeCompare(a.pago_em ?? "")).slice(0, 5);
+  const grupos: { titulo: string; dica: string; itens: Cobranca[] }[] = [
+    { titulo: "Conferir o Pix", dica: "O cliente avisou que pagou. Veja no extrato do banco e confirme.", itens: conferir },
+    { titulo: "Vencidas", dica: "Cobre pelo WhatsApp: a mensagem já vai com o link.", itens: vencidas },
+    { titulo: "Vencem hoje", dica: "O lembrete do dia sai sozinho quando as mensagens estão ligadas.", itens: hojeL },
+  ].filter((g) => g.itens.length);
   const tarefas = conferir.length + vencidas.length + hojeL.length + paradas.length;
 
   return (
-    <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi rotulo="Recebido no mês" valor={soma(pagasMes)} sub={`${pagasMes.length} pagamento${pagasMes.length === 1 ? "" : "s"}`} tom="text-emerald-300" onClick={() => onIr("cobrancas", "paga")} />
-        <Kpi rotulo="A receber em 30 dias" valor={soma(prox30)} sub={`${prox30.length} cobrança${prox30.length === 1 ? "" : "s"}`} onClick={() => onIr("cobrancas", "aberto")} />
-        <Kpi rotulo="Vencido" valor={soma(vencidas)} sub={`${vencidas.length} em atraso`} tom="text-coral-600" onClick={() => onIr("cobrancas", "vencida")} />
-        <Kpi rotulo="Para conferir" valor={soma(conferir)} sub="cliente disse que pagou" tom="text-sky-300" onClick={() => onIr("cobrancas", "em_analise")} />
+    <div className="space-y-6">
+      <div className="card grid grid-cols-2 divide-line max-lg:[&>*:nth-child(n+3)]:border-t max-lg:[&>*:nth-child(even)]:border-l lg:grid-cols-4 lg:divide-x [&>*]:border-line">
+        <Numero rotulo="Recebido no mês" valor={soma(pagasMes)} sub={plural(pagasMes.length, "pagamento", "pagamentos")} onClick={() => onIr("cobrancas", "paga")} />
+        <Numero rotulo="A receber em 30 dias" valor={soma(prox30)} sub={plural(prox30.length, "cobrança", "cobranças")} onClick={() => onIr("cobrancas", "aberto")} />
+        <Numero rotulo="Vencido" valor={soma(vencidas)} sub={plural(vencidas.length, "cobrança em atraso", "cobranças em atraso")} atraso={vencidas.length > 0} onClick={() => onIr("cobrancas", "vencida")} />
+        <Numero rotulo="Para conferir" valor={soma(conferir)} sub={plural(conferir.length, "pagamento avisado", "pagamentos avisados")} onClick={() => onIr("cobrancas", "em_analise")} />
       </div>
 
-      <div className="flex items-baseline justify-between"><h2 className="text-lg font-semibold">Para fazer agora</h2><span className="text-sm text-ink-muted">{tarefas ? `${tarefas} ${tarefas === 1 ? "item" : "itens"}` : "nada pendente 🎉"}</span></div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Lista titulo="Conferir o Pix e dar baixa" dica="O cliente clicou em “já paguei”. Veja no extrato do banco e clique em Recebi." tom="ring-sky-900" itens={conferir} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nenhum pagamento para conferir." />
-        <Lista titulo="Cobrar: vencidas" dica="Mande o link pelo WhatsApp. Os encargos de atraso entram sozinhos no link." tom="ring-coral-200" itens={vencidas} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nenhuma cobrança vencida." mostrarAtraso />
-        <Lista titulo="Vencem hoje" dica="A régua já manda o aviso do dia; reforce se for um cliente importante." tom="ring-amber-900" itens={hojeL} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nada vence hoje." />
-        <Lista titulo="Próximos 7 dias" itens={semana} onAbrir={onAbrir} podeBaixar={podeBaixar} vazio="Nada vence nos próximos 7 dias." />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="space-y-3">
+          <TituloSecao lado={tarefas > 0 && <span className="text-sm text-ink-muted">{plural(tarefas, "pendência", "pendências")}</span>}>Para fazer agora</TituloSecao>
+          <Moldura vazio={!tarefas && "Tudo em dia. Quando algo vencer ou um cliente avisar que pagou, aparece aqui."}>
+            {grupos.map((g) => <Grupo key={g.titulo} {...g} onAbrir={onAbrir} podeBaixar={podeBaixar} />)}
+            {!!paradas.length && <div className="border-t border-line first:border-t-0">
+              <CabecaGrupo titulo="Vendas paradas" dica="Sem a aprovação do gestor ou a escolha do cliente, nenhuma cobrança nasce." total={paradas.reduce((t, x) => t + x.total_centavos, 0)} />
+              <ul>{paradas.map((p) => (
+                <li key={p.id} className="border-t border-line/70"><button type="button" onClick={() => onVenda(p.id)} className="flex w-full items-center gap-4 px-5 py-3 text-left hover:bg-canvas/70">
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.nome}</span><span className="block truncate text-[13px] text-ink-muted">{p.produto}, {p.aprovacao?.status === "aguardando" ? "esperando o gestor" : "cliente escolhendo a condição"}</span></span>
+                  <span className="font-semibold tabular-nums">{brl(p.total_centavos)}</span><ChevronRight className="h-4 w-4 text-ink-soft" />
+                </button></li>
+              ))}</ul>
+            </div>}
+          </Moldura>
+        </section>
+
+        <div className="space-y-6">
+          <Resumo titulo="Próximos 7 dias" itens={semana.map((l) => ({ id: l.id, nome: l.nome, quando: l.vencimento, valor: l.centavos }))} vazio="Nada vence nos próximos 7 dias." onAbrir={onAbrir} />
+          <Resumo titulo="Últimos recebimentos" itens={recentes.map((l) => ({ id: l.id, nome: l.nome, quando: l.pago_em!, valor: valorDe(l) }))} vazio="Nenhum pagamento recebido ainda." onAbrir={onAbrir} />
+        </div>
       </div>
-
-      {!!paradas.length && (
-        <section className="card overflow-hidden ring-1 ring-amber-900">
-          <header className="border-b border-line bg-canvas px-4 py-2.5"><p className="font-semibold">Vendas paradas</p><p className="text-xs text-ink-muted">Esperando a aprovação do gestor ou o cliente escolher a modalidade: sem isso, nenhuma cobrança é gerada.</p></header>
-          <ul className="divide-y divide-line">{paradas.map((p) => (
-            <li key={p.id}><button type="button" onClick={() => onVenda(p.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-canvas">
-              <span className="min-w-0 flex-1"><b className="block truncate">{p.nome}</b><span className="text-xs text-ink-muted">{p.produto} · {p.codigo}</span></span>
-              <Badge tone="bg-amber-950/50 text-amber-300 ring-amber-900">{p.aprovacao?.status === "aguardando" ? "aguardando gestor" : "cliente escolhendo"}</Badge>
-              <b>{brl(p.total_centavos)}</b><ChevronRight className="h-4 w-4 text-ink-muted" />
-            </button></li>
-          ))}</ul>
-        </section>
-      )}
-
-      {!!recentes.length && (
-        <section className="card overflow-hidden">
-          <header className="border-b border-line bg-canvas px-4 py-2.5 font-semibold">Últimos recebimentos</header>
-          <ul className="divide-y divide-line">{recentes.map((l) => (
-            <li key={l.id}><button type="button" onClick={() => onAbrir(l.id)} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-canvas">
-              <span className="w-16 text-xs text-ink-muted">{dBR(l.pago_em!.slice(0, 10))}</span>
-              <span className="min-w-0 flex-1 truncate"><b>{l.nome}</b> <span className="text-ink-muted">· {l.produto}</span></span>
-              <span className="text-xs text-ink-muted">{MEIO[l.meio ?? ""] ?? ""}</span><b className="text-emerald-300">{brl(valorDe(l))}</b>
-            </button></li>
-          ))}</ul>
-        </section>
-      )}
     </div>
   );
 }
 
-function Kpi({ rotulo, valor, sub, tom, onClick }: { rotulo: string; valor: number; sub?: string; tom?: string; onClick?: () => void }) {
-  return <button type="button" onClick={onClick} className="card p-4 text-left transition hover:ring-brand-200"><p className="text-xs text-ink-muted">{rotulo}</p><p className={cn("text-2xl font-bold", tom)}>{brl(valor)}</p>{sub && <p className="text-[11px] text-ink-muted">{sub}</p>}</button>;
-}
-
-function Lista({ titulo, dica, itens, onAbrir, podeBaixar, vazio, tom, mostrarAtraso }: { titulo: string; dica?: string; itens: Cobranca[]; onAbrir: (id: string) => void; podeBaixar: boolean; vazio: string; tom?: string; mostrarAtraso?: boolean }) {
-  const [todos, setTodos] = useState(false);
-  const vis = todos ? itens : itens.slice(0, 6);
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+function Numero({ rotulo, valor, sub, atraso, onClick }: { rotulo: string; valor: number; sub: string; atraso?: boolean; onClick: () => void }) {
   return (
-    <section className={cn("card overflow-hidden", itens.length && tom ? `ring-1 ${tom}` : "")}>
-      <header className="border-b border-line bg-canvas px-4 py-2.5">
-        <div className="flex items-center justify-between"><p className="font-semibold">{titulo}</p><span className="text-sm text-ink-muted">{itens.length ? `${itens.length} · ${brl(itens.reduce((t, x) => t + x.centavos, 0))}` : ""}</span></div>
-        {dica && <p className="text-xs text-ink-muted">{dica}</p>}
-      </header>
-      {!itens.length ? <p className="px-4 py-4 text-sm text-ink-muted">{vazio}</p> : (
-        <ul className="divide-y divide-line">{vis.map((l) => (
-          <li key={l.id} onClick={() => onAbrir(l.id)} className="flex cursor-pointer items-center gap-3 px-4 py-2.5 text-sm hover:bg-canvas">
-            <span className="min-w-0 flex-1"><b className="block truncate">{l.nome}</b>
-              <span className="block truncate text-xs text-ink-muted">{l.produto} · {l.de > 1 ? `${l.n}/${l.de}` : "única"} · {dBR(l.vencimento)}{mostrarAtraso && l.encargos ? ` · ${l.encargos.dias} dia${l.encargos.dias === 1 ? "" : "s"}` : ""}</span></span>
-            <b className="whitespace-nowrap">{brl(l.centavos)}</b>
-            <AcoesRapidas l={l} compacto podeBaixar={podeBaixar} />
-          </li>
-        ))}</ul>
-      )}
-      {itens.length > 6 && <button type="button" onClick={() => setTodos(!todos)} className="w-full border-t border-line py-2 text-xs font-semibold text-brand-700 hover:bg-canvas">{todos ? "Mostrar menos" : `Ver todas (${itens.length})`}</button>}
+    <button type="button" onClick={onClick} className="min-w-0 px-5 py-4 text-left transition-colors hover:bg-canvas/70">
+      <span className="block text-sm text-ink-muted">{rotulo}</span>
+      <span className={cn("mt-1 block truncate text-xl font-semibold tabular-nums tracking-tight sm:text-2xl", atraso && "text-coral-700")}>{brl(valor)}</span>
+      <span className="mt-0.5 block text-[13px] text-ink-muted">{sub}</span>
+    </button>
+  );
+}
+function CabecaGrupo({ titulo, dica, total }: { titulo: string; dica: string; total: number }) {
+  return <div className="flex items-start justify-between gap-4 px-5 pb-3 pt-4"><div><p className="font-semibold">{titulo}</p><p className="text-[13px] text-ink-muted">{dica}</p></div><span className="whitespace-nowrap text-sm tabular-nums text-ink-muted">{brl(total)}</span></div>;
+}
+function Grupo({ titulo, dica, itens, onAbrir, podeBaixar }: { titulo: string; dica: string; itens: Cobranca[]; onAbrir: (id: string) => void; podeBaixar: boolean }) {
+  const [todos, setTodos] = useState(false);
+  return (
+    <div className="border-t border-line first:border-t-0">
+      <CabecaGrupo titulo={titulo} dica={dica} total={itens.reduce((t, x) => t + x.centavos, 0)} />
+      <ul>{(todos ? itens : itens.slice(0, 5)).map((l) => (
+        <li key={l.id} onClick={() => onAbrir(l.id)} className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/70 px-5 py-3 hover:bg-canvas/70">
+          <span className="min-w-[45%] flex-1"><button type="button" className="block max-w-full truncate text-left font-medium">{l.nome}</button>
+            <span className="block truncate text-[13px] text-ink-muted">{l.produto}{l.de > 1 ? `, ${l.n}ª de ${l.de}` : ""}, {l.situacao === "vencida" ? <span className="text-coral-700">venceu {dia(l.vencimento)}</span> : `vence ${dia(l.vencimento)}`}</span></span>
+          <span className="text-right font-semibold tabular-nums">{brl(l.centavos)}</span>
+          <AcoesRapidas l={l} podeBaixar={podeBaixar} />
+        </li>
+      ))}</ul>
+      {itens.length > 5 && <button type="button" onClick={() => setTodos(!todos)} className="w-full border-t border-line/70 py-2.5 text-sm font-medium text-ink-muted hover:text-ink">{todos ? "Mostrar menos" : `Ver as ${itens.length}`}</button>}
+    </div>
+  );
+}
+function Resumo({ titulo, itens, vazio, onAbrir }: { titulo: string; itens: { id: string; nome: string; quando: string; valor: number }[]; vazio: string; onAbrir: (id: string) => void }) {
+  return (
+    <section className="space-y-3"><TituloSecao>{titulo}</TituloSecao>
+      <div className="card overflow-hidden">{!itens.length ? <p className="px-5 py-6 text-sm text-ink-muted">{vazio}</p> : (
+        <ul className="divide-y divide-line/70">{itens.map((l) => (
+          <li key={l.id}><button type="button" onClick={() => onAbrir(l.id)} className="flex w-full items-center gap-3 px-5 py-3 text-left text-sm hover:bg-canvas/70">
+            <span className="min-w-0 flex-1"><span className="block truncate font-medium">{l.nome}</span><span className="block text-[13px] text-ink-muted">{dia(l.quando)}</span></span><span className="font-semibold tabular-nums">{brl(l.valor)}</span>
+          </button></li>
+        ))}</ul>)}</div>
     </section>
   );
 }
@@ -201,7 +207,7 @@ export function TabelaCobrancas({ filtroInicial, onAbrir }: { filtroInicial?: st
   useEffect(() => { if (filtroInicial) setFiltro(filtroInicial); }, [filtroInicial]);
   const [q, setQ] = useState(""); const [busca, setBusca] = useState("");
   const [campo, setCampo] = useState<"vencimento" | "pago_em">("vencimento");
-  const [de, setDe] = useState(""); const [ate, setAte] = useState("");
+  const [de, setDe] = useState(""); const [ate, setAte] = useState(""); const [verPeriodo, setVerPeriodo] = useState(false);
   useEffect(() => { const t = setTimeout(() => setBusca(q), 300); return () => clearTimeout(t); }, [q]);
   const params = new URLSearchParams(Object.entries({ q: busca, campo, de, ate }).filter(([, v]) => v) as [string, string][]).toString();
   const ext = useExtrato(params);
@@ -223,46 +229,41 @@ export function TabelaCobrancas({ filtroInicial, onAbrir }: { filtroInicial?: st
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `cobrancas-${filtro}-${hojeSP()}.csv`; a.click();
   }
 
+  const periodo = !!(de || ate);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-1.5">{FILTROS.map((x) => (
-        <button key={x.k} type="button" onClick={() => setFiltro(x.k)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ring-1 transition", filtro === x.k ? "bg-brand-600 text-white ring-brand-600" : "bg-surface text-ink-muted ring-line hover:text-ink")}>
-          {x.rotulo}<span className={cn("rounded-full px-1.5 text-[11px]", filtro === x.k ? "bg-white/20" : "bg-canvas")}>{conta(x.sits)}</span>
-        </button>
-      ))}</div>
-      <div className="card flex flex-wrap items-end gap-2 p-3">
-        <div className="relative min-w-[200px] flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" /><Input className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cliente, produto, CPF/CNPJ, WhatsApp, código…" /></div>
-        <Select value={campo} onChange={(e) => setCampo(e.target.value as "vencimento")} className="w-44"><option value="vencimento">período do vencimento</option><option value="pago_em">período do pagamento</option></Select>
-        <Input type="date" value={de} onChange={(e) => setDe(e.target.value)} className="w-40" title="de" />
-        <Input type="date" value={ate} onChange={(e) => setAte(e.target.value)} className="w-40" title="até" />
-        {(q || de || ate) && <Button variant="ghost" onClick={() => { setQ(""); setDe(""); setAte(""); }}><X className="h-4 w-4" />Limpar</Button>}
-        <Button variant="outline" onClick={exportar} disabled={!linhas.length} title="Baixar esta lista em planilha (CSV)"><Download className="h-4 w-4" />Planilha</Button>
-      </div>
-      {!ext.data ? <Spinner /> : !linhas.length ? <p className="card p-6 text-sm text-ink-muted">Nenhuma cobrança neste filtro.</p> : (
-        <div className="card overflow-hidden">
-          <div className="flex items-center justify-between border-b border-line bg-canvas px-4 py-2 text-sm"><span>{linhas.length} cobrança{linhas.length === 1 ? "" : "s"}</span><b>{brl(total)}</b></div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-ink-muted"><tr className="border-b border-line">
-                <th className="px-4 py-2 font-medium">{filtro === "paga" ? "Pago em" : "Vencimento"}</th><th className="px-2 py-2 font-medium">Cliente</th><th className="hidden px-2 py-2 font-medium md:table-cell">Produto</th>
-                <th className="px-2 py-2 text-right font-medium">Valor</th><th className="px-2 py-2 font-medium">Situação</th><th className="hidden px-2 py-2 font-medium lg:table-cell">Aviso</th><th className="px-4 py-2" />
-              </tr></thead>
-              <tbody className="divide-y divide-line">{linhas.map((l) => (
-                <tr key={l.id} onClick={() => onAbrir(l.id)} className="cursor-pointer hover:bg-canvas">
-                  <td className="whitespace-nowrap px-4 py-2.5">{filtro === "paga" && l.pago_em ? dBR(l.pago_em.slice(0, 10)) : dBR(l.vencimento)}</td>
-                  <td className="max-w-[220px] px-2 py-2.5"><b className="block truncate">{l.nome}</b><span className="block truncate text-xs text-ink-muted md:hidden">{l.produto}</span></td>
-                  <td className="hidden max-w-[260px] px-2 py-2.5 md:table-cell"><span className="block truncate">{l.produto}</span><span className="text-xs text-ink-muted">{l.de > 1 ? `parcela ${l.n}/${l.de}` : "única"}{l.descricao ? ` · ${l.descricao}` : ""}</span></td>
-                  <td className="whitespace-nowrap px-2 py-2.5 text-right font-semibold">{brl(valorDe(l))}{l.encargos && l.encargos.total > l.centavos && <span className="block text-[11px] font-normal text-coral-600">c/ encargos {brl(l.encargos.total)}</span>}</td>
-                  <td className="px-2 py-2.5"><Badge tone={SIT[l.situacao][1]}>{SIT[l.situacao][0]}{l.situacao === "vencida" && l.encargos ? ` · ${l.encargos.dias}d` : ""}</Badge></td>
-                  <td className="hidden px-2 py-2.5 text-xs text-ink-muted lg:table-cell">{l.status === "pago" ? MEIO[l.meio ?? ""] ?? "" : l.ultimo_toque ? `${TOQUE[l.ultimo_toque.toque] ?? l.ultimo_toque.toque} ${dBR(l.ultimo_toque.em.slice(0, 10))}` : "nenhum ainda"}</td>
-                  <td className="px-4 py-2.5"><AcoesRapidas l={l} compacto podeBaixar={podeBaixar} /></td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
+    <Moldura
+      ferramentas={<>
+        <Filtros value={filtro} onChange={setFiltro} items={FILTROS.map((x) => ({ value: x.k, label: x.rotulo, n: conta(x.sits), fixo: x.k === "aberto" || x.k === "todas" }))} />
+        <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto">
+          <Busca value={q} onChange={setQ} placeholder="Cliente, CPF/CNPJ ou código" className="flex-1" />
+          <Button size="sm" variant="outline" className="h-9" aria-expanded={verPeriodo || periodo} onClick={() => setVerPeriodo(!verPeriodo)}><CalendarClock className="h-4 w-4" />Período</Button>
+          <Button size="sm" variant="outline" className="h-9" onClick={exportar} disabled={!linhas.length} title="Baixar esta lista em planilha (CSV)"><Download className="h-4 w-4" />Planilha</Button>
         </div>
-      )}
-    </div>
+        {(verPeriodo || periodo) && <div className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2.5 text-sm">
+          <Select aria-label="Data usada no período" value={campo} onChange={(e) => setCampo(e.target.value as "vencimento")} className="h-9 w-40 py-0 text-sm"><option value="vencimento">Vencimento</option><option value="pago_em">Pagamento</option></Select>
+          <span className="text-ink-muted">de</span><Input type="date" aria-label="De" value={de} onChange={(e) => setDe(e.target.value)} className="h-9 w-40 text-sm" /><span className="text-ink-muted">até</span><Input type="date" aria-label="Até" value={ate} onChange={(e) => setAte(e.target.value)} className="h-9 w-40 text-sm" />
+          {periodo && <Button size="sm" variant="ghost" onClick={() => { setDe(""); setAte(""); }}><X className="h-4 w-4" />Limpar período</Button>}
+        </div>}
+      </>}
+      vazio={!ext.data ? <Spinner /> : !linhas.length ? (q || periodo ? "Nenhuma cobrança com essa busca. Mude o filtro ou o período." : "Nenhuma cobrança aqui.") : undefined}
+      rodape={<><span>{plural(linhas.length, "cobrança", "cobranças")}</span><b className="tabular-nums text-ink">{brl(total)}</b></>}>
+      <table className="w-full text-sm">
+        <thead><tr className="border-b border-line">
+          <th className={TH}>Cliente</th><th className={cn(TH, "hidden md:table-cell")}>Produto</th><th className={TH}>{filtro === "paga" ? "Pago em" : "Vencimento"}</th>
+          <th className={cn(TH, "hidden sm:table-cell")}>Situação</th><th className={cn(TH, "text-right")}>Valor</th><th className={cn(TH, "hidden sm:table-cell")}><span className="sr-only">Ações</span></th>
+        </tr></thead>
+        <tbody className="divide-y divide-line/70">{linhas.map((l) => (
+          <tr key={l.id} onClick={() => onAbrir(l.id)} className={TR}>
+            <td className={cn(TD, "max-w-[230px]")}><button type="button" className="block max-w-full truncate text-left font-medium">{l.nome}</button><span className="block truncate text-[13px] text-ink-muted md:hidden">{l.produto}</span></td>
+            <td className={cn(TD, "hidden max-w-[240px] md:table-cell")}><span className="block truncate">{l.produto}</span><span className="block truncate text-[13px] text-ink-muted">{l.de > 1 ? `Parcela ${l.n} de ${l.de}` : "Parcela única"}</span></td>
+            <td className={cn(TD, "whitespace-nowrap tabular-nums")}>{dia(filtro === "paga" && l.pago_em ? l.pago_em : l.vencimento)}<span className="sm:hidden"><br /><Status tom={SIT[l.situacao][1]}>{SIT[l.situacao][0]}</Status></span></td>
+            <td className={cn(TD, "hidden sm:table-cell")}><Status tom={SIT[l.situacao][1]}>{SIT[l.situacao][0]}{l.situacao === "vencida" && l.encargos ? ` há ${plural(l.encargos.dias, "dia", "dias")}` : ""}</Status></td>
+            <td className={cn(TD, "whitespace-nowrap text-right font-semibold tabular-nums")}>{brl(valorDe(l))}{l.encargos && l.encargos.total > l.centavos && <span className="block text-[13px] font-normal text-ink-muted">com atraso {brl(l.encargos.total)}</span>}</td>
+            <td className={cn(TD, "hidden sm:table-cell")}><AcoesRapidas l={l} podeBaixar={podeBaixar} /></td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </Moldura>
   );
 }
 
@@ -295,15 +296,15 @@ export function PainelCobranca({ id, onFechar, onVenda }: { id: string | null; o
     <Dialog open={!!id} onOpenChange={(v) => !v && onFechar()} side size="md" title={l ? l.nome : "Cobrança"} description={l ? `${l.produto} · ${l.de > 1 ? `parcela ${l.n} de ${l.de}` : "parcela única"} · ${l.codigo}` : undefined}>
       {!l ? <Spinner /> : (
         <div className="space-y-5">
-          <div className="flex items-center justify-between rounded-2xl bg-canvas p-4">
-            <div><p className="text-3xl font-bold">{brl(valorDe(l))}</p><p className="text-xs text-ink-muted">{l.status === "pago" && l.pago_em ? `pago em ${dBR(l.pago_em.slice(0, 10))} · ${MEIO[l.meio ?? ""] ?? ""}${l.parcelas_cartao && l.parcelas_cartao > 1 ? ` ${l.parcelas_cartao}×` : ""}` : `vence ${dBR(l.vencimento)}`}</p></div>
-            <Badge tone={SIT[l.situacao][1]}>{SIT[l.situacao][0]}</Badge>
+          <div className="flex items-start justify-between gap-4">
+            <div><p className="text-3xl font-semibold tabular-nums tracking-tight">{brl(valorDe(l))}</p><p className="mt-1 text-sm text-ink-muted">{l.status === "pago" && l.pago_em ? `pago em ${dBR(l.pago_em.slice(0, 10))} · ${MEIO[l.meio ?? ""] ?? ""}${l.parcelas_cartao && l.parcelas_cartao > 1 ? ` ${l.parcelas_cartao}×` : ""}` : `vence ${dBR(l.vencimento)}`}</p></div>
+            <Status tom={SIT[l.situacao][1]}>{SIT[l.situacao][0]}</Status>
           </div>
           {l.status === "pago" && <p className="text-sm text-ink-muted">Taxa {brl(l.taxa_centavos)} · líquido <b className="text-ink">{brl(l.liquido_centavos ?? 0)}</b>{l.consultor_centavos ? ` · consultor ${brl(l.consultor_centavos)}` : ""}</p>}
           {l.encargos && l.encargos.total > l.centavos && <p className="rounded-xl bg-coral-50 px-3 py-2 text-sm text-coral-700 ring-1 ring-coral-200">{l.encargos.dias} dia{l.encargos.dias === 1 ? "" : "s"} de atraso: o link já cobra {brl(l.encargos.total)} (multa {brl(l.encargos.multa)} + juros {brl(l.encargos.juros)}).</p>}
 
           <section className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Link de pagamento</p>
+            <TituloSecao>Link de pagamento</TituloSecao>
             <div className="flex gap-2"><Input readOnly value={l.link} onFocus={(e) => e.currentTarget.select()} /><Button variant="outline" onClick={() => copiar(l.link)}><Copy className="h-4 w-4" /></Button><a href={l.link} target="_blank" rel="noreferrer" className="inline-flex items-center rounded-xl px-3 ring-1 ring-line hover:bg-canvas" title="Abrir como o cliente vê"><ExternalLink className="h-4 w-4" /></a></div>
             {aberta && <div className="flex flex-wrap gap-2">
               <a href={linkWhats(l.telefone, textoCobranca(l, l.situacao === "vencida"))} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700"><MessageCircle className="h-4 w-4" />Abrir no meu WhatsApp</a>
@@ -315,7 +316,7 @@ export function PainelCobranca({ id, onFechar, onVenda }: { id: string | null; o
 
           {podeEditar && l.status !== "cancelado" && (
             <section className="space-y-3 border-t border-line pt-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Editar</p>
+              <TituloSecao>Editar</TituloSecao>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Valor (R$)" hint={!pendente ? "só em cobrança pendente" : undefined}><Input inputMode="decimal" disabled={!pendente} value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></Field>
                 <Field label="Vencimento" hint={!pendente ? "só em cobrança pendente" : undefined}><Input type="date" min={hojeSP()} disabled={!pendente} value={f.venc} onChange={(e) => setF({ ...f, venc: e.target.value })} /></Field>
@@ -338,64 +339,57 @@ export function PainelCobranca({ id, onFechar, onVenda }: { id: string | null; o
 
 /* ═══════════════ Vendas (tabela de pedidos) ═══════════════ */
 
-const ST_PED: Record<string, [string, string]> = { aberto: ["Em aberto", "bg-canvas text-ink ring-line"], parcial: ["Pagando", "bg-sky-950/50 text-sky-300 ring-sky-900"], pago: ["Quitada", "bg-emerald-950/50 text-emerald-300 ring-emerald-900"], cancelado: ["Cancelada", "bg-canvas text-ink-muted ring-line"] };
-function situacaoVenda(p: PedidoPP): [string, string] {
-  if (p.status !== "cancelado" && p.aprovacao?.status === "aguardando") return ["Aguardando gestor", "bg-amber-950/50 text-amber-300 ring-amber-900"];
-  if (p.status !== "cancelado" && p.opcoes?.length && !p.opcao_escolhida) return ["Cliente escolhendo", "bg-amber-950/50 text-amber-300 ring-amber-900"];
-  if (p.status !== "cancelado" && p.status !== "pago" && p.cobrancas.some((c) => c.vencida)) return ["Em atraso", "bg-coral-50 text-coral-700 ring-coral-200"];
-  return ST_PED[p.status] ?? [p.status, "bg-canvas text-ink ring-line"];
+const ST_PED: Record<string, [string, Tom]> = { aberto: ["Aguardando pagamento", "neutro"], parcial: ["Pagando", "info"], pago: ["Quitada", "ok"], cancelado: ["Cancelada", "neutro"] };
+function situacaoVenda(p: PedidoPP): [string, Tom] {
+  if (p.status !== "cancelado" && p.aprovacao?.status === "aguardando") return ["Esperando o gestor", "alerta"];
+  if (p.status !== "cancelado" && p.opcoes?.length && !p.opcao_escolhida) return ["Cliente escolhendo", "alerta"];
+  if (p.status !== "cancelado" && p.status !== "pago" && p.cobrancas.some((c) => c.vencida)) return ["Em atraso", "atraso"];
+  return ST_PED[p.status] ?? [p.status, "neutro"];
 }
 
 export function TabelaVendas({ onAbrir }: { onAbrir: (id: string) => void }) {
   const q = useQuery({ queryKey: ["pp-pedidos"], queryFn: () => api.get<{ itens: PedidoPP[] }>("/api/placepay/pedidos"), refetchInterval: 30_000 });
-  const [busca, setBusca] = useState(""); const [so, setSo] = useState<"ativas" | "atraso" | "quitadas" | "canceladas" | "todas">("ativas");
+  const [busca, setBusca] = useState(""); const [so, setSo] = useState<"ativas" | "dados" | "atraso" | "quitadas" | "canceladas" | "todas">("ativas");
   if (!q.data) return <Spinner />;
   const t = busca.trim().toLowerCase();
   const pago = (p: PedidoPP) => p.cobrancas.filter((c) => c.status === "pago").reduce((s, c) => s + c.centavos, 0);
-  const aberto = (p: PedidoPP) => p.cobrancas.filter((c) => c.status === "pendente" || c.status === "em_analise").reduce((s, c) => s + c.centavos, 0);
-  const filtros = { ativas: (p: PedidoPP) => p.status === "aberto" || p.status === "parcial", atraso: (p: PedidoPP) => p.status !== "cancelado" && p.cobrancas.some((c) => c.vencida), quitadas: (p: PedidoPP) => p.status === "pago", canceladas: (p: PedidoPP) => p.status === "cancelado", todas: () => true };
+  const filtros = { ativas: (p: PedidoPP) => p.status === "aberto" || p.status === "parcial", dados: (p: PedidoPP) => p.status !== "cancelado" && !!p.contrato_dados_em, atraso: (p: PedidoPP) => p.status !== "cancelado" && p.cobrancas.some((c) => c.vencida), quitadas: (p: PedidoPP) => p.status === "pago", canceladas: (p: PedidoPP) => p.status === "cancelado", todas: () => true };
   const it = q.data.itens.filter((p) => filtros[so](p) && (!t || `${p.nome} ${p.produto} ${p.codigo}`.toLowerCase().includes(t)));
-  const rot = { ativas: "Ativas", atraso: "Em atraso", quitadas: "Quitadas", canceladas: "Canceladas", todas: "Todas" } as const;
+  const rot = { ativas: "Ativas", dados: "Dados preenchidos", atraso: "Em atraso", quitadas: "Quitadas", canceladas: "Canceladas", todas: "Todas" } as const;
+  const total = it.reduce((x, p) => x + (p.status === "cancelado" ? 0 : p.total_centavos), 0);
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {(Object.keys(rot) as (keyof typeof rot)[]).map((k) => (
-          <button key={k} type="button" onClick={() => setSo(k)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-semibold ring-1", so === k ? "bg-brand-600 text-white ring-brand-600" : "bg-surface text-ink-muted ring-line hover:text-ink")}>
-            {rot[k]}<span className={cn("rounded-full px-1.5 text-[11px]", so === k ? "bg-white/20" : "bg-canvas")}>{q.data.itens.filter(filtros[k]).length}</span></button>
-        ))}
-        <div className="relative ml-auto w-full sm:w-64"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" /><Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Cliente, produto ou código" className="pl-9" /></div>
-      </div>
-      {!it.length ? <p className="card p-6 text-sm text-ink-muted">Nenhuma venda neste filtro.</p> : (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-ink-muted"><tr className="border-b border-line">
-              <th className="px-4 py-2 font-medium">Data</th><th className="px-2 py-2 font-medium">Cliente</th><th className="hidden px-2 py-2 font-medium md:table-cell">Produto</th><th className="hidden px-2 py-2 font-medium lg:table-cell">Forma</th>
-              <th className="px-2 py-2 text-right font-medium">Total</th><th className="hidden px-2 py-2 font-medium sm:table-cell">Pago</th><th className="px-4 py-2 font-medium">Situação</th>
-            </tr></thead>
-            <tbody className="divide-y divide-line">{it.map((p) => {
-              const pg = pago(p), ab = aberto(p), pct = p.total_centavos ? Math.min(100, Math.round((pg * 100) / p.total_centavos)) : 0; const [r, tom] = situacaoVenda(p);
-              return (
-                <tr key={p.id} onClick={() => onAbrir(p.id)} className="cursor-pointer hover:bg-canvas">
-                  <td className="whitespace-nowrap px-4 py-2.5">{dBR(p.criado_em.slice(0, 10))}</td>
-                  <td className="max-w-[220px] px-2 py-2.5"><b className="block truncate">{p.nome}</b><span className="text-xs text-ink-muted">{p.codigo}</span></td>
-                  <td className="hidden max-w-[240px] truncate px-2 py-2.5 md:table-cell">{p.produto}</td>
-                  <td className="hidden px-2 py-2.5 text-xs lg:table-cell">{FORMA[p.forma] ?? p.forma} · {p.cobrancas.filter((c) => c.status !== "cancelado").length}×</td>
-                  <td className="whitespace-nowrap px-2 py-2.5 text-right font-semibold">{brl(p.total_centavos)}</td>
-                  <td className="hidden min-w-[140px] px-2 py-2.5 sm:table-cell"><div className="h-1.5 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} /></div><span className="text-[11px] text-ink-muted">{brl(pg)} pago{ab ? ` · ${brl(ab)} em aberto` : ""}</span></td>
-                  <td className="px-4 py-2.5"><Badge tone={tom}>{r}</Badge></td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <Moldura
+      ferramentas={<>
+        <Filtros value={so} onChange={setSo} items={(Object.keys(rot) as (keyof typeof rot)[]).map((k) => ({ value: k, label: rot[k], n: q.data.itens.filter(filtros[k]).length, fixo: k === "ativas" || k === "dados" || k === "todas" }))} />
+        <Busca value={busca} onChange={setBusca} placeholder="Cliente, produto ou código" />
+      </>}
+      vazio={it.length ? undefined : t ? "Nenhuma venda com essa busca." : so === "dados" ? "Nenhum cliente preencheu os dados ainda." : "Nenhuma venda aqui. Crie uma em Novo link de pagamento."}
+      rodape={<><span>{plural(it.length, "venda", "vendas")}</span><b className="tabular-nums text-ink">{brl(total)}</b></>}>
+      <table className="w-full text-sm">
+        <thead><tr className="border-b border-line">
+          <th className={TH}>Cliente</th><th className={cn(TH, "hidden md:table-cell")}>Produto</th><th className={cn(TH, "hidden sm:table-cell")}>Dados do cliente</th><th className={cn(TH, "hidden lg:table-cell")}>Situação</th><th className={cn(TH, "text-right")}>Pago de total</th>
+        </tr></thead>
+        <tbody className="divide-y divide-line/70">{it.map((p) => {
+          const pg = pago(p), pct = p.total_centavos ? Math.min(100, Math.round((pg * 100) / p.total_centavos)) : 0; const [r, tom] = situacaoVenda(p), n = p.cobrancas.filter((c) => c.status !== "cancelado").length;
+          return (
+            <tr key={p.id} onClick={() => onAbrir(p.id)} className={TR}>
+              <td className={cn(TD, "max-w-[240px]")}><button type="button" className="block max-w-full truncate text-left font-medium">{p.nome}</button><span className="block truncate text-[13px] text-ink-muted">Criada em {dia(p.criado_em)}</span><span className="mt-1 block lg:hidden"><Status tom={tom}>{r}</Status></span></td>
+              <td className={cn(TD, "hidden max-w-[220px] md:table-cell")}><span className="block truncate">{p.produto}</span><span className="block text-[13px] text-ink-muted">{n > 1 ? `${n} parcelas` : FORMA[p.forma] ?? p.forma}</span></td>
+              <td className={cn(TD, "hidden sm:table-cell")}><StatusDados p={p} /></td>
+              <td className={cn(TD, "hidden lg:table-cell")}><Status tom={tom}>{r}</Status></td>
+              <td className={cn(TD, "text-right sm:w-44")}><span className="block whitespace-nowrap font-semibold tabular-nums">{brl(p.total_centavos)}</span>
+                <span className="mt-1.5 flex items-center justify-end gap-2 whitespace-nowrap text-[13px] tabular-nums text-ink-muted"><span className="hidden h-1 w-16 sm:block overflow-hidden rounded-full bg-line"><span className="block h-full bg-emerald-500" style={{ width: `${pct}%` }} /></span>{pct}% pago</span></td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </Moldura>
   );
 }
 
 /* ═══════════════ Painel lateral: uma venda ═══════════════ */
 
-interface PedidoCompleto extends PedidoPP { telefone: string | null; email: string | null; documento: string | null; descricao: string | null }
+interface PedidoCompleto extends PedidoPP, Pick<PedidoDados, "contrato_dados" | "discord"> { telefone: string | null; email: string | null; documento: string | null; descricao: string | null }
 
 export function PainelVenda({ id, onFechar, onCobranca, onNovaCobranca }: { id: string | null; onFechar: () => void; onCobranca: (id: string) => void; onNovaCobranca: (pedidoId: string) => void }) {
   const me = useMe().data;
@@ -414,17 +408,35 @@ export function PainelVenda({ id, onFechar, onCobranca, onNovaCobranca }: { id: 
   const msg = p ? `Oi, ${p.nome.trim().split(/\s+/)[0]}! Segue o link para pagamento de ${p.produto}${prox ? ` (próxima parcela ${brl(prox.centavos)}, vence ${dBR(prox.vencimento)})` : ""}. Pix ou cartão, direto pelo link: ${p.link}` : "";
 
   return (
-    <Dialog open={!!id} onOpenChange={(v) => !v && onFechar()} side size="lg" title={p ? p.nome : "Venda"} description={p ? `${p.produto} · ${p.codigo} · criada em ${dBR(p.criado_em.slice(0, 10))}` : undefined}>
+    <Dialog open={!!id} onOpenChange={(v) => !v && onFechar()} side size="lg" title={p ? p.nome : "Venda"} description={p ? `${p.produto}, criada em ${dia(p.criado_em)}. Código ${p.codigo}` : undefined}>
       {!p ? <Spinner /> : (
         <div className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Total</p><p className="text-lg font-bold">{brl(p.total_centavos)}</p></div>
-            <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Pago</p><p className="text-lg font-bold text-emerald-300">{brl(pago)}</p></div>
-            <div className="rounded-2xl bg-canvas p-3"><p className="text-xs text-ink-muted">Situação</p><p className="mt-1"><Badge tone={situacaoVenda(p)[1]}>{situacaoVenda(p)[0]}</Badge></p></div>
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div><p className="text-3xl font-semibold tabular-nums tracking-tight">{brl(p.total_centavos)}</p>
+              <p className="mt-1 text-sm text-ink-muted">{pago ? `${brl(pago)} pago, faltam ${brl(Math.max(0, p.total_centavos - pago))}` : "Nada pago ainda"}</p></div>
+            <Status tom={situacaoVenda(p)[1]}>{situacaoVenda(p)[0]}</Status>
           </div>
 
+          <DadosDoCliente id={p.id} p={p} telefone={p.telefone} onMudou={inval} />
+
           <section className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Link de pagamento (todas as parcelas)</p>
+            <TituloSecao lado={podeEditar && p.status !== "cancelado" && <Button size="sm" variant="ghost" onClick={() => { onFechar(); onNovaCobranca(p.id); }}><Plus className="h-3.5 w-3.5" />Nova cobrança</Button>}>Parcelas</TituloSecao>
+            {!p.cobrancas.length ? <p className="text-sm text-ink-muted">Nenhuma cobrança gerada ainda (aguardando aprovação ou a escolha do cliente).</p> : (
+              <ul className="divide-y divide-line rounded-2xl ring-1 ring-line">{p.cobrancas.map((c) => {
+                const sit: Situacao = c.status === "pago" ? "paga" : c.status === "cancelado" ? "cancelada" : c.status === "em_analise" ? "em_analise" : c.vencida ? "vencida" : c.vencimento === hojeSP() ? "vence_hoje" : "a_vencer";
+                return (
+                  <li key={c.id}><button type="button" onClick={() => onCobranca(c.id)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-left text-sm hover:bg-canvas/70">
+                    <span className="w-24 whitespace-nowrap tabular-nums">{dia(c.vencimento)}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink-muted">{c.tipo === "entrada" ? "Entrada" : c.tipo === "unica" ? "Parcela única" : `${c.n}ª parcela`}{c.meio_fixo ? `, só ${c.meio_fixo === "cartao" ? "cartão" : "Pix"}` : ""}</span>
+                    <Status tom={SIT[sit][1]}>{SIT[sit][0]}</Status><span className="w-24 text-right font-semibold tabular-nums">{brl(c.centavos)}</span>
+                  </button></li>
+                );
+              })}</ul>
+            )}
+          </section>
+
+          <section className="space-y-2">
+            <TituloSecao>Link de pagamento</TituloSecao>
             <div className="flex gap-2"><Input readOnly value={p.link} onFocus={(e) => e.currentTarget.select()} /><Button variant="outline" onClick={() => copiar(p.link)}><Copy className="h-4 w-4" /></Button><a href={p.link} target="_blank" rel="noreferrer" className="inline-flex items-center rounded-xl px-3 ring-1 ring-line hover:bg-canvas" title="Abrir como o cliente vê"><ExternalLink className="h-4 w-4" /></a></div>
             {p.status !== "cancelado" && p.status !== "pago" && <div className="flex flex-wrap gap-2">
               <a href={linkWhats(p.telefone, msg)} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700"><MessageCircle className="h-4 w-4" />Abrir no meu WhatsApp</a>
@@ -434,23 +446,9 @@ export function PainelVenda({ id, onFechar, onCobranca, onNovaCobranca }: { id: 
             {p.whatsapp_erro && <p className="text-xs text-coral-600">Último envio falhou: {p.whatsapp_erro}</p>}
           </section>
 
-          <section className="space-y-2">
-            <div className="flex items-center justify-between"><p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Parcelas</p>{podeEditar && p.status !== "cancelado" && <Button size="sm" variant="ghost" onClick={() => { onFechar(); onNovaCobranca(p.id); }}><Plus className="h-3.5 w-3.5" />Nova cobrança para este cliente</Button>}</div>
-            {!p.cobrancas.length ? <p className="text-sm text-ink-muted">Nenhuma cobrança gerada ainda (aguardando aprovação ou a escolha do cliente).</p> : (
-              <ul className="divide-y divide-line rounded-2xl ring-1 ring-line">{p.cobrancas.map((c) => {
-                const sit: Situacao = c.status === "pago" ? "paga" : c.status === "cancelado" ? "cancelada" : c.status === "em_analise" ? "em_analise" : c.vencida ? "vencida" : c.vencimento === hojeSP() ? "vence_hoje" : "a_vencer";
-                return (
-                  <li key={c.id}><button type="button" onClick={() => onCobranca(c.id)} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-canvas">
-                    <span className="w-8 text-xs text-ink-muted">{c.n}ª</span><span className="w-20">{dBR(c.vencimento)}</span><span className="flex-1 text-xs text-ink-muted">{c.tipo === "entrada" ? "entrada" : c.tipo === "unica" ? "única" : "parcela"}{c.meio_fixo ? ` · só ${c.meio_fixo === "cartao" ? "cartão" : "Pix"}` : ""}</span>
-                    <b>{brl(c.centavos)}</b><Badge tone={SIT[sit][1]}>{SIT[sit][0]}</Badge><ChevronRight className="h-4 w-4 text-ink-muted" />
-                  </button></li>
-                );
-              })}</ul>
-            )}
-          </section>
-
-          <section className="space-y-3 border-t border-line pt-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Dados da venda</p>
+          <details className="rounded-2xl ring-1 ring-line">
+            <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold">Editar a venda</summary>
+            <div className="space-y-3 p-4 pt-1">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Cliente"><Input disabled={!podeEditar} value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></Field>
               <Field label="WhatsApp"><Input disabled={!podeEditar} inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} placeholder="(11) 98888-7777" /></Field>
@@ -462,7 +460,8 @@ export function PainelVenda({ id, onFechar, onCobranca, onNovaCobranca }: { id: 
             <Field label="Descrição (o cliente vê no link)"><Textarea disabled={!podeEditar} rows={2} value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} /></Field>
             {podeEditar && <Button loading={salvar.isPending} onClick={() => salvar.mutate()}>Salvar dados da venda</Button>}
             <p className="text-xs text-ink-muted">Valor e vencimento de cada parcela: clique na parcela acima.</p>
-          </section>
+            </div>
+          </details>
 
           <details className="rounded-2xl ring-1 ring-line">
             <summary className="cursor-pointer px-4 py-2.5 text-sm font-semibold">Contrato, aprovação e detalhes</summary>

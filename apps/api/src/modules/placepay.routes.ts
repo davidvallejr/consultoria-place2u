@@ -21,6 +21,7 @@ import {
   telefoneE164,
 } from "./placepay.service.ts";
 import { buscarCep, filaDoPedido, prazoDoContrato, salvarDadosContrato } from "./fechamento.service.ts";
+import { enviarAgora, situacaoDiscord } from "./dados-discord.service.ts";
 import { mostrarPropostaNaSala } from "./sala-sinal.ts";
 import { contratoAssinado, contratoGerado, liberarAssinatura, pedirAjuste } from "./contrato-fluxo.service.ts";
 import { hashChave } from "./integracao.routes.ts";
@@ -189,8 +190,8 @@ async function pedidoComCobrancas(where: { id?: string; evento?: string; criadoP
     : await sql<Row[]>`SELECT * FROM pp_pedidos WHERE (origem IS NULL OR NOT ${!!where.semPortal}) AND (${where.criadoPor ?? null}::uuid IS NULL OR criado_por = ${where.criadoPor ?? null}::uuid) ORDER BY criado_em DESC LIMIT 200`;
   if (!peds.length) return [];
   const cobs = await sql<Row[]>`SELECT id, pedido_id, n, codigo, tipo, meio_fixo, centavos, vencimento, status, pago_em, pago_centavos, meio, parcelas_cartao, informado_em FROM pp_cobrancas WHERE pedido_id IN ${sql(peds.map((p) => p.id))} ORDER BY n`;
-  const hoje = todaySP();
-  return peds.map(({ token, ...p }) => ({ ...p, link: linkPedido(token), cobrancas: cobs.filter((x) => x.pedido_id === p.id).map((x) => ({ ...x, vencida: x.status === "pendente" && x.vencimento < hoje })) }));
+  const hoje = todaySP(), discord = await situacaoDiscord(peds.map((p) => p.id));
+  return peds.map(({ token, ...p }) => ({ ...p, discord: discord.get(p.id) ?? null, link: linkPedido(token), cobrancas: cobs.filter((x) => x.pedido_id === p.id).map((x) => ({ ...x, vencida: x.status === "pendente" && x.vencimento < hoje })) }));
 }
 /** o closer só vê o que ele mesmo criou */
 const soMeus = (v: Viewer) => (v.papel === "closer" ? v.userId : null);
@@ -226,6 +227,13 @@ placepayRoutes.post("/proposta/sala", async (c) => {
   // o que foi mostrado ao cliente fica guardado na reunião (card de Reuniões realizadas)
   if (b.dados) await sql`UPDATE eventos SET proposta = ${sql.json(b.dados as never)}, proposta_em = now() WHERE id = ${b.evento_id}`;
   return c.json({ convidados: mostrarPropostaNaSala(ev.sala, b.dados) });
+});
+/** Manda (ou manda de novo) ao canal Aquisição do Discord o que o cliente preencheu. */
+placepayRoutes.post("/pedidos/:id/discord", async (c) => {
+  const v = c.get("viewer"), p = await podeMexer(v, c.req.param("id"));
+  await enviarAgora(p.id);
+  await audit(sql, { userId: v.userId, entidade: "pp_pedido", entidadeId: p.id, acao: "dados_discord" });
+  return c.json({ ok: true });
 });
 placepayRoutes.post("/pedidos/:id/whatsapp", async (c) => { await podeMexer(c.get("viewer"), c.req.param("id")); return c.json(await enviarLinkWhats(c.req.param("id"))); });
 placepayRoutes.post("/pedidos/:id/cancelar", async (c) => {

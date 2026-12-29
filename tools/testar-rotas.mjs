@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -168,6 +169,29 @@ try {
       await q("DELETE FROM public.eventos WHERE contrato_id = $1", [kk.id]); await q("DELETE FROM public.contratos WHERE id = $1", [kk.id]); await q("DELETE FROM public.pp_pedidos WHERE nome IN ('Auto','Sem numero','Asse')", []); await q("DELETE FROM public.clientes WHERE nome IN ('Auto','Sem numero','Asse')", []); await d.end();
       ok("venda paga e assinada: contrato e consultor automáticos, e o cliente marca os 2 encontros do mês sozinho");
     }
+  }
+  { // dados do contrato: o cliente preenche, a equipe vê, e o canal Aquisição recebe (Discord de mentira, na própria máquina)
+    const recebidos = []; let status = 204; const ds = createHttp((req, res) => { let t = ""; req.on("data", (x) => { t += x; }); req.on("end", () => { recebidos.push(JSON.parse(t)); res.writeHead(status).end(); }); }); await new Promise((r) => ds.listen(0, "127.0.0.1", r));
+    const { B: B2, p: p2 } = await subir({ DISCORD_WEBHOOK_AQUISICAO: `http://127.0.0.1:${ds.address().port}/` });
+    const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const q = async (t, v) => (await d.query(t, v)).rows;
+    const [ped] = await q("INSERT INTO pp_pedidos (codigo, token, nome, produto, total_centavos, forma, exigir_dados) VALUES ('DADOS1', 'tokdados1', 'Maria', 'Place Prime', 390000, 'personalizado', true) RETURNING id");
+    const dados = { tem_cnpj: false, nome: "Maria Teste", cpf: "529.982.247-25", nascimento: "1990-02-03", email: "maria@exemplo.test", estado_civil: "casado", endereco: { cep: "01001-000", logradouro: "Praça da Sé", numero: "10", bairro: "Sé", cidade: "São Paulo", uf: "SP" } };
+    const preencher = (x) => chamar(B2, null, "/api/public/placepay/p/tokdados1/dados", "POST", x), fila = () => q("SELECT status FROM integracoes_fila WHERE pedido_id = $1 AND alvo = 'discord' ORDER BY criado_em", [ped.id]), R = `/api/placepay/pedidos/${ped.id}`;
+    assert.equal((await chamar(B2, adm, `${R}/discord`, "POST", {})).s, 409); // ainda não preencheu
+    assert.equal((await preencher({ ...dados, cpf: "111" })).j.ok, false); assert.equal((await fila()).length, 0);
+    assert.equal((await preencher(dados)).j.ok, true); assert.equal((await preencher(dados)).j.ok, true); assert.deepEqual((await fila()).map((x) => x.status), ["pendente"]); // igual não repete
+    assert.equal((await preencher({ ...dados, nome: "Maria Teste Silva" })).j.ok, true); assert.deepEqual((await fila()).map((x) => x.status), ["cancelado", "pendente"]); // corrigiu: só o novo sai
+    assert.equal((await chamar(B2, con, `${R}/discord`, "POST", {})).s, 403); assert.equal((await chamar(B2, null, `${R}/discord`, "POST", {})).s, 401); assert.equal(recebidos.length, 0);
+    status = 404; assert.equal((await chamar(B2, adm, `${R}/discord`, "POST", {})).s, 503); status = 204; assert.equal((await fila()).at(-1).status, "pendente"); // falhou: continua na fila
+    assert.equal((await chamar(B2, adm, `${R}/discord`, "POST", {})).s, 200); assert.ok(recebidos.at(-1).embeds[0].fields.some((f) => f.name === "CPF" && f.value === "529.982.247-25"));
+    assert.deepEqual((await fila()).map((x) => x.status), ["cancelado", "cancelado", "feito"]);
+    const visto = (await chamar(B2, adm, "/api/placepay/pedidos")).j.itens.find((x) => x.id === ped.id); assert.equal(visto.contrato_dados.nome, "Maria Teste Silva"); assert.equal(visto.discord.status, "feito");
+    assert.equal((await c(adm, `${R}/discord`, "POST", {})).s, 409); // sem webhook
+    assert.equal((await c(adm, "/api/integracoes/discord_aquisicao", "PUT", { campos: { url: "https://exemplo.test/api/webhooks/1/a" } })).s, 422);
+    await q("INSERT INTO pp_pedidos (codigo, token, nome, produto, total_centavos, forma, telefone) VALUES ('SEPA1', 'sepa1', 'Pessoa Um', 'X', 1000, 'avista', '5511911110001'), ('SEPA2', 'sepa2', 'Pessoa Dois', 'X', 1000, 'avista', '5511911110002')");
+    const cs = (await chamar(B2, adm, "/api/placepay/clientes")).j.itens.filter((x) => /^Pessoa /.test(x.nome)); assert.equal(cs.length, 2, "gente sem documento não pode virar um cliente só");
+    await q("DELETE FROM pp_pedidos WHERE id = $1 OR codigo LIKE 'SEPA%'", [ped.id]); await d.end(); ds.close(); p2.kill();
+    ok("dados que o cliente preenche: a equipe vê, o Discord recebe uma vez só, e falha não perde o envio");
   }
   { // DAVID OS: critério só vale aprovado, a Central registra e nunca executa, e comportamento é só de quem cuida do cliente
     const d = pg.getPgClient("teste"); await d.connect(); await d.query("SET search_path TO public, extensoes"); const q = async (t, v) => (await d.query(t, v)).rows;

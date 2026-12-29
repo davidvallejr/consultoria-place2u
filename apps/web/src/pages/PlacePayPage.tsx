@@ -12,6 +12,7 @@ import { useMe } from "@/lib/session";
 import { Badge, Button, Field, Input, PageHeader, Select, Spinner, Switch, Tabs } from "@/components/ui";
 import { VenderPlacePay } from "@/components/placepay/VenderPlacePay";
 import { LinkRapido, PainelCobranca, PainelVenda, TabelaCobrancas, TabelaVendas, VisaoGeral } from "@/components/placepay/Gestao";
+import { Abas } from "@/components/placepay/Lista";
 import { ClientesCobranca, ConfigClosers, ConfigCobranca, ConfigContrato, type CfgCobranca, type CfgContrato } from "@/components/placepay/Extrato";
 
 type Aba = "inicio" | "cobrancas" | "vendas" | "clientes" | "vender" | "config";
@@ -23,20 +24,20 @@ export default function PlacePayPage() {
   const bruta = sp.get("aba") ?? "inicio";
   const aba = (VELHAS[bruta] ?? bruta) as Aba;
   const [cob, setCob] = useState<string | null>(null);
-  const [venda, setVenda] = useState<string | null>(null);
+  const [venda, setVenda] = useState<string | null>(sp.get("venda")); // o aviso do Discord abre direto na venda
   const [link, setLink] = useState(false);
   const ir = (a: string, filtro?: string) => setSp(filtro ? { aba: a, filtro } : { aba: a });
   const itens: { value: Aba; label: string }[] = [{ value: "inicio", label: "Visão geral" }, { value: "cobrancas", label: "Cobranças" }, { value: "vendas", label: "Vendas" }, { value: "clientes", label: "Clientes" }, ...(me?.isAdmin ? [{ value: "config" as const, label: "Configurações" }] : [])];
   return (
     <div className="page py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader title={<>Place<span className="text-brand-600">Pay</span></>} subtitle="Cobranças, vendas e links de pagamento: Pix, cartão e parcelas, com lembrete automático no WhatsApp." />
+        <PageHeader title="Cobranças" />
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setSp({ aba: "vender" })}>Venda parcelada</Button>
           <Button onClick={() => setLink(true)}><Link2 className="h-4 w-4" />Novo link de pagamento</Button>
         </div>
       </div>
-      {aba !== "vender" && <Tabs value={aba} onChange={(v) => setSp({ aba: v })} items={itens} className="mb-5" />}
+      {aba !== "vender" && <Abas value={aba} onChange={(v) => setSp({ aba: v })} items={itens} />}
       {aba === "inicio" && <VisaoGeral onAbrir={setCob} onVenda={setVenda} onIr={ir} />}
       {aba === "cobrancas" && <TabelaCobrancas filtroInicial={sp.get("filtro") ?? undefined} onAbrir={setCob} />}
       {aba === "vendas" && <TabelaVendas onAbrir={setVenda} />}

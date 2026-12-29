@@ -39,10 +39,13 @@ export async function salvarDadosContrato(token: string, bruto: Record<string, u
   const r = F.validarDadosContrato(bruto, todaySP());
   if (!r.ok) return { ok: false as const, erros: r.erros };
   const d = r.dados;
+  const [{ igual }] = await sql<{ igual: boolean }[]>`SELECT coalesce(contrato_dados = ${sql.json(d as never)}, false) AS igual FROM pp_pedidos WHERE id = ${ped.id}`;
   // e-mail e documento também servem ao Pix automático e ao cartão (só preenche o que o vendedor deixou vazio)
   await sql`UPDATE pp_pedidos SET contrato_dados = ${sql.json(d as never)}, contrato_dados_em = now(), atualizado_em = now(),
       email = COALESCE(NULLIF(email, ''), ${d.email}), documento = COALESCE(NULLIF(documento, ''), ${d.tem_cnpj ? d.cnpj : d.cpf})
     WHERE id = ${ped.id}`;
+  // canal Aquisição do Discord: sai pela fila; se falhar, o cliente segue para o pagamento do mesmo jeito
+  if (!igual) await import("./dados-discord.service.ts").then((m) => m.agendarEnvio(ped.id)).catch((e) => console.error("[dados-discord]", (e as Error).message));
   // pedido que já teve a entrada paga antes dos dados (ex.: link antigo): o fechamento sai agora
   const [{ pagas }] = await sql<{ pagas: number }[]>`SELECT count(*)::int AS pagas FROM pp_cobrancas WHERE pedido_id = ${ped.id} AND status = 'pago'`;
   if (pagas > 0) await abrirFechamento(ped.id);
@@ -67,7 +70,7 @@ export function visaoFechamento(ped: Row, algumPago: boolean) {
 
 /* ═══════════════ Pagamento → fila ═══════════════ */
 
-type Alvo = "crm" | "contaazul";
+type Alvo = "crm" | "contaazul" | "discord";
 export async function enfileirar(t: { pedidoId: string; cobrancaId?: string | null; alvo: Alvo; acao: string; chave: string }, tx: Tx | typeof sql = sql) {
   await tx`INSERT INTO integracoes_fila (pedido_id, cobranca_id, alvo, acao, chave) VALUES (${t.pedidoId}, ${t.cobrancaId ?? null}, ${t.alvo}, ${t.acao}, ${t.chave}) ON CONFLICT (chave) DO NOTHING`;
 }
