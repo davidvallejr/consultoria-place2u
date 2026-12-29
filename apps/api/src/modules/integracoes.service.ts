@@ -16,7 +16,8 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEq
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { sql, ehCasa } from "../db.ts";
+import { sql, ehCasa, tenantAtual } from "../db.ts";
+import { smtpUrl } from "../lib/smtp-url.ts";
 import { env } from "../env.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
@@ -145,11 +146,15 @@ export const CATALOGO: Integracao[] = [
     descricao: "E-mails transacionais: acesso do cliente, avisos e lembretes por e-mail.",
     envia: ["Acesso ao painel", "Avisos e lembretes"],
     campos: [
-      { chave: "smtp_url", rotulo: "Endereço SMTP", env: "SMTP_URL", segredo: true, ajuda: "smtps://usuario:senha@smtp.servidor.com:465" },
-      { chave: "from", rotulo: "Remetente", env: "SMTP_FROM", ajuda: "Place2u <nao-responda@place2u.com.br>" },
+      { chave: "servidor", rotulo: "Servidor de saída (SMTP)", ajuda: "O que o provedor de e-mail informa, ex.: smtp.hostinger.com" },
+      { chave: "porta", rotulo: "Porta", ajuda: "465 (com TLS/SSL) na maioria dos provedores; 587 em alguns." },
+      { chave: "usuario", rotulo: "Login (o e-mail completo da caixa)", tipo: "email", ajuda: "A caixa que envia, ex.: rh@suaempresa.com.br" },
+      { chave: "senha", rotulo: "Senha da caixa de e-mail", segredo: true, ajuda: "Fica guardada cifrada e nunca volta para a tela." },
+      { chave: "from", rotulo: "Nome do remetente", env: "SMTP_FROM", ajuda: "Opcional. Ex.: Place2u <rh@suaempresa.com.br>. Vazio = o próprio login (a maioria dos provedores recusa remetente diferente do login)." },
+      { chave: "smtp_url", rotulo: "Endereço SMTP completo (avançado)", env: "SMTP_URL", segredo: true, ajuda: "Só se preferir colar tudo de uma vez: smtps://usuario:senha@servidor:465. Com login e senha preenchidos acima, este campo é ignorado." },
     ],
     status: (cfg) => testeOk(cfg, val("SMTP_URL") ? { status: cfg.teste?.ok ? "conectado" : "configurado", detalhe: val("SMTP_FROM") || "Remetente padrão" } : { status: "desligado", detalhe: "Sem SMTP: e-mails ficam na fila" }),
-    testar: async () => { if (!val("SMTP_URL")) throw new Error("Preencha o endereço SMTP primeiro."); const nodemailer = (await import("nodemailer")).default; await nodemailer.createTransport(val("SMTP_URL")).verify(); return "Servidor SMTP aceitou o login ✓"; } },
+    testar: async () => { if (!val("SMTP_URL")) throw new Error("Preencha o servidor, o login e a senha primeiro."); const nodemailer = (await import("nodemailer")).default; await nodemailer.createTransport(val("SMTP_URL")).verify(); return "Servidor SMTP aceitou o login ✓"; } },
 
   // ── CRM e vendas
   { id: "crm_place", nome: "CRM Place2u", categoria: "crm",
@@ -185,6 +190,25 @@ export const CATALOGO: Integracao[] = [
     descricao: "O contrato nasce no CRM, vai à Autentique pelo n8n e volta para cá; o jurídico valida no WhatsApp antes de liberar ao cliente.",
     pagina: { rotulo: "Jurídico e API do CRM", to: "/placepay?aba=config" },
     status: async () => { const { configPP } = await import("./placepay.service.ts"); const c = await configPP(); return c.integracao?.final ? { status: "configurado", detalhe: `Pelo CRM/n8n${c.juridico.ativo ? " · jurídico valida antes" : " · sem etapa do jurídico"}` } : { status: "desligado", detalhe: "Gere a chave da API do CRM no PlacePay" }; } },
+  { id: "autentique_api", nome: "Autentique (contratos de prestador, CLT e estágio)", categoria: "pagamentos",
+    descricao: "Ligação direta com a Autentique: o contrato, o aditivo e o distrato do prestador saem sozinhos para assinatura; o contrato de CLT e o termo de estágio são enviados pela tela de RH. Assinou lá, o sistema fica sabendo e segue o processo.",
+    envia: ["O documento e os signatários (a pessoa e a empresa)"], recebe: ["Quem assinou e quando", "Recusa, com o motivo", "Link do PDF assinado"],
+    pagina: { rotulo: "Prestadores PJ", to: "/prestadores" },
+    campos: [
+      { chave: "token", rotulo: "Chave da API", segredo: true, ajuda: "Autentique › Perfil › API. Fica guardada cifrada." },
+      { chave: "modo", rotulo: "Modo", ajuda: "Escreva valendo para os documentos terem valor. Qualquer outra coisa (ou vazio) = teste: a Autentique não cobra e a assinatura não tem valor jurídico." },
+      { chave: "empresa_nome", rotulo: "Quem assina pela empresa (nome)" },
+      { chave: "empresa_email", rotulo: "Quem assina pela empresa (e-mail)", tipo: "email", ajuda: "Recebe todo documento para assinar. Tem que ser diferente do e-mail da pessoa contratada." },
+      { chave: "webhook_segredo", rotulo: "Segredo dos avisos (opcional)", segredo: true, ajuda: "Se a Autentique mostrar um segredo ao cadastrar o endereço dos avisos, cole aqui. Sem ele o sistema ainda confere tudo direto na Autentique antes de acreditar no aviso." },
+    ],
+    webhook: (b) => [{ rotulo: "Endereço dos avisos (Autentique › Desenvolvedor › Webhooks)", url: `${b}/api/public/webhooks/autentique`, ajuda: "Marque os eventos document.finished, signature.accepted e signature.rejected. Sem isso o sistema ainda consulta a cada 30 minutos." }],
+    status: (cfg) => {
+      if (!cfg.campos.token) return { status: "desligado", detalhe: "Sem a chave: os documentos seguem pelo aceite no portal" };
+      if (!cfg.campos.empresa_email) return { status: "parcial", detalhe: "Falta o e-mail de quem assina pela empresa" };
+      const valendo = (cfg.campos.modo ?? "").trim().toLowerCase() === "valendo";
+      return testeOk(cfg, { status: cfg.teste?.ok ? "conectado" : "configurado", detalhe: valendo ? "Valendo: documentos com valor jurídico" : "MODO DE TESTE: sem custo e sem valor jurídico. Escreva valendo no campo Modo para valer." });
+    },
+    testar: async (cfg) => { if (!cfg.campos.token) throw new Error("Cole a chave da API primeiro."); const { testarChave } = await import("../lib/autentique.ts"); const n = await testarChave({ token: cfg.campos.token, sandbox: true, url: val("AUTENTIQUE_URL") || undefined }); return `A Autentique aceitou a chave ✓ (${n} documento(s) na conta)`; } },
   { id: "focus_nfe", nome: "Nota fiscal (Focus NFe)", categoria: "pagamentos",
     descricao: "Um token só para emitir NFS-e: das notas dos prestadores PJ (cada um com o próprio certificado A1) e das empresas da casa (Place2u, Playtodigital…) no Financeiro.",
     envia: ["Cadastro da empresa + certificado A1 no gateway", "DPS da NFS-e Nacional", "Cancelamento"], recebe: ["Número, XML e PDF da nota autorizada"],
@@ -286,6 +310,9 @@ export async function aplicarCredenciais() {
       (env as Record<string, unknown>)[c.env] = v ?? ENV_ORIGINAL[c.env];
     }
   }
+  // e-mail: servidor + porta + login + senha do painel viram o endereço SMTP (e o remetente, se ninguém escolheu outro, é o próprio login)
+  const mail = (await salvo("email")).campos, url = smtpUrl(mail);
+  if (url) { (env as Record<string, unknown>).SMTP_URL = url; if (!mail.from) (env as Record<string, unknown>).SMTP_FROM = `${tenantAtual().nome} <${mail.usuario!.trim()}>`; }
   const g = await import("./google.service.ts") as Row; g.esquecerCredenciais?.();
   const e = await import("./email.service.ts") as Row; e.esquecerTransporte?.();
   const crm = await import("./crm.service.ts") as Row; crm.esquecerCache?.();
@@ -307,7 +334,7 @@ export async function painel() {
         const doServidor = c.env && !doPainel ? String(ENV_ORIGINAL[c.env] ?? "") : "";
         const v = doPainel || doServidor;
         return { chave: c.chave, rotulo: c.rotulo, ajuda: c.ajuda ?? null, tipo: c.tipo ?? "texto", segredo: !!c.segredo, gerado: !!c.gerado,
-          preenchido: !!v, origem: doPainel ? "painel" : doServidor ? "servidor" : null, valor: !v ? "" : c.segredo ? (c.tipo === "json" ? "JSON guardado" : mascara(v)) : v };
+          preenchido: !!v, origem: doPainel ? "painel" : doServidor ? "servidor" : null, valor: !v ? "" : c.segredo ? (c.tipo === "json" ? "JSON guardado" : c.chave === "senha" ? "••••••••" : mascara(v)) : v };
       }),
     };
   }));

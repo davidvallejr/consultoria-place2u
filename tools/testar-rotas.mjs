@@ -821,7 +821,7 @@ try {
   // ── RH: pessoas CLT e estágio, ausências, lotes dos vales, processos e vaga
   { const PJ = "/api/prestadores-pj", R = `${PJ}/rh`, mes = (n) => { const d = new Date(`${hoje.slice(0, 7)}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
     assert.equal((await c(con, R)).s, 403); assert.equal((await c(con, `${R}/pessoas`, "POST", { nome: "X Y", vinculo: "clt" })).s, 403);
-    const clt = await c(adm, `${R}/pessoas`, "POST", { nome: "Rita Lopes Teste", vinculo: "clt", cargo: "Assistente", cpf: "529.982.247-25", inicio_em: "2025-01-10", salario_centavos: 200000, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_pct: 40, pix_chave: "rita@exemplo.test" });
+    const clt = await c(adm, `${R}/pessoas`, "POST", { nome: "Rita Lopes Teste", vinculo: "clt", cargo: "Assistente", cpf: "529.982.247-25", inicio_em: "2025-01-10", salario_centavos: 200000, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_centavos: 15000, pix_chave: "rita@exemplo.test" });
     assert.equal(clt.s, 201, JSON.stringify(clt.j));
     const est = await c(adm, `${R}/pessoas`, "POST", { nome: "Edu Reis Teste", vinculo: "estagio", inicio_em: "2026-07-01", fim_em: mes(1) + "-15", vt_diaria_centavos: 800, ja_admitido: true }); assert.equal(est.s, 201);
     let p = (await c(adm, R)).j; const adm1 = p.processos.find((x) => x.rh_pessoa_id === clt.j.id);
@@ -835,9 +835,14 @@ try {
     const it = (n) => vt.j.itens.find((x) => x.nome.startsWith(n));
     assert.equal(it("Rita").desconto_centavos, 5000); assert.equal(it("Rita").valor_centavos, it("Rita").dias * 1000); assert.equal(it("Paulo").desconto_centavos, 0); assert.ok(it("Paulo").dias < it("Rita").dias); assert.equal(it("Edu"), undefined); // termo já acabou
     const aj = await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, dias: 10 }); assert.equal(aj.j.itens.find((x) => x.nome.startsWith("Rita")).valor_centavos, 10000); assert.equal(aj.j.total_centavos, 10000 + it("Paulo").valor_centavos);
+    // crédito de 2 dias: abate do valor e o lote refeito mantém o crédito lançado
+    const cr = await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, credito_dias: 2 }); assert.equal(cr.s, 200, JSON.stringify(cr.j)); assert.equal(cr.j.itens.find((x) => x.nome.startsWith("Rita")).valor_centavos, 8000);
+    const refeito = await c(adm, `${R}/lotes`, "POST", { tipo: "vt", competencia: mes(2) }); assert.equal(refeito.j.itens.find((x) => x.nome.startsWith("Rita")).credito_dias, 2);
+    await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, dias: 10, credito_dias: 0 });
+    assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}` })).s, 422);
     assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/pagar`, "POST", {})).s, 409); assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/aprovar`, "POST", {})).s, 200);
     assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, dias: 3 })).s, 409); assert.equal((await c(adm, `${R}/lotes`, "POST", { tipo: "vt", competencia: mes(2) })).s, 409);
-    const csv = await fetch(`${B}${R}/lotes/${vt.j.id}/planilha.csv`, { headers: { ...H, cookie: adm } }); assert.equal(csv.status, 200); assert.match(await csv.text(), /Rita Lopes Teste;CLT;10;10,00;100,00;50,00;rita@exemplo.test/);
+    const csv = await fetch(`${B}${R}/lotes/${vt.j.id}/planilha.csv`, { headers: { ...H, cookie: adm } }); assert.equal(csv.status, 200); assert.match(await csv.text(), /Rita Lopes Teste;CLT;10;0;10,00;100,00;50,00;rita@exemplo.test/);
     assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/pagar`, "POST", {})).j.status, "pago");
     ok("RH: lote de transporte com desconto só de CLT, PJ pela escala, ajuste de dias, aprovação trava o lote, planilha e pagamento");
     // férias: valida a lei, consome o saldo e tira os dias do vale-alimentação
@@ -851,7 +856,7 @@ try {
     assert.equal((await c(adm, `${R}/ausencias/${rec.j.id}/decidir`, "POST", { aprovar: true })).j.status, "aprovado"); assert.equal((await c(adm, `${R}/ausencias/${rec.j.id}/decidir`, "POST", { aprovar: false })).s, 409);
     p = (await c(adm, R)).j; assert.equal(p.pessoas.find((x) => x.id === clt.j.id).ferias.saldo, 10);
     const va = (await c(adm, `${R}/lotes`, "POST", { tipo: "va", competencia: mes(3) })).j, cheio = (await c(adm, `${R}/lotes`, "POST", { tipo: "va", competencia: mes(4) })).j;
-    assert.equal(va.itens.length, 1); assert.ok(va.itens[0].dias < cheio.itens[0].dias - 10, "férias tiram os dias do vale"); assert.equal(va.itens[0].vr_centavos + va.itens[0].va_centavos, va.itens[0].valor_centavos);
+    assert.equal(va.itens.length, 1); assert.ok(va.itens[0].dias < cheio.itens[0].dias - 10, "férias tiram os dias do vale"); assert.equal(va.itens[0].vr_centavos + va.itens[0].va_centavos, va.itens[0].valor_centavos); assert.equal(cheio.itens[0].vr_centavos, 15000);
     const pac = await c(adm, `${R}/folha/pacote?competencia=${mes(3)}`); assert.equal(pac.s, 200, JSON.stringify(pac.j));
     assert.match(pac.j.texto, /Férias:\n- Rita Lopes Teste: 01\/\d\d\/\d{4} a 20\/\d\d\/\d{4} \(20 dias\)/); assert.match(pac.j.texto, /Pessoas no mês:\n- Rita Lopes Teste \(CLT, Assistente\)/); assert.doesNotMatch(pac.j.texto, /Paulo Dias/);
     ok("RH: férias fora da lei não entram, período repetido não entra, PJ só combina recesso; férias baixam o saldo e os dias do vale-alimentação");
@@ -906,6 +911,98 @@ try {
     assert.match(html, /Dossiê do contrato/); assert.match(html, /NINA PROVA ME/); assert.match(html, /Otimizei 40 anúncios/); assert.match(html, /não define os próprios horários/); assert.match(html, /SHA-256 deste dossiê: [0-9a-f]{64}/);
     assert.equal((await fetch(`${B}${PJ}/${novo.id}/dossie`, { headers: { ...H, cookie: con } })).status, 403);
     ok("provas PJ: declaração de autonomia entra nos sinais; o dossiê junta contrato, notas, entregas e pontos de atenção, com hash"); }
+  // ── e-mail: servidor, porta, login e senha em campos separados; a senha nunca volta para a tela
+  { const I = "/api/integracoes", senha = "S3nha:de@teste/1";
+    assert.equal((await c(con, I)).s, 403);
+    assert.equal((await c(adm, `${I}/email`, "PUT", { campos: { servidor: "smtp.exemplo.test", porta: "465", usuario: "não é e-mail", senha } })).s, 422);
+    assert.equal((await c(adm, `${I}/email`, "PUT", { campos: { servidor: "smtp.exemplo.test", porta: "465", usuario: "rh@exemplo.test", senha } })).s, 200);
+    const mail = (await c(adm, I)).j.itens.find((x) => x.id === "email"), campo = (k) => mail.campos.find((x) => x.chave === k);
+    assert.equal(mail.status, "configurado", JSON.stringify(mail)); assert.equal(campo("usuario").valor, "rh@exemplo.test"); assert.equal(campo("senha").valor, "••••••••");
+    assert.ok(!JSON.stringify(mail).includes("S3nha"), "a senha não aparece no painel");
+    const d = pg.getPgClient("teste"); await d.connect(); const { rows: [g] } = await d.query("SELECT valor->'email'->'campos'->>'senha' AS s FROM config WHERE chave = 'integracoes'"); await d.end();
+    assert.match(g.s, /^v1:/); assert.ok(!g.s.includes("S3nha"), "a senha fica cifrada no banco");
+    const t = await c(adm, `${I}/email/testar`, "POST", {}); assert.equal(t.j.ok, false, JSON.stringify(t.j)); // servidor de mentira: o teste diz que falhou, sem derrubar nada
+    ok("e-mail: login e senha em campos próprios, senha cifrada no banco e mascarada na tela; o teste acusa servidor inválido"); }
+  // ── Autentique: uma Autentique de mentira (mesmo protocolo: GraphQL, multipart, avisos) e a API apontada para ela
+  { const { createServer: http } = await import("node:http");
+    const docs = new Map(), fake = { pedidos: [], recusarChave: false };
+    const srv = http((req, res) => { const partes = []; req.on("data", (d) => partes.push(d)); req.on("end", () => {
+      const corpo = Buffer.concat(partes).toString("utf8"), sai = (st, j) => { res.writeHead(st, { "content-type": "application/json" }); res.end(JSON.stringify(j)); };
+      if (fake.recusarChave || req.headers.authorization !== "Bearer chave-de-teste-123") return sai(401, { errors: [{ message: "unauthenticated" }] });
+      const visao = (d) => ({ id: d.id, name: d.name, files: { original: "https://fake.test/o.pdf", signed: d.signers.every((x) => x.signed) ? `https://fake.test/${d.id}-assinado.pdf` : null },
+        signatures: [{ public_id: "dono", name: "Conta", email: "conta@fake.test", action: null, link: null, signed: null, rejected: null },
+          ...d.signers.map((x, i) => ({ public_id: `s${i}`, name: x.email.split("@")[0], email: x.email, action: { name: x.action }, link: { short_link: `https://assina.fake.test/${d.id}/${i}` }, signed: x.signed ? { created_at: x.signed } : null, rejected: x.rejected ? { created_at: x.rejected, reason: "valor errado" } : null }))] });
+      if ((req.headers["content-type"] ?? "").startsWith("multipart/form-data")) {
+        const parte = (n) => new RegExp(`name="${n}"[^\\r\\n]*(?:\\r\\n[^\\r\\n]+)*\\r\\n\\r\\n([\\s\\S]*?)\\r\\n--`).exec(corpo)?.[1];
+        const op = JSON.parse(parte("operations")), id = createHash("sha256").update(String(docs.size) + op.variables.document.name).digest("hex").slice(0, 32);
+        const d = { id, name: op.variables.document.name, signers: op.variables.signers.map((x) => ({ ...x })) }; docs.set(id, d);
+        fake.pedidos.push({ query: op.query, variables: op.variables, map: parte("map"), arquivo: parte("file"), tipo: /name="file"; filename="([^"]+)"/.exec(corpo)?.[1] });
+        return sai(200, { data: { createDocument: visao(d) } });
+      }
+      const q = JSON.parse(corpo).query, id = /document\(id: "([^"]+)"\)/.exec(q)?.[1];
+      if (id) return docs.has(id) ? sai(200, { data: { document: visao(docs.get(id)) } }) : sai(200, { errors: [{ message: "document not found" }] });
+      return sai(200, { data: { documents: { total: docs.size } } });
+    }); });
+    await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+    const a = await subir({ AUTENTIQUE_URL: `http://127.0.0.1:${srv.address().port}/v2/graphql` }), ca = (...x) => chamar(a.B, ...x);
+    const PJ = "/api/prestadores-pj", I = "/api/integracoes/autentique_api", agora = () => new Date().toISOString();
+    const lista = async () => (await ca(adm, "/api/integracoes")).j.itens.find((x) => x.id === "autentique_api");
+    assert.equal((await lista()).status, "desligado");
+    await ca(adm, I, "PUT", { campos: { token: "chave-de-teste-123" } }); assert.equal((await lista()).status, "parcial");
+    await ca(adm, I, "PUT", { campos: { empresa_nome: "Diretoria", empresa_email: "diretoria@exemplo.test" } });
+    let it = await lista(); assert.match(it.detalhe, /MODO DE TESTE/); assert.ok(!JSON.stringify(it).includes("chave-de-teste-123"), "a chave não aparece no painel");
+    assert.equal((await ca(adm, `${I}/testar`, "POST", {})).j.ok, true);
+    ok("Autentique: sem chave fica desligada, sem quem assina pela empresa fica parcial, nasce em modo de teste e o Testar confere a chave");
+    // prestador: gerar o contrato manda para a Autentique com a pessoa e a empresa
+    const cad = { nome: "Otto Braga Teste", cpf: "529.982.247-25", cnpj: "45.723.174/0001-10", razao_social: "OTTO BRAGA ME", email: "otto@exemplo.test", cargo: "Analista", atividade: "gestão de anúncios", cep: "11045000", logradouro: "Rua C", numero: "9", bairro: "Gonzaga", cidade: "Santos", uf: "SP", pix_tipo: "cnpj", pix_chave: "45723174000110", valor_mensal_centavos: 280000, status: "ativo" };
+    const p = (await ca(adm, PJ, "POST", cad)).j, P = `/api/public/pj/${p.link_portal.split("/pj/")[1]}`;
+    const g = await ca(adm, `${PJ}/${p.id}/documentos`, "POST", { tipo: "contrato" }); assert.equal(g.s, 201, JSON.stringify(g.j)); assert.equal(g.j.autentique, true);
+    const ped = fake.pedidos.at(-1); assert.deepEqual(ped.variables.signers, [{ email: "otto@exemplo.test", action: "SIGN" }, { email: "diretoria@exemplo.test", action: "SIGN" }]);
+    assert.match(ped.query, /sandbox: true/); assert.equal(JSON.parse(ped.map).file[0], "variables.file"); assert.equal(ped.tipo, "contrato.html"); assert.match(ped.arquivo, /OTTO BRAGA ME/); assert.match(ped.arquivo, /^<!doctype html>/);
+    const noPortal = (await chamar(a.B, null, P)).j.documentos[0]; assert.match(noPortal.link_assinatura, /^https:\/\/assina\.fake\.test\/[0-9a-f]+\/0$/); assert.ok(!JSON.stringify(noPortal).includes("diretoria@"), "o portal não mostra os outros signatários");
+    assert.equal((await chamar(a.B, null, `${P}/documentos/${g.j.id}/aceitar`, "POST", { nome: "Otto Braga Teste", cpf: "52998224725", li: true })).s, 409);
+    ok("Autentique: o contrato do prestador vai em HTML com a pessoa e a empresa como signatários; o portal mostra só o link dele e o aceite interno fica fechado");
+    // só um assinou: segue pendente; os dois assinaram e chegou o aviso: vale como aceite
+    let det = (await ca(adm, `${PJ}/${p.id}`)).j; const env1 = det.documentos[0]; assert.equal(env1.assinatura, "enviado"); assert.equal(env1.sandbox, true);
+    const fd = [...docs.values()].at(-1); fd.signers[0].signed = agora();
+    assert.equal((await ca(adm, `${PJ}/assinaturas/${env1.assinatura_id}/atualizar`, "POST", {})).j.situacao, "pendente"); assert.equal((await ca(adm, `${PJ}/${p.id}`)).j.documentos[0].status, "pendente");
+    fd.signers[1].signed = agora();
+    assert.equal((await chamar(a.B, null, "/api/public/webhooks/autentique", "POST", { event: { type: "document.finished", data: { id: "0000000000000000aaaa" } } })).s, 200); // id que não é nosso: ignora
+    assert.equal((await ca(adm, `${PJ}/${p.id}`)).j.documentos[0].status, "pendente");
+    assert.equal((await chamar(a.B, null, "/api/public/webhooks/autentique", "POST", { event: { type: "document.finished", data: { id: fd.id, signatures: [{ signed: true }] } } })).s, 200);
+    det = (await ca(adm, `${PJ}/${p.id}`)).j; assert.equal(det.documentos[0].status, "aceito"); assert.equal(det.documentos[0].via, "autentique"); assert.equal(det.documentos[0].assinatura, "assinado"); assert.match(det.documentos[0].pdf_assinado, /assinado\.pdf$/);
+    assert.ok(det.eventos.some((e) => e.tipo === "documento_aceito" && /Autentique.*modo de teste/.test(e.detalhe))); assert.ok(!det.sinais.some((x) => x.k === "sem_contrato"));
+    ok("Autentique: com um só assinando segue pendente; o aviso só manda conferir na API; todos assinaram vale como aceite, com o PDF e a marca de teste");
+    // recusa avisa e devolve o documento para o aceite no portal; chave recusada não derruba a geração
+    const ad = await ca(adm, `${PJ}/${p.id}/documentos`, "POST", { tipo: "aditivo" }); const fr = [...docs.values()].at(-1); fr.signers[0].rejected = agora();
+    const envA = (await ca(adm, `${PJ}/${p.id}`)).j.documentos.find((x) => x.id === ad.j.id);
+    assert.equal((await ca(adm, `${PJ}/assinaturas/${envA.assinatura_id}/atualizar`, "POST", {})).j.situacao, "recusado");
+    det = (await ca(adm, `${PJ}/${p.id}`)).j; assert.ok(det.eventos.some((e) => e.tipo === "documento_recusado" && /valor errado/.test(e.detalhe)));
+    fake.recusarChave = true; const semAut = await ca(adm, `${PJ}/${p.id}/documentos`, "POST", { tipo: "aditivo" }); fake.recusarChave = false;
+    assert.equal(semAut.s, 201); assert.equal(semAut.j.autentique, false); assert.ok((await ca(adm, `${PJ}/${p.id}`)).j.eventos.some((e) => e.tipo === "autentique_falhou" && /recusou a chave/.test(e.detalhe)));
+    assert.equal((await chamar(a.B, null, `${P}/documentos/${semAut.j.id}/aceitar`, "POST", { nome: "Otto Braga Teste", cpf: "52998224725", li: true })).s, 200);
+    ok("Autentique: recusa fica registrada com o motivo; se a Autentique falha, o documento sai do mesmo jeito e é aceito no portal");
+    // RH: o PDF do contrato de trabalho ou do termo de estágio, com a pessoa, a empresa e mais quem precisar
+    const R = `${PJ}/rh`, pes = (await ca(adm, `${R}/pessoas`, "POST", { nome: "Íris Souza Teste", vinculo: "estagio", email: "iris@exemplo.test", ja_admitido: true })).j;
+    const sem = (await ca(adm, `${R}/pessoas`, "POST", { nome: "Sem Email Teste", vinculo: "clt", ja_admitido: true })).j;
+    const mandar = async (id, arquivo, extra = {}) => { const f = new FormData(); f.set("titulo", "Termo de estágio"); f.set("outros", "coordenador@faculdade.test"); f.set("arquivo", arquivo); for (const [k, v] of Object.entries(extra)) f.set(k, v);
+      const r = await fetch(`${a.B}${R}/pessoas/${id}/assinaturas`, { method: "POST", headers: { "x-requested-with": "place2u", cookie: adm }, body: f }); return { s: r.status, j: await r.json().catch(() => null) }; };
+    const pdf = new File([Buffer.from("%PDF-1.4 teste")], "termo.pdf", { type: "application/pdf" });
+    assert.equal((await mandar(pes.id, new File(["oi"], "termo.txt", { type: "text/plain" }))).s, 422); assert.equal((await mandar(sem.id, pdf)).s, 422);
+    const rh = await mandar(pes.id, pdf); assert.equal(rh.s, 201, JSON.stringify(rh.j));
+    assert.deepEqual(fake.pedidos.at(-1).variables.signers.map((x) => x.email), ["iris@exemplo.test", "coordenador@faculdade.test", "diretoria@exemplo.test"]); assert.match(fake.pedidos.at(-1).arquivo, /^%PDF/);
+    const painel = (await ca(adm, R)).j; assert.equal(painel.autentique, true); assert.equal(painel.assinaturas.find((x) => x.rh_pessoa_id === pes.id).status, "enviado");
+    assert.equal((await mandar(pes.id, pdf, { outros: "iris@exemplo.test" })).s, 422); // mesmo e-mail duas vezes: nem chega a ir
+    ok("Autentique: o RH envia o PDF pronto com a pessoa, o coordenador e a empresa; sem PDF ou sem e-mail não vai");
+    // com segredo cadastrado, aviso sem a assinatura certa é recusado
+    await ca(adm, I, "PUT", { campos: { webhook_segredo: "segredo-dos-avisos" } });
+    const corpo = JSON.stringify({ event: { type: "document.finished", data: { id: fd.id } } }), mac = createHmac("sha256", "segredo-dos-avisos").update(corpo).digest("hex");
+    const aviso = (h) => fetch(`${a.B}/api/public/webhooks/autentique`, { method: "POST", headers: { "content-type": "application/json", ...h }, body: corpo }).then((r) => r.status);
+    assert.equal(await aviso({}), 401); assert.equal(await aviso({ "x-autentique-signature": "0".repeat(64) }), 401); assert.equal(await aviso({ "x-autentique-signature": mac }), 200);
+    await ca(adm, I, "PUT", { campos: { modo: "valendo" } }); assert.match((await lista()).detalhe, /^Valendo/);
+    await ca(adm, `${PJ}/${p.id}/documentos`, "POST", { tipo: "aditivo" }); assert.doesNotMatch(fake.pedidos.at(-1).query, /sandbox/);
+    ok("Autentique: com segredo, aviso sem a assinatura certa é recusado; escrevendo valendo, o documento deixa de ir em modo de teste");
+    await ca(adm, I, "PUT", { campos: { token: null, empresa_email: null, webhook_segredo: null, modo: null } }); srv.close(); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

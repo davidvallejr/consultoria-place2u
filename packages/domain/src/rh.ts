@@ -52,9 +52,9 @@ export interface PessoaBeneficio {
   /** chave única entre as duas origens: "rh:<id>" ou "pj:<id>" */
   pessoa: string; nome: string; vinculo: Vinculo; ativo: boolean; inicio_em: string | null; fim_em: string | null;
   vt_diaria_centavos: number | null; dias_presenciais_semana: number | null;
-  va_diaria_centavos: number | null; vr_pct: number | null; salario_centavos: number | null;
+  va_diaria_centavos: number | null; /** valor fixo por mês que a pessoa quer em refeição; o resto vai para alimentação */ vr_centavos: number | null; salario_centavos: number | null;
 }
-export interface ItemLote { pessoa: string; nome: string; vinculo: Vinculo; dias: number; diaria_centavos: number; valor_centavos: number; desconto_centavos: number; va_centavos?: number; vr_centavos?: number; obs: string | null }
+export interface ItemLote { pessoa: string; nome: string; vinculo: Vinculo; dias: number; /** transporte: dias pagos e não usados no mês anterior, abatidos deste */ credito_dias?: number; diaria_centavos: number; valor_centavos: number; desconto_centavos: number; va_centavos?: number; vr_centavos?: number; obs: string | null }
 export interface RegrasBeneficios {
   /** teto do desconto do transporte sobre o salário (só CLT), em % */
   vt_desconto_pct: number;
@@ -73,31 +73,36 @@ export function diasDisponiveis(competencia: string, p: Pick<PessoaBeneficio, "p
 }
 
 /**
- * Auxílio-transporte: valor diário × dias previstos de ida ao escritório (dias disponíveis × dias presenciais por semana ÷ 5).
- * CLT: desconto de até 2,5% do salário, nunca maior que o benefício. Estagiário e PJ: sem desconto.
- * ponytail: a escala é uma média semanal; a quantidade de dias de cada pessoa pode ser corrigida no lote antes de aprovar.
+ * Dias previstos de ida ao escritório, como o administrativo conta: quem vai todo dia recebe os dias úteis disponíveis;
+ * quem vai N vezes por semana recebe N × semanas do mês (dias úteis disponíveis ÷ 5, arredondado).
  */
-export function calcularVT(competencia: string, pessoas: PessoaBeneficio[], ausencias: Ausencia[], feriados: Iterable<string> = [], regras = REGRAS_BENEFICIOS): ItemLote[] {
-  return pessoas.filter((p) => p.ativo && (p.vt_diaria_centavos ?? 0) > 0).map((p) => {
-    const livres = diasDisponiveis(competencia, p, ausencias, feriados).length;
-    return itemVT(p, Math.round((livres * Math.min(5, Math.max(0, p.dias_presenciais_semana ?? 5))) / 5), regras);
-  }).filter((i) => i.dias > 0);
+export const diasPresenciais = (livres: number, porSemana: number | null) => { const n = Math.min(5, Math.max(0, porSemana ?? 5)); return n >= 5 ? livres : n * Math.round(livres / 5); };
+
+/**
+ * Auxílio-transporte: valor diário × (dias previstos de ida ao escritório − dias de crédito).
+ * Crédito = dias pagos no mês anterior em que a pessoa não foi: ficam para o mês seguinte.
+ * CLT: desconto em folha do menor entre o que foi pago e 2,5% do salário. Estagiário e PJ: sem desconto.
+ */
+export function calcularVT(competencia: string, pessoas: PessoaBeneficio[], ausencias: Ausencia[], feriados: Iterable<string> = [], regras = REGRAS_BENEFICIOS, creditos: Record<string, number> = {}): ItemLote[] {
+  return pessoas.filter((p) => p.ativo && (p.vt_diaria_centavos ?? 0) > 0)
+    .map((p) => itemVT(p, diasPresenciais(diasDisponiveis(competencia, p, ausencias, feriados).length, p.dias_presenciais_semana), regras, creditos[p.pessoa] ?? 0))
+    .filter((i) => i.dias > 0);
 }
-export function itemVT(p: Pick<PessoaBeneficio, "pessoa" | "nome" | "vinculo" | "vt_diaria_centavos" | "salario_centavos">, dias: number, regras = REGRAS_BENEFICIOS): ItemLote {
-  const diaria = p.vt_diaria_centavos ?? 0, valor = diaria * dias;
+export function itemVT(p: Pick<PessoaBeneficio, "pessoa" | "nome" | "vinculo" | "vt_diaria_centavos" | "salario_centavos">, dias: number, regras = REGRAS_BENEFICIOS, creditoDias = 0): ItemLote {
+  const diaria = p.vt_diaria_centavos ?? 0, credito = Math.min(dias, Math.max(0, creditoDias)), valor = diaria * (dias - credito);
   const desconto = p.vinculo === "clt" && p.salario_centavos ? Math.min(valor, Math.round((p.salario_centavos * regras.vt_desconto_pct) / 100)) : 0;
-  return { pessoa: p.pessoa, nome: p.nome, vinculo: p.vinculo, dias, diaria_centavos: diaria, valor_centavos: valor, desconto_centavos: desconto,
+  return { pessoa: p.pessoa, nome: p.nome, vinculo: p.vinculo, dias, credito_dias: credito, diaria_centavos: diaria, valor_centavos: valor, desconto_centavos: desconto,
     obs: p.vinculo === "clt" && !p.salario_centavos ? "sem salário no cadastro: desconto não calculado" : null };
 }
 
-/** Vale-alimentação e refeição: só CLT. Valor diário × dias trabalhados previstos; a pessoa escolhe quanto vai para refeição. */
+/** Vale-alimentação e refeição: só CLT. Valor diário × dias trabalhados previstos; a pessoa escolhe um valor fixo para refeição e o resto vai para alimentação. */
 export function calcularVA(competencia: string, pessoas: PessoaBeneficio[], ausencias: Ausencia[], feriados: Iterable<string> = [], regras = REGRAS_BENEFICIOS): ItemLote[] {
   return pessoas.filter((p) => p.ativo && p.vinculo === "clt" && (p.va_diaria_centavos ?? 0) > 0)
     .map((p) => itemVA(p, diasDisponiveis(competencia, p, ausencias, feriados).length, regras)).filter((i) => i.dias > 0);
 }
-export function itemVA(p: Pick<PessoaBeneficio, "pessoa" | "nome" | "vinculo" | "va_diaria_centavos" | "vr_pct">, dias: number, regras = REGRAS_BENEFICIOS): ItemLote {
+export function itemVA(p: Pick<PessoaBeneficio, "pessoa" | "nome" | "vinculo" | "va_diaria_centavos" | "vr_centavos">, dias: number, regras = REGRAS_BENEFICIOS): ItemLote {
   const diaria = p.va_diaria_centavos ?? 0, valor = diaria * dias;
-  const vr = Math.round((valor * Math.min(100, Math.max(0, p.vr_pct ?? 0))) / 100);
+  const vr = Math.min(valor, Math.max(0, p.vr_centavos ?? 0)); // mês curto: a refeição nunca passa do total
   return { pessoa: p.pessoa, nome: p.nome, vinculo: p.vinculo, dias, diaria_centavos: diaria, valor_centavos: valor, desconto_centavos: 0, va_centavos: valor - vr, vr_centavos: vr,
     obs: diaria < regras.va_minimo_centavos ? `abaixo do mínimo de ${reais(regras.va_minimo_centavos)} por dia` : null };
 }
@@ -107,9 +112,9 @@ const csvCampo = (v: string | number) => { const s = String(v); return /[";\n]/.
 const dinheiroCsv = (c: number) => (c / 100).toFixed(2).replace(".", ",");
 /** planilha do lote (separador ; e vírgula decimal, como o Excel em português abre) */
 export function csvDoLote(tipo: "vt" | "va", itens: (ItemLote & { pix?: string | null; cpf?: string | null })[]): string {
-  const cab = tipo === "vt" ? ["Nome", "Vínculo", "Dias", "Valor diário", "Valor", "Desconto em folha", "Chave Pix"] : ["Nome", "CPF", "Dias", "Valor diário", "Total", "Alimentação", "Refeição"];
+  const cab = tipo === "vt" ? ["Nome", "Vínculo", "Dias", "Crédito de dias", "Valor diário", "Valor a pagar", "Desconto em folha", "Chave Pix"] : ["Nome", "CPF", "Dias", "Valor diário", "Total", "Alimentação", "Refeição"];
   const linhas = itens.map((i) => tipo === "vt"
-    ? [i.nome, VINCULOS[i.vinculo], i.dias, dinheiroCsv(i.diaria_centavos), dinheiroCsv(i.valor_centavos), dinheiroCsv(i.desconto_centavos), i.pix ?? ""]
+    ? [i.nome, VINCULOS[i.vinculo], i.dias, i.credito_dias ?? 0, dinheiroCsv(i.diaria_centavos), dinheiroCsv(i.valor_centavos), dinheiroCsv(i.desconto_centavos), i.pix ?? ""]
     : [i.nome, i.cpf ?? "", i.dias, dinheiroCsv(i.diaria_centavos), dinheiroCsv(i.valor_centavos), dinheiroCsv(i.va_centavos ?? 0), dinheiroCsv(i.vr_centavos ?? 0)]);
   return [cab, ...linhas].map((l) => l.map(csvCampo).join(";")).join("\n");
 }

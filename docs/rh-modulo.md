@@ -23,6 +23,28 @@ Linguagem: contrato entre empresas, nunca de emprego (ver `NOMENCLATURA.md`).
 Onde fica: ficha do prestador › aba **Contrato** (integração, documentos, encerramento); portal do prestador › **Seus documentos**;
 Configurações › Prestadores PJ › **Esteira do contrato** (liga/desliga, modelos, vigência, lista de encerramento) e **Régua de lembretes** (dias antes do fim do contrato).
 
+## Assinatura pela Autentique (prestador, CLT e estágio)
+
+Configurações › Integrações › **Autentique (contratos de prestador, CLT e estágio)**: a chave da API, quem assina pela empresa (nome e e-mail)
+e o modo. Nasce em **modo de teste** (a Autentique não cobra e a assinatura não tem valor jurídico); escreva `valendo` no campo Modo para valer.
+
+| Vínculo | O que acontece |
+|---|---|
+| Prestador PJ | O contrato, o aditivo e o distrato gerados pelo sistema vão sozinhos para a Autentique, com o prestador e a empresa como signatários. Todos assinaram: vale como aceite, o PDF assinado fica ligado ao documento e a esteira segue (boas-vindas, encerramento). |
+| CLT e estágio | Em RH e rotinas › pessoa › **Assinatura pela Autentique**: anexa-se o PDF que veio da contabilidade ou do agente de integração, com outros signatários se preciso (o coordenador do curso). A situação de cada um aparece ali. |
+
+- O sistema fica sabendo da assinatura pelo aviso da Autentique (cadastre o endereço que a tela de Integrações mostra) e, de todo modo, consulta cada documento em aberto a cada 30 minutos. O aviso só manda conferir: a situação sempre vem da consulta à API.
+- Recusa fica registrada com o motivo e avisa a gestão.
+- Se a Autentique estiver desligada ou falhar no envio, o documento do prestador sai do mesmo jeito e é aceito no portal, como antes.
+- O arquivo do prestador vai em HTML. Se a Autentique só aceitar PDF na sua conta, o envio falha, fica registrado na linha do tempo e o documento segue pelo portal; aí falta gerar PDF no sistema.
+- O PDF de CLT e estágio não é guardado no sistema: fica na Autentique, e aqui ficam a situação e o link do assinado.
+
+## E-mail do sistema
+
+Configurações › Integrações › **E-mail (SMTP)**: servidor de saída, porta, login (o e-mail completo da caixa) e senha, em campos separados.
+A senha fica cifrada no banco e não volta para a tela. O botão **Testar** confere o login no servidor. Sem nome de remetente, vale o próprio login
+(a maioria dos provedores recusa remetente diferente da caixa que envia). É por aqui que saem os lembretes e avisos por e-mail aos prestadores.
+
 ## Para ligar (nesta ordem)
 
 1. Rodar as migrações `0092` a `0094` (o deploy roda).
@@ -95,8 +117,7 @@ se o dia a dia tem ordem direta, horário fixo e exclusividade, o que resolve é
 
 ## Decisões e limites
 
-- **Aceite, não assinatura qualificada.** A prova é link pessoal + CPF conferido + IP, navegador, data e o hash do texto aceito.
-  Se o jurídico pedir mais, o caminho é o código por WhatsApp que o contrato do cliente já usa (`contrato.service.ts`).
+- **Aceite no portal ou assinatura na Autentique.** Sem a Autentique ligada, a prova é link pessoal + CPF conferido + IP, navegador, data e o hash do texto aceito. Com ela, é a assinatura eletrônica deles, com o PDF assinado.
 - **Valor por extenso e RG** não são campos: o modelo deve usar valor em algarismos e CPF.
 - **Dia fixo no calendário.** Dia que não existe no mês cai no último dia; 5º dia útil e feriados não são calculados.
 - **Trilha na ficha.** A etapa fecha com o acesso liberado; o andamento real das aulas está em Capacitação › Equipe.

@@ -399,6 +399,8 @@ export async function rodadaPrestadoresPJ() {
   const vencidos = await sql<{ id: string }[]>`UPDATE pj_prestadores SET certificado_status = 'vencido', emissao_automatica = false
     WHERE certificado_status = 'valido' AND certificado_validade < ${todaySP()} RETURNING id`;
   for (const v of vencidos) await evento(v.id, "certificado_vencido", "Certificado A1 venceu: emissão automática desligada até enviar um novo");
+  // assinaturas na Autentique: cada documento em aberto é conferido a cada 30 minutos (o aviso deles chega antes, quando configurado)
+  await (await import("./assinaturas.service.ts")).rodadaAssinaturas().catch((e) => console.error("[autentique] rodada", (e as Error).message));
   // a esteira roda antes da régua: contrato que se renova sozinho não chega a virar aviso de "terminou e segue ativo"
   await (await import("./prestadores-esteira.service.ts")).rodadaEsteira().catch((e) => console.error("[pj] esteira", (e as Error).message));
   await rodadaLembretes();

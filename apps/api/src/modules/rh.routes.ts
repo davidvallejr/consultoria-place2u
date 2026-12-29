@@ -5,7 +5,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { rh as RH } from "@place2u/domain";
-import { body } from "../lib/http.ts";
+import { AppError, body } from "../lib/http.ts";
+import { assinaturasDoRH, configAssinatura, enviarDoRH } from "./assinaturas.service.ts";
 import { abrirProcesso, ajustarItem, apagarAusencia, cancelarProcesso, criarAusencia, criarPessoa, csvLote, decidirAusencia, desligarPessoa, editarPessoa, gerarLote, lote, marcarItem, moverCandidato, mudarLote, novoCandidato, pacoteFolha, painelRH, rodadaRH } from "./rh.service.ts";
 
 const opt = <T extends z.ZodTypeAny>(s: T) => s.nullable().optional();
@@ -15,13 +16,14 @@ const uuid = "{[0-9a-f-]{36}}";
 const pessoaSchema = z.object({
   nome: z.string().trim().min(2).max(120), vinculo: z.enum(["clt", "estagio"]), cargo: opt(z.string().trim().max(80)), cpf: opt(z.string().trim().max(20)), email: opt(z.string().trim().email().max(160)),
   telefone: opt(z.string().trim().max(30)), pix_chave: opt(z.string().trim().max(120)), inicio_em: opt(data), fim_em: opt(data), instituicao: opt(z.string().trim().max(160)), salario_centavos: opt(centavos),
-  vt_diaria_centavos: opt(centavos), dias_presenciais_semana: opt(z.number().int().min(0).max(5)), va_diaria_centavos: opt(centavos), vr_pct: z.number().int().min(0).max(100).optional(), seguro: z.boolean().optional(),
+  vt_diaria_centavos: opt(centavos), dias_presenciais_semana: opt(z.number().int().min(0).max(5)), va_diaria_centavos: opt(centavos), vr_centavos: opt(centavos), seguro: z.boolean().optional(),
   pasta_url: opt(z.string().trim().url().max(400)), observacoes: opt(z.string().trim().max(2000)),
 });
 const nome = (c: any) => c.get("viewer").nome as string;
 
 export const rhRoutes = new Hono();
-rhRoutes.get("/", async (c) => c.json({ ...(await painelRH()), tipos_processo: RH.TIPOS_PROCESSO, etapas: RH.ETAPAS_CANDIDATO }));
+rhRoutes.get("/", async (c) => c.json({ ...(await painelRH()), tipos_processo: RH.TIPOS_PROCESSO, etapas: RH.ETAPAS_CANDIDATO,
+  assinaturas: await assinaturasDoRH(), autentique: !!(await configAssinatura()) }));
 /** roda agora o que a rodada automática faz (lotes do mês e avisos) */
 rhRoutes.post("/rodar", async (c) => c.json(await rodadaRH(new Date(), { forcar: true })));
 
@@ -45,8 +47,9 @@ rhRoutes.post("/lotes", async (c) => {
 });
 rhRoutes.get(`/lotes/:id${uuid}`, async (c) => c.json(await lote(c.req.param("id"))));
 rhRoutes.put(`/lotes/:id${uuid}/item`, async (c) => {
-  const b = await body(c, z.object({ pessoa: z.string().regex(/^(rh|pj):[0-9a-f-]{36}$/), dias: z.number().int().min(0).max(31) }));
-  return c.json(await ajustarItem(c.req.param("id"), b.pessoa, b.dias));
+  const b = await body(c, z.object({ pessoa: z.string().regex(/^(rh|pj):[0-9a-f-]{36}$/), dias: z.number().int().min(0).max(31).optional(), credito_dias: z.number().int().min(0).max(31).optional() })
+    .refine((x) => x.dias != null || x.credito_dias != null, "Informe os dias ou o crédito de dias."));
+  return c.json(await ajustarItem(c.req.param("id"), b.pessoa, { dias: b.dias, credito_dias: b.credito_dias }));
 });
 rhRoutes.post(`/lotes/:id${uuid}/:acao{aprovar|reabrir|pagar}`, async (c) => c.json(await mudarLote(c.req.param("id"), c.req.param("acao") as "aprovar", nome(c))));
 rhRoutes.get(`/lotes/:id${uuid}/planilha.csv`, async (c) => {
@@ -56,6 +59,19 @@ rhRoutes.get(`/lotes/:id${uuid}/planilha.csv`, async (c) => {
 
 /** o pacote do mês para a contabilidade (admissões, saídas, faltas, atestados, férias, descontos) */
 rhRoutes.get("/folha/pacote", async (c) => c.json(await pacoteFolha(z.string().regex(/^\d{4}-\d{2}$/).parse(c.req.query("competencia")))));
+
+// ── assinatura pela Autentique do PDF que veio pronto (contrato de trabalho, termo de estágio, aviso de férias)
+rhRoutes.post(`/pessoas/:id${uuid}/assinaturas`, async (c) => {
+  const form = await c.req.formData().catch(() => null), f = form?.get("arquivo");
+  if (!(f instanceof File) || !f.size) throw new AppError(422, "Anexe o PDF do documento.");
+  if (f.type !== "application/pdf" && !/\.pdf$/i.test(f.name)) throw new AppError(422, "O documento precisa estar em PDF.");
+  if (f.size > 15 * 1024 * 1024) throw new AppError(422, "O PDF passa de 15 MB.");
+  const b = z.object({ titulo: z.string().trim().min(3).max(120), outros: z.string().max(600).default("") }).parse({ titulo: form!.get("titulo"), outros: form!.get("outros") ?? "" });
+  // outros signatários: um e-mail por linha ou separados por vírgula (ex.: o coordenador do curso, no termo de estágio)
+  const outros = [...new Set(b.outros.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))].map((email) => ({ nome: email, email }));
+  if (outros.length > 5) throw new AppError(422, "No máximo 5 outros signatários.");
+  return c.json(await enviarDoRH(c.req.param("id"), { titulo: b.titulo, arquivo: { nome: f.name.slice(-80), tipo: "application/pdf", conteudo: Buffer.from(await f.arrayBuffer()) }, outros }, nome(c)), 201);
+});
 
 // ── processos com lista (admissão e desligamento abrem sozinhos; vaga se abre aqui)
 rhRoutes.post("/processos", async (c) => {

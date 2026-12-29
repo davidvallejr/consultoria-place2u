@@ -78,17 +78,18 @@ Legenda da situação: **automático** (o sistema faz), **um clique** (o sistema
 
 ## 08 Vale-transporte
 - **Prazo:** pagar até o dia 30 para o mês seguinte.
-- **Regras:** valor diário × dias previstos de ida ao escritório; quem não pediu não recebe; CLT tem desconto de até 2,5% do salário; férias e afastamento não contam; desligamento paga só os dias devidos.
-- **No sistema:** o lote sai 5 dias antes como rascunho (dias úteis, feriados da empresa, ausências aprovadas, escala semanal); alguém corrige os dias de quem precisa, aprova e baixa a planilha para o pagamento; o desconto entra no pacote da folha.
+- **Quem recebe:** CLT, estagiário e os prestadores com direito; quem não pediu não recebe.
+- **Dias:** quem vai todo dia recebe os dias úteis do mês (sem feriado); quem vai N vezes por semana recebe N × semanas do mês.
+- **Crédito de dias:** dia pago em que a pessoa não foi ao escritório vira crédito e é abatido do mês seguinte.
+- **Desconto em folha (só CLT):** o menor entre o que foi pago no mês e 2,5% do salário.
+- **No sistema:** o lote sai 5 dias antes como rascunho (dias úteis, feriados da empresa, ausências aprovadas, escala semanal); alguém lança o crédito de dias de cada pessoa, corrige os dias de quem precisa, aprova e baixa a planilha para o pagamento; o desconto entra no pacote da folha.
 - **Atenção:** auxílio-transporte com dias fixos para prestador PJ aparece como ponto de atenção alto na ficha dele.
-- **Em aberto:** acerto de falta depois do pagamento antecipado; data em fevereiro (o sistema usa o último dia do mês).
 
 ## 09 Vale-alimentação e refeição
-- **Prazo:** pedido de crédito até o dia 29.
-- **Regras:** só CLT; valor diário × dias trabalhados previstos; a pessoa escolhe quanto vai para refeição; há mínimo por dia definido em convenção; admissão proporcional; férias não contam.
-- **No sistema:** lote calculado sozinho, com a divisão entre alimentação e refeição e aviso de quem está abaixo do mínimo; planilha para importar na operadora.
-- **Manual:** o pedido na operadora e o pagamento do boleto.
-- **Em aberto:** três datas diferentes de crédito citadas; o valor diário pago de fato.
+- **Prazo:** pedido de crédito até o dia 29; o crédito cai no dia 1º.
+- **Regras:** só CLT; valor diário × dias úteis do mês (sem fim de semana nem feriado); cada pessoa escolhe um **valor fixo por mês para refeição** e o resto vai para alimentação; há mínimo por dia definido em convenção; admissão proporcional; férias não contam.
+- **No sistema:** lote calculado sozinho, com a divisão entre alimentação e refeição e aviso de quem está abaixo do mínimo; planilha com os dois valores por pessoa.
+- **Manual:** dois pedidos na operadora (alimentação e refeição), um boleto de cada, enviados ao financeiro; acompanhar o pagamento e o crédito.
 
 ## 10 Seguro de vida
 - **Gatilho:** admissão e desligamento.
@@ -132,6 +133,5 @@ Legenda da situação: **automático** (o sistema faz), **um clique** (o sistema
 2. Fichas 12 e 13.
 3. Critérios objetivos de seleção por vaga.
 4. Seguro de vida: quem entra na apólice.
-5. Vale-alimentação: a data de crédito que vale e o valor diário pago.
-6. Ponto: tolerância e tratamento de cada divergência.
-7. Formato em que a contabilidade devolve a folha.
+5. Ponto: tolerância e tratamento de cada divergência.
+6. Formato em que a contabilidade devolve a folha.

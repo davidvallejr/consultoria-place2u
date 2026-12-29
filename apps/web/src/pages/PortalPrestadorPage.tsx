@@ -149,7 +149,10 @@ function Documentos({ url, docs, onFeito }: { url: string; docs: DocumentoPJ[]; 
   return (
     <Card className={`mb-5 p-5 ${pendentes.length ? "border-amber-900" : ""}`}>
       <SectionTitle title="Seus documentos" subtitle={pendentes.length ? "Leia com calma e aceite. O aceite fica registrado com data, hora e o texto exato que você leu." : undefined} />
-      {pendentes.map((x) => <AceitarDocumento key={x.id} url={url} doc={x} onFeito={onFeito} />)}
+      {pendentes.map((x) => x.assinatura === "enviado"
+        ? <div key={x.id} className="mt-3 rounded-2xl bg-canvas p-4 text-sm"><b>{x.titulo}</b><p className="mt-1 text-ink-muted">Este documento é assinado pela Autentique. O convite também chegou no seu e-mail.{x.sandbox ? " (Envio de teste: a assinatura não tem valor.)" : ""}</p>
+            {x.link_assinatura && <a className="mt-3 inline-flex rounded-xl bg-brand-600 px-4 py-2 font-semibold text-white" href={x.link_assinatura} target="_blank" rel="noreferrer noopener">Assinar pela Autentique</a>}</div>
+        : <AceitarDocumento key={x.id} url={url} doc={x} onFeito={onFeito} />)}
       {aceitos.length > 0 && <ul className="mt-3 divide-y divide-line">{aceitos.map((x) => (
         <li key={x.id} className="flex flex-wrap items-center gap-2 py-2 text-sm"><CheckCircle2 className="h-4 w-4 text-emerald-400" /><span className="flex-1">{x.titulo}</span>
           <span className="text-ink-muted">aceito em {new Date(x.aceito_em!).toLocaleDateString("pt-BR")} · código {x.hash.slice(0, 12)}</span></li>))}</ul>}

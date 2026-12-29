@@ -18,6 +18,7 @@ import {
   prestadorDoUsuario, receberXml, rodadaLembretes, salvarConfigPJ, valoresDoMes, vincularPessoas, visaoConfig, visaoDoMes, visaoPrestador,
 } from "./prestadores-pj.service.ts";
 import { rhRoutes } from "./rh.routes.ts";
+import { atualizar as atualizarAssinatura, linkDe } from "./assinaturas.service.ts";
 import { conferirEntrega, declararAutonomia, dossie, dossieHtml, enviarEntrega, entregasDe, sinaisDaBase, sinaisDe, travaDaNota } from "./prestadores-provas.service.ts";
 import { aceitarDocumento, aoAlterarCondicoes, aoAtivar, cancelarDocumento, cancelarEncerramento, documentosDe, documentosDoPortal, gerarDocumento, iniciarEncerramento, integracaoDe, marcarEncerramento, previaDocumento, rodadaEsteira } from "./prestadores-esteira.service.ts";
 
@@ -208,6 +209,8 @@ prestadoresPjRoutes.put(`${idPrestador}/encerramento/item`, async (c) => {
   const b = await body(c, z.object({ item: z.string().trim().min(2).max(120), feito: z.boolean() }));
   return c.json(await marcarEncerramento(c.req.param("id"), b.item, b.feito, c.get("viewer").nome));
 });
+/** pergunta agora à Autentique a situação de um envio (em vez de esperar a rodada) */
+prestadoresPjRoutes.post("/assinaturas/:ass{[0-9a-f-]{36}}/atualizar", async (c) => c.json(await atualizarAssinatura(c.req.param("ass"))));
 // ── provas: sinais de risco da base, conferência da entrega e dossiê
 prestadoresPjRoutes.get("/sinais", async (c) => c.json({ items: await sinaisDaBase() }));
 prestadoresPjRoutes.post("/entregas/:ent{[0-9a-f-]{36}}/conferir", async (c) => {
@@ -386,7 +389,9 @@ prestadoresPjPublicRoutes.get("/pj/:token", rateLimit("pj-ver", 120, 60_000), as
     // o texto só vai enquanto o aceite está pendente; depois fica o hash
     entregas: (await entregasDe(p.id)).slice(0, 12), exige_entrega: cfg.provas.exige_entrega, minimo_evidencias: cfg.provas.minimo_evidencias,
     autonomia: p.autonomia ? { respondida_em: p.autonomia.em } : null, perguntas_autonomia: PVP,
-    documentos: (await documentosDoPortal(p.id)).map(({ conteudo, ...d }) => ({ ...d, conteudo: d.status === "pendente" ? conteudo : null })),
+    // quando o documento está na Autentique, o prestador recebe só o próprio link (os dos outros signatários não saem daqui)
+    documentos: (await documentosDoPortal(p.id)).map(({ conteudo, signatarios, ...d }) => ({ ...d, conteudo: d.status === "pendente" ? conteudo : null,
+      link_assinatura: d.assinatura === "enviado" ? linkDe({ signatarios }, p.email) : null })),
   });
 });
 
