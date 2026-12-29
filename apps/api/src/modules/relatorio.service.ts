@@ -4,6 +4,7 @@
  */
 import { sql } from "../db.ts";
 import { relatorio as R } from "@place2u/domain";
+import { agendaDesde, ENCONTROS, EVENTO_DO_CONTRATO } from "./encontros.sql.ts";
 import { checklistDoContrato } from "./entregaveis.service.ts";
 import { emitirRotina } from "./automacao.service.ts";
 import { telefoneWhats } from "./avisos.service.ts";
@@ -79,7 +80,9 @@ export async function relatorioCiclo(contratoId: string, hoje = hojeSP()) {
   const [k] = await sql<Row[]>`SELECT k.*, coalesce(cl.empresa, cl.nome) AS cliente, e.nome AS consultor FROM contratos k JOIN clientes cl ON cl.id = k.cliente_id JOIN especialistas e ON e.id = k.especialista_id WHERE k.id = ${contratoId}`;
   if (!k) return null;
   const chk = await checklistDoContrato(contratoId, hoje);
-  const [{ reunioes }] = await sql<Row[]>`SELECT count(*)::int AS reunioes FROM eventos WHERE contrato_id = ${contratoId} AND status = 'realizado'`;
+  const [{ reunioes }] = await sql<Row[]>`SELECT count(*)::int AS reunioes FROM eventos ev JOIN contratos k ON ${EVENTO_DO_CONTRATO}
+    WHERE k.id = ${contratoId} AND ev.tipo = ANY(${ENCONTROS}) AND ev.inicio >= k.inicio AND (ev.status = 'realizado' OR (ev.status = 'marcado' AND ev.fim < now()))`; // a que veio do Google só com o cliente também conta
+  const desde = await agendaDesde();
   const [{ relatorios }] = await sql<Row[]>`SELECT count(*)::int AS relatorios FROM relatorios_semanais WHERE contrato_id = ${contratoId} AND status = 'enviado'`;
   const diag = await sql<Row[]>`SELECT canal, (array_agg(vendas ORDER BY registrado_em, criado_em))[1] AS v0, (array_agg(vendas ORDER BY registrado_em DESC, criado_em DESC))[1] AS v1,
       (array_agg(reputacao ORDER BY registrado_em, criado_em))[1] AS r0, (array_agg(reputacao ORDER BY registrado_em DESC, criado_em DESC))[1] AS r1
@@ -88,7 +91,8 @@ export async function relatorioCiclo(contratoId: string, hoje = hojeSP()) {
   return R.montarCiclo({
     cliente: k.cliente, consultor: k.consultor, inicio: String(k.inicio).slice(0, 10), fim: String(k.fim).slice(0, 10),
     meta: k.meta_texto || k.meta_vendas ? { texto: k.meta_texto, valor: num(k.meta_vendas) } : null,
-    itens: (chk?.itens ?? []).map((i) => ({ titulo: i.titulo, feito: i.feito_total, alvo: i.devido })),
+    reunioes_desde: desde && desde > String(k.inicio).slice(0, 10) ? desde : null,
+    itens: (chk?.itens ?? []).filter((i) => !i.auto).map((i) => ({ titulo: i.titulo, feito: i.feito_total, alvo: i.devido })),
     reunioes, relatorios,
     numeros: diag.map((d) => ({ canal: d.canal, vendas: [num(d.v0), num(d.v1)], reputacao: [num(d.r0), num(d.r1)], acos: [null, null] })),
     aguardando: aguardando.map((a) => ({ titulo: a.titulo, desde: a.desde })),

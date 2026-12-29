@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Video } from "lucide-react";
 import { api } from "@/lib/api";
-import { useMe } from "@/lib/session";
+import { podeTela, useMe } from "@/lib/session";
+import { Renovacoes } from "@/components/Renovacao";
 import { CANAIS, CATEGORIAS, categoriaDe, diaDe, hora, type Agenda, type Canal, type Evento } from "@/lib/agenda";
 import { MESES_LONGOS, addDays, dayMonth, parseDate, todayISO } from "@/lib/format";
 import { LoadError, Menu, MenuContent, MenuItem, MenuTrigger, Spinner } from "@/components/ui";
@@ -105,6 +106,7 @@ export default function HojePage() {
       <NovaReuniaoDialog aberto={novaReuniao} onClose={() => setNovaReuniao(false)} />
       <h1 className="mt-0.5 text-2xl font-bold tracking-tight sm:text-[28px]">{saudacao}, {me.data?.nome.split(" ")[0]}.</h1>
       {ve("ceu") && <div className="mt-1 min-h-5"><TempoAgora q={clima.data} /></div>}
+      {me.data && ["consultor", "cs", "head_cs"].includes(me.data.tipo ?? "") && podeTela(me.data, "/acompanhamento") && <div className="mt-5"><Renovacoes resumo /></div>}
       {me.data?.especialistaId && <PedidosGravacao />}
       {/* white label só para a equipe: o Início abre nos treinamentos de cada pessoa */}
       {me.data && !!me.data.usos?.length && !me.data.usos.includes("clientes") && (me.data.isAdmin || me.data.papel === "head") && <TreinamentosDaEquipe />}

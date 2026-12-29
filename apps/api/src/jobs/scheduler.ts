@@ -27,6 +27,7 @@ import { rodadaExperiencia } from "../modules/experiencia.service.ts";
 import { rodadaMarcas } from "../modules/trilha-aulas.service.ts";
 import { rodadaImplantacao } from "../modules/implantacao.service.ts";
 import { retomarPausados } from "../modules/contrato.service.ts";
+import { avisarRenovacoes } from "../modules/renovacao.service.ts";
 import { rodadaAguardando, rodadaRelatorios, rodadaRenovacao } from "../modules/relatorio.service.ts";
 
 interface Job { name: string; everyMs: number; run: () => Promise<unknown> }
@@ -52,7 +53,7 @@ const JOBS: Job[] = [
   { name: "experiencia", everyMs: 60 * 60_000, run: () => rodadaExperiencia() }, // cliente sumido, travado numa tela, com erros ou que achou difícil: avisa o CS e o consultor // cliente novo parado há 24 h na entrada: avisa o CS no sino
   { name: "implantacao", everyMs: 30 * 60_000, run: () => rodadaImplantacao() }, // D0–D7: fecha as concluídas, cobra pré-requisitos em D2/D4 (9h+), avisa D7 vencido
   { name: "aguardando-cliente", everyMs: 60 * 60_000, run: () => rodadaAguardando() }, // PR-09: pendência do cliente parada 3/5 (cliente) e 7 dias úteis (decisor)
-  { name: "renovacao", everyMs: 6 * 60 * 60_000, run: () => rodadaRenovacao() }, // PR-11: D-30 do fim do contrato
+  { name: "renovacao", everyMs: 6 * 60 * 60_000, run: async () => { await avisarRenovacoes(); return rodadaRenovacao(); } }, // sininho em 60, 30, 15 dias e vencido; o WhatsApp de D-30 nasce desligado
   { name: "pedidos-equipe", everyMs: 15 * 60_000, run: () => rodadaPedidosVencidos() }, // conversa da equipe: pedido vencido → dono e autor; parado 1 dia útil → gestão
   { name: "pausas", everyMs: 60 * 60_000, run: () => retomarPausados() }, // PR-08: pausa programada chegou na data de retorno → ativo + aviso a quem conduz
   { name: "rituais", everyMs: 60 * 60_000, run: () => gerarRituais() }, // rituais recorrentes: materializa as próximas semanas

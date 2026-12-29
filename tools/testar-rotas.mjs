@@ -706,6 +706,34 @@ try {
       const { rows: [outro] } = await dz.query("SELECT id FROM especialistas WHERE id <> $1 AND ativo LIMIT 1", [eu.id]); assert.equal((await c(con, `${D1}/pessoas/${outro.id}`)).s, 403);
       await tipo(us.tipo_uso); await dz.query("UPDATE especialistas SET cargo = $2 WHERE id = $1", [eu.id, cg.cargo]);
       ok("quadro de clientes: consultor, CS e head mudam com motivo e próxima ação; vale 14 dias; quem reclama não vira Em dia; Crítico abre um caso só; CS não abre ficha de parceiro"); }
+    // renovação: alcance, benefício com custo só depois de aprovado, sininho um por pessoa e nada de WhatsApp
+    { const RN = "/api/saude/renovacoes", F = `${RN}/${ct.cliente_id}`, G = `${F}/registros`;
+      const { rows: [us] } = await dz.query("SELECT u.id, u.tipo_uso FROM usuarios u JOIN especialistas e ON e.usuario_id = u.id WHERE e.id = $1", [eu.id]), tipo = (t) => dz.query("UPDATE usuarios SET tipo_uso = $2 WHERE id = $1", [us.id, t]);
+      const { rows: fins } = await dz.query("SELECT id, fim::text FROM contratos");
+      await tipo("consultor"); await dz.query("UPDATE contratos SET fim = current_date + 200 WHERE status = 'ativo'"); assert.deepEqual((await c(adm, RN)).j.contratos, []);
+      await dz.query("UPDATE contratos SET fim = (now() AT TIME ZONE 'America/Sao_Paulo')::date + 10 WHERE id = $1", [ct.id]);
+      const l = (await c(con, RN)).j; assert.equal(l.contratos.length, 1); assert.equal(l.contratos[0].marco, "decidir"); assert.equal(l.contratos[0].dias, 10);
+      const { rows: [alheio] } = await dz.query("SELECT cliente_id FROM contratos k WHERE status = 'ativo' AND especialista_id <> $1 AND NOT EXISTS (SELECT 1 FROM contratos x WHERE x.cliente_id = k.cliente_id AND x.especialista_id = $1) AND NOT EXISTS (SELECT 1 FROM cliente_equipe q WHERE q.cliente_id = k.cliente_id AND q.especialista_id = $1) LIMIT 1", [eu.id]);
+      assert.ok(alheio); assert.equal((await c(con, `${RN}/${alheio.cliente_id}`)).s, 404); assert.equal((await c(con, `${RN}/${alheio.cliente_id}/registros`, "POST", { tipo: "problema", texto: "não deveria" })).s, 404);
+      const p1 = await c(con, G, "POST", { tipo: "problema", texto: "Estoque acaba antes da reposição" }); assert.equal(p1.s, 201, JSON.stringify(p1.j)); assert.equal(p1.j.registros[0].oferta, null);
+      assert.equal((await c(con, G, "POST", { tipo: "gostaria", texto: "Desconto de 10%", tem_custo: true })).s, 422); assert.equal((await c(con, G, "POST", { tipo: "problema", texto: "Problema caro", tem_custo: true, justificativa: "não se aplica aqui" })).s, 422);
+      const p2 = await c(con, G, "POST", { tipo: "gostaria", texto: "Desconto de 10%", tem_custo: true, justificativa: "Custa R$ 200 por mês e segura o contrato" }); assert.equal(p2.s, 201, JSON.stringify(p2.j));
+      const caro = (j) => j.registros.find((r) => r.tem_custo); assert.equal(caro(p2.j).oferta, "esperando"); const dec = `/api/decisoes/${caro(p2.j).decisao_id}`; assert.equal((await c(con, dec)).s, 200);
+      assert.equal((await c(con, `${dec}/decidir`, "POST", { acao: "aprovar", justificativa: "eu mesmo aprovo" })).s, 403); assert.equal((await c(adm, `${dec}/decidir`, "POST", { acao: "modificar", escolhida: "Desconto de 5% por três meses", justificativa: "Cabe na margem" })).s, 200);
+      const ap = caro((await c(con, F)).j); assert.equal(ap.oferta, "aprovado"); assert.match(ap.ajuste, /5%/);
+      const kit = await c(con, `${F}/kit/${ct.id}`); assert.equal(kit.s, 200, JSON.stringify(kit.j)); assert.match(kit.j.ciclo, /Relatório do ciclo/); assert.match(kit.j.ciclo, /1 reunião realizada/); // a que veio do Google só com o cliente conta
+      assert.ok(Array.isArray(kit.j.citado));
+      const { rows: [outroK] } = await dz.query("SELECT id FROM contratos WHERE cliente_id <> $1 LIMIT 1", [ct.cliente_id]); assert.equal((await c(con, `${F}/kit/${outroK.id}`)).s, 404);
+      const fim = await c(con, `${G}/${p1.j.registros[0].id}/encerrar`, "POST", {}); assert.equal(fim.s, 200); assert.equal(fim.j.registros.length, 2); assert.equal((await c(con, `${G}/${p1.j.registros[0].id}/encerrar`, "POST", {})).s, 404);
+      await tipo("analista"); assert.equal((await c(con, F)).s, 200); assert.equal((await c(con, G, "POST", { tipo: "problema", texto: "não deveria" })).s, 403);
+      await tipo("sdr"); assert.equal((await c(con, RN)).s, 403); assert.equal((await c(mkt, RN)).s, 403); await tipo(us.tipo_uso);
+      const fila = async () => Number((await dz.query("SELECT (SELECT count(*) FROM fila) + (SELECT count(*) FROM avisos) n")).rows[0].n), sinos = async () => Number((await dz.query("SELECT count(*) n FROM notificacoes WHERE especialista_id = $1 AND tipo = 'renovacao'", [eu.id])).rows[0].n);
+      await dz.query("UPDATE contratos SET fim = (now() AT TIME ZONE 'America/Sao_Paulo')::date + 50 WHERE id = (SELECT id FROM contratos WHERE status = 'ativo' AND especialista_id = $1 AND id <> $2 LIMIT 1)", [eu.id, ct.id]);
+      const antes = await fila(); writeFileSync("apps/api/src/_ren.ts", 'import { avisarRenovacoes } from "./modules/renovacao.service.ts";\nimport { rodadaRenovacao } from "./modules/relatorio.service.ts";\nawait avisarRenovacoes(); await rodadaRenovacao(); process.exit(0);\n');
+      try { for (let i = 0; i < 2; i++) { const j = rodar("_ren.ts", {}); assert.equal(await new Promise((r) => j.on("close", r)), 0, j.log); } } finally { rmSync("apps/api/src/_ren.ts", { force: true }); }
+      assert.equal(await sinos(), 1); assert.equal(await fila(), antes);
+      for (const k of fins) await dz.query("UPDATE contratos SET fim = $2 WHERE id = $1", [k.id, k.fim]); // os próximos testes usam as datas de antes
+      ok("renovação: prazos, alcance, benefício com custo espera aprovação, kit, um sininho por pessoa sem repetir e nenhum WhatsApp"); }
     ok("saúde: reunião só com o cliente conta; vale a pior entre contrato e relação; nota e anotações internas não chegam ao consultor"); await dz.end();
     ok("status: Operacional é só execução, só head e diretoria mudam, e o parceiro não recebe o 'posso contar para'"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)

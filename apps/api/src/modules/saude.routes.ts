@@ -17,19 +17,23 @@ import { lerCaso, registrarCaso } from "./selo.routes.ts";
 
 export const saudeRoutes = new Hono();
 type Row = Record<string, any>;
-const gestao = (v: Viewer) => v.isAdmin || v.papel === "head";
+export const gestao = (v: Viewer) => v.isAdmin || v.papel === "head";
 const veTodos = (v: Viewer) => gestao(v) || v.tipo === "cs";
-const muda = (v: Viewer) => !v.verComo && (v.telas?.["/acompanhamento"] ?? "editar") === "editar" && (gestao(v) || v.tipo === "cs" || v.tipo === "consultor");
+export const muda = (v: Viewer) => !v.verComo && (v.telas?.["/acompanhamento"] ?? "editar") === "editar" && (gestao(v) || v.tipo === "cs" || v.tipo === "consultor");
 
 saudeRoutes.use("*", async (c, next) => {
   if (!["admin", "head", "especialista"].includes(c.get("viewer").papel)) throw forbidden("A saúde dos clientes é da equipe que atende.");
   await next();
 });
 
+/** null = todos; senão, os clientes que a pessoa atende (contrato ativo ou equipe do cliente) */
+export const meusClientes = async (v: Viewer): Promise<Set<string> | null> => veTodos(v) ? null
+  : new Set((await sql<Row[]>`SELECT cliente_id FROM contratos WHERE especialista_id = ${v.especialistaId} AND status = 'ativo' UNION SELECT cliente_id FROM cliente_equipe WHERE especialista_id = ${v.especialistaId}`).map((r) => r.cliente_id as string));
+
 /** os clientes ativos que a pessoa acompanha, um por cliente (com dois contratos, vale o que está pior) */
 async function clientes(v: Viewer) {
   const { hoje, leituras } = await leiturasDaCarteira();
-  const meus = veTodos(v) ? null : new Set((await sql<Row[]>`SELECT cliente_id FROM contratos WHERE especialista_id = ${v.especialistaId} AND status = 'ativo' UNION SELECT cliente_id FROM cliente_equipe WHERE especialista_id = ${v.especialistaId}`).map((r) => r.cliente_id as string));
+  const meus = await meusClientes(v);
   const peso = { vermelho: 2, amarelo: 1, verde: 0 }, por = new Map<string, (typeof leituras)[number]>();
   for (const l of leituras) {
     if (meus && !meus.has(l.cliente_id)) continue;

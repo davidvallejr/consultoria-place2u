@@ -7,12 +7,10 @@ import { Hono } from "hono";
 import { merovingio, saude } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { AppError } from "../lib/http.ts";
-import { CONTRATO_DO_EVENTO } from "./encontros.sql.ts";
-import { SEM_HISTORICO } from "./historico.service.ts";
+import { agendaDesde, CONTRATO_DO_EVENTO, ENCONTROS } from "./encontros.sql.ts";
 
 export const merovingioRoutes = new Hono();
 type Row = Record<string, any>;
-const ENCONTROS = ["reuniao_cliente", "encontro_consultoria", "assessoria"];
 const dia = (d: Date | string | null) => (d == null ? null : typeof d === "string" ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 
 merovingioRoutes.get("/", async (c) => {
@@ -54,7 +52,7 @@ export async function leiturasDaCarteira(especialistaId?: string) {
     FROM clientes cl WHERE cl.id = ANY(${contratos.map((k) => k.cliente_id as string)})`;
   const relK = new Map(relacoes.map((r) => [r.id as string, { nota: r.nota, reclamacoes: r.reclamacoes, insatisfeito: r.insatisfeito } as saude.Relacao]));
   // desde quando a agenda do sistema enxerga encontros (com Google ligado, desde a primeira reunião que veio dele): antes disso, falta de registro não é falta de encontro
-  const [{ desde }] = await sql<{ desde: string | null }[]>`SELECT to_char(coalesce(min(ev.inicio) FILTER (WHERE ev.origem = 'google_sync'), min(ev.inicio)) AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') AS desde FROM eventos ev WHERE ev.tipo = ANY(${ENCONTROS}) AND ${SEM_HISTORICO}`;
+  const desde = await agendaDesde();
 
   // a situação que a equipe marcou: a mais nova que ninguém desfez, enquanto está no prazo
   const marcadas = await sql<Row[]>`SELECT DISTINCT ON (cliente_id) cliente_id, cor, motivo, proxima_acao, por_nome, em, to_char(vale_ate, 'YYYY-MM-DD') AS vale_ate FROM cliente_situacoes

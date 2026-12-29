@@ -76,14 +76,14 @@ export interface DadosCiclo {
   cliente: string; consultor: string; inicio: string; fim: string;
   meta: { texto: string | null; valor: number | null } | null;
   itens: { titulo: string; feito: number; alvo: number }[];
-  reunioes: number; relatorios: number;
+  reunioes: number; /** a agenda só enxerga a partir deste dia, depois do início do contrato */ reunioes_desde?: string | null; relatorios: number;
   numeros: DadosSemana["numeros"]; // primeiro registro do ciclo → último
   aguardando: { titulo: string; desde: string }[];
 }
 export function montarCiclo(d: DadosCiclo): string {
   const l = [`*Relatório do ciclo · ${d.cliente}*`, `${dm(d.inicio)}/${d.inicio.slice(0, 4)} a ${dm(d.fim)}/${d.fim.slice(0, 4)} · ${d.consultor}`, ""];
   if (d.meta?.texto || d.meta?.valor) l.push("*Meta combinada*", `• ${[d.meta.texto, d.meta.valor ? `${reais(d.meta.valor)} por mês` : null].filter(Boolean).join(" · ")}`, "");
-  l.push("*O que foi entregue*", `• ${d.reunioes} reunião(ões) realizadas · ${d.relatorios} relatório(s) semanais enviados`);
+  l.push("*O que foi entregue*", `• ${d.reunioes} ${d.reunioes === 1 ? "reunião realizada" : "reuniões realizadas"}${d.reunioes_desde ? ` desde ${dm(d.reunioes_desde)}` : ""} · ${d.relatorios} ${d.relatorios === 1 ? "relatório semanal enviado" : "relatórios semanais enviados"}`);
   l.push(...d.itens.filter((i) => i.alvo > 0).map((i) => `• ${i.titulo}: ${i.feito} de ${i.alvo}${i.feito >= i.alvo ? " ✓" : ""}`), "");
   const nums = d.numeros.map((n) => {
     const v = variacao(n.vendas, reais), r = variacao(n.reputacao, (x) => `${x}`, false);

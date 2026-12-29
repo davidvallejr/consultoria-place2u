@@ -259,6 +259,7 @@ export const GUIAS: Guia[] = [
   { id: "saude-clientes", rota: r("/acompanhamento"), paradas: [
     { alvo: "=Mapa de calor", titulo: "Mapa de calor", texto: "Um bloco por cliente, os mais graves primeiro. Clique para abrir a ficha. A bandeirinha mostra quem está com resultado, mas não muda a cor." },
     { alvo: "=O que precisa de decisão hoje", titulo: "O que precisa de decisão hoje", texto: "O que resolver primeiro. Muda sozinho conforme a equipe age." },
+    { alvo: "#Contratos perto do fim", titulo: "Contratos perto do fim", texto: "Com 60 dias, preparar. Com 30, conversar. Com 15, decidir. Clique no cliente para registrar os problemas da operação, os benefícios e abrir o kit." },
     { alvo: ["=Críticos", "=Acompanhar"], titulo: "O quadro", texto: "Cada cliente com o motivo, quem atende e o próximo passo.", itens: [["Críticos", "Pedem ação hoje."], ["Acompanhar", "Podem virar críticos."], ["Em dia", "Sem sinal de alerta."], ["Mudar situação", "Você muda a cor com um motivo. Vale 14 dias e fica no histórico.", S], ["Tipo de problema", "Crítico abre um caso S.E.L.O. e avisa o head.", S], ["Salvar situação", "Grava a mudança.", S], ["Usar a leitura do sistema", "Na ficha do cliente, desfaz a marcação da equipe.", S]] },
   ] },
   { id: "acompanhamento", rota: r("/desenvolvimento"), paradas: [

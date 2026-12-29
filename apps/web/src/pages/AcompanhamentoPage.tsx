@@ -10,6 +10,7 @@ import { saude as S } from "@place2u/domain";
 import { api } from "@/lib/api";
 import { COR_CLIENTE, dataCurta, ORDEM_COR, type ClienteNaLista, type PainelClientes } from "@/lib/saude";
 import { AbasAcompanhamento } from "@/components/AbasAcompanhamento";
+import { Renovacoes } from "@/components/Renovacao";
 import { MudarSituacao } from "@/components/SaudeDoCliente";
 import { achar } from "@/components/Tabela";
 import { Button, Input, LoadError, PageHeader, Select, Spinner } from "@/components/ui";
@@ -49,6 +50,8 @@ export default function AcompanhamentoPage() {
         <div className="relative flex-1"><Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" /><Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente ou consultor" aria-label="Buscar cliente ou consultor" className="h-11 pl-9" /></div>
         {consultores.length > 1 && <Select aria-label="Consultor" value={consultor} onChange={(e) => setConsultor(e.target.value)} className="h-11 w-full sm:w-60"><option value="">Todos os consultores</option>{consultores.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}</Select>}
       </div>
+
+      <Renovacoes filtro={(c) => (!consultor || c.especialista_id === consultor) && (!busca.trim() || achar(`${c.cliente} ${c.consultor}`, busca.trim()))} />
 
       <section className="card mb-5 p-5">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><h2 className="font-semibold">Mapa de calor</h2>

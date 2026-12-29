@@ -23,6 +23,7 @@ import { UsoDoPainelCliente } from "@/components/UsoDoPainelCliente";
 import { PrecosDaFicha } from "@/components/cliente/CalculadoraPrecos";
 import { TrilhaDoCliente } from "@/components/TrilhaDoCliente";
 import { SaudeDoCliente } from "@/components/SaudeDoCliente";
+import { RenovacaoDoCliente } from "@/components/Renovacao";
 import { CartaoLeitura, MerovingioSVG, useMerovingio } from "@/components/Merovingio";
 import { AZUL, LARANJA, CANAIS, diaDe, hora, type Evento } from "@/lib/agenda";
 import { dateRange, dayMonth, fullDate, cap, phoneBR } from "@/lib/format";
@@ -161,6 +162,7 @@ export default function ClientePage() {
       </div>
       </>}
       {id && ["admin", "head", "especialista"].includes(me.data?.papel ?? "") && <div className="mb-5"><SaudeDoCliente id={id} /></div>}
+      {id && ["admin", "head", "especialista"].includes(me.data?.papel ?? "") && <div className="mb-5"><RenovacaoDoCliente id={id} /></div>}
       {leiturasMv.length > 0 && (
         <section className="mb-5">
           <div className="mb-2 flex items-center gap-2"><MerovingioSVG size={28} /><h2 className="font-semibold">Leitura do Merovíngio</h2><span className="text-xs text-ink-muted">causalidade: o que está acontecendo, o que derrubaria a leitura e as jogadas em ordem</span></div>
