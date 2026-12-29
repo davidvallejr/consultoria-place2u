@@ -12,7 +12,7 @@ import { Badge, Button, Dialog, Empty, Field, Input, LoadError, PageHeader, Sele
 import { TOM, centavosDe, reais } from "@/lib/prestadores";
 
 interface Pessoa { id: string; nome: string; vinculo: "clt" | "estagio"; cargo: string | null; cpf: string | null; email: string | null; telefone: string | null; pix_chave: string | null; inicio_em: string | null; fim_em: string | null; instituicao: string | null;
-  salario_centavos: number | null; vt_diaria_centavos: number | null; dias_presenciais_semana: number | null; va_diaria_centavos: number | null; vr_pct: number; seguro: boolean; pasta_url: string | null; observacoes: string | null; ativo: boolean;
+  salario_centavos: number | null; vt_diaria_centavos: number | null; dias_presenciais_semana: number | null; va_diaria_centavos: number | null; vr_centavos: number | null; seguro: boolean; pasta_url: string | null; observacoes: string | null; ativo: boolean;
   ferias: { saldo: number; periodos: RH.PeriodoFerias[] } | null; recesso: { direito: number; saldo: number } | null }
 interface Ausencia { id: string; pessoa: string; nome: string; vinculo: RH.Vinculo; tipo: RH.TipoAusencia; inicio: string; fim: string; dias: number; status: "pedido" | "aprovado" | "recusado"; observacao: string | null }
 interface LoteResumo { id: string; tipo: "vt" | "va"; competencia: string; total_centavos: number; status: "rascunho" | "aprovado" | "pago"; pessoas: number; aprovado_por: string | null; pago_em: string | null }
@@ -79,7 +79,7 @@ export default function RhPage() {
 
       {aba === "lotes" && <>
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-          <span className="flex-1 text-ink-muted">O lote do mês seguinte sai sozinho 5 dias antes do vencimento. Confira os dias, aprove e baixe a planilha.</span>
+          <span className="flex-1 text-ink-muted">O lote do mês seguinte sai sozinho 5 dias antes do vencimento. Confira os dias, lance o crédito de quem não foi ao escritório no mês anterior, aprove e baixe a planilha.</span>
           {(["vt", "va"] as const).map((t) => <Button key={t} size="sm" variant="ghost" loading={gerar.isPending} onClick={() => gerar.mutate({ tipo: t, competencia: prox })}>Calcular {LOTE[t].toLowerCase()} de {mes(prox)}</Button>)}
         </div>
         {d.lotes.length ? <ul className="divide-y divide-line rounded-2xl bg-surface px-4">{d.lotes.map((l) => (
@@ -139,7 +139,7 @@ function Candidatos({ vaga }: { vaga: Processo }) {
 
 function PessoaDialog({ p, onClose }: { p: Pessoa | null; onClose: () => void }) {
   const qc = useQueryClient();
-  const [f, setF] = useState<Record<string, unknown>>(p ? {} : { vinculo: "clt", vr_pct: 0, dias_presenciais_semana: 5, ja_admitido: false });
+  const [f, setF] = useState<Record<string, unknown>>(p ? {} : { vinculo: "clt", dias_presenciais_semana: 5, ja_admitido: false });
   const [saida, setSaida] = useState("");
   const v = (k: string) => (k in f ? f[k] : (p as unknown as Record<string, unknown> | null)?.[k]) as string | number | boolean | null | undefined;
   const feito = (msg: string) => () => { toast.success(msg); qc.invalidateQueries({ queryKey: ["rh"] }); onClose(); };
@@ -162,7 +162,7 @@ function PessoaDialog({ p, onClose }: { p: Pessoa | null; onClose: () => void })
         {estagio && txt("instituicao", "Instituição e curso")}
         {din("salario_centavos", estagio ? "Bolsa" : "Salário", estagio ? undefined : "Base do desconto do transporte.")}
         {din("vt_diaria_centavos", "Transporte por dia", "Ida e volta. Vazio = não recebe.")}{num("dias_presenciais_semana", "Dias no escritório por semana", 5)}
-        {!estagio && din("va_diaria_centavos", "Vale-alimentação por dia")}{!estagio && num("vr_pct", "% do vale em refeição", 100, "O resto vai para alimentação.")}
+        {!estagio && din("va_diaria_centavos", "Vale-alimentação por dia")}{!estagio && din("vr_centavos", "Refeição por mês", "Valor fixo que a pessoa escolheu. O resto do vale vai para alimentação.")}
         {txt("pix_chave", "Chave Pix")}{txt("pasta_url", "Pasta de documentos (link)", "url", "Os documentos pessoais não sobem para o sistema.")}
       </div>
       <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={(v("seguro") ?? true) as boolean} onChange={(e) => setF({ ...f, seguro: e.target.checked })} />Está no seguro de vida</label>
@@ -218,7 +218,7 @@ function LoteDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["rh-lote", id], queryFn: () => api.get<Lote>(`${B}/lotes/${id}`) });
   const refaz = () => { qc.invalidateQueries({ queryKey: ["rh-lote", id] }); qc.invalidateQueries({ queryKey: ["rh"] }); };
   const erro = (e: unknown) => toast.error((e as Error).message);
-  const ajustar = useMutation({ mutationFn: (b: { pessoa: string; dias: number }) => api.put(`${B}/lotes/${id}/item`, b), onSuccess: refaz, onError: erro });
+  const ajustar = useMutation({ mutationFn: (b: { pessoa: string; dias?: number; credito_dias?: number }) => api.put(`${B}/lotes/${id}/item`, b), onSuccess: refaz, onError: erro });
   const mudar = useMutation({ mutationFn: (acao: "aprovar" | "reabrir" | "pagar") => api.post(`${B}/lotes/${id}/${acao}`), onSuccess: refaz, onError: erro });
   const l = q.data, vt = l?.tipo === "vt";
   return (
@@ -229,10 +229,11 @@ function LoteDialog({ id, onClose }: { id: string; onClose: () => void }) {
         {l.status === "aprovado" && <><Button variant="ghost" loading={mudar.isPending} onClick={() => mudar.mutate("reabrir")}>Reabrir</Button><Button loading={mudar.isPending} onClick={() => mudar.mutate("pagar")}>Marcar como pago</Button></>}
       </> : undefined}>
       {q.error ? <LoadError error={q.error} /> : !l ? <Spinner /> : l.itens.length ? (
-        <table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-ink-soft"><th className="py-2">Pessoa</th><th>Dias</th><th>Por dia</th><th>Valor</th><th>{vt ? "Desconto em folha" : "Alimentação / refeição"}</th></tr></thead>
+        <table className="w-full text-sm"><thead><tr className="text-left text-xs uppercase tracking-wide text-ink-soft"><th className="py-2">Pessoa</th><th>Dias</th>{vt && <th title="Dias pagos no mês anterior em que a pessoa não foi ao escritório">Crédito</th>}<th>Por dia</th><th>Valor</th><th>{vt ? "Desconto em folha" : "Alimentação / refeição"}</th></tr></thead>
           <tbody className="divide-y divide-line">{l.itens.map((i) => (
             <tr key={i.pessoa}><td className="py-2"><b>{i.nome}</b> <span className="text-ink-muted">{RH.VINCULOS[i.vinculo]}</span>{i.obs ? <><br /><span className="text-xs text-amber-300">{i.obs}</span></> : null}</td>
               <td>{l.status === "rascunho" ? <Input className="w-20" type="number" min={0} max={31} defaultValue={i.dias} onBlur={(e) => { const n = Number(e.target.value); if (n !== i.dias) ajustar.mutate({ pessoa: i.pessoa, dias: n }); }} /> : i.dias}</td>
+              {vt && <td>{l.status === "rascunho" ? <Input className="w-20" type="number" min={0} max={31} defaultValue={i.credito_dias ?? 0} onBlur={(e) => { const n = Number(e.target.value); if (n !== (i.credito_dias ?? 0)) ajustar.mutate({ pessoa: i.pessoa, credito_dias: n }); }} /> : i.credito_dias ?? 0}</td>}
               <td>{reais(i.diaria_centavos)}</td><td><b>{reais(i.valor_centavos)}</b></td>
               <td>{vt ? (i.desconto_centavos ? reais(i.desconto_centavos) : "—") : `${reais(i.va_centavos ?? 0)} / ${reais(i.vr_centavos ?? 0)}`}</td></tr>))}</tbody></table>
       ) : <Empty title="Ninguém entra neste lote.">Preencha o valor diário no cadastro de cada pessoa.</Empty>}

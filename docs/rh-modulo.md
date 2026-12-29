@@ -23,6 +23,12 @@ Linguagem: contrato entre empresas, nunca de emprego (ver `NOMENCLATURA.md`).
 Onde fica: ficha do prestador › aba **Contrato** (integração, documentos, encerramento); portal do prestador › **Seus documentos**;
 Configurações › Prestadores PJ › **Esteira do contrato** (liga/desliga, modelos, vigência, lista de encerramento) e **Régua de lembretes** (dias antes do fim do contrato).
 
+## E-mail do sistema
+
+Configurações › Integrações › **E-mail (SMTP)**: servidor de saída, porta, login (o e-mail completo da caixa) e senha, em campos separados.
+A senha fica cifrada no banco e não volta para a tela. O botão **Testar** confere o login no servidor. Sem nome de remetente, vale o próprio login
+(a maioria dos provedores recusa remetente diferente da caixa que envia). É por aqui que saem os lembretes e avisos por e-mail aos prestadores.
+
 ## Para ligar (nesta ordem)
 
 1. Rodar as migrações `0092` a `0094` (o deploy roda).

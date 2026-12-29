@@ -797,7 +797,7 @@ try {
   // ── RH: pessoas CLT e estágio, ausências, lotes dos vales, processos e vaga
   { const PJ = "/api/prestadores-pj", R = `${PJ}/rh`, mes = (n) => { const d = new Date(`${hoje.slice(0, 7)}-01T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
     assert.equal((await c(con, R)).s, 403); assert.equal((await c(con, `${R}/pessoas`, "POST", { nome: "X Y", vinculo: "clt" })).s, 403);
-    const clt = await c(adm, `${R}/pessoas`, "POST", { nome: "Rita Lopes Teste", vinculo: "clt", cargo: "Assistente", cpf: "529.982.247-25", inicio_em: "2025-01-10", salario_centavos: 200000, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_pct: 40, pix_chave: "rita@exemplo.test" });
+    const clt = await c(adm, `${R}/pessoas`, "POST", { nome: "Rita Lopes Teste", vinculo: "clt", cargo: "Assistente", cpf: "529.982.247-25", inicio_em: "2025-01-10", salario_centavos: 200000, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_centavos: 15000, pix_chave: "rita@exemplo.test" });
     assert.equal(clt.s, 201, JSON.stringify(clt.j));
     const est = await c(adm, `${R}/pessoas`, "POST", { nome: "Edu Reis Teste", vinculo: "estagio", inicio_em: "2026-07-01", fim_em: mes(1) + "-15", vt_diaria_centavos: 800, ja_admitido: true }); assert.equal(est.s, 201);
     let p = (await c(adm, R)).j; const adm1 = p.processos.find((x) => x.rh_pessoa_id === clt.j.id);
@@ -811,9 +811,14 @@ try {
     const it = (n) => vt.j.itens.find((x) => x.nome.startsWith(n));
     assert.equal(it("Rita").desconto_centavos, 5000); assert.equal(it("Rita").valor_centavos, it("Rita").dias * 1000); assert.equal(it("Paulo").desconto_centavos, 0); assert.ok(it("Paulo").dias < it("Rita").dias); assert.equal(it("Edu"), undefined); // termo já acabou
     const aj = await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, dias: 10 }); assert.equal(aj.j.itens.find((x) => x.nome.startsWith("Rita")).valor_centavos, 10000); assert.equal(aj.j.total_centavos, 10000 + it("Paulo").valor_centavos);
+    // crédito de 2 dias: abate do valor e o lote refeito mantém o crédito lançado
+    const cr = await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, credito_dias: 2 }); assert.equal(cr.s, 200, JSON.stringify(cr.j)); assert.equal(cr.j.itens.find((x) => x.nome.startsWith("Rita")).valor_centavos, 8000);
+    const refeito = await c(adm, `${R}/lotes`, "POST", { tipo: "vt", competencia: mes(2) }); assert.equal(refeito.j.itens.find((x) => x.nome.startsWith("Rita")).credito_dias, 2);
+    await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, dias: 10, credito_dias: 0 });
+    assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}` })).s, 422);
     assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/pagar`, "POST", {})).s, 409); assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/aprovar`, "POST", {})).s, 200);
     assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/item`, "PUT", { pessoa: `rh:${clt.j.id}`, dias: 3 })).s, 409); assert.equal((await c(adm, `${R}/lotes`, "POST", { tipo: "vt", competencia: mes(2) })).s, 409);
-    const csv = await fetch(`${B}${R}/lotes/${vt.j.id}/planilha.csv`, { headers: { ...H, cookie: adm } }); assert.equal(csv.status, 200); assert.match(await csv.text(), /Rita Lopes Teste;CLT;10;10,00;100,00;50,00;rita@exemplo.test/);
+    const csv = await fetch(`${B}${R}/lotes/${vt.j.id}/planilha.csv`, { headers: { ...H, cookie: adm } }); assert.equal(csv.status, 200); assert.match(await csv.text(), /Rita Lopes Teste;CLT;10;0;10,00;100,00;50,00;rita@exemplo.test/);
     assert.equal((await c(adm, `${R}/lotes/${vt.j.id}/pagar`, "POST", {})).j.status, "pago");
     ok("RH: lote de transporte com desconto só de CLT, PJ pela escala, ajuste de dias, aprovação trava o lote, planilha e pagamento");
     // férias: valida a lei, consome o saldo e tira os dias do vale-alimentação
@@ -827,7 +832,7 @@ try {
     assert.equal((await c(adm, `${R}/ausencias/${rec.j.id}/decidir`, "POST", { aprovar: true })).j.status, "aprovado"); assert.equal((await c(adm, `${R}/ausencias/${rec.j.id}/decidir`, "POST", { aprovar: false })).s, 409);
     p = (await c(adm, R)).j; assert.equal(p.pessoas.find((x) => x.id === clt.j.id).ferias.saldo, 10);
     const va = (await c(adm, `${R}/lotes`, "POST", { tipo: "va", competencia: mes(3) })).j, cheio = (await c(adm, `${R}/lotes`, "POST", { tipo: "va", competencia: mes(4) })).j;
-    assert.equal(va.itens.length, 1); assert.ok(va.itens[0].dias < cheio.itens[0].dias - 10, "férias tiram os dias do vale"); assert.equal(va.itens[0].vr_centavos + va.itens[0].va_centavos, va.itens[0].valor_centavos);
+    assert.equal(va.itens.length, 1); assert.ok(va.itens[0].dias < cheio.itens[0].dias - 10, "férias tiram os dias do vale"); assert.equal(va.itens[0].vr_centavos + va.itens[0].va_centavos, va.itens[0].valor_centavos); assert.equal(cheio.itens[0].vr_centavos, 15000);
     const pac = await c(adm, `${R}/folha/pacote?competencia=${mes(3)}`); assert.equal(pac.s, 200, JSON.stringify(pac.j));
     assert.match(pac.j.texto, /Férias:\n- Rita Lopes Teste: 01\/\d\d\/\d{4} a 20\/\d\d\/\d{4} \(20 dias\)/); assert.match(pac.j.texto, /Pessoas no mês:\n- Rita Lopes Teste \(CLT, Assistente\)/); assert.doesNotMatch(pac.j.texto, /Paulo Dias/);
     ok("RH: férias fora da lei não entram, período repetido não entra, PJ só combina recesso; férias baixam o saldo e os dias do vale-alimentação");
@@ -882,6 +887,18 @@ try {
     assert.match(html, /Dossiê do contrato/); assert.match(html, /NINA PROVA ME/); assert.match(html, /Otimizei 40 anúncios/); assert.match(html, /não define os próprios horários/); assert.match(html, /SHA-256 deste dossiê: [0-9a-f]{64}/);
     assert.equal((await fetch(`${B}${PJ}/${novo.id}/dossie`, { headers: { ...H, cookie: con } })).status, 403);
     ok("provas PJ: declaração de autonomia entra nos sinais; o dossiê junta contrato, notas, entregas e pontos de atenção, com hash"); }
+  // ── e-mail: servidor, porta, login e senha em campos separados; a senha nunca volta para a tela
+  { const I = "/api/integracoes", senha = "S3nha:de@teste/1";
+    assert.equal((await c(con, I)).s, 403);
+    assert.equal((await c(adm, `${I}/email`, "PUT", { campos: { servidor: "smtp.exemplo.test", porta: "465", usuario: "não é e-mail", senha } })).s, 422);
+    assert.equal((await c(adm, `${I}/email`, "PUT", { campos: { servidor: "smtp.exemplo.test", porta: "465", usuario: "rh@exemplo.test", senha } })).s, 200);
+    const mail = (await c(adm, I)).j.itens.find((x) => x.id === "email"), campo = (k) => mail.campos.find((x) => x.chave === k);
+    assert.equal(mail.status, "configurado", JSON.stringify(mail)); assert.equal(campo("usuario").valor, "rh@exemplo.test"); assert.equal(campo("senha").valor, "••••••••");
+    assert.ok(!JSON.stringify(mail).includes("S3nha"), "a senha não aparece no painel");
+    const d = pg.getPgClient("teste"); await d.connect(); const { rows: [g] } = await d.query("SELECT valor->'email'->'campos'->>'senha' AS s FROM config WHERE chave = 'integracoes'"); await d.end();
+    assert.match(g.s, /^v1:/); assert.ok(!g.s.includes("S3nha"), "a senha fica cifrada no banco");
+    const t = await c(adm, `${I}/email/testar`, "POST", {}); assert.equal(t.j.ok, false, JSON.stringify(t.j)); // servidor de mentira: o teste diz que falhou, sem derrubar nada
+    ok("e-mail: login e senha em campos próprios, senha cifrada no banco e mascarada na tela; o teste acusa servidor inválido"); }
   // ── Google fora do ar: chave fictícia e saída bloqueada (nada chega ao Google)
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
   const chave = join(dir, "sa.json"); writeFileSync(chave, JSON.stringify({ type: "service_account", client_email: "teste@teste.iam.gserviceaccount.com", private_key: privateKey }));

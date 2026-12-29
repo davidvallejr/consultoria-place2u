@@ -41,10 +41,10 @@ async function pessoasBeneficio(): Promise<(RH.PessoaBeneficio & { pix: string |
   const pj = await sql<Row[]>`SELECT id, nome, status, inicio_em, fim_em, vt_diaria_centavos, dias_presenciais_semana, pix_chave, cpf FROM pj_prestadores WHERE vt_diaria_centavos > 0`;
   return [
     ...rh.map((p) => ({ pessoa: `rh:${p.id}`, nome: p.nome, vinculo: p.vinculo, ativo: p.ativo, inicio_em: iso(p.inicio_em), fim_em: iso(p.fim_em), vt_diaria_centavos: p.vt_diaria_centavos, dias_presenciais_semana: p.dias_presenciais_semana,
-      va_diaria_centavos: p.va_diaria_centavos, vr_pct: p.vr_pct, salario_centavos: p.salario_centavos, pix: p.pix_chave, cpf: p.cpf })),
+      va_diaria_centavos: p.va_diaria_centavos, vr_centavos: p.vr_centavos, salario_centavos: p.salario_centavos, pix: p.pix_chave, cpf: p.cpf })),
     // ponytail: para o PJ a vigência do contrato não corta os dias do lote (renova sozinho); quem sai fica inativo
     ...pj.map((p) => ({ pessoa: `pj:${p.id}`, nome: p.nome, vinculo: "pj" as const, ativo: p.status === "ativo", inicio_em: iso(p.inicio_em), fim_em: null, vt_diaria_centavos: p.vt_diaria_centavos, dias_presenciais_semana: p.dias_presenciais_semana,
-      va_diaria_centavos: null, vr_pct: null, salario_centavos: null, pix: p.pix_chave, cpf: p.cpf })),
+      va_diaria_centavos: null, vr_centavos: null, salario_centavos: null, pix: p.pix_chave, cpf: p.cpf })),
   ];
 }
 
@@ -78,7 +78,7 @@ export async function painelRH() {
 }
 
 export interface DadosPessoa { nome: string; vinculo: "clt" | "estagio"; cargo?: string | null; cpf?: string | null; email?: string | null; telefone?: string | null; pix_chave?: string | null; inicio_em?: string | null; fim_em?: string | null;
-  instituicao?: string | null; salario_centavos?: number | null; vt_diaria_centavos?: number | null; dias_presenciais_semana?: number | null; va_diaria_centavos?: number | null; vr_pct?: number; seguro?: boolean; pasta_url?: string | null; observacoes?: string | null }
+  instituicao?: string | null; salario_centavos?: number | null; vt_diaria_centavos?: number | null; dias_presenciais_semana?: number | null; va_diaria_centavos?: number | null; vr_centavos?: number | null; seguro?: boolean; pasta_url?: string | null; observacoes?: string | null }
 const limpo = (o: Row) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 /** cadastrar abre a admissão sozinho (com `ja_admitido`, não: é quem já estava na empresa) */
@@ -147,32 +147,34 @@ export async function apagarAusencia(id: string) {
 
 /* ───────── lotes do mês ───────── */
 
-async function calcular(tipo: "vt" | "va", competencia: string) {
+async function calcular(tipo: "vt" | "va", competencia: string, creditos: Record<string, number> = {}) {
   const cfg = await configPJ();
   const [pessoas, aus, fer] = await Promise.all([pessoasBeneficio(), ausencias(competencia), feriados(competencia.slice(0, 4))]);
-  const itens = (tipo === "vt" ? RH.calcularVT : RH.calcularVA)(competencia, pessoas, aus as never, fer, cfg.rh.regras);
+  const itens = tipo === "vt" ? RH.calcularVT(competencia, pessoas, aus as never, fer, cfg.rh.regras, creditos) : RH.calcularVA(competencia, pessoas, aus as never, fer, cfg.rh.regras);
   return { itens, pessoas, regras: cfg.rh.regras };
 }
-/** gera o rascunho do lote (ou refaz, enquanto for rascunho). Lote aprovado não é refeito. */
+/** gera o rascunho do lote (ou refaz, enquanto for rascunho, mantendo os créditos de dias já lançados). Lote aprovado não é refeito. */
 export async function gerarLote(tipo: "vt" | "va", competencia: string, por: string) {
   const comp = RH.primeiroDia(competencia);
-  const [atual] = await sql<Row[]>`SELECT id, status FROM rh_lotes WHERE tipo = ${tipo} AND competencia = ${comp}`;
+  const [atual] = await sql<Row[]>`SELECT id, status, itens FROM rh_lotes WHERE tipo = ${tipo} AND competencia = ${comp}`;
   if (atual && atual.status !== "rascunho") throw new AppError(409, "Este lote já foi aprovado. Para refazer, reabra o lote.");
-  const { itens } = await calcular(tipo, comp);
+  const creditos = Object.fromEntries(((atual?.itens ?? []) as RH.ItemLote[]).filter((i) => i.credito_dias).map((i) => [i.pessoa, i.credito_dias!]));
+  const { itens } = await calcular(tipo, comp, creditos);
   const [l] = await sql<Row[]>`INSERT INTO rh_lotes (tipo, competencia, itens, total_centavos, criado_por) VALUES (${tipo}, ${comp}, ${sql.json(itens as never)}, ${RH.totalDoLote(itens)}, ${por})
     ON CONFLICT (tipo, competencia) DO UPDATE SET itens = EXCLUDED.itens, total_centavos = EXCLUDED.total_centavos RETURNING *`;
   return l!;
 }
 export const lote = async (id: string) => { const [l] = await sql<Row[]>`SELECT *, competencia::text FROM rh_lotes WHERE id = ${id}`; if (!l) throw notFound("Lote não encontrado."); return l; };
-/** corrige os dias de uma pessoa (falta, escala diferente, feriado local) e recalcula o item */
-export async function ajustarItem(loteId: string, pessoa: string, dias: number) {
+/** corrige os dias de uma pessoa (escala diferente, feriado local) ou lança o crédito de dias do transporte, e recalcula o item */
+export async function ajustarItem(loteId: string, pessoa: string, a: { dias?: number; credito_dias?: number }) {
   const l = await lote(loteId);
   if (l.status !== "rascunho") throw new AppError(409, "Só dá para ajustar lote em rascunho.");
   const cfg = await configPJ(), p = (await pessoasBeneficio()).find((x) => x.pessoa === pessoa);
   const itens = l.itens as RH.ItemLote[], i = itens.findIndex((x) => x.pessoa === pessoa);
   if (i < 0 || !p) throw notFound("Pessoa fora deste lote.");
-  const novo = l.tipo === "vt" ? RH.itemVT(p, dias, cfg.rh.regras) : RH.itemVA(p, dias, cfg.rh.regras);
-  itens[i] = { ...novo, obs: novo.obs ?? "dias ajustados à mão" };
+  const dias = a.dias ?? itens[i]!.dias;
+  const novo = l.tipo === "vt" ? RH.itemVT(p, dias, cfg.rh.regras, a.credito_dias ?? itens[i]!.credito_dias ?? 0) : RH.itemVA(p, dias, cfg.rh.regras);
+  itens[i] = { ...novo, obs: novo.obs ?? (a.dias != null && a.dias !== itens[i]!.dias ? "dias ajustados à mão" : itens[i]!.obs) };
   const [r] = await sql<Row[]>`UPDATE rh_lotes SET itens = ${sql.json(itens as never)}, total_centavos = ${RH.totalDoLote(itens)} WHERE id = ${loteId} RETURNING *`;
   return r!;
 }

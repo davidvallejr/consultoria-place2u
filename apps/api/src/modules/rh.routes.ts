@@ -15,7 +15,7 @@ const uuid = "{[0-9a-f-]{36}}";
 const pessoaSchema = z.object({
   nome: z.string().trim().min(2).max(120), vinculo: z.enum(["clt", "estagio"]), cargo: opt(z.string().trim().max(80)), cpf: opt(z.string().trim().max(20)), email: opt(z.string().trim().email().max(160)),
   telefone: opt(z.string().trim().max(30)), pix_chave: opt(z.string().trim().max(120)), inicio_em: opt(data), fim_em: opt(data), instituicao: opt(z.string().trim().max(160)), salario_centavos: opt(centavos),
-  vt_diaria_centavos: opt(centavos), dias_presenciais_semana: opt(z.number().int().min(0).max(5)), va_diaria_centavos: opt(centavos), vr_pct: z.number().int().min(0).max(100).optional(), seguro: z.boolean().optional(),
+  vt_diaria_centavos: opt(centavos), dias_presenciais_semana: opt(z.number().int().min(0).max(5)), va_diaria_centavos: opt(centavos), vr_centavos: opt(centavos), seguro: z.boolean().optional(),
   pasta_url: opt(z.string().trim().url().max(400)), observacoes: opt(z.string().trim().max(2000)),
 });
 const nome = (c: any) => c.get("viewer").nome as string;
@@ -45,8 +45,9 @@ rhRoutes.post("/lotes", async (c) => {
 });
 rhRoutes.get(`/lotes/:id${uuid}`, async (c) => c.json(await lote(c.req.param("id"))));
 rhRoutes.put(`/lotes/:id${uuid}/item`, async (c) => {
-  const b = await body(c, z.object({ pessoa: z.string().regex(/^(rh|pj):[0-9a-f-]{36}$/), dias: z.number().int().min(0).max(31) }));
-  return c.json(await ajustarItem(c.req.param("id"), b.pessoa, b.dias));
+  const b = await body(c, z.object({ pessoa: z.string().regex(/^(rh|pj):[0-9a-f-]{36}$/), dias: z.number().int().min(0).max(31).optional(), credito_dias: z.number().int().min(0).max(31).optional() })
+    .refine((x) => x.dias != null || x.credito_dias != null, "Informe os dias ou o crédito de dias."));
+  return c.json(await ajustarItem(c.req.param("id"), b.pessoa, { dias: b.dias, credito_dias: b.credito_dias }));
 });
 rhRoutes.post(`/lotes/:id${uuid}/:acao{aprovar|reabrir|pagar}`, async (c) => c.json(await mudarLote(c.req.param("id"), c.req.param("acao") as "aprovar", nome(c))));
 rhRoutes.get(`/lotes/:id${uuid}/planilha.csv`, async (c) => {

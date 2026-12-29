@@ -16,7 +16,8 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEq
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { sql, ehCasa } from "../db.ts";
+import { sql, ehCasa, tenantAtual } from "../db.ts";
+import { smtpUrl } from "../lib/smtp-url.ts";
 import { env } from "../env.ts";
 import { AppError, notFound } from "../lib/http.ts";
 import { urlBase } from "../plataforma/consultorias.service.ts";
@@ -145,11 +146,15 @@ export const CATALOGO: Integracao[] = [
     descricao: "E-mails transacionais: acesso do cliente, avisos e lembretes por e-mail.",
     envia: ["Acesso ao painel", "Avisos e lembretes"],
     campos: [
-      { chave: "smtp_url", rotulo: "Endereço SMTP", env: "SMTP_URL", segredo: true, ajuda: "smtps://usuario:senha@smtp.servidor.com:465" },
-      { chave: "from", rotulo: "Remetente", env: "SMTP_FROM", ajuda: "Place2u <nao-responda@place2u.com.br>" },
+      { chave: "servidor", rotulo: "Servidor de saída (SMTP)", ajuda: "O que o provedor de e-mail informa, ex.: smtp.hostinger.com" },
+      { chave: "porta", rotulo: "Porta", ajuda: "465 (com TLS/SSL) na maioria dos provedores; 587 em alguns." },
+      { chave: "usuario", rotulo: "Login (o e-mail completo da caixa)", tipo: "email", ajuda: "A caixa que envia, ex.: rh@suaempresa.com.br" },
+      { chave: "senha", rotulo: "Senha da caixa de e-mail", segredo: true, ajuda: "Fica guardada cifrada e nunca volta para a tela." },
+      { chave: "from", rotulo: "Nome do remetente", env: "SMTP_FROM", ajuda: "Opcional. Ex.: Place2u <rh@suaempresa.com.br>. Vazio = o próprio login (a maioria dos provedores recusa remetente diferente do login)." },
+      { chave: "smtp_url", rotulo: "Endereço SMTP completo (avançado)", env: "SMTP_URL", segredo: true, ajuda: "Só se preferir colar tudo de uma vez: smtps://usuario:senha@servidor:465. Com login e senha preenchidos acima, este campo é ignorado." },
     ],
     status: (cfg) => testeOk(cfg, val("SMTP_URL") ? { status: cfg.teste?.ok ? "conectado" : "configurado", detalhe: val("SMTP_FROM") || "Remetente padrão" } : { status: "desligado", detalhe: "Sem SMTP: e-mails ficam na fila" }),
-    testar: async () => { if (!val("SMTP_URL")) throw new Error("Preencha o endereço SMTP primeiro."); const nodemailer = (await import("nodemailer")).default; await nodemailer.createTransport(val("SMTP_URL")).verify(); return "Servidor SMTP aceitou o login ✓"; } },
+    testar: async () => { if (!val("SMTP_URL")) throw new Error("Preencha o servidor, o login e a senha primeiro."); const nodemailer = (await import("nodemailer")).default; await nodemailer.createTransport(val("SMTP_URL")).verify(); return "Servidor SMTP aceitou o login ✓"; } },
 
   // ── CRM e vendas
   { id: "crm_place", nome: "CRM Place2u", categoria: "crm",
@@ -282,6 +287,9 @@ export async function aplicarCredenciais() {
       (env as Record<string, unknown>)[c.env] = v ?? ENV_ORIGINAL[c.env];
     }
   }
+  // e-mail: servidor + porta + login + senha do painel viram o endereço SMTP (e o remetente, se ninguém escolheu outro, é o próprio login)
+  const mail = (await salvo("email")).campos, url = smtpUrl(mail);
+  if (url) { (env as Record<string, unknown>).SMTP_URL = url; if (!mail.from) (env as Record<string, unknown>).SMTP_FROM = `${tenantAtual().nome} <${mail.usuario!.trim()}>`; }
   const g = await import("./google.service.ts") as Row; g.esquecerCredenciais?.();
   const e = await import("./email.service.ts") as Row; e.esquecerTransporte?.();
   const crm = await import("./crm.service.ts") as Row; crm.esquecerCache?.();
@@ -303,7 +311,7 @@ export async function painel() {
         const doServidor = c.env && !doPainel ? String(ENV_ORIGINAL[c.env] ?? "") : "";
         const v = doPainel || doServidor;
         return { chave: c.chave, rotulo: c.rotulo, ajuda: c.ajuda ?? null, tipo: c.tipo ?? "texto", segredo: !!c.segredo, gerado: !!c.gerado,
-          preenchido: !!v, origem: doPainel ? "painel" : doServidor ? "servidor" : null, valor: !v ? "" : c.segredo ? (c.tipo === "json" ? "JSON guardado" : mascara(v)) : v };
+          preenchido: !!v, origem: doPainel ? "painel" : doServidor ? "servidor" : null, valor: !v ? "" : c.segredo ? (c.tipo === "json" ? "JSON guardado" : c.chave === "senha" ? "••••••••" : mascara(v)) : v };
       }),
     };
   }));

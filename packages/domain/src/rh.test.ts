@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { RH_PADRAO, calcularVA, calcularVT, csvDoLote, diasDisponiveis, diasUteis, itensAtrasados, itensDoProcesso, limiteEstagiarios, mensagemCandidato, pacoteDaFolha, periodosFerias, planejarRH, processoConcluido, proximaCompetencia, recessoEstagio, saldoFerias, somarMeses, tiposDoVinculo, totalDoLote, ultimoDia, validarFerias, type Ausencia, type PessoaBeneficio } from "./rh.ts";
+import { RH_PADRAO, calcularVA, calcularVT, csvDoLote, diasDisponiveis, diasPresenciais, diasUteis, itemVA, itemVT, itensAtrasados, itensDoProcesso, limiteEstagiarios, mensagemCandidato, pacoteDaFolha, periodosFerias, planejarRH, processoConcluido, proximaCompetencia, recessoEstagio, saldoFerias, somarMeses, tiposDoVinculo, totalDoLote, ultimoDia, validarFerias, type Ausencia, type PessoaBeneficio } from "./rh.ts";
 
-const pb = (x: Partial<PessoaBeneficio>): PessoaBeneficio => ({ pessoa: "rh:a", nome: "Ana", vinculo: "clt", ativo: true, inicio_em: "2025-01-10", fim_em: null, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_pct: 40, salario_centavos: 200000, ...x });
+const pb = (x: Partial<PessoaBeneficio>): PessoaBeneficio => ({ pessoa: "rh:a", nome: "Ana", vinculo: "clt", ativo: true, inicio_em: "2025-01-10", fim_em: null, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_centavos: 15000, salario_centavos: 200000, ...x });
 const aus = (x: Partial<Ausencia>): Ausencia => ({ pessoa: "rh:a", tipo: "ferias", inicio: "2027-03-01", fim: "2027-03-10", status: "aprovado", ...x });
 
 describe("datas", () => {
@@ -26,23 +26,33 @@ describe("lote do mês", () => {
     expect(calcularVT("2027-03-01", [pb({ vt_diaria_centavos: 100 })], [])[0]!.desconto_centavos).toBe(2300);
   });
   it("transporte: escala presencial, férias aprovadas, admissão e saída no meio do mês", () => {
-    expect(calcularVT("2027-03-01", [pb({ dias_presenciais_semana: 3 })], [])[0]!.dias).toBe(14); // 23 × 3/5 = 13,8
+    expect(calcularVT("2027-03-01", [pb({ dias_presenciais_semana: 3 })], [])[0]!.dias).toBe(15); // 3 vezes × 5 semanas (23 ÷ 5)
+    expect([[19, 5], [19, 2], [19, 3], [19, 1], [19, 0], [19, null]].map(([l, n]) => diasPresenciais(l!, n))).toEqual([19, 8, 12, 4, 0, 19]); // a conta de um mês de 19 dias úteis
     expect(calcularVT("2027-03-01", [pb({})], [aus({})])[0]!.dias).toBe(15); // 8 dias úteis de férias
     expect(calcularVT("2027-03-01", [pb({})], [aus({ status: "pedido" })])[0]!.dias).toBe(23); // pedido ainda não conta
     expect(diasDisponiveis("2027-03-01", pb({ inicio_em: "2027-03-15", fim_em: "2027-03-19" }), [])).toHaveLength(5);
     expect(calcularVT("2027-03-01", [pb({ inicio_em: "2027-04-01" }), pb({ ativo: false }), pb({ vt_diaria_centavos: null })], [])).toEqual([]);
     expect(calcularVT("2027-03-01", [pb({ salario_centavos: null })], [])[0]!.obs).toMatch(/sem salário/);
   });
-  it("alimentação: só CLT, divide entre alimentação e refeição e avisa abaixo do mínimo", () => {
+  it("transporte: crédito de dias abate do mês e o desconto de CLT segue o que foi pago", () => {
+    const c = (credito: number, x: Partial<PessoaBeneficio> = {}) => calcularVT("2027-03-01", [pb(x)], [], [], undefined, { "rh:a": credito })[0]!;
+    expect(c(2)).toMatchObject({ dias: 23, credito_dias: 2, valor_centavos: 21000, desconto_centavos: 5000 });
+    expect(c(20)).toMatchObject({ valor_centavos: 3000, desconto_centavos: 3000 }); // pagou menos que o teto: desconta só o pago
+    expect(c(40)).toMatchObject({ credito_dias: 23, valor_centavos: 0, desconto_centavos: 0 }); // crédito nunca passa dos dias
+    expect(itemVT(pb({}), 10, undefined, -3).credito_dias).toBe(0);
+  });
+  it("alimentação: só CLT, refeição em valor fixo e o resto em alimentação; avisa abaixo do mínimo", () => {
     const itens = calcularVA("2027-03-01", [pb({}), pb({ pessoa: "rh:e", vinculo: "estagio" }), pb({ pessoa: "pj:b", vinculo: "pj" })], []);
     expect(itens).toHaveLength(1);
-    expect(itens[0]).toMatchObject({ dias: 23, valor_centavos: 75900, vr_centavos: 30360, va_centavos: 45540, obs: null });
+    expect(itens[0]).toMatchObject({ dias: 23, valor_centavos: 75900, vr_centavos: 15000, va_centavos: 60900, obs: null });
+    expect(itemVA(pb({ vr_centavos: 99999 }), 2)).toMatchObject({ valor_centavos: 6600, vr_centavos: 6600, va_centavos: 0 }); // refeição nunca passa do total
+    expect(itemVA(pb({ vr_centavos: null }), 19)).toMatchObject({ valor_centavos: 62700, vr_centavos: 0, va_centavos: 62700 });
     expect(calcularVA("2027-03-01", [pb({ va_diaria_centavos: 3000 })], [])[0]!.obs).toMatch(/abaixo do mínimo/);
     expect(totalDoLote(itens)).toBe(75900);
   });
   it("planilha com ; e vírgula decimal", () => {
     const csv = csvDoLote("vt", [{ ...calcularVT("2027-03-01", [pb({ nome: "Ana; Lima" })], [])[0]!, pix: "ana@x.com" }]);
-    expect(csv.split("\n")[1]).toBe('"Ana; Lima";CLT;23;10,00;230,00;50,00;ana@x.com');
+    expect(csv.split("\n")[1]).toBe('"Ana; Lima";CLT;23;0;10,00;230,00;50,00;ana@x.com');
   });
 });
 
