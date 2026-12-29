@@ -321,8 +321,10 @@ export interface ConfigLembretes {
   sem_nota: number[];
   /** dia 1: lembra os MEI de pagar a guia DAS (vence dia 20) */
   das_mei: boolean;
+  /** dias antes do fim do contrato (fim_em): avisa a gestão para renovar, ajustar ou encerrar. Vazio = não avisa */
+  vigencia: number[];
 }
-export const LEMBRETES_PADRAO: ConfigLembretes = { antes_do_prazo: 2, atraso: [1, 3, 5], sem_nota: [30, 45, 60], das_mei: true };
+export const LEMBRETES_PADRAO: ConfigLembretes = { antes_do_prazo: 2, atraso: [1, 3, 5], sem_nota: [30, 45, 60], das_mei: true, vigencia: [30, 7] };
 
 export interface Lembrete { prestadorId: string; chave: string; para: "prestador" | "gestao"; texto: string }
 
@@ -334,9 +336,10 @@ const br = (iso: string) => iso.split("-").reverse().join("/");
  * - sugestão liberada e sem nota: N dias antes do prazo e 1/3/5 dias depois (o atraso também avisa a gestão)
  * - prestador ativo sem nota há 30/45/60 dias (da última nota, ou do início/entrada no sistema): avisa a gestão
  * - dia 1: DAS para quem é MEI
+ * - contrato com fim marcado: o menor marco de vigência já alcançado (30, depois 7 dias) e, passado o fim com o prestador ainda ativo, "venceu"
  */
 export function planejarLembretes(hoje: string, cfg: ConfigLembretes, dados: {
-  prestadores: { id: string; nome: string; status: string; regime: string | null; inicio_em: string | null; ultima_nota_em: string | null; cadastrado_em?: string | null }[];
+  prestadores: { id: string; nome: string; status: string; regime: string | null; inicio_em: string | null; ultima_nota_em: string | null; cadastrado_em?: string | null; fim_em?: string | null }[];
   sugestoes: { id: string; prestador_id: string; competencia: string; prazo: string; status: string; valor_centavos: number }[];
   linkPortal: (prestadorId: string) => string;
 }): Lembrete[] {
@@ -360,6 +363,12 @@ export function planejarLembretes(hoje: string, cfg: ConfigLembretes, dados: {
     const ref = p.ultima_nota_em ?? [p.inicio_em, p.cadastrado_em].filter((x): x is string => !!x).map((x) => x.slice(0, 10)).sort().at(-1) ?? null;
     if (ref) { const d = diasEntre(ref.slice(0, 10), hoje); const marco = [...cfg.sem_nota].sort((a, b) => b - a).find((m) => d >= m);
       if (marco) out.push({ prestadorId: p.id, chave: `sem_nota${marco}:${ref.slice(0, 10)}`, para: "gestao", texto: `${p.nome} está há ${d} dias sem enviar nota${p.ultima_nota_em ? ` (última em ${br(p.ultima_nota_em.slice(0, 10))})` : ""}.` }); }
+    if (p.fim_em && cfg.vigencia.length) {
+      const faltam = diasEntre(hoje, p.fim_em.slice(0, 10)); // negativo = já passou
+      const marco = [...cfg.vigencia].sort((a, b) => a - b).find((m) => faltam <= m);
+      if (faltam < 0) out.push({ prestadorId: p.id, chave: `vigencia-vencida:${p.fim_em.slice(0, 10)}`, para: "gestao", texto: `${p.nome}: o contrato terminou em ${br(p.fim_em.slice(0, 10))} e o prestador segue ativo. Renove (nova data de fim) ou encerre.` });
+      else if (marco != null) out.push({ prestadorId: p.id, chave: `vigencia${marco}:${p.fim_em.slice(0, 10)}`, para: "gestao", texto: `${p.nome}: o contrato termina em ${br(p.fim_em.slice(0, 10))} (${faltam} dia(s)). Renovar, ajustar ou encerrar.` });
+    }
     if (cfg.das_mei && p.regime === "mei" && hoje.endsWith("-01"))
       out.push({ prestadorId: p.id, chave: `das:${hoje.slice(0, 7)}`, para: "prestador", texto: `Lembrete, ${primeiro(p.nome)}: a guia DAS do MEI deste mês vence dia 20. Com ela em dia o seu CNPJ continua apto para emitir nota.` });
   }

@@ -6,19 +6,23 @@
  */
 import { Hono } from "hono";
 import { z } from "zod";
-import { prestadores as PJ, todaySP } from "@place2u/domain";
+import { prestadores as PJ, esteiraPJ as EP, provasPJ as PV, todaySP } from "@place2u/domain";
 import { sql } from "../db.ts";
 import { env } from "../env.ts";
 import { AppError, body, forbidden, notFound } from "../lib/http.ts";
-import { requireAdmin, newToken, type Viewer } from "../lib/auth.ts";
+import { requireAdmin, newToken, clientIp, type Viewer } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/ratelimit.ts";
 import {
   CAMPOS_CADASTRO, carteiras, configPJ, csvConciliacao, emitirDaSugestao, enviarCertificado, evento, importar, normalizarCadastro, pessoasDoPainel, podeGerir, podeVer,
   prestadorDoUsuario, receberXml, rodadaLembretes, salvarConfigPJ, valoresDoMes, vincularPessoas, visaoConfig, visaoDoMes, visaoPrestador,
 } from "./prestadores-pj.service.ts";
+import { rhRoutes } from "./rh.routes.ts";
+import { conferirEntrega, declararAutonomia, dossie, dossieHtml, enviarEntrega, entregasDe, sinaisDaBase, sinaisDe, travaDaNota } from "./prestadores-provas.service.ts";
+import { aceitarDocumento, aoAtivar, cancelarDocumento, cancelarEncerramento, documentosDe, documentosDoPortal, gerarDocumento, iniciarEncerramento, integracaoDe, marcarEncerramento, previaDocumento, rodadaEsteira } from "./prestadores-esteira.service.ts";
 
 type Row = Record<string, any>;
+const PVP = PV.PERGUNTAS_AUTONOMIA;
 const gestao = async (v: Viewer) => { if (!(await podeGerir(v))) throw forbidden("Alterar prestadores PJ é da diretoria, do administrativo e do financeiro."); return v; };
 const linkPortal = (token: string) => `${env.PUBLIC_URL}/pj/${token}`;
 const competenciaSchema = z.string().regex(/^\d{4}-\d{2}(-01)?$/).transform((s) => (s.length === 7 ? `${s}-01` : s));
@@ -37,6 +41,7 @@ const gestaoSchema = cadastroSchema.extend({
   vinculo: z.enum(["rotina", "avulso"]).optional(), grupo: z.string().refine((g) => PJ.GRUPOS.some((x) => x.k === g), "Grupo inválido.").optional(),
   status: z.enum(["pendente", "ativo", "inativo"]).optional(), inicio_em: opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), fim_em: opt(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)), motivo_saida: opt(z.string().trim().max(200)),
   valor_mensal_centavos: opt(z.number().int().min(0).max(100_000_00)), valor_por_cliente_centavos: opt(z.number().int().min(0).max(100_000_00)), descricao_servico: opt(z.string().trim().max(500)), codigo_tributacao: opt(z.string().regex(/^\d{6}$/, "cTribNac tem 6 dígitos.")),
+  vt_diaria_centavos: opt(z.number().int().min(0).max(100_000)), dias_presenciais_semana: opt(z.number().int().min(0).max(5)),
   pix_no_cpf_autorizado: z.boolean().optional(), observacoes: opt(z.string().trim().max(2000)), especialista_id: opt(z.string().uuid()),
 });
 
@@ -69,9 +74,25 @@ prestadoresPjRoutes.put("/config", async (c) => {
     gateway: z.object({ provedor: z.literal("focus"), token: z.string().trim().min(10).max(200), ambiente: z.enum(["homologacao", "producao"]) }).nullable().optional(),
     aprovacao_automatica: z.boolean().optional(),
     exige_sugestao: z.boolean().optional(),
-    lembretes: z.object({ ligado: z.boolean(), antes_do_prazo: z.number().int().min(1).max(15).nullable(), atraso: z.array(z.number().int().min(1).max(30)).max(5), sem_nota: z.array(z.number().int().min(15).max(120)).max(5), das_mei: z.boolean() }).optional(),
+    lembretes: z.object({ ligado: z.boolean(), antes_do_prazo: z.number().int().min(1).max(15).nullable(), atraso: z.array(z.number().int().min(1).max(30)).max(5), sem_nota: z.array(z.number().int().min(15).max(120)).max(5), das_mei: z.boolean(), vigencia: z.array(z.number().int().min(1).max(120)).max(5).default(PJ.LEMBRETES_PADRAO.vigencia) }).optional(),
     acesso: z.array(z.string().uuid()).max(30).optional(),
+    dia_pagamento: z.number().int().min(1).max(28).optional(),
+    esteira: z.object({
+      ligada: z.boolean(), vigencia_meses: z.number().int().min(1).max(60), link_cadastro_equipe: z.string().trim().url().max(300).nullable(),
+      modelos: z.object({ contrato: z.string().trim().min(50).max(60_000), aditivo: z.string().trim().min(50).max(60_000), distrato: z.string().trim().min(50).max(60_000) }),
+      encerramento: z.array(z.string().trim().min(2).max(120)).max(20), cobrar_aceite: z.array(z.number().int().min(1).max(30)).max(4),
+    }).optional(),
+    rotinas: z.array(z.object({ k: z.string().regex(/^[a-z0-9_]{2,30}$/), dia: z.number().int().min(1).max(31).optional(), dia_semana: z.number().int().min(0).max(6).optional(), titulo: z.string().trim().min(3).max(160), antecedencia: z.number().int().min(0).max(10) })
+      .refine((x) => (x.dia == null) !== (x.dia_semana == null), "Cada rotina tem um dia do mês ou um dia da semana.")).max(40).optional(),
+    provas: z.object({ exige_entrega: z.boolean(), minimo_evidencias: z.number().int().min(1).max(10), lembrar_antes: z.number().int().min(1).max(15), conferir_em: z.number().int().min(1).max(15) }).optional(),
+    rh: z.object({ antecedencia_lote: z.number().int().min(0).max(15), dia_vt: z.number().int().min(1).max(31), dia_va: z.number().int().min(1).max(31), ferias_marcos: z.array(z.number().int().min(1).max(180)).max(5), estagio_marcos: z.array(z.number().int().min(1).max(120)).max(5),
+      regras: z.object({ vt_desconto_pct: z.number().min(0).max(6), va_minimo_centavos: z.number().int().min(0).max(100_000) }) }).optional(),
   }));
+  // modelo com {{campo}} que não existe nunca entra: o erro aparece na hora de salvar, não na hora de gerar
+  for (const [tipo, texto] of Object.entries(b.esteira?.modelos ?? {})) {
+    const errados = [...texto.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/gi)].map((m) => m[1]!.toLowerCase()).filter((k) => !(EP.CAMPOS_MODELO as readonly string[]).includes(k));
+    if (errados.length) throw new AppError(422, `Modelo de ${tipo}: campo que não existe: ${[...new Set(errados)].map((k) => `{{${k}}}`).join(", ")}.`);
+  }
   if (b.tomador && !PJ.cnpjValido(b.tomador.cnpj)) throw new AppError(422, "CNPJ do tomador inválido.");
   const atual = await configPJ();
   const novo = await salvarConfigPJ({
@@ -81,12 +102,21 @@ prestadoresPjRoutes.put("/config", async (c) => {
     ...(b.gateway !== undefined ? { gateway: b.gateway } : {}),
     ...(b.aprovacao_automatica !== undefined ? { aprovacao_automatica: b.aprovacao_automatica } : {}),
     ...(b.exige_sugestao !== undefined ? { exige_sugestao: b.exige_sugestao } : {}),
-    ...(b.lembretes ? { lembretes: { ...b.lembretes, atraso: [...new Set(b.lembretes.atraso)].sort((x, y) => x - y), sem_nota: [...new Set(b.lembretes.sem_nota)].sort((x, y) => x - y) } } : {}),
+    ...(b.lembretes ? { lembretes: { ...b.lembretes, atraso: [...new Set(b.lembretes.atraso)].sort((x, y) => x - y), sem_nota: [...new Set(b.lembretes.sem_nota)].sort((x, y) => x - y), vigencia: [...new Set(b.lembretes.vigencia)].sort((x, y) => y - x) } } : {}),
     ...(b.acesso ? { acesso: b.acesso } : {}),
+    ...(b.dia_pagamento ? { dia_pagamento: b.dia_pagamento } : {}),
+    // "desde" marca o dia em que ligou: só quem entra a partir daí recebe contrato sozinho
+    ...(b.esteira ? { esteira: { ...b.esteira, desde: b.esteira.ligada ? atual.esteira.desde ?? todaySP() : null, cobrar_aceite: [...new Set(b.esteira.cobrar_aceite)].sort((x, y) => x - y), encerramento: [...new Set(b.esteira.encerramento)] } } : {}),
+    ...(b.rotinas ? { rotinas: b.rotinas as EP.Rotina[] } : {}),
+    ...(b.rh ? { rh: b.rh } : {}),
+    ...(b.provas ? { provas: b.provas } : {}),
   });
   await audit(sql, { userId: c.get("viewer").userId, entidade: "config", entidadeId: "prestadores_pj", acao: "editar", depois: { ...visaoConfig(novo) } });
   return c.json(visaoConfig(novo));
 });
+
+// RH e departamento pessoal (CLT, estágio, ausências, vales, processos): mesmas permissões deste módulo
+prestadoresPjRoutes.route("/rh", rhRoutes);
 
 /* ───────── cadastro ───────── */
 
@@ -117,7 +147,9 @@ prestadoresPjRoutes.get("/:id{[0-9a-f-]{36}}", async (c) => {
   const [pessoa] = p.especialista_id ? await sql<Row[]>`SELECT e.id, e.nome, e.cargo, e.ativo, u.email FROM especialistas e LEFT JOIN usuarios u ON u.id = e.usuario_id WHERE e.id = ${p.especialista_id}` : [];
   const carteira = p.especialista_id ? (await carteiras([p.especialista_id])).get(p.especialista_id) ?? [] : [];
   const valor = (await valoresDoMes([p])).get(p.id)!;
-  return c.json({ prestador: { ...visaoPrestador(p, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p.token) }, pessoa: pessoa ?? null, carteira, valor_mes: valor, notas, sugestoes, eventos });
+  return c.json({ prestador: { ...visaoPrestador(p, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p.token) }, pessoa: pessoa ?? null, carteira, valor_mes: valor, notas, sugestoes, eventos,
+    documentos: await documentosDe(p.id), integracao: await integracaoDe(p), lista_encerramento: (await configPJ()).esteira.encerramento,
+    entregas: await entregasDe(p.id), ...(await sinaisDe(p)), exige_entrega: (await configPJ()).provas.exige_entrega });
 });
 
 prestadoresPjRoutes.post("/", async (c) => {
@@ -139,8 +171,51 @@ prestadoresPjRoutes.patch("/:id{[0-9a-f-]{36}}", async (c) => {
   const [p] = await sql<Row[]>`UPDATE pj_prestadores SET ${sql(campos as never)}, atualizado_em = now() WHERE id = ${antes.id} RETURNING *`;
   const mudou = Object.keys(campos).filter((k) => String(antes[k] ?? "") !== String(p![k] ?? ""));
   if (mudou.length) await evento(p!.id, b.status && b.status !== antes.status ? `status_${b.status}` : "edicao", `Alterado: ${mudou.join(", ")}`, c.get("viewer").nome);
+  // gatilho da esteira: aprovado → o contrato sai sozinho (se a esteira estiver ligada)
+  if (p!.status === "ativo" && antes.status !== "ativo") await aoAtivar(p!.id, c.get("viewer").nome);
   return c.json({ ...visaoPrestador(p!, { cpfCompleto: c.get("viewer").isAdmin }), link_portal: linkPortal(p!.token) });
 });
+
+/* ───────── esteira: documentos e encerramento ───────── */
+
+const tipoDoc = z.enum(["contrato", "aditivo", "distrato"]);
+const idPrestador = "/:id{[0-9a-f-]{36}}";
+/** o texto como vai sair e o que falta no cadastro, sem gravar nada */
+prestadoresPjRoutes.get(`${idPrestador}/documentos/previa`, async (c) => {
+  const tipo = tipoDoc.parse(c.req.query("tipo"));
+  const { titulo, texto, faltam, desconhecidos } = await previaDocumento(c.req.param("id"), tipo);
+  return c.json({ titulo, texto, faltam, desconhecidos });
+});
+prestadoresPjRoutes.post(`${idPrestador}/documentos`, async (c) => {
+  const b = await body(c, z.object({ tipo: tipoDoc }));
+  return c.json(await gerarDocumento(c.req.param("id"), b.tipo, c.get("viewer").nome), 201);
+});
+/** o texto de um documento (a gestão confere o que foi aceito) */
+prestadoresPjRoutes.get("/documentos/:doc{[0-9a-f-]{36}}", async (c) => {
+  const [d] = await sql<Row[]>`SELECT id, prestador_id, tipo, titulo, status, conteudo, hash, criado_em, criado_por, aceito_em, aceite FROM pj_documentos WHERE id = ${c.req.param("doc")}`;
+  if (!d) throw notFound("Documento não encontrado.");
+  return c.json(d);
+});
+prestadoresPjRoutes.post("/documentos/:doc{[0-9a-f-]{36}}/cancelar", async (c) => c.json(await cancelarDocumento(c.req.param("doc"), c.get("viewer").nome)));
+prestadoresPjRoutes.post(`${idPrestador}/encerramento`, async (c) => {
+  const b = await body(c, z.object({ fim_em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), motivo_saida: opt(z.string().trim().max(200)) }));
+  return c.json(await iniciarEncerramento(c.req.param("id"), b, c.get("viewer").nome), 201);
+});
+prestadoresPjRoutes.delete(`${idPrestador}/encerramento`, async (c) => c.json(await cancelarEncerramento(c.req.param("id"), c.get("viewer").nome)));
+prestadoresPjRoutes.put(`${idPrestador}/encerramento/item`, async (c) => {
+  const b = await body(c, z.object({ item: z.string().trim().min(2).max(120), feito: z.boolean() }));
+  return c.json(await marcarEncerramento(c.req.param("id"), b.item, b.feito, c.get("viewer").nome));
+});
+// ── provas: sinais de risco da base, conferência da entrega e dossiê
+prestadoresPjRoutes.get("/sinais", async (c) => c.json({ items: await sinaisDaBase() }));
+prestadoresPjRoutes.post("/entregas/:ent{[0-9a-f-]{36}}/conferir", async (c) => {
+  const b = await body(c, z.object({ aceitar: z.boolean(), observacao: opt(z.string().trim().max(500)) }));
+  return c.json(await conferirEntrega(c.req.param("ent"), b, c.get("viewer").nome));
+});
+/** página para imprimir ou salvar em PDF */
+prestadoresPjRoutes.get(`${idPrestador}/dossie`, async (c) => c.html(dossieHtml(await dossie(c.req.param("id"), c.get("viewer").nome))));
+/** roda a esteira agora (a automática roda a cada 5 min, das 9h às 20h) */
+prestadoresPjRoutes.post("/esteira/rodar", async (c) => c.json(await rodadaEsteira(new Date(), { forcar: true })));
 
 /** gera um link novo do portal (o anterior para de funcionar) */
 prestadoresPjRoutes.post("/:id{[0-9a-f-]{36}}/novo-link", async (c) => {
@@ -227,8 +302,15 @@ prestadoresPjRoutes.post("/:id{[0-9a-f-]{36}}/notas", async (c) => {
   return c.json(await receberXml(p, xml, { sugestaoId, pdf, por: c.get("viewer").nome }), 201);
 });
 
+/** com a exigência ligada, nota sem entrega conferida no mês não é aprovada nem paga (não há atalho manual) */
+async function exigeEntrega(notaId: string) {
+  const [n] = await sql<Row[]>`SELECT prestador_id, competencia FROM pj_notas WHERE id = ${notaId}`;
+  const trava = n ? await travaDaNota(n.prestador_id, n.competencia) : null;
+  if (trava) throw new AppError(409, trava);
+}
 prestadoresPjRoutes.post("/notas/:id/aprovar", async (c) => {
   const v = c.get("viewer");
+  await exigeEntrega(c.req.param("id"));
   const [n] = await sql<Row[]>`UPDATE pj_notas SET aprovacao = 'aprovada', aprovacao_motivo = NULL, aprovado_por = ${v.userId}, aprovado_em = now() WHERE id = ${c.req.param("id")} AND status_fiscal = 'autorizada' AND pagamento = 'pendente' RETURNING *`;
   if (!n) throw new AppError(409, "Só nota autorizada e ainda não paga pode ser aprovada.");
   await evento(n.prestador_id, "nota_aprovada", `Nota ${n.numero ?? ""} aprovada`, v.nome, n.id);
@@ -247,6 +329,7 @@ prestadoresPjRoutes.post("/notas/:id/reprovar", async (c) => {
 prestadoresPjRoutes.post("/notas/:id/pagar", async (c) => {
   const v = c.get("viewer");
   const b = await body(c, z.object({ pago_em: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), referencia: opt(z.string().trim().max(120)) }));
+  await exigeEntrega(c.req.param("id"));
   const [n] = await sql<Row[]>`UPDATE pj_notas SET pagamento = 'pago', pago_em = ${b.pago_em ?? todaySP()}, pagamento_ref = ${b.referencia ?? null} WHERE id = ${c.req.param("id")} AND aprovacao = 'aprovada' AND pagamento = 'pendente' RETURNING *`;
   if (!n) throw new AppError(409, "Só nota aprovada e não paga pode ser marcada como paga.");
   await evento(n.prestador_id, "pagamento", `Nota ${n.numero ?? ""} paga (${(n.valor_liquido_centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})`, v.nome, n.id);
@@ -298,6 +381,10 @@ prestadoresPjPublicRoutes.get("/pj/:token", rateLimit("pj-ver", 120, 60_000), as
     prestador: { ...cad, cpf_ok: PJ.cpfValido(p.cpf) },
     emissao_automatica_disponivel: !!cfg.gateway,
     sugestoes, notas,
+    // o texto só vai enquanto o aceite está pendente; depois fica o hash
+    entregas: (await entregasDe(p.id)).slice(0, 12), exige_entrega: cfg.provas.exige_entrega, minimo_evidencias: cfg.provas.minimo_evidencias,
+    autonomia: p.autonomia ? { respondida_em: p.autonomia.em } : null, perguntas_autonomia: PVP,
+    documentos: (await documentosDoPortal(p.id)).map(({ conteudo, ...d }) => ({ ...d, conteudo: d.status === "pendente" ? conteudo : null })),
   });
 });
 
@@ -319,6 +406,27 @@ prestadoresPjPublicRoutes.post("/pj/:token/notas", rateLimit("pj-nota", 20, 10 *
   const { xml, pdf, sugestaoId } = await arquivosDaNota(c);
   const n = await receberXml(p, xml, { sugestaoId, pdf, por: "prestador" });
   return c.json({ id: n.id, numero: n.numero, divergencias: n.divergencias }, 201);
+});
+
+/** o prestador registra o que entregou no mês, com as evidências (links e relato) */
+prestadoresPjPublicRoutes.post("/pj/:token/entregas", rateLimit("pj-entrega", 20, 10 * 60_000), async (c) => {
+  const p = await porToken(c.req.param("token"));
+  const b = await body(c, z.object({ competencia: competenciaSchema, descricao: z.string().trim().min(5).max(4000),
+    evidencias: z.array(z.object({ tipo: z.enum(["link", "texto"]), valor: z.string().trim().min(5).max(2000), rotulo: opt(z.string().trim().max(120)) })).max(20) }));
+  return c.json(await enviarEntrega(p, b, { ip: clientIp(c) }), 201);
+});
+/** declaração de autonomia: quatro perguntas, respondidas pelo próprio prestador */
+prestadoresPjPublicRoutes.post("/pj/:token/autonomia", rateLimit("pj-autonomia", 10, 10 * 60_000), async (c) => {
+  const p = await porToken(c.req.param("token"));
+  const b = await body(c, z.object({ outros_clientes: z.boolean(), define_horario: z.boolean(), meios_proprios: z.boolean(), pode_substituir: z.boolean(), nome: z.string().trim().min(5).max(120) }));
+  return c.json(await declararAutonomia(p, b, { ip: clientIp(c) }));
+});
+
+/** aceite do documento: nome completo + CPF, que precisa bater com o cadastro */
+prestadoresPjPublicRoutes.post("/pj/:token/documentos/:doc{[0-9a-f-]{36}}/aceitar", rateLimit("pj-aceite", 10, 10 * 60_000), async (c) => {
+  const p = await porToken(c.req.param("token"));
+  const b = await body(c, z.object({ nome: z.string().trim().min(5).max(120), cpf: z.string().trim().min(11).max(14), li: z.literal(true) }));
+  return c.json(await aceitarDocumento(p, c.req.param("doc"), b, { ip: clientIp(c), userAgent: c.req.header("user-agent") ?? null }));
 });
 
 /** certificado A1 (.pfx) + senha: repassados ao gateway na hora, nada fica gravado aqui */
@@ -344,6 +452,7 @@ prestadoresPjPublicRoutes.post("/pj/cadastro/:codigo", rateLimit("pj-autocad", 1
   if (dup) throw new AppError(409, "Já existe um cadastro com este CNPJ ou e-mail. Peça à empresa o seu link de acesso.");
   const [p] = await sql<Row[]>`INSERT INTO pj_prestadores ${sql(Object.fromEntries(Object.entries({ ...b, grupo: PJ.grupoDoCargo(b.cargo ?? b.atividade, b.area), origem: "autocadastro", status: cfg.autocadastro.exige_aprovacao ? "pendente" : "ativo" }).filter(([, v]) => v !== undefined)) as never)} RETURNING id, token, status`;
   await evento(p!.id, "cadastro", "Autocadastro pelo link da empresa", "prestador");
+  if (p!.status === "ativo") await aoAtivar(p!.id, "sistema");
   return c.json({ link_portal: linkPortal(p!.token), status: p!.status }, 201);
 });
 
