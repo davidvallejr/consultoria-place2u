@@ -218,8 +218,9 @@ function Contrato({ id, p, documentos, integracao, lista }: { id: string; p: Pre
   const [enc, setEnc] = useState({ fim_em: "", motivo_saida: "" });
   const feito = (msg: string) => () => { toast.success(msg); qc.invalidateQueries({ queryKey: ["pj"] }); };
   const erro = (e: unknown) => toast.error((e as Error).message);
-  const gerar = useMutation({ mutationFn: (tipo: DocumentoPJ["tipo"]) => api.post(`${base}/documentos`, { tipo }), onSuccess: feito("Documento gerado. O prestador recebe o link do portal para aceitar."), onError: erro });
+  const gerar = useMutation({ mutationFn: (tipo: DocumentoPJ["tipo"]) => api.post(`${base}/documentos`, { tipo }), onSuccess: feito("Documento gerado e enviado ao prestador (pela Autentique, se estiver ligada; senão, pelo portal)."), onError: erro });
   const cancelar = useMutation({ mutationFn: (doc: string) => api.post(`/api/prestadores-pj/documentos/${doc}/cancelar`, {}), onSuccess: feito("Documento cancelado."), onError: erro });
+  const atualizar = useMutation({ mutationFn: (ass: string) => api.post<{ situacao: string | null }>(`/api/prestadores-pj/assinaturas/${ass}/atualizar`, {}), onSuccess: (r) => { toast.success(r.situacao === "assinado" ? "Todos assinaram." : r.situacao === "recusado" ? "O documento foi recusado." : "Ainda falta assinatura."); qc.invalidateQueries({ queryKey: ["pj"] }); }, onError: erro });
   const encerrar = useMutation({ mutationFn: () => api.post(`${base}/encerramento`, { fim_em: enc.fim_em, motivo_saida: enc.motivo_saida || null }), onSuccess: feito("Encerramento iniciado. O distrato foi para o prestador aceitar."), onError: erro });
   const desistir = useMutation({ mutationFn: () => api.del(`${base}/encerramento`), onSuccess: feito("Encerramento cancelado."), onError: erro });
   const marcar = useMutation({ mutationFn: (b: { item: string; feito: boolean }) => api.put(`${base}/encerramento/item`, b), onSuccess: () => qc.invalidateQueries({ queryKey: ["pj"] }), onError: erro });
@@ -241,7 +242,10 @@ function Contrato({ id, p, documentos, integracao, lista }: { id: string; p: Pre
         {documentos.length ? <ul className="divide-y divide-line">{documentos.map((x) => (
           <li key={x.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
             <span className="min-w-0 flex-1"><b>{x.titulo}</b><br /><span className="text-ink-muted">{new Date(x.criado_em).toLocaleDateString("pt-BR")} · por {x.criado_por}{x.aceito_em ? ` · aceito por ${x.aceito_por} em ${new Date(x.aceito_em).toLocaleDateString("pt-BR")} · código ${x.hash.slice(0, 12)}` : ""}</span></span>
-            <Badge tone={TOM[STATUS_DOC[x.status][1] as keyof typeof TOM]}>{STATUS_DOC[x.status][0]}</Badge>
+            {x.assinatura && x.assinatura !== "cancelado" && <span className="w-full text-xs text-ink-muted">Autentique{x.sandbox ? " (teste, sem valor jurídico)" : ""}: {(x.signatarios ?? []).map((s) => `${s.nome ?? s.email} ${s.assinou_em ? "assinou" : s.recusou_em ? `recusou${s.motivo ? ` (${s.motivo})` : ""}` : "ainda não assinou"}`).join(" · ")}
+              {x.pdf_assinado && <> · <a className="text-brand-700 underline" href={x.pdf_assinado} target="_blank" rel="noreferrer noopener">PDF assinado</a></>}</span>}
+            <Badge tone={TOM[STATUS_DOC[x.status][1] as keyof typeof TOM]}>{x.status === "pendente" && x.assinatura === "enviado" ? "na Autentique" : x.status === "pendente" && x.assinatura === "recusado" ? "recusado na Autentique" : STATUS_DOC[x.status][0]}</Badge>
+            {x.status === "pendente" && x.assinatura === "enviado" && x.assinatura_id && <Button size="sm" variant="ghost" loading={atualizar.isPending} onClick={() => atualizar.mutate(x.assinatura_id!)}>Atualizar</Button>}
             {x.status === "pendente" && <Button size="sm" variant="ghost" loading={cancelar.isPending} onClick={() => cancelar.mutate(x.id)}>Cancelar</Button>}
           </li>))}</ul> : <Empty title="Nenhum documento ainda." />}
         <p className="mt-2 text-xs text-ink-soft">O texto sai do modelo em Configurações. Mudou valor, função ou datas no cadastro? Salve e gere um aditivo.</p>

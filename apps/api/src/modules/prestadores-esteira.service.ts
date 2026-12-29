@@ -41,7 +41,10 @@ const iso = (d: unknown) => (d == null ? null : d instanceof Date ? d.toISOStrin
 /* ───────── documentos ───────── */
 
 export const documentosDe = (prestadorId: string) =>
-  sql<Row[]>`SELECT id, tipo, titulo, status, hash, criado_em, criado_por, aceito_em, aceite->>'nome' AS aceito_por FROM pj_documentos WHERE prestador_id = ${prestadorId} ORDER BY criado_em DESC LIMIT 30`;
+  sql<Row[]>`SELECT d.id, d.tipo, d.titulo, d.status, d.hash, d.criado_em, d.criado_por, d.aceito_em, d.aceite->>'nome' AS aceito_por, d.aceite->>'via' AS via,
+      a.status AS assinatura, a.sandbox, a.signatarios, a.pdf_assinado, a.id AS assinatura_id
+    FROM pj_documentos d LEFT JOIN LATERAL (SELECT * FROM assinaturas x WHERE x.pj_documento_id = d.id ORDER BY x.criado_em DESC LIMIT 1) a ON true
+    WHERE d.prestador_id = ${prestadorId} ORDER BY d.criado_em DESC LIMIT 30`;
 
 /** o texto preenchido, sem gravar nada: a tela mostra antes de gerar e diz o que falta no cadastro */
 export async function previaDocumento(prestadorId: string, tipo: EP.TipoDocumento) {
@@ -64,27 +67,44 @@ export async function gerarDocumento(prestadorId: string, tipo: EP.TipoDocumento
   if (v.faltam.length) throw new AppError(422, `Falta no cadastro: ${v.faltam.join(", ")}.`);
   const html = EP.documentoHtml(v.titulo, v.texto), hash = sha256(html);
   const doc = await sql.begin(async (tx) => {
+    await tx`UPDATE assinaturas SET status = 'cancelado', concluido_em = now() WHERE status = 'enviado' AND pj_documento_id IN (SELECT id FROM pj_documentos WHERE prestador_id = ${prestadorId} AND tipo = ${tipo} AND status = 'pendente')`;
     await tx`UPDATE pj_documentos SET status = 'cancelado' WHERE prestador_id = ${prestadorId} AND tipo = ${tipo} AND status = 'pendente'`;
     if (tipo === "contrato") await tx`UPDATE pj_prestadores SET inicio_em = coalesce(inicio_em, ${v.inicio}), fim_em = coalesce(fim_em, ${v.fim}), atualizado_em = now() WHERE id = ${prestadorId}`;
     const [d] = await tx<Row[]>`INSERT INTO pj_documentos (prestador_id, tipo, titulo, conteudo, hash, criado_por) VALUES (${prestadorId}, ${tipo}, ${v.titulo}, ${html}, ${hash}, ${por}) RETURNING id, tipo, titulo, status, hash, criado_em`;
     return d!;
   });
   await evento(prestadorId, "documento_gerado", `${v.titulo} gerado, aguardando o aceite`, por);
-  const canal = await falarComPrestador(v.p, v.titulo, `Oi, ${primeiro(v.p.nome)}! O seu documento "${v.titulo}" está pronto. Leia e aceite aqui: ${linkPortal(v.p.token)}`);
+  // com a Autentique ligada, o documento vai para assinatura lá (a pessoa e a empresa); se o envio falhar, segue pelo aceite no portal
+  const AS = await import("./assinaturas.service.ts");
+  let assinatura: Row | null = null;
+  if (await AS.configAssinatura()) {
+    if (!v.p.email) await evento(prestadorId, "autentique_falhou", "Sem e-mail no cadastro: o documento ficou para aceite no portal", "sistema");
+    else assinatura = await AS.enviar({ titulo: `${v.titulo} — ${v.p.razao_social ?? v.p.nome}`, arquivo: { nome: `${tipo}.html`, tipo: "text/html", conteudo: AS.paginaHtml(v.titulo, html) },
+      signatarios: [{ nome: v.p.nome, email: v.p.email }], pj_documento_id: doc.id, prestador_id: prestadorId, por })
+      .catch(async (e) => { await evento(prestadorId, "autentique_falhou", `A Autentique não recebeu o documento (${(e as Error).message}). Ficou para aceite no portal.`, "sistema"); return null; });
+    if (assinatura) await evento(prestadorId, "autentique_enviado", `${v.titulo} enviado à Autentique para assinatura${assinatura.sandbox ? " (modo de teste)" : ""}`, por);
+  }
+  const link = AS.linkDe(assinatura, v.p.email);
+  const canal = await falarComPrestador(v.p, v.titulo, assinatura
+    ? `Oi, ${primeiro(v.p.nome)}! O seu documento "${v.titulo}" está pronto para assinar pela Autentique${link ? `: ${link}` : " (o convite chegou no seu e-mail)"}.`
+    : `Oi, ${primeiro(v.p.nome)}! O seu documento "${v.titulo}" está pronto. Leia e aceite aqui: ${linkPortal(v.p.token)}`);
   if (!canal) await evento(prestadorId, "documento_sem_aviso", "Documento gerado, mas o prestador não foi avisado (sem WhatsApp conectado nem e-mail). Envie o link do portal.", "sistema");
-  return { ...doc, avisado_por: canal };
+  return { ...doc, avisado_por: canal, autentique: !!assinatura };
 }
 
 export async function cancelarDocumento(docId: string, por: string) {
   const [d] = await sql<Row[]>`UPDATE pj_documentos SET status = 'cancelado' WHERE id = ${docId} AND status = 'pendente' RETURNING prestador_id, titulo`;
   if (!d) throw new AppError(409, "Só dá para cancelar documento que ainda não foi aceito.");
-  await evento(d.prestador_id, "documento_cancelado", `${d.titulo} cancelado`, por);
+  const [naAutentique] = await (await import("./assinaturas.service.ts")).pararDeAcompanhar(docId).then(() => sql`SELECT 1 FROM assinaturas WHERE pj_documento_id = ${docId} LIMIT 1`);
+  await evento(d.prestador_id, "documento_cancelado", `${d.titulo} cancelado${naAutentique ? ". Apague também o documento na Autentique, para ninguém assinar por engano" : ""}`, por);
   return { ok: true };
 }
 
 /** portal: os documentos do prestador (o texto só dos que ele ainda precisa ler; os aceitos ficam com o hash) */
 export const documentosDoPortal = (prestadorId: string) =>
-  sql<Row[]>`SELECT id, tipo, titulo, status, hash, criado_em, aceito_em, conteudo FROM pj_documentos WHERE prestador_id = ${prestadorId} AND status <> 'cancelado' ORDER BY (status = 'pendente') DESC, criado_em DESC LIMIT 20`;
+  sql<Row[]>`SELECT d.id, d.tipo, d.titulo, d.status, d.hash, d.criado_em, d.aceito_em, d.conteudo, a.status AS assinatura, a.signatarios, a.sandbox
+    FROM pj_documentos d LEFT JOIN LATERAL (SELECT * FROM assinaturas x WHERE x.pj_documento_id = d.id AND x.status <> 'cancelado' ORDER BY x.criado_em DESC LIMIT 1) a ON true
+    WHERE d.prestador_id = ${prestadorId} AND d.status <> 'cancelado' ORDER BY (d.status = 'pendente') DESC, d.criado_em DESC LIMIT 20`;
 
 /**
  * Aceite pelo portal: quem tem o link digita o nome completo e o CPF, que precisa bater com o cadastro.
@@ -93,6 +113,8 @@ export const documentosDoPortal = (prestadorId: string) =>
 export async function aceitarDocumento(p: Row, docId: string, b: { nome: string; cpf: string }, meta: { ip: string | null; userAgent: string | null }) {
   if (!PJ.cpfValido(p.cpf)) throw new AppError(409, "Complete o seu CPF no cadastro antes de aceitar.");
   if (!EP.cpfConfere(b.cpf, p.cpf)) throw new AppError(422, "O CPF não confere com o do cadastro.");
+  const [fora] = await sql`SELECT 1 FROM assinaturas WHERE pj_documento_id = ${docId} AND status = 'enviado'`;
+  if (fora) throw new AppError(409, "Este documento é assinado pela Autentique: use o link que chegou no seu e-mail.");
   const agora = new Date().toISOString();
   const [d] = await sql<Row[]>`UPDATE pj_documentos SET status = 'aceito', aceito_em = ${agora},
       aceite = ${sql.json({ nome: b.nome, cpf_conferido: true, ip: meta.ip, navegador: meta.userAgent?.slice(0, 300) ?? null, em: agora } as never)} || jsonb_build_object('hash', hash)
@@ -101,6 +123,18 @@ export async function aceitarDocumento(p: Row, docId: string, b: { nome: string;
   await evento(p.id, "documento_aceito", `${d.titulo} aceito por ${b.nome} (hash ${String(d.hash).slice(0, 12)}…)`, "prestador");
   await aoAceitar(p, d);
   return { ok: true, tipo: d.tipo, hash: d.hash, aceito_em: agora };
+}
+
+/** todos assinaram na Autentique: vale como aceite do documento, com quem assinou e o PDF como prova, e a esteira segue */
+export async function aceitarPelaAutentique(docId: string, a: Row) {
+  const assinantes = ((a.signatarios ?? []) as Row[]).map((s) => ({ nome: s.nome, email: s.email, em: s.assinou_em }));
+  const [d] = await sql<Row[]>`UPDATE pj_documentos SET status = 'aceito', aceito_em = now(),
+      aceite = ${sql.json({ via: "autentique", nome: assinantes.map((s) => s.nome ?? s.email).join(" e "), documento: a.autentique_id, assinantes, pdf: a.pdf_assinado, teste: !!a.sandbox } as never)} || jsonb_build_object('hash', hash)
+    WHERE id = ${docId} AND status = 'pendente' RETURNING id, tipo, titulo, hash, prestador_id`;
+  if (!d) return;
+  const [p] = await sql<Row[]>`SELECT * FROM pj_prestadores WHERE id = ${d.prestador_id}`;
+  await evento(d.prestador_id, "documento_aceito", `${d.titulo} assinado na Autentique por ${assinantes.map((s) => s.nome ?? s.email).join(" e ")}${a.sandbox ? " (modo de teste, sem valor jurídico)" : ""}`, "sistema");
+  await aoAceitar(p!, d);
 }
 
 /** o gatilho seguinte de cada aceite */
@@ -216,7 +250,9 @@ export async function rodadaEsteira(agora = new Date(), { forcar = false } = {})
       const [nova] = await sql`INSERT INTO pj_eventos (prestador_id, tipo, chave, detalhe) VALUES (${p.id}, 'lembrete', ${`aceite${a.dias}:${d.id}`}, ${`Lembrete do aceite de ${d.titulo} (${a.dias} dias)`})
         ON CONFLICT (prestador_id, chave) WHERE chave IS NOT NULL DO NOTHING RETURNING id`;
       if (!nova) continue;
-      await falarComPrestador(p, d.titulo, `${primeiro(p.nome)}, o documento "${d.titulo}" ainda aguarda o seu aceite: ${linkPortal(p.token)}`);
+      const [env] = await sql<Row[]>`SELECT signatarios FROM assinaturas WHERE pj_documento_id = ${d.id} AND status = 'enviado' LIMIT 1`;
+      const naAutentique = env ? (await import("./assinaturas.service.ts")).linkDe(env, p.email) : null;
+      await falarComPrestador(p, d.titulo, `${primeiro(p.nome)}, o documento "${d.titulo}" ainda aguarda ${env ? "a sua assinatura" : "o seu aceite"}: ${naAutentique ?? linkPortal(p.token)}`);
       if (a.avisarGestao) await avisarGestao(`pj-sem-aceite:${d.id}`, `⏳ ${p.nome} ainda não aceitou: ${d.titulo} (${a.dias} dias).`);
       acoes++; continue;
     }

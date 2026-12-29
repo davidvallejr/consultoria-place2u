@@ -19,7 +19,8 @@ interface LoteResumo { id: string; tipo: "vt" | "va"; competencia: string; total
 interface Lote extends LoteResumo { itens: RH.ItemLote[] }
 interface Candidato { id: string; nome: string; email: string | null; telefone: string | null; etapa: RH.EtapaCandidato; observacao: string | null }
 interface Processo { id: string; tipo: RH.TipoProcesso; titulo: string; rh_pessoa_id: string | null; base: string; itens: RH.ItemProcesso[]; dados: { cargo?: string; requisitos?: string | null; mes_trabalhado?: string }; status: "aberto" | "concluido" | "cancelado"; atrasados: number; proximo: RH.ItemProcesso | null; candidatos: Candidato[] }
-interface Painel { hoje: string; esteira_ligada: boolean; pessoas: Pessoa[]; prestadores: { id: string; nome: string; cargo: string | null }[]; ausencias: Ausencia[]; lotes: LoteResumo[]; processos: Processo[] }
+interface Envio { id: string; rh_pessoa_id: string; titulo: string; status: "enviado" | "assinado" | "recusado" | "cancelado"; sandbox: boolean; signatarios: { nome: string | null; email: string | null; assinou_em: string | null; recusou_em: string | null }[]; pdf_assinado: string | null; criado_em: string }
+interface Painel { hoje: string; esteira_ligada: boolean; autentique: boolean; assinaturas: Envio[]; pessoas: Pessoa[]; prestadores: { id: string; nome: string; cargo: string | null }[]; ausencias: Ausencia[]; lotes: LoteResumo[]; processos: Processo[] }
 
 const B = "/api/prestadores-pj/rh";
 const br = (iso: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
@@ -103,7 +104,7 @@ export default function RhPage() {
           <Badge tone={TOM.neutro}>{RH.VINCULOS[p.vinculo]}</Badge>{!p.ativo && <Badge tone={TOM.neutro}>inativo</Badge>}
         </li>))}</ul> : <Empty title="Ninguém cadastrado.">Cadastre aqui quem é CLT ou estagiário. Os prestadores PJ ficam em Prestadores PJ.</Empty>)}
 
-      {dlg.pessoa && <PessoaDialog p={dlg.pessoa === "nova" ? null : dlg.pessoa} onClose={() => setDlg({})} />}
+      {dlg.pessoa && <PessoaDialog p={dlg.pessoa === "nova" ? null : dlg.pessoa} autentique={d.autentique} envios={dlg.pessoa === "nova" ? [] : d.assinaturas.filter((a) => a.rh_pessoa_id === (dlg.pessoa as Pessoa).id)} onClose={() => setDlg({})} />}
       {dlg.ausencia && <AusenciaDialog d={d} onClose={() => setDlg({})} />}
       {dlg.vaga && <VagaDialog onClose={() => setDlg({})} />}
       {dlg.lote && <LoteDialog id={dlg.lote} onClose={() => setDlg({})} />}
@@ -137,7 +138,36 @@ function Candidatos({ vaga }: { vaga: Processo }) {
 
 /* ───────── diálogos ───────── */
 
-function PessoaDialog({ p, onClose }: { p: Pessoa | null; onClose: () => void }) {
+/** manda para a Autentique o PDF que veio pronto (contrato de trabalho, termo de estágio, aviso de férias) e mostra quem já assinou */
+function Assinaturas({ p, ligada, envios }: { p: Pessoa; ligada: boolean; envios: Envio[] }) {
+  const qc = useQueryClient();
+  const [f, setF] = useState<{ titulo: string; outros: string; arquivo: File | null }>({ titulo: p.vinculo === "estagio" ? "Termo de estágio" : "Contrato de trabalho", outros: "", arquivo: null });
+  const m = useMutation({
+    mutationFn: () => { const fd = new FormData(); fd.set("titulo", f.titulo); fd.set("outros", f.outros); fd.set("arquivo", f.arquivo!); return api.post(`${B}/pessoas/${p.id}/assinaturas`, fd); },
+    onSuccess: () => { toast.success("Documento enviado para assinatura na Autentique."); setF({ ...f, arquivo: null }); qc.invalidateQueries({ queryKey: ["rh"] }); }, onError: (e) => toast.error((e as Error).message),
+  });
+  const atualizar = useMutation({ mutationFn: (id: string) => api.post(`/api/prestadores-pj/assinaturas/${id}/atualizar`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: ["rh"] }), onError: (e) => toast.error((e as Error).message) });
+  return (
+    <div className="mt-5 rounded-2xl bg-canvas p-4">
+      <p className="mb-2 text-sm font-semibold">Assinatura pela Autentique</p>
+      {envios.length > 0 && <ul className="mb-3 divide-y divide-line">{envios.map((e) => (
+        <li key={e.id} className="py-2 text-sm"><div className="flex flex-wrap items-center gap-2"><b className="flex-1">{e.titulo}</b>
+          <Badge tone={e.status === "assinado" ? TOM.ok : e.status === "recusado" ? TOM.erro : TOM.alerta}>{e.status === "enviado" ? "aguardando assinatura" : e.status}{e.sandbox ? " (teste)" : ""}</Badge>
+          {e.status === "enviado" && <Button size="sm" variant="ghost" loading={atualizar.isPending} onClick={() => atualizar.mutate(e.id)}>Atualizar</Button>}</div>
+          <p className="text-xs text-ink-muted">{e.signatarios.map((s) => `${s.nome ?? s.email} ${s.assinou_em ? "assinou" : s.recusou_em ? "recusou" : "ainda não assinou"}`).join(" · ")}{e.pdf_assinado ? <> · <a className="text-brand-700 underline" href={e.pdf_assinado} target="_blank" rel="noreferrer noopener">PDF assinado</a></> : null}</p></li>))}</ul>}
+      {!ligada ? <p className="text-sm text-ink-muted">A Autentique não está ligada. Preencha a chave e quem assina pela empresa em Configurações › Integrações.</p>
+        : !p.email ? <p className="text-sm text-ink-muted">Preencha e salve o e-mail da pessoa para enviar um documento: é por ele que ela assina.</p> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Documento"><Input value={f.titulo} onChange={(e) => setF({ ...f, titulo: e.target.value })} /></Field>
+          <Field label="PDF"><Input type="file" accept="application/pdf" onChange={(e) => setF({ ...f, arquivo: e.target.files?.[0] ?? null })} /></Field>
+          <Field className="sm:col-span-2" label="Outros signatários (e-mails)" hint="Além da pessoa e de quem assina pela empresa. Ex.: o coordenador do curso, no termo de estágio. Separe por vírgula."><Input value={f.outros} onChange={(e) => setF({ ...f, outros: e.target.value })} /></Field>
+          <div className="flex justify-end sm:col-span-2"><Button variant="ghost" loading={m.isPending} disabled={!f.arquivo || f.titulo.trim().length < 3} onClick={() => m.mutate()}>Enviar para assinatura</Button></div>
+        </div>)}
+    </div>
+  );
+}
+
+function PessoaDialog({ p, autentique, envios, onClose }: { p: Pessoa | null; autentique: boolean; envios: Envio[]; onClose: () => void }) {
   const qc = useQueryClient();
   const [f, setF] = useState<Record<string, unknown>>(p ? {} : { vinculo: "clt", dias_presenciais_semana: 5, ja_admitido: false });
   const [saida, setSaida] = useState("");
@@ -167,6 +197,7 @@ function PessoaDialog({ p, onClose }: { p: Pessoa | null; onClose: () => void })
       </div>
       <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={(v("seguro") ?? true) as boolean} onChange={(e) => setF({ ...f, seguro: e.target.checked })} />Está no seguro de vida</label>
       {!p && <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v("ja_admitido")} onChange={(e) => setF({ ...f, ja_admitido: e.target.checked })} />Já trabalha na empresa (não abrir a lista de admissão)</label>}
+      {p && <Assinaturas p={p} ligada={autentique} envios={envios} />}
       {p?.ativo && <div className="mt-5 rounded-2xl bg-canvas p-4"><p className="mb-2 text-sm font-semibold">{estagio ? "Encerrar o estágio" : "Desligar"}</p>
         <div className="flex flex-wrap items-end gap-2"><Field label="Último dia"><Input type="date" value={saida} onChange={(e) => setSaida(e.target.value)} /></Field>
           <Button variant="ghost" loading={desligar.isPending} disabled={!saida} onClick={() => desligar.mutate()}>Abrir a lista de saída</Button></div></div>}
