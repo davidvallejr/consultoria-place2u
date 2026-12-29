@@ -66,14 +66,15 @@ se o dia a dia tem ordem direta, horário fixo e exclusividade, o que resolve é
 
 | Gatilho | O que o sistema faz sozinho |
 |---|---|
-| Cadastrar pessoa CLT ou estagiária | Abre a admissão com 8 ou 9 passos e o prazo de cada um a partir da data de início |
+| Cadastrar pessoa CLT ou estagiária | Abre a admissão com 9 (CLT) ou 11 (estágio) passos e o prazo de cada um a partir da data de início |
 | Marcar a saída | Abre a lista de desligamento; lista fechada e data alcançada, o cadastro fica inativo |
 | 5 dias antes do vencimento | Gera o lote do mês seguinte de transporte (CLT, estágio e PJ) e de alimentação (CLT) como rascunho: dias úteis, feriados da empresa, ausências aprovadas, desconto de até 2,5% para CLT |
 | Lote aprovado | Trava os valores; planilha para o banco ou para a operadora do cartão |
 | Lançar férias | Valida saldo, mínimo de 5 dias, até 3 períodos, um de 14, início e antecedência |
 | Todo dia | Avisa: férias a conceder (90, 60, 30 dias), aviso e pagamento de férias, termo de estágio (45, 30, 7 dias) com saldo de recesso, passo de processo atrasado |
 | Toda segunda | Lembra de conferir o ponto da semana |
-| Abrir vaga | Lista de 9 passos, candidatos por etapa e a mensagem pronta de cada etapa |
+| 2 dias antes de o mês virar | Abre o fechamento da folha, com o pacote do mês montado para a contabilidade |
+| Abrir vaga | Lista de 10 passos, candidatos por etapa e a mensagem pronta de cada etapa |
 
 ## O que cada rotina virou
 

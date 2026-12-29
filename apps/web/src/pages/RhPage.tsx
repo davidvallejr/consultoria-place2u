@@ -18,7 +18,7 @@ interface Ausencia { id: string; pessoa: string; nome: string; vinculo: RH.Vincu
 interface LoteResumo { id: string; tipo: "vt" | "va"; competencia: string; total_centavos: number; status: "rascunho" | "aprovado" | "pago"; pessoas: number; aprovado_por: string | null; pago_em: string | null }
 interface Lote extends LoteResumo { itens: RH.ItemLote[] }
 interface Candidato { id: string; nome: string; email: string | null; telefone: string | null; etapa: RH.EtapaCandidato; observacao: string | null }
-interface Processo { id: string; tipo: RH.TipoProcesso; titulo: string; rh_pessoa_id: string | null; base: string; itens: RH.ItemProcesso[]; dados: { cargo?: string; requisitos?: string | null }; status: "aberto" | "concluido" | "cancelado"; atrasados: number; proximo: RH.ItemProcesso | null; candidatos: Candidato[] }
+interface Processo { id: string; tipo: RH.TipoProcesso; titulo: string; rh_pessoa_id: string | null; base: string; itens: RH.ItemProcesso[]; dados: { cargo?: string; requisitos?: string | null; mes_trabalhado?: string }; status: "aberto" | "concluido" | "cancelado"; atrasados: number; proximo: RH.ItemProcesso | null; candidatos: Candidato[] }
 interface Painel { hoje: string; esteira_ligada: boolean; pessoas: Pessoa[]; prestadores: { id: string; nome: string; cargo: string | null }[]; ausencias: Ausencia[]; lotes: LoteResumo[]; processos: Processo[] }
 
 const B = "/api/prestadores-pj/rh";
@@ -74,6 +74,7 @@ export default function RhPage() {
               <span className={i.feito_em ? "text-ink-muted line-through" : ""}>{i.rotulo}</span>
               <span className={`ml-auto shrink-0 text-xs ${!i.feito_em && i.prazo < d.hoje ? "text-coral-700" : "text-ink-soft"}`}>{i.feito_em ? `feito por ${i.por}` : `até ${br(i.prazo)}`}</span></label></li>))}</ul>
           {p.tipo === "vaga" && <Candidatos vaga={p} />}
+          {p.tipo === "folha" && p.dados.mes_trabalhado && <div className="mt-3 border-t border-line pt-3"><Button size="sm" variant="ghost" onClick={() => api.get<{ texto: string }>(`${B}/folha/pacote?competencia=${p.dados.mes_trabalhado!.slice(0, 7)}`).then((r) => navigator.clipboard.writeText(r.texto)).then(() => toast.success("Pacote do mês copiado: cole no e-mail para a contabilidade e anexe o espelho de ponto."), (e) => toast.error((e as Error).message))}>Copiar o pacote para a contabilidade</Button></div>}
         </details>))}</div> : <Empty title="Nenhum processo aberto.">Cadastrar uma pessoa abre a admissão; desligar abre a lista de saída; a vaga você abre no botão acima.</Empty>)}
 
       {aba === "lotes" && <>

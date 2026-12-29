@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { rh as RH } from "@place2u/domain";
 import { body } from "../lib/http.ts";
-import { abrirProcesso, ajustarItem, apagarAusencia, cancelarProcesso, criarAusencia, criarPessoa, csvLote, decidirAusencia, desligarPessoa, editarPessoa, gerarLote, lote, marcarItem, moverCandidato, mudarLote, novoCandidato, painelRH, rodadaRH } from "./rh.service.ts";
+import { abrirProcesso, ajustarItem, apagarAusencia, cancelarProcesso, criarAusencia, criarPessoa, csvLote, decidirAusencia, desligarPessoa, editarPessoa, gerarLote, lote, marcarItem, moverCandidato, mudarLote, novoCandidato, pacoteFolha, painelRH, rodadaRH } from "./rh.service.ts";
 
 const opt = <T extends z.ZodTypeAny>(s: T) => s.nullable().optional();
 const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -53,6 +53,9 @@ rhRoutes.get(`/lotes/:id${uuid}/planilha.csv`, async (c) => {
   const { nome: arquivo, csv } = await csvLote(c.req.param("id"));
   return c.body(`\uFEFF${csv}`, 200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${arquivo}"` });
 });
+
+/** o pacote do mês para a contabilidade (admissões, saídas, faltas, atestados, férias, descontos) */
+rhRoutes.get("/folha/pacote", async (c) => c.json(await pacoteFolha(z.string().regex(/^\d{4}-\d{2}$/).parse(c.req.query("competencia")))));
 
 // ── processos com lista (admissão e desligamento abrem sozinhos; vaga se abre aqui)
 rhRoutes.post("/processos", async (c) => {

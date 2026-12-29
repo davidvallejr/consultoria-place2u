@@ -25,6 +25,8 @@ export interface ConfigEsteira {
   modelos: Record<TipoDocumento, string>;
   /** o que conferir antes de inativar quem sai */
   encerramento: string[];
+  /** contrato de prazo certo que se renova sozinho por períodos iguais: passada a data, o sistema estende a vigência e registra */
+  renovacao_automatica: boolean;
   /** dias sem aceite para lembrar o prestador de novo (e avisar a gestão no último) */
   cobrar_aceite: number[];
 }
@@ -75,7 +77,12 @@ export const ESTEIRA_PADRAO: ConfigEsteira = {
   modelos: { contrato: MODELO_CONTRATO, aditivo: MODELO_ADITIVO, distrato: MODELO_DISTRATO },
   encerramento: ["Acessos às contas dos clientes removidos", "Login do painel e e-mail da empresa desligados", "Saiu dos grupos de WhatsApp e do Discord", "Carteira de clientes repassada", "Última nota recebida e paga"],
   cobrar_aceite: [2, 5],
+  renovacao_automatica: true,
 };
+
+/** o que muda o contrato e por isso pede aditivo (valor, função, escopo); cadastro simples não entra */
+export const CAMPOS_DE_ADITIVO = ["valor_mensal_centavos", "valor_por_cliente_centavos", "cargo", "descricao_servico"] as const;
+export const pedeAditivo = (camposAlterados: string[]) => camposAlterados.some((k) => (CAMPOS_DE_ADITIVO as readonly string[]).includes(k));
 
 /** os campos que um modelo pode usar */
 export const CAMPOS_MODELO = [
@@ -178,6 +185,7 @@ export interface DocumentoEsteira { id: string; prestador_id: string; tipo: Tipo
 export type Acao =
   | { tipo: "gerar"; prestadorId: string; documento: TipoDocumento }
   | { tipo: "cobrar"; prestadorId: string; documentoId: string; dias: number; avisarGestao: boolean }
+  | { tipo: "renovar"; prestadorId: string; fim: string }
   | { tipo: "inativar"; prestadorId: string };
 
 const dias = (a: string, b: string) => Math.round((Date.parse(`${b.slice(0, 10)}T12:00:00Z`) - Date.parse(`${a.slice(0, 10)}T12:00:00Z`)) / 86_400_000);
@@ -187,9 +195,10 @@ const dias = (a: string, b: string) => Math.round((Date.parse(`${b.slice(0, 10)}
  * - ativo, que entrou depois de a esteira ser ligada, sem contrato em aberto nem aceito → gera o contrato
  * - em encerramento (fim marcado para sair) sem distrato → gera o distrato
  * - documento pendente há N dias → cobra o prestador; no último marco, avisa a gestão
+ * - contrato aceito, fim passado e ninguém pediu o encerramento → renova por mais um período (cláusula de renovação automática)
  * - em encerramento, distrato aceito, lista completa e fim alcançado → inativa
  */
-export function planejarEsteira(hoje: string, cfg: Pick<ConfigEsteira, "ligada" | "desde" | "cobrar_aceite" | "encerramento">, prestadores: PrestadorEsteira[], docs: DocumentoEsteira[]): Acao[] {
+export function planejarEsteira(hoje: string, cfg: Pick<ConfigEsteira, "ligada" | "desde" | "cobrar_aceite" | "encerramento"> & Partial<Pick<ConfigEsteira, "renovacao_automatica" | "vigencia_meses">>, prestadores: PrestadorEsteira[], docs: DocumentoEsteira[]): Acao[] {
   if (!cfg.ligada) return [];
   const out: Acao[] = [];
   const vivos = docs.filter((d) => d.status !== "cancelado");
@@ -203,6 +212,12 @@ export function planejarEsteira(hoje: string, cfg: Pick<ConfigEsteira, "ligada" 
     for (const d of meus.filter((x) => x.status === "pendente")) {
       const n = dias(d.criado_em, hoje);
       if (marcos.includes(n)) out.push({ tipo: "cobrar", prestadorId: p.id, documentoId: d.id, dias: n, avisarGestao: n === marcos.at(-1) });
+    }
+    if (cfg.renovacao_automatica && !p.encerrando && p.fim_em && dias(p.fim_em, hoje) > 0 && meus.some((d) => d.tipo === "contrato" && d.status === "aceito")) {
+      // o período novo começa no dia seguinte ao fim; se ficou muito tempo parado, avança até cobrir hoje
+      let fim = p.fim_em.slice(0, 10); const dia = (iso: string) => new Date(Date.parse(`${iso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      for (let i = 0; i < 20 && fim < hoje; i++) fim = fimDaVigencia(dia(fim), cfg.vigencia_meses ?? 12);
+      out.push({ tipo: "renovar", prestadorId: p.id, fim });
     }
     const distrato = meus.find((d) => d.tipo === "distrato" && d.status === "aceito");
     const listaOk = cfg.encerramento.every((item) => p.encerramento_feitos.includes(item));

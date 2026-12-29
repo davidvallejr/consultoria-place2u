@@ -109,7 +109,7 @@ async function aoAceitar(p: Row, d: Row) {
   await avisarGestao(`pj-aceite:${d.id}`, `✍️ ${p.nome} aceitou: ${d.titulo}.`);
   if (!cfg.esteira.ligada || d.tipo !== "contrato") return;
   const link = cfg.esteira.link_cadastro_equipe;
-  await falarComPrestador(p, "Bem-vindo à Place2u", `Contrato aceito, ${primeiro(p.nome)}. Seja bem-vindo!${link ? ` Próximo passo: crie o seu acesso ao painel em ${link} — as aulas de integração aparecem lá assim que o acesso for liberado.` : ""} As notas e os pagamentos ficam no seu portal: ${linkPortal(p.token)}`);
+  await falarComPrestador(p, "Bem-vindo à Place2u", `Contrato aceito, ${primeiro(p.nome)}. Seja bem-vindo!${link ? ` Próximo passo: crie o seu acesso ao painel em ${link} — as aulas de integração aparecem lá assim que o acesso for liberado.` : ""} As notas e os pagamentos ficam no seu portal: ${linkPortal(p.token)}. A nota do mês deve chegar até o dia ${cfg.dia_limite} e é paga até o dia ${cfg.dia_pagamento}; registre no portal o que foi entregue antes de enviar a nota.`);
   await evento(p.id, "boas_vindas", link ? "Boas-vindas enviadas com o link de cadastro no painel" : "Boas-vindas enviadas", "sistema");
 }
 
@@ -122,6 +122,15 @@ export async function aoAtivar(prestadorId: string, por: string) {
   const [tem] = await sql`SELECT 1 FROM pj_documentos WHERE prestador_id = ${prestadorId} AND tipo = 'contrato' AND status <> 'cancelado'`;
   if (tem) return;
   await tentarGerar(prestadorId, "contrato", por);
+}
+
+/** mudou valor, função ou escopo de quem já tem contrato aceito: o aditivo sai sozinho (com a esteira ligada) */
+export async function aoAlterarCondicoes(prestadorId: string, camposAlterados: string[], por: string) {
+  if (!EP.pedeAditivo(camposAlterados)) return;
+  const cfg = await configPJ();
+  if (!cfg.esteira.ligada) return;
+  const [aceito] = await sql`SELECT 1 FROM pj_documentos WHERE prestador_id = ${prestadorId} AND tipo = 'contrato' AND status = 'aceito' LIMIT 1`;
+  if (aceito) await tentarGerar(prestadorId, "aditivo", por);
 }
 
 /** gera sem lançar: o que travou vai para a linha do tempo e para a gestão, uma vez por dia */
@@ -209,6 +218,14 @@ export async function rodadaEsteira(agora = new Date(), { forcar = false } = {})
       if (!nova) continue;
       await falarComPrestador(p, d.titulo, `${primeiro(p.nome)}, o documento "${d.titulo}" ainda aguarda o seu aceite: ${linkPortal(p.token)}`);
       if (a.avisarGestao) await avisarGestao(`pj-sem-aceite:${d.id}`, `⏳ ${p.nome} ainda não aceitou: ${d.titulo} (${a.dias} dias).`);
+      acoes++; continue;
+    }
+    if (a.tipo === "renovar") {
+      // a condição some depois do UPDATE (o fim vai para a frente), então não repete
+      const [ok] = await sql`UPDATE pj_prestadores SET fim_em = ${a.fim}, atualizado_em = now() WHERE id = ${p.id} AND fim_em = ${p.fim_em} AND encerramento IS NULL RETURNING id`;
+      if (!ok) continue;
+      await evento(p.id, "contrato_renovado", `Contrato renovado sozinho até ${a.fim.split("-").reverse().join("/")} (cláusula de renovação automática; fim anterior em ${String(p.fim_em).split("-").reverse().join("/")})`, "sistema");
+      await avisarGestao(`pj-renovado:${p.id}:${a.fim}`, `🔁 ${p.nome}: contrato renovado até ${a.fim.split("-").reverse().join("/")}. Para encerrar ou mudar condições, use a ficha.`);
       acoes++; continue;
     }
     // inativar: a condição some depois do UPDATE, então não repete

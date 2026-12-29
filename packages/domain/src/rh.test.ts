@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RH_PADRAO, calcularVA, calcularVT, csvDoLote, diasDisponiveis, diasUteis, itensAtrasados, itensDoProcesso, mensagemCandidato, periodosFerias, planejarRH, processoConcluido, proximaCompetencia, recessoEstagio, saldoFerias, somarMeses, tiposDoVinculo, totalDoLote, ultimoDia, validarFerias, type Ausencia, type PessoaBeneficio } from "./rh.ts";
+import { RH_PADRAO, calcularVA, calcularVT, csvDoLote, diasDisponiveis, diasUteis, itensAtrasados, itensDoProcesso, limiteEstagiarios, mensagemCandidato, pacoteDaFolha, periodosFerias, planejarRH, processoConcluido, proximaCompetencia, recessoEstagio, saldoFerias, somarMeses, tiposDoVinculo, totalDoLote, ultimoDia, validarFerias, type Ausencia, type PessoaBeneficio } from "./rh.ts";
 
 const pb = (x: Partial<PessoaBeneficio>): PessoaBeneficio => ({ pessoa: "rh:a", nome: "Ana", vinculo: "clt", ativo: true, inicio_em: "2025-01-10", fim_em: null, vt_diaria_centavos: 1000, dias_presenciais_semana: 5, va_diaria_centavos: 3300, vr_pct: 40, salario_centavos: 200000, ...x });
 const aus = (x: Partial<Ausencia>): Ausencia => ({ pessoa: "rh:a", tipo: "ferias", inicio: "2027-03-01", fim: "2027-03-10", status: "aprovado", ...x });
@@ -83,6 +83,8 @@ describe("processos", () => {
   it("lista com prazo a partir da data-base, em ordem; atrasados e concluído", () => {
     const itens = itensDoProcesso("admissao_clt", "2027-03-15");
     expect(itens[0]).toMatchObject({ k: "docs", prazo: "2027-03-08" });
+    expect(itensDoProcesso("admissao_estagio", "2027-03-22").find((i) => i.k === "ciee")!.prazo).toBe("2027-03-02"); // 20 dias antes
+    expect(itensDoProcesso("folha", "2027-04-01").map((i) => i.k)).toEqual(["ponto", "espelho", "pacote", "enviar", "conferir", "corrigir", "liberar", "pagar", "holerites"]);
     expect(itens.find((i) => i.k === "contabilidade")!.prazo).toBe("2027-03-10");
     expect(itensAtrasados(itens, "2027-03-11").map((i) => i.k)).toEqual(["docs", "contabilidade"]);
     expect(processoConcluido(itens)).toBe(false);
@@ -98,11 +100,12 @@ describe("o dia do RH", () => {
   const base = { pessoas: [], ausencias: [], lotes: [], processos: [] };
   it("gera os lotes do mês seguinte 5 dias antes do vencimento, uma vez", () => {
     expect(planejarRH("2027-03-20", RH_PADRAO, base).acoes).toEqual([]);
+    // sem ninguém em CLT ou estágio não há folha para fechar
     expect(planejarRH("2027-03-24", RH_PADRAO, base).acoes).toEqual([{ tipo: "gerar_lote", lote: "va", competencia: "2027-04-01" }]);
-    expect(planejarRH("2027-03-25", RH_PADRAO, base).acoes.map((a) => a.lote)).toEqual(["vt", "va"]);
+    expect(planejarRH("2027-03-25", RH_PADRAO, base).acoes.map((a) => (a.tipo === "gerar_lote" ? a.lote : a.tipo))).toEqual(["vt", "va"]);
     expect(planejarRH("2027-03-25", RH_PADRAO, { ...base, lotes: [{ tipo: "vt", competencia: "2027-04-01" }, { tipo: "va", competencia: "2027-04-01" }] }).acoes).toEqual([]);
     // fevereiro: dia 30 vira dia 28
-    expect(planejarRH("2027-02-23", RH_PADRAO, base).acoes.map((a) => a.lote)).toEqual(["vt", "va"]);
+    expect(planejarRH("2027-02-23", RH_PADRAO, base).acoes.map((a) => (a.tipo === "gerar_lote" ? a.lote : a.tipo))).toEqual(["vt", "va"]);
   });
   it("férias a vencer, aviso de 30 dias e pagamento", () => {
     const clt = { id: "a", nome: "Ana", vinculo: "clt" as const, ativo: true, inicio_em: "2025-01-10", fim_em: null };
@@ -114,10 +117,39 @@ describe("o dia do RH", () => {
   });
   it("estágio: termo vencendo com saldo de recesso, e limite de 2 anos", () => {
     const est = { id: "e", nome: "Edu", vinculo: "estagio" as const, ativo: true, inicio_em: "2026-07-01", fim_em: "2027-06-30" };
-    const r = planejarRH("2027-06-01", RH_PADRAO, { ...base, pessoas: [est] }).avisos;
+    // um empregado CLT ao lado, para o limite geral de estagiários não entrar na conta deste teste
+    const clt = { id: "c", nome: "Cris", vinculo: "clt" as const, ativo: true, inicio_em: null, fim_em: null };
+    const r = planejarRH("2027-06-01", RH_PADRAO, { ...base, pessoas: [est, clt] }).avisos;
     expect(r.map((a) => a.chave)).toEqual(["estagio30:e:2027-06-30"]); expect(r[0]!.texto).toMatch(/Recesso a conceder: 30/);
-    expect(planejarRH("2027-03-01", RH_PADRAO, { ...base, pessoas: [est] }).avisos).toEqual([]);
-    expect(planejarRH("2027-03-01", RH_PADRAO, { ...base, pessoas: [{ ...est, fim_em: "2028-12-31" }] }).avisos.map((a) => a.chave)).toEqual(["estagio-2anos:e:2028-12-31"]);
+    expect(planejarRH("2027-03-01", RH_PADRAO, { ...base, pessoas: [est, clt] }).avisos).toEqual([]);
+    expect(planejarRH("2027-03-01", RH_PADRAO, { ...base, pessoas: [{ ...est, fim_em: "2028-12-31" }, clt] }).avisos.map((a) => a.chave)).toEqual(["estagio-2anos:e:2028-12-31"]);
+  });
+  it("fechamento da folha abre 2 dias antes de o mês virar, uma vez, só se há gente", () => {
+    const clt = { id: "a", nome: "Ana", vinculo: "clt" as const, ativo: true, inicio_em: "2026-12-01", fim_em: null };
+    const folha = (hoje: string, folhas: string[] = []) => planejarRH(hoje, { ...RH_PADRAO, antecedencia_lote: 0 }, { ...base, pessoas: [clt], folhas, lotes: [{ tipo: "vt", competencia: "2027-04-01" }, { tipo: "va", competencia: "2027-04-01" }] }).acoes;
+    expect(folha("2027-03-28")).toEqual([]);
+    expect(folha("2027-03-29")).toEqual([{ tipo: "abrir_folha", competencia: "2027-04-01" }]);
+    expect(folha("2027-03-31", ["2027-04-01"])).toEqual([]);
+  });
+  it("pacote da folha: só o que aconteceu no mês, por assunto", () => {
+    const txt = pacoteDaFolha({ competencia: "2027-03-01",
+      pessoas: [{ id: "a", nome: "Ana Lima", vinculo: "clt", cargo: "Assistente", inicio_em: "2027-03-08", fim_em: null, ativo: true }, { id: "b", nome: "Bia Reis", vinculo: "clt", cargo: null, inicio_em: "2025-01-10", fim_em: "2027-03-20", ativo: true }, { id: "c", nome: "Caio Sá", vinculo: "estagio", cargo: null, inicio_em: "2027-05-01", fim_em: null, ativo: true }],
+      ausencias: [{ ...aus({ pessoa: "a", tipo: "atestado", inicio: "2027-03-15", fim: "2027-03-16" }), observacao: "consulta" }, aus({ pessoa: "b", tipo: "falta", inicio: "2027-03-02", fim: "2027-03-02" }), aus({ pessoa: "b", tipo: "falta", inicio: "2027-02-10", fim: "2027-02-10" }), aus({ pessoa: "a", tipo: "falta", inicio: "2027-03-22", fim: "2027-03-22", status: "pedido" })],
+      descontos_vt: [{ pessoa: "a", desconto_centavos: 5000 }, { pessoa: "b", desconto_centavos: 0 }] });
+    expect(txt).toContain("Movimentações de 03/2027");
+    expect(txt).toContain("Pessoas no mês:\n- Ana Lima (CLT, Assistente)\n- Bia Reis (CLT)\n\n"); // Caio só começa em maio
+    expect(txt).toContain("Admissões:\n- Ana Lima: início em 08/03/2027");
+    expect(txt).toContain("Desligamentos:\n- Bia Reis: último dia em 20/03/2027");
+    expect(txt).toContain("Faltas:\n- Bia Reis: 02/03/2027 (1 dia)\n\n"); // a de fevereiro e a não aprovada ficam fora
+    expect(txt).toContain("Atestados:\n- Ana Lima: 15/03/2027 a 16/03/2027 (2 dias) — consulta");
+    expect(txt).toContain("Férias:\n- nada no mês");
+    expect(txt).toContain("Desconto de vale-transporte:\n- Ana Lima: R$");
+  });
+  it("limite geral de estagiários pelo número de empregados", () => {
+    expect([0, 2, 5, 6, 10, 11, 25, 30].map(limiteEstagiarios)).toEqual([0, 1, 1, 2, 2, 5, 5, 6]);
+    const p = (id: string, vinculo: "clt" | "estagio") => ({ id, nome: id, vinculo, ativo: true, inicio_em: null, fim_em: null });
+    expect(planejarRH("2027-03-10", RH_PADRAO, { ...base, pessoas: [p("a", "clt"), p("b", "clt"), p("e1", "estagio"), p("e2", "estagio")] }).avisos.map((a) => a.chave)).toEqual(["estagio-limite:2027-03"]);
+    expect(planejarRH("2027-03-10", RH_PADRAO, { ...base, pessoas: [p("a", "clt"), p("e1", "estagio")] }).avisos).toEqual([]);
   });
   it("item de processo atrasado avisa uma vez por item", () => {
     const itens = itensDoProcesso("admissao_clt", "2027-03-15");
