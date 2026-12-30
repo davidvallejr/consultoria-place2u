@@ -99,6 +99,7 @@ const RhPage = lazy(() => import("@/pages/RhPage"));
 const PortalPrestadorPage = lazy(() => import("@/pages/PortalPrestadorPage"));
 const MinhasFinancasPage = lazy(() => import("@/pages/MinhasFinancasPage"));
 const FinanceiroPage = lazy(() => import("@/pages/FinanceiroPage"));
+const FluxosPage = lazy(() => import("@/pages/FluxosPage"));
 const DecisoesPage = lazy(() => import("@/pages/DecisoesPage"));
 const DnaPage = lazy(() => import("@/pages/DnaPage"));
 const ExperienciaPage = lazy(() => import("@/pages/ExperienciaPage"));
@@ -203,6 +204,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="copiloto/:id" element={<CopilotoPage />} />
               <Route path="clientes" element={<ClientesPage />} />
               <Route path="decisoes" element={<DecisoesPage />} />
+              <Route path="fluxos" element={<FluxosPage />} />
               <Route path="dna" element={<DnaPage />} />
               <Route path="experiencia" element={<ExperienciaPage />} />
               <Route path="trilha-aulas" element={<TrilhaAulasPage />} />
