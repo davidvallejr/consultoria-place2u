@@ -59,6 +59,7 @@ import { renovacaoRoutes } from "./modules/renovacao.routes.ts";
 import { saudeRoutes } from "./modules/saude.routes.ts";
 import { comportamentoRoutes } from "./modules/comportamento.routes.ts";
 import { decisoesRoutes } from "./modules/decisoes.routes.ts";
+import { fluxosRoutes } from "./modules/fluxos.routes.ts";
 import { crmReunioesRoutes, crmWebhookRoutes } from "./modules/crm-reunioes.routes.ts";
 import { trilhaAulasRoutes } from "./modules/trilha-aulas.routes.ts";
 import { experienciaRoutes } from "./modules/experiencia.routes.ts";
@@ -192,6 +193,7 @@ panel.route("/comportamento", comportamentoRoutes); // leitura de comportamento 
 panel.route("/saude/renovacoes", renovacaoRoutes); // antes de /saude: lá o segundo pedaço é o cliente
 panel.route("/saude", saudeRoutes); // Acompanhamento › Clientes: cor, quadro e situação marcada pela equipe
 panel.route("/decisoes", decisoesRoutes); // Central de Decisões: registra e recomenda, nunca executa
+panel.route("/fluxos", fluxosRoutes); // páginas animadas para apresentar (diretoria e heads)
 panel.route("/dna", dnaRoutes);
 panel.route("/crm-reunioes", crmReunioesRoutes); // reuniões de venda com o CRM: o que chegou e o que saiu
 panel.route("/trilha-aulas", trilhaAulasRoutes); // aulas pelo perfil do cliente: marcas da IA/equipe e ajustes do consultor

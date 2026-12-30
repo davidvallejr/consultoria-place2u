@@ -50,6 +50,12 @@ try {
   const semContato = (xs) => xs.every((x) => Object.keys(x).sort().join() === "empresa,id,nome");
   assert.deepEqual((await c(mkt, "/api/clientes")).j.items, []); assert.deepEqual((await c(mkt, "/api/contratos")).j.items, []);
   ok("Marketing não recebe clientes nem contratos");
+  { const F = "/api/fluxos", html = "<!doctype html><title>Teste</title><p>fluxo de teste</p>";
+    assert.equal((await c(con, F)).s, 403); assert.equal((await c(mkt, F, "POST", { titulo: "Teste", html })).s, 403); assert.equal((await c(null, F)).s, 401);
+    const f = await c(adm, F, "POST", { titulo: "Teste", html }); assert.equal(f.s, 201, JSON.stringify(f.j)); assert.equal((await c(con, `${F}/${f.j.id}`)).s, 403);
+    assert.equal((await c(adm, `${F}/${f.j.id}`)).j.html, html); assert.equal((await c(adm, F, "POST", { titulo: "Teste", html: "" })).s, 422); assert.equal((await c(adm, `${F}/nada`)).s, 404);
+    assert.ok(!("html" in (await c(adm, F)).j.itens[0])); assert.equal((await c(adm, `${F}/${f.j.id}`, "DELETE")).s, 200); assert.equal((await c(adm, `${F}/${f.j.id}`)).s, 404);
+    ok("fluxos visuais: só diretoria e heads guardam, abrem e apagam"); }
   const ricardo = (await c(adm, "/api/permissoes")).j.usuarios.find((u) => u.email === "ricardo@place2u.com.br"), tipo = async (t) => assert.equal((await c(adm, `/api/permissoes/usuarios/${ricardo.id}`, "PATCH", { tipo_uso: t })).s, 200);
   await tipo("closer");
   const visto = (await c(con, "/api/clientes")).j.items, fora = visto.filter((x) => !carteira.has(x.id));

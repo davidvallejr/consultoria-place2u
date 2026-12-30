@@ -167,6 +167,9 @@ export const GUIAS: Guia[] = [
     { titulo: "As abas", itens: [["Análise", "Os números do período e o que fazer primeiro."], ["Clientes", "Quem está com dificuldade e o que aconteceu. O CS e o consultor recebem aviso no sino."], ["Telas e cliques", "Onde os clientes mais clicam, onde clicam várias vezes seguidas ou sem resposta, e os erros que viram."], ["O que disseram", "As respostas de \"Foi fácil?\" ao terminar o onboarding, marcar reunião e concluir tarefa."], ["Plano de melhorias", "Cada mudança com o antes e, depois de 14 dias no ar, o resultado."]] },
     { alvo: "=Nova melhoria", titulo: "Nova melhoria", texto: "Uma mudança por vez, para dar para medir. Pôr no plano, nos achados, já traz o problema escrito." },
   ] },
+  { id: "fluxos", rota: r("/fluxos"), paradas: [
+    { titulo: "Fluxos visuais", texto: "Páginas animadas para apresentar, como a linha do tempo de um cliente. Só a diretoria e os heads veem.", itens: [["Adicionar fluxo", "escolha o arquivo HTML; ele fica guardado aqui, dentro do login"], ["Tela cheia", "abra o fluxo e use na hora de apresentar"], ["Apagar", "tira o fluxo do sistema"]] },
+  ] },
   { id: "decisoes", rota: r("/decisoes"), paradas: [
     { alvo: "main h1", titulo: "Central de Decisões", texto: "Tudo que precisa de uma pessoa para ser decidido. O sistema junta os fatos e recomenda. Aprovar aqui não muda contrato nem cobrança: alguém faz a mudança depois." },
     { alvo: "=Novo pedido", titulo: "Novo pedido", itens: [["Simular", "Mostra a análise sem gravar nem avisar ninguém.", S], ["Enviar para decisão", "Avisa a diretoria e o head.", S]] },
